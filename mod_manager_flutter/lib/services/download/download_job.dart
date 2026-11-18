@@ -22,8 +22,8 @@ enum DownloadIntent {
   keepArchive,
 
   /// A caller is awaiting [DownloadQueue.completionOf] and owns everything from
-  /// the bytes onwards — the update flow, which writes over an existing mod
-  /// rather than importing a new one.
+  /// the bytes onwards — the base a dropped patch names (`writeNamedBase`),
+  /// written into that patch's folder rather than imported as a new one.
   callerHandles,
 
   /// A job of an update run ([DownloadJob.update]): downloaded in a pool of its own,
@@ -42,8 +42,8 @@ enum DownloadIntent {
 ///
 /// Carries the message the install already produced — `extractFailureMessage`
 /// and friends have worked out what went wrong and where the archive was left,
-/// and that is worth far more on the row than a generic sentence. An update that
-/// failed after its bytes landed carries the update flow's own headline.
+/// and that is worth far more on the row than a generic sentence. A named base
+/// that failed after its bytes landed carries its own write's headline.
 class InstallFailure {
   const InstallFailure(this.message);
 
@@ -82,7 +82,7 @@ enum DownloadJobState {
   installing,
 
   /// An update past its download ([DownloadJob.updateStep] says where).
-  /// For the modal update flow's download, the flow is unpacking, asking or writing, and ends it.
+  /// For a named base's download (`writeNamedBase`), the flow is unpacking, asking or writing, and ends it.
   /// For an update run's job, the host is unpacking it, it is unpacked and waits for the install lane, or the host is writing it.
   updating,
 
@@ -146,13 +146,13 @@ enum JobOutcome {
   /// New mod folders went into the library ([DownloadJob.installed]).
   installed,
 
-  /// The update flow wrote a newer file over an installed mod.
+  /// An update run's job wrote a newer file over an installed mod.
   updated,
 
-  /// The update flow wrote the installed file over the mod again.
+  /// An update run's job of the kind `UpdateKind.reinstall` wrote the installed file over the mod again.
   reinstalled,
 
-  /// The update flow wrote the mod a patch applies to into that patch's folder.
+  /// The mod a dropped patch names was written into that patch's folder (`writeNamedBase`).
   baseInstalled,
 
   /// The archive was kept in the app's downloads folder.
@@ -178,8 +178,8 @@ enum UpdateStep {
   /// Unpacking the file and reading the folder it goes into.
   unpacking,
 
-  /// Waiting for the user to answer the update's own window.
-  confirming,
+  /// A named base's download waits for the user to answer the archive's password or its folders.
+  asking,
 
   /// An update run's job is unpacked and previewed, and waits for the install lane.
   unpacked,
@@ -366,6 +366,9 @@ class DownloadJob {
   /// A job of an update run.
   bool get isUpdate => intent == DownloadIntent.update;
 
+  /// An update run's job that writes the installed file again ([UpdateKind.reinstall]).
+  bool get isReinstall => update?.isReinstall ?? false;
+
   /// Whether it has waited on a question and been answered, which puts it ahead of the jobs that have not.
   /// An install keeps its answers in [prepared] only once it has waited; an update job holds its unpack there anyway.
   bool get hasWaited => waited || password != null || (!isUpdate && prepared != null);
@@ -398,14 +401,12 @@ class DownloadJob {
 
   /// Never blocked by the concurrency cap.
   ///
-  /// A [DownloadIntent.callerHandles] job is the one the user is watching a
-  /// modal dialog for, an update they asked for now. Parked behind two
-  /// background transfers, that dialog would say "waiting for a slot" until a
-  /// download it has nothing to do with ended. It still *counts* against the
-  /// cap, so the next background job waits for it.
+  /// A [DownloadIntent.callerHandles] job is the one the user is watching a wait window for, the base a dropped patch names, asked for a moment ago.
+  /// Parked behind two background transfers, that window would say "waiting for a slot" until a download it has nothing to do with ended.
+  /// It still *counts* against the cap, so the next background job waits for it.
   bool get bypassesCap => intent == DownloadIntent.callerHandles;
 
-  /// Whether the user can pause it: a background transfer. An update's download runs behind its own window, which
+  /// Whether the user can pause it: a background transfer. A named base's download runs behind its own window, which
   /// has Cancel, and an update run has Cancel and no Pause.
   bool get pausable =>
       state == DownloadJobState.running &&

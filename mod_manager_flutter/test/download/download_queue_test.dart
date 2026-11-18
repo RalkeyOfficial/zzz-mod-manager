@@ -157,7 +157,7 @@ void main() {
       expect(job.archive!.readAsBytesSync(), body);
     });
 
-    test('a caller-owned job is handed to its update flow, which ends it', () async {
+    test("a caller-owned job is handed to the named base's write, which ends it", () async {
       transport.enqueue(urlFor(1), body: body);
       final job = enqueue(1, intent: DownloadIntent.callerHandles);
       final result = await queue().completionOf(job.seq);
@@ -168,9 +168,10 @@ void main() {
       expect(jobOf(1).state, DownloadJobState.updating);
       queue().updateStep(1, UpdateStep.writing);
       expect(jobOf(1).updateStep, UpdateStep.writing);
-      queue().endUpdate(1, const UpdateWritten(JobOutcome.updated));
+      queue().endUpdate(1, const UpdateWritten(mods: ['Ellen']));
       expect(jobOf(1).state, DownloadJobState.done);
-      expect(jobOf(1).outcome, JobOutcome.updated);
+      expect(jobOf(1).outcome, JobOutcome.baseInstalled);
+      expect(jobOf(1).installed, ['Ellen']);
       expect(jobOf(1).finishedAt, isNotNull);
     });
 
@@ -700,7 +701,7 @@ void main() {
       final finished = enqueue(1, intent: DownloadIntent.callerHandles);
       enqueue(2);
       await queue().completionOf(finished.seq);
-      queue().endUpdate(finished.seq, const UpdateWritten(JobOutcome.updated));
+      queue().endUpdate(finished.seq, const UpdateWritten());
 
       queue().clearFinished();
       expect(jobs().map((j) => j.seq), [2]);

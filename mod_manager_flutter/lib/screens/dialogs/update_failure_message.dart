@@ -1,0 +1,37 @@
+import '../../l10n/app_localizations.dart';
+import '../../models/app_notification.dart';
+import '../../models/character_info.dart';
+import '../../services/update_apply/update_applier.dart';
+
+/// What a write that did not land says, by how it failed: the snapshot, a mod gone, the copy, or a layout that could not be settled.
+/// A drop's Update it and the base a dropped patch names say it on a card.
+NotificationLines updateFailureMessage(
+  AppLocalizations loc,
+  UpdateApplyResult result,
+  ModInfo mod,
+) =>
+    switch (result.failure) {
+      UpdateApplyFailure.snapshot => NotificationLines(
+          loc.t('mods.update_apply.snapshot_failed_title'),
+          loc.t('mods.update_apply.snapshot_failed', params: {'mod': mod.name}),
+          kind: NotificationKind.error,
+        ),
+      UpdateApplyFailure.modMissing => NotificationLines(
+          loc.t('mods.update_apply.mod_missing_title'),
+          loc.t('mods.update_apply.mod_missing', params: {'mod': mod.name}),
+          kind: NotificationKind.error,
+        ),
+      UpdateApplyFailure.copy => NotificationLines(
+          loc.t('mods.update_apply.copy_failed_title'),
+          loc.t(
+            'mods.update_apply.copy_failed',
+            params: {'mod': mod.name, 'message': result.error ?? ''},
+          ),
+          kind: NotificationKind.error,
+        ),
+      _ => NotificationLines(
+          loc.t('mods.update_apply.layout_failed_title'),
+          loc.t('mods.update_apply.layout_failed', params: {'mod': mod.name}),
+          kind: NotificationKind.error,
+        ),
+    };

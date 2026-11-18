@@ -165,13 +165,13 @@ typedef InstallQuestionAsker = Future<InstallAnswer> Function(BuildContext conte
 /// A job that has waited carries what this kept ([DownloadJob.prepared]), and the run picks up at the first question
 /// still open. With none, it finishes.
 ///
-/// **The caller must supply a long-lived context.** Every `loc.t` needs one, and the finish can open the update
-/// flow's window for a patch's named base. `DownloadQueueHost` is the caller in production, mounted above the tab
+/// **The caller must supply a long-lived context.** Every `loc.t` needs one, and the finish can open the wait window
+/// of a patch's named base (`writeNamedBase`). `DownloadQueueHost` is the caller in production, mounted above the tab
 /// switcher for exactly that reason.
 ///
-/// **Only the download is shared with the update path.** This imports the archive as a *new* mod folder while
-/// `applyUpdateFlow` overwrites an existing one; folding the two together is what would produce a shared "install"
-/// that quietly does the wrong one.
+/// **Only the download is shared with the update path.** This imports the archive as a *new* mod folder while an
+/// update's write overwrites an existing one; folding the two together is what would produce a shared "install" that
+/// quietly does the wrong one.
 Future<InstallStep> runArchiveInstall(BuildContext context, WidgetRef ref, DownloadJob job) async {
   final loc = context.loc;
   final container = ProviderScope.containerOf(context, listen: false);

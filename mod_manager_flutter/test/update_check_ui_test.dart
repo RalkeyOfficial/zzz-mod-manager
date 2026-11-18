@@ -19,11 +19,12 @@ import 'package:mod_manager_flutter/screens/all_mods/all_mods_view.dart';
 import 'package:mod_manager_flutter/screens/components/library_actions_host.dart';
 import 'package:mod_manager_flutter/screens/components/mods_toolbar.dart';
 import 'package:mod_manager_flutter/screens/components/zenith_controls.dart';
-import 'package:mod_manager_flutter/screens/dialogs/apply_update_flow.dart' show UpdateFlowOutcome;
 import 'package:mod_manager_flutter/screens/dialogs/bulk_resolution_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/mod_update_dialog.dart';
 import 'package:mod_manager_flutter/screens/updates/updates_page.dart';
 import 'package:mod_manager_flutter/services/bulk_update_check.dart';
+import 'package:mod_manager_flutter/services/download/download_queue.dart';
+import 'package:mod_manager_flutter/services/download/update_job.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_endpoints.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
@@ -35,6 +36,7 @@ import 'support/fixtures.dart';
 import 'support/library_override.dart';
 import 'support/localized_harness.dart';
 import 'support/origin_shorthand.dart';
+import 'support/recording_queue.dart';
 
 /// The two surfaces the update check reaches the user through: the All mods
 /// button that checks the whole library, and the per-mod dialog.
@@ -2001,23 +2003,26 @@ void main() {
         expect(block.patches.single.updatesDismissedUntil, isNotNull);
       });
 
-      testWidgets("closing while a patch's update is written still drops the folder's verdict", (tester) async {
-        // Kept, it would go on reporting the update just taken.
+      testWidgets("a patch's Update puts one job for the patch layer in the queue and closes", (tester) async {
+        // The run places it as a patch and drops the folder's verdict when it writes, so the press leaves both alone.
         await tester.pumpWidget(const SizedBox());
         final (client, _) = mixedClient();
         final target = mixedMod();
-        final container = ProviderContainer(overrides: [gameBananaClientProvider.overrideWithValue(client)]);
+        final queue = RecordingQueue(adds: {'EllenBikini'});
+        final container = ProviderContainer(overrides: [
+          gameBananaClientProvider.overrideWithValue(client),
+          libraryOf([target]),
+          downloadQueueProvider.overrideWith(() => queue),
+        ]);
         addTearDown(container.dispose);
-        final update = Completer<UpdateFlowOutcome>();
-        bool? reported;
         await pumpLocalized(
           tester,
           Builder(
             builder: (context) => TextButton(
-              onPressed: () async => reported = await showModUpdateDialog(
+              onPressed: () => showModUpdateDialog(
                 context,
                 target,
-                gateway: _RecordingGateway(target.origin, <ModOrigin?>[], patchUpdate: update.future),
+                gateway: _RecordingGateway(target.origin, <ModOrigin?>[]),
               ),
               child: const Text('open'),
             ),
@@ -2031,16 +2036,15 @@ void main() {
         await tester.ensureVisible(find.text('Update'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Update'));
-        await tester.pump();
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pumpAndSettle();
-        expect(find.byType(ModUpdateDialog), findsNothing);
-
-        update.complete(UpdateFlowOutcome.written);
         await tester.pumpAndSettle();
 
-        expect(container.read(modUpdateChecksProvider).containsKey('EllenBikini'), isFalse);
-        expect(reported, isTrue);
+        expect(find.byType(ModUpdateDialog), findsNothing, reason: 'the press closes the dialog');
+        final press = queue.pressed.single.single;
+        expect(press.task.primary.modId, 'EllenBikini');
+        expect(press.task.primary.layer, const DownloadKey.patch(528481));
+        expect(press.task.kind, UpdateKind.update);
+        expect(container.read(modUpdateChecksProvider)['EllenBikini']?.hasUpdate, isTrue,
+            reason: 'nothing is written yet, so the verdict stands');
       });
 
       testWidgets('an unnamed patch still says only the patch is tracked',
@@ -2074,7 +2078,7 @@ void main() {
 /// Captures what the dialog would write, instead of touching the real sidecar
 /// (and, through `ApiService`, the developer's real `config.json`).
 class _RecordingGateway implements ModUpdateGateway {
-  _RecordingGateway(this._current, this._written, {this.mods = const [], this.hold, this.patchUpdate, this.onWrite});
+  _RecordingGateway(this._current, this._written, {this.mods = const [], this.hold, this.onWrite});
   final ModOrigin? _current;
   final List<ModOrigin?> _written;
 
@@ -2083,21 +2087,6 @@ class _RecordingGateway implements ModUpdateGateway {
 
   /// When set, every write waits for it before it lands.
   final Future<void>? hold;
-
-  /// What a patch's update answers, and when. Unset, the dialog is not expected to start one.
-  final Future<UpdateFlowOutcome>? patchUpdate;
-
-  @override
-  Future<UpdateFlowOutcome> applyPatchUpdate(
-    BuildContext context,
-    WidgetRef ref, {
-    required ModInfo mod,
-    required int remoteModId,
-    required GbFile file,
-    required bool asCompanion,
-    required List<GbFile> published,
-  }) =>
-      patchUpdate ?? (throw StateError('no patch update expected'));
 
   /// The library this dialog sees. Empty unless a test is about the archive's
   /// other mods — and never read at all for a mod with no sibling group, which

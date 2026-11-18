@@ -502,7 +502,7 @@ UpdateStageResult _settled(DownloadJob job, List<UpdateModResult> results, Updat
   final written = ended(UpdateModEnd.written);
   if (written.isNotEmpty) {
     return UpdateStageWritten(
-      job.update!.kind == UpdateKind.reinstall
+      job.isReinstall
           ? JobOutcome.reinstalled
           : written.every((r) => r.patchAdded)
               ? JobOutcome.patchAdded
@@ -589,7 +589,7 @@ Future<_Lookup> _found(ProviderContainer container, DownloadJob job, {bool quiet
   if (route.kind == UpdateWriteKind.none) {
     return const _Unfound(UpdateStageFailed(UpdateFailure(UpdateFailureKind.refused)));
   }
-  final reinstall = task.kind == UpdateKind.reinstall;
+  final reinstall = job.isReinstall;
   final kept = job.updateKept ?? const UpdateRunKept();
   return _Found(
     kept: kept,
@@ -604,8 +604,10 @@ Future<_Lookup> _found(ProviderContainer container, DownloadJob job, {bool quiet
       flattensPatch: route.flattensPatch,
       published: task.published,
       reinstall: reinstall,
-      // Only the mods the user picked are written, so the archive's other mods are looked for only when there are some.
-      previewSiblings: task.mods.length > 1 && !reinstall && !route.asCompanion,
+      // Looked for whenever the mod has a group, a press of one included: the group is what refuses a mod whose folder
+      // another member claims (`planSiblingUpdates`), which its records tell without a folder. Only the job's own are previewed.
+      previewSiblings: !reinstall && !route.asCompanion,
+      siblingsToPreview: {for (final mod in task.mods.skip(1)) mod.modId},
       placeAsPatch: route.kind == UpdateWriteKind.patch,
     ),
   );
@@ -636,7 +638,7 @@ Future<UpdatePrepareResult> _prepare(
 
 /// The mods' write counters (`modWritesStartedProvider`) and the writes running, as they were when the write stage started.
 ///
-/// Taken before the stage reads a sidecar, so a write by something else that starts after it, an Ignore or a one-mod write, is seen even when it ends before the stage's own read or before a folder's turn.
+/// Taken before the stage reads a sidecar, so a write by something else that starts after it, an Ignore or a restore, is seen even when it ends before the stage's own read or before a folder's turn.
 /// The run's own earlier writes are not mistaken for one: a folder's next job starts its write stage only after its previous job has ended, and a job's folders are written one after another, each counted on its own.
 class _WritesSince {
   _WritesSince(ProviderContainer container)
@@ -656,15 +658,14 @@ class _WritesSince {
 /// The mods of [job] whose update settled while the job waited, by folder id, each skipped with why (`docs/update-runs.md` §10).
 ///
 /// Ignored meanwhile: the verdict dismisses the layer, or the sidecar's dismissal changed since the press and reaches the picked file's date.
-/// A dismissal the layer already held at the press is not read as one: the user pressed Update with it in place.
+/// A dismissal the layer already held at the press is not read as one, by the verdict or the sidecar: the user pressed Update with it in place.
 /// Already updated: the layer's record names the picked file, or it names another file than at the press, none included, while the verdict neither offers the update nor dismisses it,
-/// so a file written through the one-mod window is not written over with this older one.
+/// so a file written meanwhile, by an earlier job for the layer or by Update it, is not written over with this older one.
 /// A layer whose record is unchanged is written even without a verdict: a base written earlier in the run drops the folder's whole verdict, its patch layer's included.
-/// A reinstall writes the file the layer holds, so none of this applies to it.
+/// A reinstall writes the file the layer held at the press, so it is skipped only when the record names another file now ([UpdateSkipReason.fileChanged]).
 Future<Map<String, UpdateModResult>> _settledMeanwhile(ProviderContainer container, DownloadJob job, ModInfo primary) async {
   final task = job.update!;
   final settled = <String, UpdateModResult>{};
-  if (task.kind == UpdateKind.reinstall) return settled;
   final checks = container.read(modUpdateChecksProvider);
   final service = await container.read(modManagerServiceProvider.future);
   final fileDate = job.file.dateAdded;
@@ -672,15 +673,18 @@ Future<Map<String, UpdateModResult>> _settledMeanwhile(ProviderContainer contain
     final origin = mod.modId == primary.id ? primary.origin : await service.readModOrigin(mod.modId);
     if (origin == null) continue;
     final record = origin.downloadOf(mod.layer);
-    final verdict = _layerVerdict(checks[mod.modId], mod.layer);
+    final changed = record?.fileId != mod.heldFileId;
+    if (job.isReinstall) {
+      // A restore or an update since the press: writing the pressed file would undo it.
+      if (changed) settled[mod.modId] = UpdateModResult.skipped(mod, UpdateSkipReason.fileChanged);
+      continue;
+    }
+    final verdict = layerVerdict(checks[mod.modId], mod.layer);
     final until = record?.updatesDismissedUntil;
     final held = mod.heldDismissedUntil;
     // By instant: the press read the library's copy and this reads the disk, which can differ in time zone only.
-    final ignoredSince = until != null &&
-        (held == null || !until.isAtSameMomentAs(held)) &&
-        fileDate != null &&
-        !fileDate.isAfter(until);
-    final changed = record?.fileId != mod.heldFileId;
+    final heldStill = until != null && held != null && until.isAtSameMomentAs(held);
+    final ignoredSince = until != null && !heldStill && fileDate != null && !fileDate.isAfter(until);
     final written = record?.fileId == job.file.idRow ||
         (changed && verdict?.hasUpdate != true && verdict?.dismissed != true);
     if (written) {
@@ -689,7 +693,7 @@ Future<Map<String, UpdateModResult>> _settledMeanwhile(ProviderContainer contain
         UpdateSkipReason.alreadyUpdated,
         alongWith: _writtenAlongWith(container.read(downloadQueueProvider), job, mod),
       );
-    } else if (verdict?.dismissed == true || ignoredSince) {
+    } else if ((verdict?.dismissed == true && !heldStill) || ignoredSince) {
       settled[mod.modId] = UpdateModResult.skipped(mod, UpdateSkipReason.ignoredMeanwhile);
     }
   }
@@ -699,15 +703,6 @@ Future<Map<String, UpdateModResult>> _settledMeanwhile(ProviderContainer contain
     });
   }
   return settled;
-}
-
-/// What [check], a folder's verdict, says about [layer], or null when it says nothing about it.
-UpdateCheck? _layerVerdict(UpdateCheck? check, DownloadKey layer) {
-  if (check == null) return null;
-  for (final own in check.layers) {
-    if (own.key == layer) return own.check;
-  }
-  return check.layers.isEmpty || check.subject == layer ? check : null;
 }
 
 /// The folder id of the mod whose job, another of the run, wrote [mod]'s layer, or null.
@@ -776,7 +771,7 @@ bool _answers(UpdateModAnswer? answer, UpdateQuestionKind kind) => switch (answe
         (questions: prepared.questions, preview: target.preview),
       PreparedFolders(:final group) => switch (group.targets.where((t) => t.mod.id == modId && t.canProceed).firstOrNull) {
           final target? => (
-              questions: confirmationQuestions(target.preview, flattensPatch: target.flattensPatch),
+              questions: questionsBeforeWrite(target.preview, flattensPatch: target.flattensPatch),
               preview: target.preview,
             ),
           null => (questions: const <UpdateQuestion>[], preview: null),

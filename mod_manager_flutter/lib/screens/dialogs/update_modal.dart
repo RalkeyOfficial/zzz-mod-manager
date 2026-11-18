@@ -10,7 +10,6 @@ import '../../models/gamebanana/gamebanana.dart';
 import '../../models/mod_download.dart';
 import '../../models/origin_enums.dart';
 import '../../services/download/download_queue.dart';
-import '../../services/download/update_job.dart';
 import '../../services/origin_summary.dart';
 import '../../services/origin_write.dart';
 import '../../services/update_check.dart';
@@ -20,58 +19,9 @@ import '../../utils/state_providers.dart';
 import '../components/character_tile.dart' show libraryGroupName;
 import '../components/mod_thumb.dart';
 import '../components/update_file_rows.dart';
+import '../components/update_press.dart';
 import '../components/zenith_controls.dart';
 import '../components/zenith_dialog.dart';
-
-/// One file picked for one mod in [UpdateModal]: what `LibraryActions.updateMods` writes.
-class UpdatePick {
-  const UpdatePick({
-    required this.modId,
-    required this.file,
-    required this.subject,
-    required this.published,
-    this.dismissUpTo,
-  });
-
-  /// The mod's folder id. The mod itself is read again when its turn comes, since a rescan replaces every `ModInfo`.
-  final String modId;
-  final GbFile file;
-
-  /// The layer the file belongs to: the folder's own mod, or a patch over it.
-  final DownloadKey subject;
-
-  /// Every file the check found newer, so a pick below the newest records the rest as passed over.
-  final List<GbFile> published;
-
-  /// What Ignore writes for the check the pick was made from (`UpdateCheck.dismissableUpTo`).
-  final DateTime? dismissUpTo;
-}
-
-/// The update job [pick] asks for, of [mod] as the library holds it now: what a press of Update N puts in the queue.
-/// The layer is the pick's own key, so a second press for the same layer is the same layer and adds nothing.
-/// What the layer's record holds now is kept, so the write tells what changed since the press from what was already there.
-UpdateEnqueue updateEnqueueOf(UpdatePick pick, ModInfo mod) {
-  final record = mod.origin?.downloadOf(pick.subject);
-  return UpdateEnqueue(
-    file: pick.file,
-    subject: mod.name,
-    characterId: mod.characterId,
-    task: UpdateTask(
-      mods: [
-        UpdateMod(
-          modId: mod.id,
-          layer: pick.subject,
-          name: mod.name,
-          uid: mod.uid,
-          heldFileId: record?.fileId,
-          heldDismissedUntil: record?.updatesDismissedUntil,
-          dismissUpTo: pick.dismissUpTo,
-        ),
-      ],
-      published: pick.published,
-    ),
-  );
-}
 
 /// Every mod with a newer file in one list: a file to pick for each, and Ignore for the ones to leave. Resolves to the
 /// picks, or null when the user left without pressing Update. Nothing is written by this dialog but the ignores, which

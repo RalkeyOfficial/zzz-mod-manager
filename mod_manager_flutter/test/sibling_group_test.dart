@@ -17,12 +17,7 @@ void main() {
   const installedFileId = 900;
   const newerFileId = 901;
 
-  /// A file published *after* the one being installed — what a member that has
-  /// been updated on its own is sitting on.
-  const laterFileId = 902;
-
   final released = DateTime.utc(2026, 3, 1);
-  final laterStill = DateTime.utc(2026, 6, 1);
 
   ModInfo mod(
     String id, {
@@ -31,7 +26,6 @@ void main() {
     int? modId = archiveModId,
     int? fileId = installedFileId,
     bool patchOnTop = false,
-    DateTime? dismissedUntil,
   }) =>
       ModInfo(
         id: id,
@@ -47,7 +41,6 @@ void main() {
               modId: modId,
               modIdConfidence: OriginConfidence.exact,
               fileId: fileId,
-              updatesDismissedUntil: dismissedUntil,
             ),
             if (patchOnTop)
               const ModDownload(
@@ -62,18 +55,10 @@ void main() {
   /// The file being installed.
   final target = GbFile(idRow: newerFileId, dateAdded: released);
 
-  /// What the check surfaced as newer than what the primary holds — the only
-  /// place a member's own file can be placed in time.
-  final onThePage = [
-    target,
-    GbFile(idRow: laterFileId, dateAdded: laterStill),
-  ];
-
   SiblingGroupPlan plan({
     required ModInfo primary,
     required List<ModInfo> library,
     List<String> incoming = const ['Ellen Red', 'Ellen Blue'],
-    List<GbFile> published = const <GbFile>[],
     ModIngest? primaryIngest,
   }) =>
       planSiblingUpdates(
@@ -82,7 +67,6 @@ void main() {
         library: library,
         subjectModId: archiveModId,
         target: target,
-        published: published,
         incomingFolders: incoming,
       );
 
@@ -226,9 +210,6 @@ void main() {
       expect(result.targets, isEmpty);
       expect(result.refused.single.reason, SiblingRefusal.sourceCollision);
       expect(result.primaryRefused, SiblingRefusal.sourceCollision);
-      // Unused like any other refused member's folder: nothing writes it, and
-      // the primary is not an exception to what that list means.
-      expect(result.otherFolders, ['Ellen Everything v4']);
     });
 
     test('a layout picked at a stop claims its folders like a recorded one', () {
@@ -253,7 +234,7 @@ void main() {
       expect(result.primaryRefused, SiblingRefusal.sourceCollision);
     });
 
-    test('a picked folder is not named as unused', () {
+    test('a picked layout leaves a sibling it does not claim writable', () {
       final primary = mod('Ellen Red', group: 'g1', folders: ['Ellen Red']);
       final sibling = mod('Ellen Blue', group: 'g1', folders: ['Ellen Blue']);
 
@@ -266,14 +247,11 @@ void main() {
 
       expect(result.targets.single.mod.id, 'Ellen Blue');
       expect(result.primaryRefused, isNull);
-      expect(result.otherFolders, ['previews']);
     });
 
-    test('a collision between two siblings leaves its folder unused', () {
+    test('a collision between two siblings refuses both', () {
       // The same collision with the primary standing clear of it. Both
-      // claimants are refused, so nobody writes the folder they contested — and
-      // it is named as unused on exactly the terms a refused member's folder
-      // always is.
+      // claimants are refused, so nobody writes the folder they contested.
       final primary = mod('Ellen Red', group: 'g1', folders: ['Ellen Red']);
       final first = mod('Ellen Blue', group: 'g1', folders: ['Ellen Blue']);
       final second = mod('Ellen Cyan', group: 'g1', folders: ['ellen blue']);
@@ -289,7 +267,6 @@ void main() {
         result.refused.map((r) => r.mod.id),
         containsAll(['Ellen Blue', 'Ellen Cyan']),
       );
-      expect(result.otherFolders, ['Ellen Blue']);
       // The primary claims a folder of its own and writes as normal.
       expect(result.primaryRefused, isNull);
     });
@@ -305,129 +282,6 @@ void main() {
         ).isEmpty,
         isTrue,
       );
-    });
-  });
-
-  /// **Offered, but not pre-ticked.** Both of these are things the user may
-  /// want and neither is a thing to do to them by default, so they are a middle
-  /// state rather than a refusal — the archive is already downloaded, so
-  /// offering costs nothing.
-  group('members that are offered unticked', () {
-    test('one holding a file published after this one', () {
-      // The shape this feature makes routine: members diverge as soon as one is
-      // updated alone, because updating them one at a time is what came before.
-      // The user pressed Update while looking at *another* mod's file list.
-      final primary = mod('Ellen Red', group: 'g1', folders: ['Ellen Red']);
-      final ahead = mod('Ellen Blue',
-          group: 'g1', folders: ['Ellen Blue'], fileId: laterFileId);
-
-      final result = plan(
-        primary: primary,
-        library: [primary, ahead],
-        published: onThePage,
-      );
-
-      expect(result.targets.single.caution, SiblingCaution.holdsNewer);
-    });
-
-    test('one whose updates the user waved away', () {
-      // `updates_dismissed_until` means "I have seen what this mod published up
-      // to here and I don't want it". Taking it would also *erase* the
-      // dismissal, since `updatedTo` clears it.
-      final primary = mod('Ellen Red', group: 'g1', folders: ['Ellen Red']);
-      final ignored = mod('Ellen Blue',
-          group: 'g1',
-          folders: ['Ellen Blue'],
-          dismissedUntil: laterStill);
-
-      final result = plan(
-        primary: primary,
-        library: [primary, ignored],
-        published: onThePage,
-      );
-
-      expect(result.targets.single.caution, SiblingCaution.dismissed);
-    });
-
-    test('a dismissal older than this file does not apply', () {
-      // The author has published something since, which is exactly when the
-      // mark comes back on its own.
-      final primary = mod('Ellen Red', group: 'g1', folders: ['Ellen Red']);
-      final ignored = mod('Ellen Blue',
-          group: 'g1',
-          folders: ['Ellen Blue'],
-          dismissedUntil: DateTime.utc(2025));
-
-      final result = plan(
-        primary: primary,
-        library: [primary, ignored],
-        published: onThePage,
-      );
-
-      expect(result.targets.single.caution, isNull);
-    });
-
-    test('a downgrade beats a dismissal when both apply', () {
-      // Rolling the folder back is the larger surprise, and the one the user
-      // could not have seen coming from the list they were looking at.
-      final primary = mod('Ellen Red', group: 'g1', folders: ['Ellen Red']);
-      final both = mod('Ellen Blue',
-          group: 'g1',
-          folders: ['Ellen Blue'],
-          fileId: laterFileId,
-          dismissedUntil: laterStill);
-
-      final result = plan(
-        primary: primary,
-        library: [primary, both],
-        published: onThePage,
-      );
-
-      expect(result.targets.single.caution, SiblingCaution.holdsNewer);
-    });
-
-    test('an ordinary member behind this file is ticked', () {
-      final primary = mod('Ellen Red', group: 'g1', folders: ['Ellen Red']);
-      final behind = mod('Ellen Blue', group: 'g1', folders: ['Ellen Blue']);
-
-      final result = plan(
-        primary: primary,
-        library: [primary, behind],
-        published: onThePage,
-      );
-
-      expect(result.targets.single.caution, isNull);
-    });
-
-    test('a member whose file nothing can place is ticked', () {
-      // Nothing offline can say where an unpublished file sits in time, and the
-      // list is every file newer than what the primary holds — so anything
-      // newer than the target is transitively in it. Erring toward offering
-      // costs a tick; erring toward refusing hides a mod they want.
-      final primary = mod('Ellen Red', group: 'g1', folders: ['Ellen Red']);
-      final gone = mod('Ellen Blue',
-          group: 'g1', folders: ['Ellen Blue'], fileId: 55555);
-
-      final result = plan(
-        primary: primary,
-        library: [primary, gone],
-        published: onThePage,
-      );
-
-      expect(result.targets.single.caution, isNull);
-    });
-
-    test('with no published list at all, nothing is cautioned', () {
-      // The degraded input the repair and patch paths hand in. It reduces to
-      // the older "is it on this exact file?" question and loses nothing those
-      // paths had.
-      final primary = mod('Ellen Red', group: 'g1', folders: ['Ellen Red']);
-      final ahead = mod('Ellen Blue',
-          group: 'g1', folders: ['Ellen Blue'], fileId: laterFileId);
-
-      final result = plan(primary: primary, library: [primary, ahead]);
-
-      expect(result.targets.single.caution, isNull);
     });
   });
 
@@ -475,43 +329,6 @@ void main() {
     });
   });
 
-  group('folders no mod claims', () {
-    test('are named, and a member\'s own is not among them', () {
-      final primary = mod('Ellen Red', group: 'g1', folders: ['Ellen Red']);
-      final sibling = mod('Ellen Blue', group: 'g1', folders: ['Ellen Blue']);
-
-      final result = plan(
-        primary: primary,
-        library: [primary, sibling],
-        incoming: ['Ellen Red', 'Ellen Blue', 'previews'],
-      );
-
-      expect(result.otherFolders, ['previews']);
-    });
-
-    test('include the folder of a member that is no longer in the library', () {
-      final primary = mod('Ellen Red', group: 'g1', folders: ['Ellen Red']);
-      final sibling = mod('Ellen Blue', group: 'g1', folders: ['Ellen Blue']);
-
-      final result = plan(
-        primary: primary,
-        library: [primary, sibling],
-        incoming: ['Ellen Red', 'Ellen Blue', 'Ellen Green'],
-      );
-
-      expect(result.otherFolders, ['Ellen Green']);
-    });
-
-    test('include a refused member\'s folder, since nothing writes it', () {
-      final primary = mod('Ellen Red', group: 'g1', folders: ['Ellen Red']);
-      final current = mod('Ellen Blue',
-          group: 'g1', folders: ['Ellen Blue'], fileId: newerFileId);
-
-      final result = plan(primary: primary, library: [primary, current]);
-
-      expect(result.otherFolders, ['Ellen Blue']);
-    });
-  });
 
   group('a member that holds a patch over the mod', () {
     test('is a target, and carries the patch files to put back', () {

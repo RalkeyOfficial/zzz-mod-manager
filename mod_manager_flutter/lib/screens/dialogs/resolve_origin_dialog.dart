@@ -687,8 +687,8 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   ///
   /// **Forgetting the record while the files stay is worse than doing nothing,**
   /// so it is not offered here. The record is what makes the next base update set
-  /// the patch aside instead of writing over it, and what makes the confirmation
-  /// warn when it cannot — so dropping it for a patch that is still in the folder
+  /// the patch aside instead of writing over it, and what makes the update ask
+  /// first when it cannot — so dropping it for a patch that is still in the folder
   /// takes the protection away and leaves the patch.
   ///
   /// So there is one action, and it does what the situation allows — see

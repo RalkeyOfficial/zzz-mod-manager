@@ -1,10 +1,8 @@
-/// The building blocks the update flow's dialogs are made of.
+/// The building blocks of the bulk resolution dialog: a headed section and a boxed notice.
 ///
 /// Sizes come from the theme rather than from literals —
 /// `bodyMedium` (16) for anything the user is meant to read, `bodySmall` (14) for the line that explains it —
 /// and a block of facts always arrives under a heading that says what the block is for.
-///
-/// Kept out of any one dialog because three of them share it, and a copy per dialog lets the sizes drift apart.
 library;
 
 import 'package:flutter/material.dart';
@@ -58,80 +56,14 @@ class DialogSection extends StatelessWidget {
   }
 }
 
-/// One `label — value` line inside a [DialogSection].
-class DialogFact extends StatelessWidget {
-  const DialogFact({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.detail,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-
-  /// The author's own words about [value], greyed underneath. Never standing in
-  /// for it — the two are frequently the same variant of the same mod, and the
-  /// comparison is the whole point.
-  final String? detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Icon(icon, size: 18, color: scheme.onSurfaceVariant),
-          ),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 120,
-            child: Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(value, style: theme.textTheme.bodyMedium),
-                if (detail case final text?)
-                  Text(
-                    text,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// A boxed aside — something true of the whole operation rather than a fact
 /// about one of its parts.
 ///
 /// [emphasis] paints it amber, which is this app's one "read this" colour: the
 /// mod card's status slot uses the same literal, deliberately not a scheme
 /// colour, so it means the same thing wherever it appears. Reserved for the
-/// notices that change what the user should expect to happen — the patch
-/// warning, a layout the app refuses to guess at — and never used for more than
-/// one notice in a view, or it stops being emphasis.
+/// notices that change what the user should expect to happen, and never used
+/// for more than one notice in a view, or it stops being emphasis.
 class DialogNotice extends StatelessWidget {
   const DialogNotice({
     super.key,

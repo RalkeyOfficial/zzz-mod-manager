@@ -621,7 +621,8 @@ class _NewerFiles extends ConsumerWidget {
             if (rows.isNotEmpty)
               Text('${rows.length}', style: ZenithType.of(context).mono.copyWith(color: palette.badgeUpdate.foreground)),
             const Spacer(),
-            if (run.isNotEmpty) _RunLine(run: run),
+            if ([for (final job in run) if (!job.isReinstall) job] case final updates when updates.isNotEmpty)
+              _RunLine(run: updates),
           ],
         ),
         if (rows.isEmpty)
@@ -892,17 +893,17 @@ class _RunStatus extends ConsumerWidget {
     Widget? detail;
     String? reason;
     final (String label, Color color) = switch (phase) {
-      UpdateAsking() => (updatePhaseLabel(loc, phase), palette.badgeInfo.foreground),
-      UpdateStopped() => (updatePhaseLabel(loc, phase), palette.text2),
-      UpdateInLine() => (updatePhaseLabel(loc, phase), palette.text3),
-      final UpdatePhase working => (updatePhaseLabel(loc, working), palette.text),
+      UpdateAsking() => (updatePhaseLabel(loc, job, phase), palette.badgeInfo.foreground),
+      UpdateStopped() => (updatePhaseLabel(loc, job, phase), palette.text2),
+      UpdateInLine() => (updatePhaseLabel(loc, job, phase), palette.text3),
+      final UpdatePhase working => (updatePhaseLabel(loc, job, working), palette.text),
       null when result?.undone ?? false => (loc.t('downloads.update.undone'), palette.text2),
       null when result?.undoProblem != null => (loc.t('downloads.update.undo_failed'), palette.badgeMissing.foreground),
       null when failed && result == null && job.error is! UpdateFailure => (
           loc.t('library.updates.status.download_failed'),
           palette.badgeMissing.foreground,
         ),
-      null when failed => (loc.t('library.updates.status.failed'), palette.badgeMissing.foreground),
+      null when failed => (updateFailedLabel(loc, job), palette.badgeMissing.foreground),
       null when result?.end == UpdateModEnd.skipped || job.outcome == JobOutcome.skipped => (
           updateSkipText(
             loc,
@@ -1000,12 +1001,14 @@ class _RunStatus extends ConsumerWidget {
 String _modName(WidgetRef ref, String modId) =>
     ref.read(modsProvider).where((mod) => mod.id == modId).firstOrNull?.name ?? modId;
 
-/// Over the list while it holds an update run's rows: how many of the run's mods are updated, an undone one not counted,
-/// and Clear finished once a job has ended without failing, which takes those rows off this page and the Downloads panel.
+/// Over the list while the run holds update jobs: how many of their mods are updated, an undone one not counted,
+/// and Clear finished once one has ended without failing, which takes those jobs off this page and the Downloads panel.
 /// A failed job stays until Remove from the list in the panel, as it does there.
+/// A reinstall is neither counted nor cleared here: it updates nothing, and the panel lists and clears it.
 class _RunLine extends ConsumerWidget {
   const _RunLine({required this.run});
 
+  /// The run's update jobs, its reinstalls left out.
   final List<DownloadJob> run;
 
   @override
@@ -1027,7 +1030,7 @@ class _RunLine extends ConsumerWidget {
           loc.plural('library.updates.run_line', total, params: {'done': '$updated', 'count': '$total'}),
           style: Theme.of(context).textTheme.bodySmall?.copyWith(color: palette.text2),
         ),
-        if (ref.watch(updateRunSummaryProvider.select((summary) => summary.done > 0)))
+        if (run.any(clearedByClearFinished))
           TextButton(
             style: smallButtonStyle(context),
             onPressed: () => ref.read(downloadQueueProvider.notifier).clearFinished(updatesOnly: true),

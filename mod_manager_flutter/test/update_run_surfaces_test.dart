@@ -167,6 +167,29 @@ void main() {
       expect(find.widgetWithText(TextButton, 'Skip update'), findsNWidgets(2));
     });
 
+    testWidgets("a reinstall's question reads as a reinstall's, with Reinstall anyway and Skip reinstall", (t) async {
+      final container = seeded([
+        updateJob(1, state: DownloadJobState.waiting, kind: UpdateKind.reinstall)
+            .withUpdateWait(const UpdateWait(UpdateQuestionKind.unrecordedPatch, modId: 'mod1')),
+        updateJob(2, state: DownloadJobState.waiting, kind: UpdateKind.reinstall)
+            .copyWith(prepared: foldersKept)
+            .withUpdateWait(const UpdateWait(UpdateQuestionKind.folders, modId: 'mod2')),
+      ]);
+      await pumpPanel(t, container);
+
+      expect(
+        find.text('This folder holds a patch as well, and nothing records which files came from it. '
+            'Reinstalling removes the patch from the folder, and the saved copy keeps it.'),
+        findsOneWidget,
+      );
+      expect(find.text('The file has 2 folders. Pick the ones that replace the mod.'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Reinstall anyway'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Skip reinstall'), findsNWidgets(2));
+      expect(find.text('Skip update'), findsNothing);
+      expect(find.text('Update anyway'), findsNothing);
+      expect(find.textContaining('This update', findRichText: true), findsNothing);
+    });
+
     testWidgets("Skip update on a sibling's question skips that mod alone and sends the job back in line", (t) async {
       const kept = UpdateRunKept(unpacked: unpack);
       final container = seeded([
@@ -238,6 +261,20 @@ void main() {
       expect(find.text("Stopped: Couldn't save the old file as a snapshot. Nothing was changed."), findsNWidgets(3));
       expect(find.text('Checking what is in the file'), findsNothing);
       expect(find.text('Unpacking'), findsNothing);
+    });
+
+    testWidgets('a finished reinstall reads as a reinstall, not as an update', (t) async {
+      await pumpPanel(
+        t,
+        seeded([
+          updateJob(1, state: DownloadJobState.done, kind: UpdateKind.reinstall).copyWith(
+            outcome: JobOutcome.reinstalled,
+            modResults: [UpdateModResult.written(baseOf('mod1', 1))],
+          ),
+        ]),
+      );
+      expect(find.textContaining('Reinstalled · the old file is a snapshot', findRichText: true), findsOneWidget);
+      expect(find.textContaining('Updated', findRichText: true), findsNothing);
     });
 
     testWidgets('Clear finished leaves a failed update in Needs your attention', (t) async {
@@ -340,6 +377,41 @@ void main() {
       expect(inRow('mod1', find.text('Patch added')), findsOneWidget);
       expect(inRow('mod2', find.text('Skipped · patch added to mod3')), findsOneWidget);
       expect(inRow('mod2', find.text('Update')), findsOneWidget, reason: 'it keeps its update, as a skip does');
+    });
+
+    testWidgets('a reinstalled mod reads "Reinstalled" on its row, not "Updated"', (t) async {
+      await pumpUpdates(
+        t,
+        [
+          updateJob(1, state: DownloadJobState.done, kind: UpdateKind.reinstall).copyWith(
+            outcome: JobOutcome.reinstalled,
+            modResults: [UpdateModResult.written(baseOf('mod1', 1))],
+          ),
+        ],
+        {'mod1': check(1)},
+        mods: ['mod1'],
+      );
+
+      expect(inRow('mod1', find.textContaining('Reinstalled')), findsOneWidget);
+      expect(inRow('mod1', find.textContaining('Updated')), findsNothing);
+    });
+
+    testWidgets("a reinstall reads Waiting to reinstall in line and Couldn't reinstall once it failed", (t) async {
+      await pumpUpdates(
+        t,
+        [
+          updateJob(1, kind: UpdateKind.reinstall),
+          updateJob(2, state: DownloadJobState.failed, kind: UpdateKind.reinstall)
+              .copyWith(error: const UpdateFailure(UpdateFailureKind.nothingToInstall)),
+        ],
+        {'mod1': check(1), 'mod2': check(2)},
+        mods: ['mod1', 'mod2'],
+      );
+
+      expect(inRow('mod1', find.text('Waiting to reinstall')), findsOneWidget);
+      expect(inRow('mod1', find.text('Waiting to update')), findsNothing);
+      expect(inRow('mod2', find.text("Couldn't reinstall")), findsOneWidget);
+      expect(inRow('mod2', find.text("Couldn't update")), findsNothing);
     });
 
     testWidgets('a mod skipped at its question reads skipped at once, with Update and Ignore, while its job goes on',
@@ -448,6 +520,26 @@ void main() {
       expect(container.read(downloadQueueProvider), hasLength(1));
     });
 
+    DownloadJob reinstalled(int seq) => updateJob(seq, state: DownloadJobState.done, kind: UpdateKind.reinstall)
+        .copyWith(outcome: JobOutcome.reinstalled, modResults: [UpdateModResult.written(baseOf('mod$seq', seq))]);
+
+    testWidgets('a reinstall alone shows no run line', (t) async {
+      await pumpUpdates(t, [reinstalled(1)], {'mod2': check(2)}, mods: ['mod1', 'mod2']);
+      expect(find.textContaining('updated'), findsNothing);
+      expect(find.widgetWithText(TextButton, 'Clear finished'), findsNothing);
+    });
+
+    testWidgets('a reinstall beside an update is not counted on the run line, and Clear finished there leaves it',
+        (t) async {
+      final container =
+          await pumpUpdates(t, [reinstalled(1), written(2)], {'mod2': check(2)}, mods: ['mod1', 'mod2']);
+      expect(find.text('1 of 1 updated'), findsOneWidget, reason: 'only the update job is counted');
+      await t.tap(find.widgetWithText(TextButton, 'Clear finished'));
+      await t.pump();
+      expect([for (final job in container.read(downloadQueueProvider)) job.seq], [1],
+          reason: 'the reinstall stays for the Downloads panel to clear');
+    });
+
     testWidgets('a failure says why under the status, with the figures, and Update comes back; so does a skip',
         (t) async {
       await pumpUpdates(
@@ -554,11 +646,9 @@ void main() {
       expect(find.text('0 of 1 updated'), findsOneWidget);
 
       final job = container.read(downloadQueueProvider).single;
-      container.read(downloadQueueProvider.notifier).enqueueUpdate(
-            file: job.file,
-            subject: 'mod2',
-            task: UpdateTask(mods: [baseOf('mod2', 1)]),
-          );
+      container.read(downloadQueueProvider.notifier).enqueueUpdates([
+        UpdateEnqueue(file: job.file, subject: 'mod2', task: UpdateTask(mods: [baseOf('mod2', 1)])),
+      ]);
       await t.pump();
       expect(container.read(downloadQueueProvider).single.update!.mods, hasLength(2), reason: 'it joined the job');
       expect(find.text('0 of 2 updated'), findsOneWidget);

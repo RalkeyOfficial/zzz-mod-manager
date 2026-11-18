@@ -7,13 +7,14 @@ import '../../models/character_info.dart';
 import '../../models/gamebanana/gamebanana.dart';
 import '../../models/mod_download.dart';
 import '../../models/origin_enums.dart';
+import '../../services/download/update_job.dart';
 import '../../services/gamebanana/file_selection.dart';
 import '../../services/log/confirmations.dart';
 import '../../services/log/logger.dart';
 import '../../services/update_apply/update_write_route.dart';
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
-import 'apply_update_flow.dart';
+import '../components/update_press.dart';
 import 'reinstall_dialog.dart';
 
 final Logger _log = Logger('update.reinstall');
@@ -35,9 +36,9 @@ bool canReinstall(ModInfo mod) {
 
 /// **Writing the version already installed over the folder again**, to repair it.
 ///
-/// The same operation as an update at the same file id, and deliberately the same code: [applyUpdateFlow] takes a
-/// `GbFile` and does not care whether it is newer than what is on disk. So a repair inherits the snapshot, the patch
-/// set-aside and the write without any of them being written twice.
+/// An update at the same file id, run as a job of the kind [UpdateKind.reinstall] in the download queue, a run of one
+/// (`docs/update-runs.md` §9): a repair inherits the snapshot, the patch set-aside and the write without any of them
+/// being written twice, and goes on in the background like any update.
 ///
 /// **The folder is emptied.** What the file does not ship goes with the old version, a rebound key and a file added by
 /// hand included; the snapshot taken first has them all, and only a recorded patch is put back on top
@@ -46,12 +47,11 @@ bool canReinstall(ModInfo mod) {
 /// The surface exists because the update dialog only appears when there is a finding, and a repair is wanted
 /// precisely when there is none: a mod broken by a game patch, a file deleted by accident, an edit that went wrong.
 ///
-/// **Two questions at most.** [showReinstallDialog] asks first, naming the file and stating what the repair does. The
-/// confirmation that follows the download appears only when the preview has something the first one could not say.
+/// **One question.** [showReinstallDialog] names the file and states what the repair does, and pressing Reinstall is
+/// the consent for those facts. The job stops only for what the card could not say: a password, the archive's folders,
+/// a download shaped like a patch, or a patch in the folder nothing records.
 ///
-/// Returns true when the mod folder changed, so the caller rescans.
-///
-/// [work] shows the fetch of the mod page on the button that asked; the update window that follows shows its own.
+/// Returns true when the job was put in the queue. [work] shows the fetch of the mod page on the button that asked.
 Future<bool> reinstallFlow(
   BuildContext context,
   WidgetRef ref, {
@@ -74,7 +74,7 @@ Future<bool> reinstallFlow(
   // itself, and the profile is the one response that carries archived files as
   // their own list — which is where the version being repaired usually is by
   // now.
-  // Up until the download's modal, which carries on from it; a failure to get the file turns it into that error.
+  // Up until the question; a failure to get the file turns it into that error.
   final fetching = notify.working(
     loc.t('mods.reinstall.fetching_title'),
     body: mod.name,
@@ -87,7 +87,7 @@ Future<bool> reinstallFlow(
   }
 
   final GbFile file;
-  final UpdateWriteRoute route;
+  final layer = DownloadKey.base(modId);
   try {
     GbMod? profile;
     try {
@@ -126,9 +126,8 @@ Future<bool> reinstallFlow(
 
     // **The same route an update takes**, because the folder can hold a patch
     // over this download and rewriting the bottom layer has to set it aside and
-    // place it back. Reinstalling with no route would flatten it.
-    route = updateWriteRoute(origin: mod.origin, subject: DownloadKey.base(modId));
-    if (route.kind != UpdateWriteKind.base) {
+    // place it back. The run reads it again at the write.
+    if (updateWriteRoute(origin: mod.origin, subject: layer).kind != UpdateWriteKind.base) {
       fail(
         loc.t('mods.reinstall.refused_title'),
         loc.t('mods.reinstall.refused_body', params: {'mod': mod.name}),
@@ -143,18 +142,12 @@ Future<bool> reinstallFlow(
   logConfirmation('update.reinstall', accepted: accepted, subject: mod.id, fields: {'file_id': fileId});
   if (!accepted || !context.mounted) return false;
 
-  final outcome = await applyUpdateFlow(
-    context,
-    ref,
-    mod: mod,
-    remoteModId: modId,
-    file: file,
-    patchFiles: route.patchFiles,
-    patchModId: route.patchModId,
-    asCompanion: route.asCompanion,
-    flattensPatch: route.flattensPatch,
-    reinstall: true,
-    confirmOnlyIfNeeded: true,
+  final container = ProviderScope.containerOf(context, listen: false);
+  final press = updateEnqueueOf(
+    UpdatePick(modId: mod.id, file: file, subject: layer, published: const <GbFile>[]),
+    mod,
+    kind: UpdateKind.reinstall,
   );
-  return outcome.changed;
+  final added = enqueuePress(container, [press], loc: loc, notify: notify);
+  return added.single != null;
 }

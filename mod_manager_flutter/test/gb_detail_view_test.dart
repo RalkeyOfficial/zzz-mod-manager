@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/core/palette.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
+import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/components/character_pick.dart';
 import 'package:mod_manager_flutter/screens/components/marketplace/gb_detail_view.dart';
@@ -18,6 +19,7 @@ import 'package:mod_manager_flutter/screens/dialogs/install_archive_flow.dart';
 import 'package:mod_manager_flutter/screens/dialogs/mod_update_dialog.dart';
 import 'package:mod_manager_flutter/services/download/download_handle.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
+import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/download_request.dart';
 import 'package:mod_manager_flutter/services/gamebanana/content_filter.dart';
 import 'package:mod_manager_flutter/services/installed_mods_index.dart';
@@ -32,6 +34,7 @@ import 'support/fixtures.dart';
 import 'support/library_override.dart';
 import 'support/localized_harness.dart';
 import 'support/origin_shorthand.dart';
+import 'support/recording_queue.dart';
 import 'support/temp_library.dart';
 
 /// A mod's page in Browse: the crumbs, the gallery, the author's update posts, and the panel that decides what an
@@ -760,6 +763,50 @@ void main() {
       await tester.tap(find.widgetWithText(ZenithLink, 'Update'));
       await tester.pumpAndSettle();
       expect(tester.widget<ModUpdateDialog>(find.byType(ModUpdateDialog)).mod.id, 'Ellen');
+    });
+
+    testWidgets("its update window's Update puts the update in the queue, through the press Update N uses",
+        (tester) async {
+      final origin = originFixture(
+        source: 'gamebanana',
+        modId: 700727,
+        modIdConfidence: OriginConfidence.user,
+        fileId: 1696178,
+        versionConfidence: OriginConfidence.user,
+        provenance: OriginProvenance.downloaded,
+      );
+      final mod = ModInfo(id: 'Ellen', name: 'Ellen', characterId: 'ellen', isActive: false, origin: origin);
+      final newer = GbFile(idRow: 1732269, file: 'ellen.zip', dateAdded: DateTime.utc(2026, 6, 19));
+      final queue = RecordingQueue(adds: {'Ellen'});
+      await pumpDetail(
+        tester,
+        installed: InstalledModsIndex.fromMods([mod]),
+        extra: [
+          libraryOf([mod]),
+          downloadQueueProvider.overrideWith(() => queue),
+          modUpdateChecksProvider.overrideWith(
+            (ref) => {
+              'Ellen': UpdateCheck(
+                outcome: UpdateOutcome.updateAvailable,
+                candidate: newer,
+                newerFiles: [newer],
+                subject: const DownloadKey.base(700727),
+              ),
+            },
+          ),
+        ],
+      );
+
+      await tester.tap(find.widgetWithText(ZenithLink, 'Update'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('update_apply')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ModUpdateDialog), findsNothing);
+      final press = queue.pressed.single.single;
+      expect(press.task.primary.modId, 'Ellen');
+      expect(press.task.primary.layer, const DownloadKey.base(700727));
+      expect(press.file.idRow, newer.idRow);
     });
   });
 

@@ -33,8 +33,8 @@ import '../components/latest_update_post.dart';
 import '../components/mod_thumb.dart';
 import '../components/update_file_rows.dart';
 import '../components/zenith_controls.dart';
+import '../components/update_press.dart';
 import '../components/zenith_dialog.dart';
-import 'apply_update_flow.dart';
 import 'mod_update_parts.dart';
 import 'remove_patch_flow.dart';
 
@@ -51,18 +51,17 @@ enum _PatchAction { remove }
 /// with a verdict from the last bulk pass. The difference is only whether a
 /// request is made on open, so they are one dialog rather than two.
 ///
-/// **The "Update" button writes over the installed folder**, through
-/// `apply_update_flow.dart` — download, extract to temp, snapshot, then
-/// overwrite. It is offered only where an update was actually found, and it
-/// stays disabled until a file has been named: with several candidates the user
-/// picks the row first, because a ZZZ mod routinely ships an SFW and an NSFW
-/// build together and only they know which one they have. The app's own
-/// candidate starts picked and says on what grounds.
+/// **The "Update" button puts one update job in the download queue and closes the dialog**: a run of one, which
+/// downloads, unpacks and writes in the background as Update N's jobs do (`docs/update-runs.md` §9). The press, the
+/// picked file and the footer's standard facts are the consent, so nothing more is asked unless the archive needs an
+/// answer only the user can give. It is offered only where an update was actually found, and it stays disabled until
+/// a file has been named: with several candidates the user picks the row first, because a ZZZ mod routinely ships an
+/// SFW and an NSFW build together and only they know which one they have. The app's own candidate starts picked and
+/// says on what grounds.
 ///
-/// Returns true when anything the library renders changed — a dismissal writes
-/// to the origin block and an applied update rewrites the folder, and both are
-/// only re-read by a scan. The answer is the same however the dialog closed,
-/// and comes once every write it started has ended ([ModUpdateWrites]).
+/// Returns true when anything the library renders changed — a dismissal writes to the origin block, which only a scan
+/// re-reads; the run rescans for its own writes. The answer is the same however the dialog closed, and comes once
+/// every write it started has ended ([ModUpdateWrites]).
 ///
 /// [gateway] is for tests only — see [ModUpdateGateway].
 Future<bool> showModUpdateDialog(
@@ -111,7 +110,7 @@ class ModUpdateWrites {
 }
 
 /// The local side of the dialog — what it does that isn't a request: the origin
-/// write, the library read, and a patch's update written into the folder.
+/// write and the library read.
 ///
 /// Same seam and same reason as `ResolveOriginGateway`: production wraps the
 /// library service read through `modManagerServiceProvider`, and a test hands
@@ -133,26 +132,6 @@ class ModUpdateGateway {
   /// sibling group — one field already in hand, and null for every mod in a
   /// backfilled library.
   Future<List<ModInfo>> library() => ApiService.getMods();
-
-  /// Writes a patch's update over its placement in this mod's folder, through [applyPatchUpdateFlow].
-  Future<UpdateFlowOutcome> applyPatchUpdate(
-    BuildContext context,
-    WidgetRef ref, {
-    required ModInfo mod,
-    required int remoteModId,
-    required GbFile file,
-    required bool asCompanion,
-    required List<GbFile> published,
-  }) =>
-      applyPatchUpdateFlow(
-        context,
-        ref,
-        mod: mod,
-        remoteModId: remoteModId,
-        file: file,
-        asCompanion: asCompanion,
-        published: published,
-      );
 }
 
 /// One download in the folder, with everything needed to render a section for
@@ -251,6 +230,10 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
   DownloadKey? _dismissedSubject;
   bool _dismissalEdited = false;
 
+  /// Every dismissal this dialog wrote, by layer, the last write of each. An Update pressed here holds these as the layer's,
+  /// since the library is not read again until the caller's rescan.
+  final Map<DownloadKey, DateTime?> _writtenDismissals = <DownloadKey, DateTime?>{};
+
   /// The Ignore pressed in this dialog on a folder of one download, which collapses the dialog to "Update ignored"
   /// with Undo. A mod that was already ignored when the dialog opened never collapses: its files stay on offer.
   bool _ignoredHere = false;
@@ -288,7 +271,7 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
   /// `test/modal_freshness_test.dart`.
   ///
   /// A failure is silent: the notice is an aid to a dialog that works without
-  /// it, and the confirmation reads the library again anyway.
+  /// it, and the run's preview reads the library again at the unpack.
   ///
   /// **Two gates, and both are about not paying for a folder walk over the whole
   /// library.** No sibling group is the case for every mod that predates the
@@ -670,6 +653,7 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
       _dismissedUntil = until;
       _dismissedSubject = subject;
       _dismissalEdited = true;
+      _writtenDismissals[subject] = until;
       // Re-folded from the mod pages when this dialog has them. Opened from a
       // card badge it never fetches any — the bulk pass answered — so a re-fold
       // produces null there; stopping on that would leave a successful write
@@ -721,51 +705,41 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
         (check.newerFiles.length == 1 ? check.newerFiles.single : null);
   }
 
-  /// Downloads the chosen file and writes it over this mod's folder.
+  /// Puts the chosen file in the download queue as one update job, through the press Update N uses, and closes.
   ///
-  /// The dialog closes on success: everything on it — the verdict, the file
-  /// list, the dismissal state — describes a folder that no longer exists. The
-  /// session verdict is dropped for the same reason, so the card falls back to
-  /// "not checked since" instead of keeping a blue mark for an update that has
-  /// been taken.
-  Future<void> _applyUpdate(_Section? section, GbFile file) async {
-    // The identity this file belongs to, which is the folder's own only when the
-    // verdict is about it. A companion's file recorded against the primary would
-    // claim this folder is that other mod. With a section in hand the answer is
-    // the section's — which is the point of a button per download rather than
-    // one shared button that has to work out which mod it means.
-    final subject = section?.key ?? _stored?.subject;
-    final modId = subject?.modId ?? widget.mod.origin?.base?.modId;
-    if (modId == null) return;
+  /// The run writes it, base by layout or patch by placement as the folder's record says, and asks only what the
+  /// archive needs answered. Everything on this dialog describes the folder as it is now, so it does not stay open to
+  /// watch: the Updates page's row, the Downloads panel and the cards show the job.
+  void _applyUpdate(_Section? section, GbFile file) {
+    // The layer this file belongs to, which is the folder's own only when the verdict is about it. A companion's file
+    // recorded against the primary would claim this folder is that other mod. With a section in hand the answer is the
+    // section's — which is the point of a button per download rather than one shared button that has to work out
+    // which mod it means.
+    final check = section?.check ?? _stored;
+    final subject = section?.key ?? check?.subject;
+    if (subject == null) return;
 
-    // Not redundant with `build`'s guard: that one is a widget condition, this
-    // is the call that overwrites a live folder.
+    // Not redundant with `build`'s guard: that one is a widget condition, this is the press.
     if (updateWriteRoute(origin: widget.mod.origin, subject: subject).kind == UpdateWriteKind.none) return;
 
-    setState(() => _writing = true);
-    // **What this check found newer than what this mod holds.** A pick below
-    // the newest of them records the rest as passed over, and the group needs
-    // it to tell a sibling that wants this file from one that has already gone
-    // past it — see `sibling_group.dart`. The section's own list, because a
-    // folder holding two downloads has one per layer.
-    final published =
-        (section?.check ?? _stored)?.newerFiles ?? const <GbFile>[];
-    // Base by layout, patch by placement, and the verdicts the write settles are cleared inside.
-    final outcome = await _writes.track(
-      applyModUpdate(
-        context,
-        ref,
-        mod: widget.mod,
-        subject: subject,
-        file: file,
-        published: published,
-        patchFlow: _gateway.applyPatchUpdate,
-      ),
-      (outcome) => outcome.changed,
+    pressUpdates(
+      ProviderScope.containerOf(context, listen: false),
+      [
+        UpdatePick(
+          modId: widget.mod.id,
+          file: file,
+          subject: subject,
+          // What this check found newer than what this layer holds: a pick below the newest records the rest as passed
+          // over. The section's own list, because a folder holding two downloads has one per layer.
+          published: check?.newerFiles ?? const <GbFile>[],
+          dismissUpTo: check?.dismissableUpTo,
+          heldDismissal: _writtenDismissals.containsKey(subject) ? (until: _writtenDismissals[subject]) : null,
+        ),
+      ],
+      loc: loc,
+      notify: context.notify,
     );
-    if (!mounted) return;
-    setState(() => _writing = false);
-    if (outcome.changed) Navigator.of(context).pop();
+    Navigator.of(context).pop();
   }
 
   /// Opens this mod's page in the in-app marketplace.
@@ -780,8 +754,7 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
 
   /// Takes this patch out of the folder, through the flow the context menu uses.
   ///
-  /// Closes on success for the same reason [_applyUpdate] does: the sections are
-  /// built from the block this dialog read when it opened, and one of the layers
+  /// Closes on success: the sections are built from the block this dialog read when it opened, and one of the layers
   /// they describe is now gone. The flow drops the folder's session verdict.
   Future<void> _removePatch(_Section section) async {
     setState(() => _writing = true);
@@ -914,6 +887,7 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
         ..._layerBody(section),
         if (modId != null) _postOrLink(post, modId),
         if (installable case final file?) ..._siblingNotice(file),
+        if (files.isNotEmpty && writable) ..._standardFacts([route.kind]),
       ],
       footerStart: _ignoreButton(section, check, collapse: true),
       actions: [
@@ -973,6 +947,8 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
   /// page share a feed, so the second one leaves both to the first.
   _View _mixedView(List<_Section> sections) {
     final postedFor = <int>{};
+    bool offersUpdate(_Section section) =>
+        (section.check.hasUpdate || section.check.dismissed) && section.check.newerFiles.isNotEmpty;
     return _View(
       title: loc.t('mods.update.title', params: {'mod': widget.mod.name}),
       body: [
@@ -987,9 +963,23 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
           ] else
             ..._quietBody(section, verdict: true),
         ],
+        ..._standardFacts([
+          for (final section in sections)
+            if (offersUpdate(section)) updateWriteRoute(origin: widget.mod.origin, subject: section.key).kind,
+        ]),
       ],
     );
   }
+
+  /// What an update does, said where its Update button is: the press is the consent to these (`docs/update-runs.md` §3).
+  /// A base's update replaces the folder's contents, in the Update N list footer's own words; a patch's update places its new version over the
+  /// mod and empties nothing, so it has a sentence of its own. [routes] are the writes the window's Update buttons make.
+  List<Widget> _standardFacts(List<UpdateWriteKind> routes) => [
+        if (routes.contains(UpdateWriteKind.base))
+          UpdateHint(loc.t('mods.update_bulk.footer'), key: const ValueKey('update_facts')),
+        if (routes.contains(UpdateWriteKind.patch))
+          UpdateHint(loc.t('mods.update.patch_facts'), key: const ValueKey('update_patch_facts')),
+      ];
 
   /// The part of a block that is about its files: the "You have" box, and the newer ones to pick from. [verdict] says
   /// the layer's verdict in words first, for a block of a mixed folder with no title of its own to carry it.
@@ -1194,10 +1184,8 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
 
   /// "2 other mods came from this archive."
   ///
-  /// **It promises nothing about them**, deliberately. Whether each one's folder
-  /// still matches this archive needs the archive, which is not downloaded yet
-  /// — so this says how many share the download and leaves the offer to the
-  /// confirmation, which can answer it.
+  /// **It promises nothing about them**, deliberately. Whether each one's folder still matches this archive needs the
+  /// archive, which is not downloaded yet. This Update writes only this mod, so it says where they are updated together.
   List<Widget> _siblingNotice(GbFile file) {
     final library = _library;
     final modId = widget.mod.origin?.base?.modId;
@@ -1208,7 +1196,6 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
       library: library,
       subjectModId: modId,
       target: file,
-      published: _stored?.newerFiles ?? const <GbFile>[],
     );
     if (waiting.isEmpty) return const <Widget>[];
 

@@ -528,8 +528,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   /// Opens the update dialog and rescans if it wrote anything — dismissing an
   /// update lands in the origin block, which only a scan re-reads.
   ///
-  /// The answer waits for a write still running when the dialog closed, which can be an update the user has left
-  /// this page during, so the library rescans through the app's container once this screen is gone.
+  /// The answer waits for a write still running when the dialog closed, which the user may have left this page during,
+  /// so the library rescans through the app's container once this screen is gone. An update the dialog put in the
+  /// queue rescans when the run writes it.
   Future<void> _checkForUpdate(ModInfo mod) async {
     final container = ProviderScope.containerOf(context, listen: false);
     if (!await showModUpdateDialog(context, mod)) return;
@@ -557,12 +558,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     );
   }
 
-  /// Writes the version already installed over the folder again, and rescans:
-  /// the files change even though the recorded version does not.
+  /// Puts the version already installed in the download queue to be written over the folder again. The run rescans
+  /// once it has written.
   Future<void> _reinstall(ModInfo mod, {WorkSpan work = noWorkSpan}) async {
-    if (await reinstallFlow(context, ref, mod: mod, work: work)) {
-      await loadMods();
-    }
+    await reinstallFlow(context, ref, mod: mod, work: work);
   }
 
   /// Takes back an ignored update on one of the folder's downloads (`stopIgnoringUpdate`). Ignoring is in the update

@@ -3,9 +3,9 @@
 /// A download can land in several folders at once — the members of a sibling
 /// group, one archive that installed as several mods
 /// ([`sibling_group.dart`](sibling_group.dart)) — and every one of them needs
-/// its own preview, its own patch handling and its own row on the confirmation.
-/// This is what the flow, the confirmation and the result dialog all pass
-/// around, so none of them has to hold three parallel lists.
+/// its own preview, its own patch handling and its own result. This is what the
+/// preparation, the write and the run's stages pass around, so none of them has
+/// to hold three parallel lists.
 ///
 /// **The write parameters are per folder and not per download.** Two members of
 /// one archive can hold different patches over the same mod, so `patchFiles`
@@ -24,7 +24,6 @@ class UpdateTarget {
     this.patchModId,
     this.flattensPatch = false,
     this.refusal,
-    this.caution,
   });
 
   final ModInfo mod;
@@ -49,19 +48,9 @@ class UpdateTarget {
   /// the one refusal a preview cannot carry itself.
   final SiblingRefusal? refusal;
 
-  /// Why this folder is offered but **not pre-ticked**, or null to pre-tick it.
-  ///
-  /// Distinct from [refusal]: this row can be written, and the user may well
-  /// want it — it just is not something to do to them by default.
-  final SiblingCaution? caution;
-
   /// Whether this folder can be written at all. A member whose layout cannot be
-  /// reconciled is listed with the reason rather than offered.
+  /// reconciled is refused with the reason.
   bool get canProceed => refusal == null && preview.canProceed;
-
-  /// Whether this row starts ticked. Every writable folder does, except the
-  /// ones a [caution] applies to.
-  bool get startsAccepted => canProceed && caution == null;
 }
 
 /// What the write did to one folder.
@@ -88,15 +77,12 @@ class AppliedUpdate {
 
 /// What a write into one or more folders adds up to.
 ///
-/// Every question the flow asks after the loop is about **what happened**, and
-/// each one was originally answered from `applied.length` — which is how many
-/// folders were attempted. The two are different whenever the user unticks the
-/// mod they opened, or a folder fails, and both are ordinary.
+/// What a caller asks after the write is about **what happened**, never how many folders were attempted (`applied.length`):
+/// the two differ whenever a folder is left out at its turn or fails, and both are ordinary.
 class GroupWriteOutcome {
   const GroupWriteOutcome({
     required this.settledMarks,
     required this.changed,
-    this.soleFailure,
   });
 
   /// The folder ids whose "update available" mark this write settled, and
@@ -112,13 +98,6 @@ class GroupWriteOutcome {
   /// Whether any folder on disk is different, so the caller rescans. A failed
   /// *copy* still moved files; every other failure left its folder alone.
   final bool changed;
-
-  /// The one attempt, when there was exactly one and it failed.
-  ///
-  /// Its mod — not the mod the dialog was opened on. With the primary unticked
-  /// the sole attempt is a sibling, and naming the wrong folder in the error
-  /// sends the user to restore something that was never touched.
-  final AppliedUpdate? soleFailure;
 }
 
 /// [reinstall] is the one thing about the *intent* this needs, and it lives here
@@ -127,9 +106,6 @@ GroupWriteOutcome summariseGroupWrite(
   List<AppliedUpdate> applied, {
   bool reinstall = false,
 }) {
-  final failedAlone = applied.length == 1 && !applied.single.result.success
-      ? applied.single
-      : null;
   return GroupWriteOutcome(
     settledMarks: reinstall
         ? const <String>{}
@@ -140,6 +116,5 @@ GroupWriteOutcome summariseGroupWrite(
     changed: applied.any((entry) =>
         entry.result.success ||
         entry.result.failure == UpdateApplyFailure.copy),
-    soleFailure: failedAlone,
   );
 }

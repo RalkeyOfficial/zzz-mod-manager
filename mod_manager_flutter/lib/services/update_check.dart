@@ -805,6 +805,16 @@ UpdateCheck _judgeDownload({
   );
 }
 
+/// The verdict [check], a folder's, holds about its [layer]: that layer's own, or the folder's when it is about that
+/// layer or has no per-layer breakdown. Null when there is no check or it says nothing about the layer.
+UpdateCheck? layerVerdict(UpdateCheck? check, DownloadKey layer) {
+  if (check == null) return null;
+  for (final own in check.layers) {
+    if (own.key == layer) return own.check;
+  }
+  return check.layers.isEmpty || check.subject == layer ? check : null;
+}
+
 /// What `updates_dismissed_until` becomes once [taken] has been written over
 /// the folder, given the files the dialog [listed] beside it.
 ///

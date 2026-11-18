@@ -2,12 +2,12 @@
 ///
 /// [prepareUpdate] unpacks the downloaded archive, previews what it would do to the mod's folder, and says what only the user can answer.
 /// It never asks: a question comes back as a value, the caller gets the answer however it likes, and calls again with it.
-/// The modal flows (`applyUpdateFlow`, `applyPatchUpdateFlow`) are one such caller.
+/// The update run's stages and the base a dropped patch names (`writeNamedBase`) are its callers.
 ///
 /// Nothing here writes to a mod folder: the unpack goes to a temp directory, the previews only read, and a question leaves the mod as it was.
 /// `update_write.dart` is the half that writes.
 ///
-/// A caller owns what an unpack leaves behind ([UpdateUnpacked]) and ends it with [deleteExtraction] and [deleteConsumedArchive] on every path, as the flows do in a `finally`.
+/// A caller owns what an unpack leaves behind ([UpdateUnpacked]) and ends it with [deleteExtraction] and [deleteConsumedArchive] on every path, as `writeNamedBase` does in a `finally`.
 library;
 
 import 'dart:io';
@@ -50,6 +50,7 @@ class UpdateRequest {
     this.published = const <GbFile>[],
     this.reinstall = false,
     this.previewSiblings = false,
+    this.siblingsToPreview = const <String>{},
     this.placeAsPatch = false,
   });
 
@@ -75,14 +76,18 @@ class UpdateRequest {
   /// The folder holds a patch that cannot be put back, because nothing records which files are its.
   final bool flattensPatch;
 
-  /// Every file the check found newer than what the mod holds, so a sibling's own recorded file can be placed against [file] and a pick below the newest records the rest as passed over.
+  /// Every file the check found newer than what the mod holds, so a pick below the newest records the rest as passed over. Empty for a reinstall.
   final List<GbFile> published;
 
   /// A repair: the version already installed, written again.
   final bool reinstall;
 
   /// Whether to look for the archive's other mods, which a repair, a companion write and a write that does not ask leave out.
+  /// The group is read for whether it contests this mod's folder, and only the members in [siblingsToPreview] are previewed.
   final bool previewSiblings;
+
+  /// The archive's other mods to preview for the write, by folder id: the ones the same job writes.
+  final Set<String> siblingsToPreview;
 
   /// Whether the file is a patch layer, placed over the base by basename, rather than a base written by layout.
   final bool placeAsPatch;
@@ -93,7 +98,7 @@ class UpdateRequest {
 /// A decision the preparation cannot make.
 ///
 /// [PasswordQuestion] and [FoldersQuestion] stop the preparation, since nothing more can be found out without the answer.
-/// The other three are found together once the preview exists, and are what a confirmation states ([UpdatePrepared.questions]).
+/// The other two are found together once the preview exists, and are what a caller asks before the write ([UpdatePrepared.questions]).
 sealed class UpdateQuestion {
   const UpdateQuestion();
 }
@@ -132,13 +137,6 @@ final class PatchShapedQuestion extends UpdateQuestion {
   const PatchShapedQuestion(this.assessment);
 
   final PatchAssessment assessment;
-}
-
-/// Folders of the archive that the write leaves out.
-final class UnusedFoldersQuestion extends UpdateQuestion {
-  const UnusedFoldersQuestion(this.folders);
-
-  final List<String> folders;
 }
 
 /// The mod's folder holds a patch and nothing records which files are its, so the write takes it with the old version.
@@ -208,7 +206,7 @@ sealed class UpdatePrepared extends UpdatePrepareResult {
   final UpdateRequest request;
   final UpdateUnpacked unpacked;
 
-  /// What a confirmation has to state about the mod the update is for, in the order it states it: empty for a plain update.
+  /// What a caller has to ask about the mod the update is for, in order: empty for a plain update.
   /// The siblings' own findings are on their targets ([UpdateSiblings.targets]), since which of them are written is the caller's choice.
   final List<UpdateQuestion> questions;
 }
@@ -232,7 +230,7 @@ final class PreparedFolders extends UpdatePrepared {
   /// It carries the group's refusal when the group contested its folder, so a refused primary does not read as writable.
   final UpdateTarget primary;
 
-  /// The archive's other mods, previewed against the same unpack.
+  /// The archive's other mods that the request names, previewed against the same unpack, and the group's refusals.
   final UpdateSiblings group;
 
   /// The layout the user picked at a [FoldersQuestion], which [primary]'s preview was made with.
@@ -260,26 +258,22 @@ final class PreparedPatch extends UpdatePrepared {
   final PatchPlacement placement;
 }
 
-/// The archive's other mods, previewed and split into offered and refused.
+/// The archive's other mods: those the job writes, previewed, and every one the group refused.
 class UpdateSiblings {
   const UpdateSiblings({
     this.targets = const <UpdateTarget>[],
     this.refused = const <SiblingRefused>[],
-    this.otherFolders = const <String>[],
   });
 
   final List<UpdateTarget> targets;
 
-  /// Includes the primary when the group contested its folder, which is the only channel a confirmation has for it: a second field for the same fact is one a caller can forget, and forgetting it writes a folder the group refused.
+  /// Includes the primary when the group contested its folder, which is the only channel a caller has for it: a second field for the same fact is one a caller can forget, and forgetting it writes a folder the group refused.
   final List<SiblingRefused> refused;
-
-  final List<String> otherFolders;
 }
 
-/// What the preview found that a confirmation has to say, in the order it says it: a patch-shaped download, folders the write leaves out, and a patch that cannot be put back.
-List<UpdateQuestion> confirmationQuestions(UpdatePreview preview, {required bool flattensPatch}) => [
+/// The questions a preview raises that stop the write until they are answered, in order: a patch-shaped download, and a patch that cannot be put back.
+List<UpdateQuestion> questionsBeforeWrite(UpdatePreview preview, {required bool flattensPatch}) => [
       if (preview.incomingIsPatch) PatchShapedQuestion(preview.patch),
-      if (preview.layout.unused.isNotEmpty) UnusedFoldersQuestion(preview.layout.unused),
       if (flattensPatch) const UnrecordedPatchQuestion(),
     ];
 
@@ -396,7 +390,7 @@ Future<UpdatePrepareResult> prepareUpdate(
     request: request,
     unpacked: unpack,
     services: services,
-    questions: confirmationQuestions(preview, flattensPatch: request.flattensPatch),
+    questions: questionsBeforeWrite(preview, flattensPatch: request.flattensPatch),
     primary: primary,
     group: group,
     picked: picked,
@@ -421,7 +415,8 @@ Future<PreparedPatch> _preparePatch(UpdateRequest request, UpdateUnpacked unpack
   );
 }
 
-/// Finds the mods this archive also installed, and previews the write into each.
+/// Finds the mods this archive also installed, and previews the write into those of them the request names ([UpdateRequest.siblingsToPreview]).
+/// The others are only planned, which needs their records and no folder: enough to tell whether one of them claims this mod's folder.
 ///
 /// The library is read here, when the question is asked, rather than off `libraryProvider`: a group member that landed since the last scan would otherwise be skipped silently (`test/modal_freshness_test.dart`).
 /// A mod with no group reads nothing, which is every mod in a backfilled library.
@@ -451,12 +446,12 @@ Future<UpdateSiblings> _previewSiblings({
     library: library,
     subjectModId: request.remoteModId,
     target: request.file,
-    published: request.published,
     incomingFolders: [for (final folder in folders) path.basename(folder)],
   );
 
   final targets = <UpdateTarget>[];
   for (final sibling in plan.targets) {
+    if (!request.siblingsToPreview.contains(sibling.mod.id)) continue;
     final folder = Directory(path.join(request.modsPath, sibling.mod.id));
     // Gone between the scan and here, or renamed mid-flow: dropped rather than refused, since there is no folder left to name a reason about.
     if (!await folder.exists()) continue;
@@ -470,9 +465,14 @@ Future<UpdateSiblings> _previewSiblings({
       patchFiles: sibling.route.patchFiles,
       patchModId: sibling.route.patchModId,
       flattensPatch: sibling.route.flattensPatch,
-      caution: sibling.caution,
     ));
   }
+  _log.debug('update looked at the archive group', fields: {
+    'mod': mod.id,
+    'offered': plan.targets.length,
+    'previewed': [for (final target in targets) target.mod.id],
+    'refused_here': plan.primaryRefused != null,
+  });
 
   return UpdateSiblings(
     targets: targets,
@@ -481,7 +481,6 @@ Future<UpdateSiblings> _previewSiblings({
       if (plan.primaryRefused case final reason?) SiblingRefused(mod: mod, reason: reason),
       ...plan.refused,
     ],
-    otherFolders: plan.otherFolders,
   );
 }
 

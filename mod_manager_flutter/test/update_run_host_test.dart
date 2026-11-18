@@ -421,6 +421,58 @@ void main() {
       await t.pump(const Duration(seconds: 6));
     });
 
+    testWidgets("a reinstall's deck card and failure card say Reinstalling and Couldn't reinstall, and two finished merge",
+        (t) async {
+      DownloadJob reinstall(int seq, int sizeMb) =>
+          updateJob(seq, state: DownloadJobState.downloaded, size: sizeMb * mb, kind: UpdateKind.reinstall);
+      final container = seeded([reinstall(1, 10), reinstall(2, 20), reinstall(3, 30)]);
+      await host(t, container);
+      expect(deck(container).first.title, 'Reinstalling mod 1');
+      expect(find.text('2 more updating'), findsOneWidget);
+
+      stages.ready(1);
+      await frames(t);
+      stages.writes(1, const UpdateStageWritten(JobOutcome.reinstalled));
+      await frames(t);
+      stages.ready(2);
+      await frames(t);
+      stages.writes(2, const UpdateStageWritten(JobOutcome.reinstalled));
+      await frames(t);
+      stages.prepareFails(3, const UpdateFailure(UpdateFailureKind.nothingToInstall));
+      await frames(t);
+
+      final counted = cards(container).singleWhere((n) => n.kind == NotificationKind.done);
+      expect(counted.title, '2 mods reinstalled');
+      expect(counted.subjects, ['mod 1', 'mod 2']);
+      final failure = cards(container).singleWhere((n) => n.kind == NotificationKind.error);
+      expect(failure.title, "Couldn't reinstall mod 3");
+      await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a finished reinstall is told as a reinstall, on a card counted apart from updates', (t) async {
+      final container = seeded([
+        landed(1, 10),
+        updateJob(2, state: DownloadJobState.downloaded, size: 20 * mb, kind: UpdateKind.reinstall),
+      ]);
+      await host(t, container);
+      stages.ready(1);
+      await frames(t);
+      stages.ready(2);
+      await frames(t);
+      stages.wrote(1);
+      await frames(t);
+      stages.writes(2, const UpdateStageWritten(JobOutcome.reinstalled));
+      await frames(t);
+
+      final done = cards(container).where((n) => n.kind == NotificationKind.done).toList();
+      expect(done.map((n) => n.title), unorderedEquals(['mod 1 updated', 'mod 2 reinstalled']));
+      final reinstalled = done.singleWhere((n) => n.title == 'mod 2 reinstalled');
+      expect(reinstalled.body, 'The folder as it was is kept as a snapshot.');
+      expect(reinstalled.actions.single.label, 'Show');
+      expect(jobOf(container, 2).outcome, JobOutcome.reinstalled);
+      await t.pump(const Duration(seconds: 6));
+    });
+
     testWidgets('a file put on top of its mod as a patch is told as a patch added, not as an update', (t) async {
       final container = seeded([landed(1, 10), landed(2, 20), landed(3, 30)]);
       await host(t, container);
@@ -897,6 +949,8 @@ void main() {
       expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Update Pastel Burnice')).onPressed, isNull,
           reason: 'nothing is ticked for the user');
       expect(find.text('Tick the folder that replaces it'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Skip this update'), findsOneWidget);
+      expect(find.textContaining('update for Pastel Burnice', findRichText: true), findsOneWidget);
       expect(find.text('Same name as your folder'), findsNothing, reason: "the folder is not named like the mod's id");
       await t.tap(find.text('PastelBurnice/'));
       await t.pump();
@@ -908,6 +962,49 @@ void main() {
       final kept = stages.preparedWith.last! as UpdateRunKept;
       expect(kept.pickedFolders, ['/tmp/x/PastelBurnice']);
       expect(kept.unpacked, same(unpack), reason: 'the archive is not unpacked twice');
+    });
+
+    testWidgets("a reinstall's folders question names the reinstall, and its pick goes back the same way", (t) async {
+      final container = seeded(
+        [updateJob(1, state: DownloadJobState.downloaded, size: 10 * mb, kind: UpdateKind.reinstall)],
+        library: [ModInfo(id: 'mod1', name: 'Pastel Burnice', characterId: 'burnice', isActive: true)],
+      );
+      await host(t, container);
+      const unpack = UpdateUnpacked(root: null, folders: ['/tmp/x/PastelBurnice', '/tmp/x/Previews'], archiveMd5: null);
+      stages.answers(
+        1,
+        const UpdateStageAsks(
+          UpdateWait(UpdateQuestionKind.folders, modId: 'mod1'),
+          prepared: UpdateRunKept(
+            unpacked: unpack,
+            foldersQuestion: FoldersQuestion(
+              problem: UpdateLayoutProblem.layoutChanged,
+              unpacked: unpack,
+              choices: [
+                UpdateFolderChoice(path: '/tmp/x/PastelBurnice', name: 'PastelBurnice'),
+                UpdateFolderChoice(path: '/tmp/x/Previews', name: 'Previews'),
+              ],
+            ),
+          ),
+        ),
+      );
+      await frames(t);
+
+      await answer(t, container, 1);
+      expect(find.widgetWithText(FilledButton, 'Reinstall Pastel Burnice'), findsOneWidget);
+      expect(find.text('Update Pastel Burnice'), findsNothing);
+      expect(find.text('Skip this update'), findsNothing);
+      expect(find.widgetWithText(TextButton, 'Skip this reinstall'), findsOneWidget,
+          reason: "the decline ends the job, as the row's Skip does, so it says so rather than Cancel");
+      expect(find.textContaining('reinstall of Pastel Burnice', findRichText: true), findsOneWidget);
+      expect(find.textContaining('update for', findRichText: true), findsNothing);
+      await t.tap(find.text('PastelBurnice/'));
+      await t.pump();
+      await t.tap(find.widgetWithText(FilledButton, 'Reinstall Pastel Burnice'));
+      await frames(t);
+
+      expect(stages.prepared, [1, 1]);
+      expect((stages.preparedWith.last! as UpdateRunKept).pickedFolders, ['/tmp/x/PastelBurnice']);
     });
 
     testWidgets('a folder pick is followed in the same sitting by the patch question it comes back with', (t) async {

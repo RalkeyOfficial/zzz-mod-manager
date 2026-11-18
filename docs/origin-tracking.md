@@ -465,7 +465,7 @@ One row per mod, and a row can carry more than one question — a legacy mod
 backfilled from a pasted url has both an unconfirmed identity and no version, and
 both answers land in a **single** `updateOrigin` call so it cannot half-write itself.
 
-**Rows are grouped by the question they lead with, under a heading that says what the group is for and why it matters** — the same `DialogSection` shape the update flow's dialogs use.
+**Rows are grouped by the question they lead with, under a heading that says what the group is for and why it matters** — the `DialogSection` shape of `components/dialog_section.dart`.
 Ungrouped, a row asking *is this the right mod?* looks identical to one asking *which file?*, and nothing says what the screen is for.
 
 The grouping is by **leading** question rather than by question, and a mod appears once.
@@ -965,7 +965,7 @@ back, and snapshots first.
 
 **Forgetting the record while the files stayed was worse than doing nothing**, and
 that is why it is not an option. The record is what makes the next base update set
-the patch aside instead of writing over it, and what makes the confirmation warn
+the patch aside instead of writing over it, and what makes the update stop and ask
 when it cannot — so "stop tracking this patch" took the patch's only protection
 away and left the patch. Worse, with a *second* patch recorded the derived
 `patch_files` was rebuilt without the forgotten one, so the next base update
@@ -1038,7 +1038,7 @@ own `origin` *is* the base), so it stops being asked.
 **Naming the base is an instruction, not a note.** It recorded the answer and
 installed nothing, which left the folder doing nothing in the game — the thing
 naming it was supposed to fix. `installNamedBase` is that install, and it is the
-ordinary update flow with the whole folder passed as the patch: the folder holds
+update's write (`writeNamedBase`) with the whole folder passed as the patch: the folder holds
 only the patch at that moment, so the folder is wiped, the base is written, and the
 patch comes back from the snapshot onto the base's layout
 ([`applying-updates.md` §6](applying-updates.md#base-first-then-patch--for-both-halves-of-a-mixed-folder)).

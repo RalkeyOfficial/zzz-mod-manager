@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Each download shows its progress in a notification, "Installing Ellen Swimsuit" with how far it is, which becomes its "Mod installed" notification as it lands. Downloads running at once are stacked into one notification that reads "2 more downloading" and spreads out under the pointer; a failed one leaves the stack as its own notification.
   - A download that needs your answer (a password, an archive you already have, which folders to install, or where a patch goes) waits in Downloads instead of opening a window over what you're doing, and the next download installs meanwhile. One notification says how many are waiting, with Answer and Open Downloads.
   - Password-protected archives ask for their password, whether downloaded, dropped or pasted into the Library, or fetched for an update. A wrong one asks again and keeps the archive, and the password is never saved or logged.
-  - An update's download stays in Downloads until the update is written, declined or fails.
+  - The download of the mod a patch needs, fetched in for you, stays in Downloads until it is written, declined or fails.
 - An archive that won't fit when unpacked, beside any others being unpacked at the same time, is refused before unpacking, saying how much is needed and how much is free. The archive is kept, so clearing space and installing again is all it takes.
 - A mod that won't fit in your mods folder is refused before anything is copied there, saying how much is needed and how much is free.
 - Settings has a Storage section that shows what the app is keeping on disk, as a bar broken down by kind: installed mods, saved versions, leftovers, downloads, covers and metadata, and logs.
@@ -62,7 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - An update can be ignored from its dialog, and one click undoes it, there or on the mod's History tab. Ignored files stay installable, and a newer file brings the mark back.
   - Updates filters narrow the character list, and a character's mods, to those with updates.
   - Settings' Mods section can check for updates when the app starts, or only when you press Check, which is how it starts. It never installs anything.
-- Updates can be installed from the update dialog. The mod keeps its name, character tag, favourite star and on/off state.
+- Updates can be installed from the update dialog: its Update starts the update in the background, as Update N does, and closes, and the dialog says what the update does beside the button, a patch's update in its own words. The mod keeps its name, character tag, favourite star and on/off state.
   - The dialog lists every newer file to pick from, marks the one it would pick, and says whether the pick is the app's or yours; with none to start from, Update waits until you pick one.
   - Updating replaces the mod's files with the new version's. Old files are removed.
   - An update empties the mod folder before writing the new version, so nothing of the old one is left loading. Anything you added to the folder by hand goes with it, and the saved copy still has all of it.
@@ -71,26 +71,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Closing the app while an update, a restore, a patch installed into a mod you have or taking a patch out is writing waits for it to finish, up to 30 seconds.
   - Saved versions survive renaming a mod, including renaming its folder outside the app.
   - Deleting a mod asks whether its saved versions go too, with their count and size, and keeps them listed under Settings' Storage when they stay.
-  - "Reinstall this file…" in a mod's right-click menu, or Reinstall on its History tab, empties the folder and puts the author's files back, without changing which version you have. It is offered once the mod names the file you have, and not for a mod marked Local. A card names the file and says what will happen first, and a second confirmation follows only when the download needs one.
+  - "Reinstall this file…" in a mod's right-click menu, or Reinstall on its History tab, empties the folder and puts the author's files back, without changing which version you have. It is offered once the mod names the file you have, and not for a mod marked Local. A card names the file and says what will happen first; the reinstall then runs in the background like an update, asks only what the card could not say, is called a reinstall on its row, in Downloads, in its questions and in its notifications, and keeps an update you ignored ignored. A reinstall whose mod changed version while it waited is skipped.
   - A mod whose file has been taken off GameBanana says so instead of quietly reinstalling a different version.
   - The dialog shows the author's latest update post when it is newer than your file, with a link to the mod's page in the Marketplace.
   - Hotkeys the new version moved are listed after an update.
   - You're told what an update will do before it runs.
   - An update whose archive has several folders, with no record of which is the mod or a record that no longer matches, asks which folders are the mod and remembers the answer.
-  - Updating a mod that came bundled with others offers all of them and downloads the archive once, instead of once per mod.
-  - The update dialog says how many other mods came from the same archive before you start.
-  - Each of those mods has its own tick box, and the ones the app can't place are listed with the reason.
-  - A mod that already has a newer file, or whose updates you're ignoring, is offered but not ticked, and the row says which.
-  - A progress bar counts through the folders as they're written, and the result names each one.
-  - The window you wait in stays up from pressing Update until you're asked, saying whether it's unpacking the download or checking what it changes, instead of vanishing for a few seconds first.
+  - Mods that came bundled in one archive, picked together in Update N, download the archive once instead of once per mod, and one the app can't place says why on its row.
+  - The update dialog says how many other mods came from the same archive, and that updating them together from the Updates page downloads it once.
 - Update several mods at once: Update N beside Check all for updates on All mods and Updates lists every mod with a newer file, you pick the file for each, and the updates run in the background while you keep using the app, shown on each mod's row on the Updates page, in Downloads and in the notifications. When an update needs you (an archive's password, which of its folders is the mod, a download shaped like a patch, which goes on top of the mod or into another mod you pick and is never written over the mod, or a patch in the folder nothing records), it waits until you answer from its row, from Downloads or from the notification's Answer.
   - A mod with exactly one newer file starts picked; with several, nothing is picked for you.
   - Ignore on a mod's card writes at once and Undo takes it back, there or on the mod's History tab.
-  - Finished updates are counted on one notification, "3 mods updated", whose Show opens Downloads; a download put on top of its mod as a patch has its own, "Patch added to <mod>".
+  - Finished updates are counted on one notification, "3 mods updated", whose Show opens Downloads; a download put on top of its mod as a patch has its own, "Patch added to <mod>", and so do reinstalls, "<mod> reinstalled".
   - A finished mod's row on the Updates page and in Downloads says which file is kept as a snapshot, how many old files were removed, which hotkeys changed (opening a list of each key before and after) and which of the download's folders were not installed, and Undo puts the mod back as it was, or takes out a patch the update added, as long as nothing else has changed the folder since.
   - A mod that fails says why on its row and in a notification of its own, and the others go on; a failure every update would share, such as a full disk, stops the rest, which read "Stopped" with the reason, and one notification names the mod that stopped them and why.
   - A mod whose folder is being changed by something else when its turn comes, that left the library, whose update you ignored meanwhile or that was updated meanwhile is skipped and not written, and so is a patch meant for a mod the same update already changed, which says so.
-  - Only one update list opens at a time, and pressing Update N while updates run adds the mods not already updating; a mod whose file is already in another download is not added, and a notification says so.
+  - Only one update list opens at a time, and pressing Update N while updates run adds the mods not already updating; a mod already updating, whose file is already in another download or that left the library is not added, and a notification says which and why.
   - The button counts the mods that have a file to install, which can be fewer than the Updates count in the sidebar.
 - An install that turns out to be a patch says so, and remembers it for later.
   - Installing a patch asks where it goes: its own folder with the mod it patches fetched in for you, or straight into a mod you already have, picked from a searchable list with cover images.

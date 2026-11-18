@@ -807,6 +807,14 @@ void main() {
       expect(joinsUpdateJob(job()), isFalse, reason: 'a Browse download of the same file');
     });
 
+    test('only updates join each other: a reinstall joins no update, and no update joins a reinstall', () {
+      final reinstall = updateJob(10, kind: UpdateKind.reinstall);
+      expect(joinsUpdateJob(update(10), kind: UpdateKind.reinstall), isFalse);
+      expect(joinsUpdateJob(reinstall), isFalse);
+      expect(joinsUpdateJob(reinstall, kind: UpdateKind.reinstall), isFalse);
+      expect(joinsUpdateJob(update(10), kind: UpdateKind.update), isTrue);
+    });
+
     test('a finished update row has no Show in any outcome: Undo is drawn in its place, per mod', () {
       for (final outcome in [JobOutcome.updated, JobOutcome.patchAdded, JobOutcome.skipped, JobOutcome.undone]) {
         final done = update(10, state: DownloadJobState.done).copyWith(outcome: outcome);

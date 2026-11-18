@@ -87,28 +87,25 @@ final modsToUpdateProvider = Provider<List<(ModInfo, UpdateCheck)>>((ref) {
 /// How many mods [modsToUpdateProvider] holds: the N of "Update N".
 final modsToUpdateCountProvider = Provider<int>((ref) => ref.watch(modsToUpdateProvider).length);
 
-/// How an update download ended, told to [DownloadQueue.endUpdate].
+/// How the download of a named base (`writeNamedBase`) ended, told to [DownloadQueue.endUpdate].
 sealed class UpdateEnd {
   const UpdateEnd();
 }
 
-/// The update wrote the mod: the row is Finished with [outcome].
+/// The write landed: the row is Finished as [JobOutcome.baseInstalled].
 class UpdateWritten extends UpdateEnd {
-  const UpdateWritten(this.outcome, {this.mods = const <String>[]});
-
-  /// [JobOutcome.updated], [JobOutcome.reinstalled] or [JobOutcome.baseInstalled].
-  final JobOutcome outcome;
+  const UpdateWritten({this.mods = const <String>[]});
 
   /// The mod folders it wrote, the one the row's Show opens first.
   final List<String> mods;
 }
 
-/// The user declined or cancelled the update: the row leaves the list.
+/// The user declined or cancelled: the row leaves the list.
 class UpdateDeclined extends UpdateEnd {
   const UpdateDeclined();
 }
 
-/// The update failed after its bytes landed: the row is a failure with the flow's own [headline].
+/// The write failed after its bytes landed: the row is a failure with the flow's own [headline].
 class UpdateFailed extends UpdateEnd {
   const UpdateFailed(this.headline);
 
@@ -187,62 +184,56 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     return _add(file: file, subject: subject, intent: intent, mod: mod, characterId: characterId, turnOn: turnOn);
   }
 
-  /// Adds an update job for [file] that writes the mods of [task] (`docs/update-runs.md` §1), or answers null when it adds nothing.
+  /// Adds an update job for each file of one press, each writing the mods of its task (`docs/update-runs.md` §1),
+  /// and answers for each, in the order they came in, its job or why it added none.
   ///
   /// A mod whose layer is already in a job of the run that has not ended is left out, so a second press for it adds nothing.
   /// Mods picked with the same file are one job: one download, one unpack and one write per folder, in order.
-  /// A pick for a file that an update job is still fetching, or that has landed and not been unpacked, joins that job ([joinsUpdateJob]);
-  /// one for a file any other job holds adds nothing, since two transfers of one file share a `.part`.
+  /// A pick for a file that an update job of the same kind is still fetching, or that has landed and not been unpacked, joins that job ([joinsUpdateJob]);
+  /// one for a file any other job holds adds nothing, since two transfers of one file share a `.part`. A reinstall joins no job and none joins it.
   ///
   /// A job added while the run is halted is held back by the same halt.
-  DownloadJob? enqueueUpdate({
-    required GbFile file,
-    required String subject,
-    required UpdateTask task,
-    String? characterId,
-  }) =>
-      enqueueUpdates([UpdateEnqueue(file: file, subject: subject, task: task, characterId: characterId)]).single;
-
-  /// [enqueueUpdate] for every file of one press, answering each one's job or null in the same order they came in.
-  ///
   /// The jobs are all in line before any starts, so the smallest file of the press starts first whatever order they came in.
   /// A press's bases are asked for before its patches, so a folder's pipeline writes its base first.
-  List<DownloadJob?> enqueueUpdates(List<UpdateEnqueue> presses) {
+  List<UpdatePressed> enqueueUpdates(List<UpdateEnqueue> presses) {
     int rank(UpdateEnqueue press) => press.task.mods.every((mod) => mod.isPatchLayer) ? 1 : 0;
     final order = [for (var i = 0; i < presses.length; i++) i]
       ..sort((a, b) {
         final byLayer = rank(presses[a]).compareTo(rank(presses[b]));
         return byLayer != 0 ? byLayer : a.compareTo(b);
       });
-    final added = List<DownloadJob?>.filled(presses.length, null);
+    final added = List<UpdatePressed>.filled(presses.length, (job: null, notAdded: null));
     for (final i in order) {
       added[i] = _enqueueUpdate(presses[i]);
     }
     _pump();
-    return [for (final job in added) job == null ? null : _jobOf(job.seq)];
+    return [
+      for (final pressed in added)
+        (job: switch (pressed.job) { final job? => _jobOf(job.seq), null => null }, notAdded: pressed.notAdded),
+    ];
   }
 
-  DownloadJob? _enqueueUpdate(UpdateEnqueue press) {
+  UpdatePressed _enqueueUpdate(UpdateEnqueue press) {
     final UpdateEnqueue(:file, :subject, :task, :characterId) = press;
     final mods = <UpdateMod>[];
     for (final mod in task.mods) {
       if (layerInRun(state, mod) || mods.any(mod.sameLayerAs)) continue;
       mods.add(mod);
     }
-    if (mods.isEmpty) return null;
+    if (mods.isEmpty) return (job: null, notAdded: UpdateNotAdded.inRun);
 
     final existing = activeJobForFile(state, file.idRow);
     if (existing != null) {
-      if (!joinsUpdateJob(existing)) {
+      if (!joinsUpdateJob(existing, kind: task.kind)) {
         _log.info('update not added, its file is already in another job',
-            fields: {'mod': mods.first.modId, 'file_id': file.idRow});
-        return null;
+            fields: {'mod': mods.first.modId, 'file_id': file.idRow, 'kind': task.kind.name});
+        return (job: null, notAdded: UpdateNotAdded.fileHeld);
       }
       _replace(existing.seq, (j) => j.copyWith(update: j.update!.withMods([...j.update!.mods, ...mods])));
-      return _jobOf(existing.seq);
+      return (job: _jobOf(existing.seq), notAdded: null);
     }
 
-    return _add(
+    final job = _add(
       file: file,
       subject: subject,
       intent: DownloadIntent.update,
@@ -251,6 +242,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
       halt: currentHalt(state),
       pump: false,
     );
+    return (job: job, notAdded: null);
   }
 
   DownloadJob _add({
@@ -455,12 +447,13 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     _drop(seq);
   }
 
-  /// Drops every finished row, leaving whatever is still working. [updatesOnly] drops only an update run's, as the
-  /// Updates page's Clear finished does.
+  /// Drops every finished row, leaving whatever is still working. [updatesOnly] drops only an update run's update jobs,
+  /// its reinstalls left to the panel, as the Updates page's Clear finished does.
   ///
   /// A failed update stays: it is in Needs your attention, which only Remove from the list ([remove]) leaves.
   void clearFinished({bool updatesOnly = false}) {
-    bool clears(DownloadJob job) => clearedByClearFinished(job) && (!updatesOnly || job.isUpdate);
+    bool clears(DownloadJob job) =>
+        clearedByClearFinished(job) && (!updatesOnly || (job.isUpdate && !job.isReinstall));
     for (final job in state.where(clears)) {
       _forget(job.seq);
     }
@@ -885,22 +878,22 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
             .withHalt(null),
       );
 
-  // ── The update flow's half ─────────────────────────────────────────────────
+  // ── The named base's half ──────────────────────────────────────────────────
 
-  /// The step an update download is on, while its flow unpacks, asks and writes.
+  /// The step a named base's download is on, while `writeNamedBase` unpacks, asks and writes.
   void updateStep(int seq, UpdateStep step) {
     final job = _jobOf(seq);
     if (job == null || job.state != DownloadJobState.updating) return;
     _replace(seq, (j) => j.copyWith(updateStep: step));
   }
 
-  /// Ends an update download, which the update flow does on every path once its bytes are handed over.
+  /// Ends a named base's download, which `writeNamedBase` does on every path once its bytes are handed over.
   void endUpdate(int seq, UpdateEnd end) {
     final job = _jobOf(seq);
     if (job == null || job.state != DownloadJobState.updating) return;
     switch (end) {
-      case UpdateWritten(:final outcome, :final mods):
-        markDone(seq, outcome: outcome, installed: mods, filedUnder: job.characterId);
+      case UpdateWritten(:final mods):
+        markDone(seq, outcome: JobOutcome.baseInstalled, installed: mods, filedUnder: job.characterId);
       case UpdateDeclined():
         _drop(seq);
       case UpdateFailed(:final headline):
@@ -956,7 +949,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     final job = _jobOf(seq);
     if (job == null) return;
     _timeStage(job, 'download');
-    // `callerHandles` is handed to the update flow the moment the bytes land,
+    // `callerHandles` is handed to `writeNamedBase` the moment the bytes land,
     // and stays on the panel until that flow ends it.
     final next = job.intent == DownloadIntent.callerHandles
         ? DownloadJobState.updating

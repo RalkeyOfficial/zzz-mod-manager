@@ -8,18 +8,13 @@ import '../../l10n/app_localizations.dart';
 import '../../models/character_info.dart';
 import '../../services/bulk_resolution.dart';
 import '../../services/bulk_update_check.dart';
-import '../../services/download/download_queue.dart';
-import '../../services/log/confirmations.dart';
-import '../../services/log/logger.dart';
 import '../../services/origin_write.dart';
 import '../../services/update_check_run.dart';
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
 import '../dialogs/bulk_resolution_dialog.dart';
-import '../dialogs/update_modal.dart';
 import 'update_check_feedback.dart';
-
-final Logger _log = Logger('update');
+import 'update_press.dart';
 
 /// The update checks a press starts and that outlive the page it was pressed on: checking every mod or the ticked
 /// ones, and the tracking screen that can follow a whole-library check or that the Updates page opens. It also
@@ -209,33 +204,10 @@ class _LibraryActionsHostState extends ConsumerState<LibraryActionsHost> impleme
     );
   }
 
-  /// The press is the consent (`docs/update-runs.md` §3), so it is logged as one. A mod no longer in the library is
-  /// left out, and one whose layer is already in the run adds nothing (`DownloadQueue.enqueueUpdates`).
+  /// The press is the consent (`docs/update-runs.md` §3), through the one press every Update button shares.
   @override
-  void updateMods(List<UpdatePick> picks) {
-    if (picks.isEmpty) return;
-    final library = {for (final mod in ref.read(modsProvider)) mod.id: mod};
-    final presses = [
-      for (final pick in picks)
-        if (library[pick.modId] case final mod?) updateEnqueueOf(pick, mod),
-    ];
-    logConfirmation('update.run',
-        accepted: true,
-        subject: '${presses.length} mods',
-        fields: {'mods': [for (final press in presses) press.task.primary.modId]});
-    final added = ref.read(downloadQueueProvider.notifier).enqueueUpdates(presses);
-    _log.info('update run pressed', fields: {'picked': picks.length, 'jobs_added': added.nonNulls.length});
-    // A pick whose file another download holds, or whose layer is already in the run, adds nothing, and the list has
-    // closed as if it had.
-    final notAdded = [for (final (i, job) in added.indexed) if (job == null) presses[i].subject];
-    if (notAdded.isEmpty || !mounted) return;
-    final loc = context.loc;
-    context.notify.note(
-      loc.plural('downloads.update.not_added', notAdded.length, params: {'count': '${notAdded.length}'}),
-      body: subjectList(loc, notAdded),
-      characterId: notAdded.length == 1 ? presses[added.indexOf(null)].characterId : null,
-    );
-  }
+  void updateMods(List<UpdatePick> picks) =>
+      pressUpdates(ProviderScope.containerOf(context, listen: false), picks, loc: context.loc, notify: context.notify);
 
   /// Untracked mods open the screen on their own, with no check at all when nothing is tracked:
   /// their rows need no mod page, and the Updates page's buttons must never end in a notice that leaves them out.

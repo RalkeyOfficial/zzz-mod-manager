@@ -86,4 +86,4 @@ A working key in a ZZMI mod is a `[Key…]` section (`key =`, `type = cycle`, `$
 
 ## 7. An update
 
-An update replaces the `.ini` files, so key changes are replaced by the author's keys, and the markers go with the files they were in. The result dialog already names the keys the update moved ([`applying-updates.md`](applying-updates.md) §5), which is how the user finds out what changed. Labels live in `config.json` and apply again to every section the new files still have. Edit info's footer says so: "An update replaces key changes with the author's keys. The rest of your edits stay."
+An update replaces the `.ini` files, so key changes are replaced by the author's keys, and the markers go with the files they were in. The update's finished row already names the keys the update moved ([`applying-updates.md`](applying-updates.md) §5), which is how the user finds out what changed. Labels live in `config.json` and apply again to every section the new files still have. Edit info's footer says so: "An update replaces key changes with the author's keys. The rest of your edits stay."

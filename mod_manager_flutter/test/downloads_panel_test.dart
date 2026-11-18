@@ -317,13 +317,13 @@ void main() {
       final date = DateTime(2026, 10, 1);
       final container = seeded([
         job(subject: 'Unpacking', state: DownloadJobState.updating, updateStep: UpdateStep.unpacking, fileDate: date),
-        job(subject: 'Confirming', state: DownloadJobState.updating, updateStep: UpdateStep.confirming, fileDate: date),
+        job(subject: 'Asking', state: DownloadJobState.updating, updateStep: UpdateStep.asking, fileDate: date),
         job(subject: 'Writing', state: DownloadJobState.updating, updateStep: UpdateStep.writing, fileDate: date),
       ]);
       await pumpPanel(t, container);
       expect(find.text('Updating'), findsNWidgets(3));
       expect(find.text('Unpacking the file from 2026-10-01 · old one kept as a snapshot'), findsOneWidget);
-      expect(find.text('Waiting for you to confirm'), findsOneWidget);
+      expect(find.text('Waiting for your answer'), findsOneWidget, reason: 'nothing is confirmed, a question is answered');
       expect(find.text('Writing the file from 2026-10-01 · old one kept as a snapshot'), findsOneWidget);
       expect(find.byType(IconButton), findsOneWidget);
     });

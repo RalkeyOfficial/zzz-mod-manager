@@ -53,7 +53,7 @@ class UpdateReport {
   /// The folders it did not attempt, because the caller's `skipWhen` said so at their turn.
   final List<ModInfo> skipped;
 
-  /// What those add up to: whether the library changed, which marks were settled, and the one failure when there was one attempt and it failed.
+  /// What those add up to: whether the library changed, and which marks were settled.
   final GroupWriteOutcome outcome;
 
   /// The marks the write removed, by folder id, as they stood. A patch write removes none: the caller drops the folder's verdict.
@@ -106,14 +106,12 @@ extension UpdateReportOf on DownloadJob {
 }
 
 /// What [before] adds up to with a layer's placement after it, the last of [all]:
-/// the library changed when the placement landed or failed part-way, and a placement that is the only attempt and failed is the one failure.
+/// the library changed when the placement landed or failed part-way.
 GroupWriteOutcome _withPlacement(GroupWriteOutcome before, List<AppliedUpdate> all) {
-  final placed = all.last;
-  final result = placed.result;
+  final result = all.last.result;
   return GroupWriteOutcome(
     settledMarks: before.settledMarks,
     changed: before.changed || result.success || result.failure == UpdateApplyFailure.copy,
-    soleFailure: all.length == 1 && !result.success ? placed : null,
   );
 }
 
@@ -124,34 +122,31 @@ GroupWriteOutcome _withPlacement(GroupWriteOutcome before, List<AppliedUpdate> a
 /// The base is written sequentially, and a failure does not stop the rest: each folder is its own mod with its own snapshot and copy, so one that fails leaves the others correctly updated.
 /// A patch ([PreparedPatch]) is placed into the one folder and ignores [targets], so pass an empty list.
 ///
-/// [onFolder] is told which folder is starting, of how many, and [onStep] which part of that folder's write is starting ([UpdateWriteStep]).
-/// [onWritesDone] is called exactly once, in a `finally`, when the files are written and a caller's progress window can come down: for a base after the last folder is recorded, and for a patch right after its files are placed, before the snapshots are pruned and the record is written.
-/// Either way it is called when the write threw too, and not when the arguments were rejected.
+/// [onStep] is told which part of each folder's write is starting ([UpdateWriteStep]).
 ///
 /// [skipWhen] is asked about each folder immediately before its write starts;
 /// a folder it answers true for is not written and is listed in [UpdateReport.skipped].
 /// It lets a caller with nobody watching leave a folder that something else started writing meanwhile.
+///
+/// A reinstall ([UpdateRequest.reinstall]) keeps the dismissal the layer holds, since the same file written again passes nothing over.
+/// Its job carries no published list either, so nothing it writes, a patch it places included, records a dismissal of its own.
 Future<UpdateReport> writeUpdate(
   ProviderContainer container,
   UpdatePrepared prepared, {
   required List<UpdateTarget> targets,
-  void Function(ModInfo mod, int index, int total)? onFolder,
   void Function(ModInfo mod, UpdateWriteStep step)? onStep,
-  void Function()? onWritesDone,
   bool Function(ModInfo mod)? skipWhen,
 }) => switch (prepared) {
   final PreparedFolders folders => _writeFolders(
     container,
     folders,
     targets: targets,
-    onFolder: onFolder,
     onStep: onStep,
-    onWritesDone: onWritesDone,
     skipWhen: skipWhen,
   ),
   // The prune and the record are part of the write, so closing the app waits for them too.
   final PreparedPatch patch => WritesInFlight.shared.track(
-      () => _writePatch(container, patch, onStep: onStep, onWritesDone: onWritesDone, skipWhen: skipWhen),
+      () => _writePatch(container, patch, onStep: onStep, skipWhen: skipWhen),
     ),
 };
 
@@ -159,9 +154,7 @@ Future<UpdateReport> _writeFolders(
   ProviderContainer container,
   PreparedFolders prepared, {
   required List<UpdateTarget> targets,
-  required void Function(ModInfo mod, int index, int total)? onFolder,
   required void Function(ModInfo mod, UpdateWriteStep step)? onStep,
-  required void Function()? onWritesDone,
   required bool Function(ModInfo mod)? skipWhen,
 }) async {
   if (targets.isEmpty) throw ArgumentError.value(targets, 'targets', 'a base is written into at least one folder');
@@ -172,35 +165,31 @@ Future<UpdateReport> _writeFolders(
 
   final applied = <AppliedUpdate>[];
   final skipped = <ModInfo>[];
-  try {
-    await _writeAll(
-      applied: applied,
-      skipped: skipped,
-      skipWhen: skipWhen,
-      container: container,
-      services: prepared.services,
-      // Every member takes the same file off the same list, so a pick below the newest is the same passed-over release for each of them.
-      dismissUntil: dismissalAfterTaking(request.file, request.published),
-      targets: targets,
-      modsPath: request.modsPath,
-      remoteModId: request.remoteModId,
-      file: request.file,
-      archiveMd5: prepared.unpacked.archiveMd5,
-      asCompanion: request.asCompanion,
-      primary: prepared.primary,
-      onFolder: onFolder,
-      onStep: onStep,
-    );
-  } finally {
-    onWritesDone?.call();
-  }
+  await _writeAll(
+    applied: applied,
+    skipped: skipped,
+    skipWhen: skipWhen,
+    container: container,
+    services: prepared.services,
+    // Every member takes the same file off the same list, so a pick below the newest is the same passed-over release for each of them.
+    dismissUntil: request.reinstall ? null : dismissalAfterTaking(request.file, request.published),
+    keepDismissal: request.reinstall,
+    targets: targets,
+    modsPath: request.modsPath,
+    remoteModId: request.remoteModId,
+    file: request.file,
+    archiveMd5: prepared.unpacked.archiveMd5,
+    asCompanion: request.asCompanion,
+    primary: prepared.primary,
+    onStep: onStep,
+  );
 
   final outcome = summariseGroupWrite(applied, reinstall: request.reinstall);
 
   container.invalidate(modBackupsProvider);
   container.invalidate(libraryProvider);
 
-  // Only what this write settled loses its mark: a folder the user unticked still has its update to take, one whose write failed needs its mark more than before, and a repair takes nothing (`summariseGroupWrite`).
+  // Only what this write settled loses its mark: a folder not written still has its update to take, one whose write failed needs its mark more than before, and a repair takes nothing (`summariseGroupWrite`).
   final notifier = container.read(modUpdateChecksProvider.notifier);
   final removed = {
     for (final id in outcome.settledMarks)
@@ -222,8 +211,9 @@ Future<void> _writeAll({
   required ProviderContainer container,
   required UpdateServices services,
 
-  /// What the dismissal becomes on every record written (`dismissalAfterTaking`).
+  /// What the dismissal becomes on every record written (`dismissalAfterTaking`), unless [keepDismissal] keeps the one each layer holds.
   required DateTime? dismissUntil,
+  required bool keepDismissal,
   required List<UpdateTarget> targets,
   required String modsPath,
   required int remoteModId,
@@ -231,17 +221,14 @@ Future<void> _writeAll({
   required String? archiveMd5,
   required bool asCompanion,
   required UpdateTarget primary,
-  required void Function(ModInfo mod, int index, int total)? onFolder,
   required void Function(ModInfo mod, UpdateWriteStep step)? onStep,
 }) async {
   final (:mods, :snapshots, :applier) = services;
-  for (var i = 0; i < targets.length; i++) {
-    final target = targets[i];
+  for (final target in targets) {
     if (skipWhen?.call(target.mod) ?? false) {
       skipped.add(target.mod);
       continue;
     }
-    onFolder?.call(target.mod, i + 1, targets.length);
 
     // The prune and the record are part of the folder's write, so closing the app waits for them too.
     await WritesInFlight.shared.track(() async {
@@ -276,6 +263,7 @@ Future<void> _writeAll({
         mod: target.mod,
         remoteModId: remoteModId,
         dismissUntil: dismissUntil,
+        keepDismissal: keepDismissal,
         file: file,
         archiveMd5: archiveMd5,
         layout: target.preview.layout,
@@ -294,42 +282,34 @@ Future<UpdateReport> _writePatch(
   ProviderContainer container,
   PreparedPatch prepared, {
   required void Function(ModInfo mod, UpdateWriteStep step)? onStep,
-  required void Function()? onWritesDone,
   required bool Function(ModInfo mod)? skipWhen,
 }) async {
   final request = prepared.request;
   final mod = request.mod;
   final layer = _layerKey(request.remoteModId, asCompanion: request.asCompanion);
 
-  final UpdateServices services;
-  final UpdateApplyResult result;
-  final int? writesStarted;
-  try {
-    services = await updateServicesFor(container);
-    if (skipWhen?.call(mod) ?? false) {
-      return UpdateReport(
-        applied: const [],
-        outcome: const GroupWriteOutcome(settledMarks: <String>{}, changed: false),
-        skipped: [mod],
-      );
-    }
-    (result, writesStarted) = await whileWritingModCounted(container, mod.id, () => _placeLayer(
-      services.applier,
-      mod: mod,
-      folder: request.modFolder,
-      source: prepared.source,
-      incoming: prepared.incoming,
-      existing: prepared.existing,
-      placement: prepared.placement,
-      // Only a patch companion can be taken back out, so only it needs the mod's displaced files kept; a folder that is the patch has no such operation.
-      patchModId: request.asCompanion ? request.remoteModId : null,
-      origin: mod.origin,
-      layer: layer,
-      onStep: onStep,
-    ));
-  } finally {
-    onWritesDone?.call();
+  final services = await updateServicesFor(container);
+  if (skipWhen?.call(mod) ?? false) {
+    return UpdateReport(
+      applied: const [],
+      outcome: const GroupWriteOutcome(settledMarks: <String>{}, changed: false),
+      skipped: [mod],
+    );
   }
+  final (result, writesStarted) = await whileWritingModCounted(container, mod.id, () => _placeLayer(
+    services.applier,
+    mod: mod,
+    folder: request.modFolder,
+    source: prepared.source,
+    incoming: prepared.incoming,
+    existing: prepared.existing,
+    placement: prepared.placement,
+    // Only a patch companion can be taken back out, so only it needs the mod's displaced files kept; a folder that is the patch has no such operation.
+    patchModId: request.asCompanion ? request.remoteModId : null,
+    origin: mod.origin,
+    layer: layer,
+    onStep: onStep,
+  ));
   await _afterPlacement(container, services, mod.id, result);
 
   final applied = [AppliedUpdate(mod: mod, result: result, writesStarted: writesStarted)];
@@ -533,6 +513,7 @@ Future<void> _recordOrigin({
   required bool asCompanion,
   required List<String>? patchFiles,
   required DateTime? dismissUntil,
+  required bool keepDismissal,
   List<InstalledFile>? files,
   Map<String, InstalledFile>? placedFrom,
 }) async {
@@ -549,7 +530,7 @@ Future<void> _recordOrigin({
           versionLabel: file.description,
           archiveMd5: archiveMd5,
           files: files,
-          updatesDismissedUntil: dismissUntil,
+          updatesDismissedUntil: keepDismissal ? download.updatesDismissedUntil : dismissUntil,
         );
     // This write is always the bottom layer's (`applyBaseThenPatch`), whatever [asCompanion] says about the wording.
     final layer = DownloadKey.base(remoteModId);

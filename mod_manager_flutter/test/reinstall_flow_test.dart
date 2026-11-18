@@ -2,28 +2,36 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
+import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
+import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/dialogs/reinstall_flow.dart';
+import 'package:mod_manager_flutter/services/download/download_queue.dart';
+import 'package:mod_manager_flutter/services/download/update_job.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
+import 'package:mod_manager_flutter/services/log/logger.dart';
+import 'package:mod_manager_flutter/services/update_check.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 
 import 'support/fake_http_transport.dart';
 import 'support/fixtures.dart';
 import 'support/localized_harness.dart';
+import 'support/log_capture.dart';
 import 'support/origin_shorthand.dart';
+import 'support/recording_queue.dart';
 import 'support/temp_library.dart';
 
 /// **Reinstalling the version already installed**, up to the point where it
-/// becomes an ordinary update.
+/// becomes a job of the update run.
 ///
-/// The refusals are what this covers, because they are the only part that is
-/// this flow's own: past them it hands the file to `applyUpdateFlow`, which the
-/// update tests exercise. And the refusal that matters is the one where the
-/// recorded file has gone from the page — substituting the current file there
-/// would install a **different version** over a folder the user asked to have
-/// put back as it was, which is the failure a repair must never be.
+/// The refusals and the job are what this covers, because they are the only part
+/// that is this flow's own: past them the run writes it, which the run's tests
+/// exercise. And the refusal that matters is the one where the recorded file has
+/// gone from the page — substituting the current file there would install a
+/// **different version** over a folder the user asked to have put back as it
+/// was, which is the failure a repair must never be.
 void main() {
   const modId = 531649;
   final profileUrl =
@@ -58,14 +66,28 @@ void main() {
   /// Every card raised while the flow ran, in every state it was in.
   late List<AppNotification> raised;
 
-  Future<ProviderContainer> press(WidgetTester tester, ModInfo mod) async {
+  /// The queue the flow puts its job in, which starts nothing.
+  late RecordingQueue queue;
+
+  /// Presses Reinstall on [mod], with [check] as the session's verdict for it. The queue adds a job for the mods in
+  /// [adds] and nothing for the rest, for the reason [notAdded].
+  Future<ProviderContainer> press(
+    WidgetTester tester,
+    ModInfo mod, {
+    UpdateCheck? check,
+    Set<String> adds = const {'RabbitFX'},
+    UpdateNotAdded notAdded = UpdateNotAdded.inRun,
+  }) async {
+    queue = RecordingQueue(adds: adds, notAdded: notAdded);
     final container = ProviderContainer(overrides: [
       gameBananaClientProvider.overrideWithValue(
         GameBananaClient(transport: http, maxRetries: 0),
       ),
+      downloadQueueProvider.overrideWith(() => queue),
       ...library.overrides,
     ]);
     addTearDown(container.dispose);
+    if (check != null) container.read(modUpdateChecksProvider.notifier).state = {mod.id: check};
     raised = [];
     container.listen(notificationsProvider, (_, next) => raised.addAll(next));
     await pumpLocalized(
@@ -155,10 +177,20 @@ void main() {
     expect(card.id, working.first.id, reason: 'the Working card became the error');
   });
 
-  testWidgets('the Working card is down once the question is asked, and Reinstall hands the file to the update', (tester) async {
-    // The page carries the file, so the flow asks; the folder is not on disk, which is where the update stops,
-    // before any download.
-    final container = await press(tester, modWith(tracked(fileId: 1732269)));
+  testWidgets('the Working card is down once the question is asked, and Reinstall puts one reinstall job in the queue',
+      (tester) async {
+    // The page carries the file, so the flow asks. The card is the consent, so the job is all the press does.
+    final ignored = DateTime.utc(2026, 9, 1);
+    final newer = GbFile(idRow: 1800000, dateAdded: DateTime.utc(2026, 10, 1));
+    final capture = LogCapture();
+    Log.install(LogRouter(sinks: [capture]));
+    addTearDown(() => Log.install(LogRouter()));
+    final mod = modWith(tracked(fileId: 1732269).copyBase(updatesDismissedUntil: ignored)).copyWith(uid: 'uid-rabbit');
+    final container = await press(tester, mod, check: UpdateCheck(
+      outcome: UpdateOutcome.updateAvailable,
+      newerFiles: [newer],
+      subject: const DownloadKey.base(modId),
+    ));
 
     expect(raised.map((n) => n.title), contains('Getting the mod page…'));
     expect(container.read(notificationsProvider).where((n) => n.kind == NotificationKind.working), isEmpty);
@@ -166,9 +198,46 @@ void main() {
 
     await tapWithIo(tester, find.byKey(const ValueKey('reinstall_confirm')));
 
-    final cards = container.read(notificationsProvider);
-    expect(cards.where((n) => n.kind == NotificationKind.working), isEmpty);
-    expect(cards.single.title, 'The mod is no longer there');
+    expect(changed, isTrue);
+    expect(find.byType(Dialog), findsNothing, reason: 'no window follows the card');
+    expect(container.read(notificationsProvider), isEmpty, reason: 'the run says what happens, on the row and its cards');
+    final job = queue.pressed.single.single;
+    expect(job.file.idRow, 1732269, reason: 'the file the folder records, from the real page');
+    expect(job.subject, 'RabbitFX');
+    expect(job.task.kind, UpdateKind.reinstall);
+    expect(job.task.mods.single.modId, 'RabbitFX');
+    expect(job.task.mods.single.layer, const DownloadKey.base(modId));
+    expect(job.task.mods.single.uid, 'uid-rabbit');
+    expect(job.task.mods.single.heldFileId, 1732269);
+    expect(job.task.mods.single.heldDismissedUntil, ignored);
+    expect(job.task.published, isEmpty,
+        reason: 'a reinstall passes nothing over, so the files the card never showed record no dismissal');
+    expect(job.task.mods.single.dismissUpTo, isNull);
+    expect(
+      [for (final r in capture.records) if (r.fields['action'] == 'update.reinstall') r.fields['decision']],
+      ['accepted'],
+      reason: 'the card is the consent, and it is logged',
+    );
+  });
+
+  testWidgets('a layer already in the run adds nothing and says so', (tester) async {
+    final container = await press(tester, modWith(tracked(fileId: 1732269)), adds: const {});
+
+    await tapWithIo(tester, find.byKey(const ValueKey('reinstall_confirm')));
+
+    expect(changed, isFalse);
+    expect(queue.pressed, hasLength(1));
+    expect(container.read(notificationsProvider).single.title, 'Reinstall not added: the mod is already in Downloads');
+  });
+
+  testWidgets('a file another download holds adds nothing and says so, as a reinstall', (tester) async {
+    final container =
+        await press(tester, modWith(tracked(fileId: 1732269)), adds: const {}, notAdded: UpdateNotAdded.fileHeld);
+
+    await tapWithIo(tester, find.byKey(const ValueKey('reinstall_confirm')));
+
+    expect(changed, isFalse);
+    expect(container.read(notificationsProvider).single.title, 'Reinstall not added: its file is already in another download');
   });
 
   testWidgets('the question names the file from the real page, and says what the repair does', (tester) async {
@@ -191,7 +260,8 @@ void main() {
 
     expect(changed, isFalse);
     expect(find.text('Reinstall RabbitFX?'), findsNothing);
-    expect(container.read(notificationsProvider), isEmpty, reason: 'no "mod is no longer there": the update was not asked');
+    expect(container.read(notificationsProvider), isEmpty);
+    expect(queue.pressed, isEmpty, reason: 'nothing is put in the queue');
   });
 }
 

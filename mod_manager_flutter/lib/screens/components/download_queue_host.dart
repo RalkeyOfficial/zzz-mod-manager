@@ -190,6 +190,7 @@ Future<PatchUpdateContext> updatePatchQuestion(
   }
   return PatchUpdateContext(
     mod: mod,
+    reinstall: job.isReinstall,
     library: library,
     source: PatchSource(fileName: job.file.file ?? job.result?.requestedName ?? job.subject, bytes: job.file.filesize),
     // Without the library folder there is nothing to rank by, so the stage's own finding is listed unranked.
@@ -407,8 +408,8 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// lands, without waiting for the rest of the queue.
   ///
   /// A paused download has no card, since its spinner and bar would claim work that is not happening, and Resume
-  /// raises it again as a download becoming active. A waiting download is on the Needs you card instead, and an
-  /// update download's card goes once its bytes are handed over, since the update flow reports it.
+  /// raises it again as a download becoming active. A waiting download is on the Needs you card instead, and a named
+  /// base's card goes once its bytes are handed over, since `writeNamedBase` reports it.
   /// An update run's jobs have a deck of their own ([_syncUpdates]).
   void _syncCards(List<DownloadJob> jobs) {
     _reportFailedTransfers(jobs);
@@ -535,8 +536,8 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// otherwise the only place it is said. The download's card becomes it, and
   /// leaves the deck as its own card.
   ///
-  /// Install failures are reported where the install ran, a download the
-  /// update flow owns is reported by that flow, and one that failed as it was
+  /// Install failures are reported where the install ran, a named base's
+  /// download by `writeNamedBase`, and one that failed as it was
   /// queued, which never had a card, by the button that queued it.
   void _reportFailedTransfers(List<DownloadJob> jobs) {
     for (final job in jobs) {
@@ -630,7 +631,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     for (final (i, job) in working.indexed) {
       final phase = updatePhaseOf(job) ?? const UpdateChecking();
       final said = (
-        title: loc.t('downloads.update.card_title', params: {'mod': job.subject}),
+        title: updateCardTitle(loc, job),
         body: updateCardBody(loc, job, phase),
         characterId: job.characterId,
         progress: _updateCardProgress(job, phase),
@@ -655,7 +656,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     }
   }
 
-  /// What came of an ended update job, told once: its updated mods on the counted Done card,
+  /// What came of an ended update job, told once: its updated mods on the counted Done card, a reinstall's on a counted card of its own,
   /// its patches put on top on their own counted Done card, and an Error card for each mod that failed. The failure of the mod that halted the run ([halt]) is told by the halt's card instead.
   void _reportUpdateEnd(
     DownloadJob job,
@@ -668,14 +669,37 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     String nameOf(String modId) => updateModName(library[modId], job, modId);
     final report = job.updateReport;
 
-    // A patch put on top replaced no file, so it is told apart from an update: its own card, counted on its own.
-    final written = [for (final r in job.modResults) if (r.end == UpdateModEnd.written && !r.patchAdded) r.mod.modId];
-    final patched = [for (final r in job.modResults) if (r.patchAdded) r.mod.modId];
+    // The counted card each written mod is told on, the one its Undo counts down (`updateDoneRepeatOf`):
+    // a patch put on top replaced no file and a reinstall wrote the file the mod held, so each is counted apart from updates.
+    final byRepeat = <String, List<String>>{};
+    for (final result in job.modResults) {
+      if (updateDoneRepeatOf(job, result) case final repeat?) (byRepeat[repeat] ??= []).add(result.mod.modId);
+    }
     // About the list the mods are all in, so the card keeps it when it counts several.
     final show = [openDownloadsAction(loc, container, label: loc.t('downloads.show'))];
-    // One Done card for [mods], counted on [repeat] with the other jobs' cards of its kind.
-    void done(List<String> mods, String repeat, {required String title, required String body, required String many}) {
-      if (mods.isEmpty || job.outcome == JobOutcome.undone) return;
+    for (final repeat in const [kUpdatesPatchRepeat, kReinstallsDoneRepeat, kUpdatesDoneRepeat]) {
+      final mods = byRepeat[repeat];
+      if (mods == null || job.outcome == JobOutcome.undone) continue;
+      final (title, body, many) = switch (repeat) {
+        kUpdatesPatchRepeat => (
+            'downloads.update.patch_done_title',
+            loc.t('downloads.update.patch_done_body'),
+            'downloads.update.patch_done_many',
+          ),
+        kReinstallsDoneRepeat => (
+            'downloads.update.reinstall_done_title',
+            loc.t('downloads.update.reinstall_done_body'),
+            'downloads.update.reinstall_done_many',
+          ),
+        _ => (
+            'downloads.update.done_title',
+            switch (mods.length == 1 ? report?.removedMarks[mods.single]?.installedFile?.dateAdded : null) {
+              final heldDate? => loc.t('downloads.update.done_body', params: {'date': formatResolveDate(heldDate)}),
+              null => loc.t('downloads.update.done_body_undated'),
+            },
+            'downloads.update.done_many',
+          ),
+      };
       notify.done(
         loc.t(title, params: {'mod': nameOf(mods.first)}),
         body: body,
@@ -690,24 +714,6 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
       );
     }
 
-    done(
-      patched,
-      kUpdatesPatchRepeat,
-      title: 'downloads.update.patch_done_title',
-      body: loc.t('downloads.update.patch_done_body'),
-      many: 'downloads.update.patch_done_many',
-    );
-    final heldDate = written.length == 1 ? report?.removedMarks[written.single]?.installedFile?.dateAdded : null;
-    done(
-      written,
-      kUpdatesDoneRepeat,
-      title: 'downloads.update.done_title',
-      body: heldDate == null
-          ? loc.t('downloads.update.done_body_undated')
-          : loc.t('downloads.update.done_body', params: {'date': formatResolveDate(heldDate)}),
-      many: 'downloads.update.done_many',
-    );
-
     final failed = [
       for (final r in job.modResults)
         if (r.end == UpdateModEnd.failed || r.end == UpdateModEnd.refused) (r.mod.modId, r.failure ?? job.error),
@@ -721,7 +727,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
       // same failure included when it covered the whole job.
       if (halt != null && halt.bySeq == job.seq && halt.modId == modId && identical(failure, halt.cause)) continue;
       notify.error(
-        loc.t('downloads.update.failed_title', params: {'mod': nameOf(modId)}),
+        updateFailedTitle(loc, job, nameOf(modId)),
         body: updateFailureText(loc, failure, keptIn: job.archive?.parent.path),
         characterId: library[modId]?.characterId ?? job.characterId,
         actions: [openDownloadsAction(loc, container)],
@@ -759,8 +765,8 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
       };
 
   /// `Installing Victorian Ballgown`, or `Downloading …` for a download that
-  /// installs nothing here: one kept as an archive, or one the update flow
-  /// writes. The mod stays in the title while the line under it moves on.
+  /// installs nothing here: one kept as an archive, or a named base
+  /// `writeNamedBase` writes. The mod stays in the title while the line under it moves on.
   static String _loneTitle(AppLocalizations loc, DownloadJob job) =>
       loc.t(
         job.intent == DownloadIntent.install
@@ -914,8 +920,9 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
             context,
             modName: job.subject,
             failed: wait.passwordFailed,
-            declineLabel: loc.t('downloads.update.skip'),
-            confirmLabel: loc.t('downloads.update.password_confirm'),
+            declineLabel: updateSkipLabel(loc, reinstall: job.isReinstall),
+            confirmLabel:
+                loc.t(job.isReinstall ? 'downloads.update.reinstall_password_confirm' : 'downloads.update.password_confirm'),
           ),
         );
         if (!opened) return false;
@@ -949,6 +956,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
             modsPath: modsPath,
             archiveName: job.file.file ?? job.result?.requestedName,
             heldFileDate: container.read(modUpdateChecksProvider)[mod.id]?.installedFile?.dateAdded,
+            reinstall: job.isReinstall,
           ),
         );
         if (!opened) return false;
@@ -996,7 +1004,8 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
         if (updateAnyway) {
           answer = UnrecordedPatchAnswer.updateAnyway;
         } else {
-          final shown = await _inWindow(job.seq, wait.asking, () => showUnrecordedPatchDialog(context, mod: mod));
+          final shown = await _inWindow(
+              job.seq, wait.asking, () => showUnrecordedPatchDialog(context, mod: mod, reinstall: job.isReinstall));
           if (!shown.opened) return false;
           answer = shown.answer;
         }
@@ -1236,7 +1245,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
         card?.dismiss();
         return;
       }
-      // The mod is new; nothing was updated — so not the update flow's wording.
+      // The mod is new; nothing was updated — so not an update's wording.
       final title = loc.t('marketplace.install_failed_title');
       // The panel's row holds what the install said went wrong.
       final actions = [

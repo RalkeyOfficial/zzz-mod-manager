@@ -31,12 +31,16 @@ Future<ProviderContainer> pumpModsScreen(
 
   /// The library service the screen's flows reach, in place of [temp]'s own: a `RecordingService`'s overrides.
   List<Override>? services,
+
+  /// Anything else the test puts in place, such as the download queue or the GameBanana client.
+  List<Override> overrides = const [],
 }) async {
   final container = ProviderContainer(
     overrides: [
       library ?? libraryOf(mods),
       ...services ?? temp.overrides,
       modBackupsProvider.overrideWith((ref) async => <String>{}),
+      ...overrides,
     ],
   );
   addTearDown(container.dispose);

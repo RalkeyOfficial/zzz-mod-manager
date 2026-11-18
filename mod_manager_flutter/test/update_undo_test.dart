@@ -12,7 +12,8 @@ import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/components/downloads_panel.dart';
 import 'package:mod_manager_flutter/screens/components/library_actions_host.dart';
-import 'package:mod_manager_flutter/screens/components/update_run_words.dart' show kUpdatesDoneRepeat, kUpdatesPatchRepeat;
+import 'package:mod_manager_flutter/screens/components/update_run_words.dart'
+    show kReinstallsDoneRepeat, kUpdatesDoneRepeat, kUpdatesPatchRepeat;
 import 'package:mod_manager_flutter/screens/updates/updates_page.dart';
 import 'package:mod_manager_flutter/screens/components/update_undo_action.dart';
 import 'package:mod_manager_flutter/services/archive_service.dart';
@@ -364,6 +365,28 @@ void main() {
       final card = container.read(notificationsProvider).single;
       expect(card.title, '2 mods updated');
       expect(card.subjects, ['Miyabi', 'Nicole']);
+    });
+
+    test('the merged "N mods reinstalled" card counts the undone reinstall off, and the updates card is left alone', () async {
+      await installed(modName);
+      await temp.writeOrigin(modName, origin(modName).copyBase(fileId: 2));
+      final reinstall = landed(zip('same.zip', {'Ellen/Ellen.ini': ini, 'Ellen/Body.dds': 'v2'}), [baseOf(modName, 100, heldFileId: 2)])
+          .copyWith(update: UpdateTask(kind: UpdateKind.reinstall, mods: [baseOf(modName, 100, heldFileId: 2)]));
+      final done = await run(reinstall);
+      expect(done.outcome, JobOutcome.reinstalled);
+      final notify = container.read(notificationsProvider.notifier);
+      NotificationRepeat counted(String repeat, String name, String many) =>
+          NotificationRepeat(repeat, subjects: [name], title: (count) => '$count mods $many');
+      notify.done('Ellen reinstalled', body: 'The folder as it was is kept as a snapshot.', repeat: counted(kReinstallsDoneRepeat, 'Ellen', 'reinstalled'));
+      notify.done('Miyabi reinstalled', body: 'The folder as it was is kept as a snapshot.', repeat: counted(kReinstallsDoneRepeat, 'Miyabi', 'reinstalled'));
+      notify.done('Nicole updated', body: 'The old file is kept as a snapshot.', repeat: counted(kUpdatesDoneRepeat, 'Nicole', 'updated'));
+      expect(await offered(modName), isNull);
+
+      await undoUpdate(container, 1, modName);
+
+      final cards = container.read(notificationsProvider);
+      expect(cards.map((c) => c.title), unorderedEquals(['1 mods reinstalled', 'Nicole updated']));
+      expect(cards.firstWhere((c) => c.title == '1 mods reinstalled').subjects, ['Miyabi']);
     });
 
     group("Couldn't undo, with its reason, and the folder left as it is", () {

@@ -274,13 +274,13 @@ again — leaving two rows with the same mod name — and then press Retry on th
 stale one. Without the check that is a second transfer of a file already in
 flight, which is exactly what the rule above exists to prevent.
 
-**A foreground job bypasses the cap on the way in, and counts against it afterwards.** An update's download (§9) is a wait the user sits in front of, for a file they asked for now,
+**A foreground job bypasses the cap on the way in, and counts against it afterwards.** The one foreground download is the base a dropped patch names (§9), a wait the user sits in front of inside an install's finish, for a file they named a moment before,
 so parked behind two background transfers its window would say it is waiting for a slot until a download it has nothing to do with ended.
-Admitting it closes the door behind it rather than raising the ceiling, so the worst case is one over the cap and only while a dialog is open.
+Admitting it closes the door behind it rather than raising the ceiling, so the worst case is one over the cap and only while that window is open.
 
-**An update run's jobs (`DownloadIntent.update`) are a pool of their own**, three at once (`kUpdateDownloadConcurrency`), beside the two above, which they neither take nor bypass, so at most five connections; six while the modal one-mod update's foreground job, which bypasses the cap, runs beside a run, which can happen from U4 until U7 moves that update onto the run.
+**An update run's jobs (`DownloadIntent.update`) are a pool of their own**, three at once (`kUpdateDownloadConcurrency`), beside the two above, which they neither take nor bypass, so at most five connections, and six while a named base's download runs beside them.
 They also start only while the lookahead admits them: at most three update jobs or 1 GiB of listed size between the start of their download and the end of their install, one always admitted when none is ahead. Smallest file first, a stalled one sent to the end of the line.
-Why these numbers, what counts as ahead and the lanes after the download are [`update-runs.md`](update-runs.md) §4.1. Update N's run puts its jobs in that pool; the one-mod update window's download is still the modal flow's foreground job, which bypasses the cap on the way in.
+Why these numbers, what counts as ahead and the lanes after the download are [`update-runs.md`](update-runs.md) §4.1. Every update puts its jobs in that pool: Update N's run, one mod's Update and Reinstall.
 
 **Nothing is persisted.** A queue restored from disk would start re-fetching on
 launch. The partials in `<appData>/downloads` are already the durable half: an
@@ -300,8 +300,8 @@ there. `DownloadIntent`, fixed when the user presses the button, says which of f
 |---|---|
 | `install` | the host, through `dialogs/install_archive_flow.dart` (§10) |
 | `keepArchive` | the host — one notification naming the path |
-| `callerHandles` | the caller awaiting `completionOf`, i.e. `applyUpdateFlow`, which ends the job itself (§13) |
-| `update` | the host, unpacking it in the update unpack lane and writing it on the install chain ([`update-runs.md`](update-runs.md) §11); Update N enqueues them |
+| `callerHandles` | the caller awaiting `completionOf`, i.e. `writeNamedBase`, the base a dropped patch names, which ends the job itself (§13) |
+| `update` | the host, unpacking it in the update unpack lane and writing it on the install chain ([`update-runs.md`](update-runs.md) §11); Update N, one mod's Update and Reinstall enqueue them |
 
 **What else a job carries is fixed at the same press**, for the same reason: the page that knew may be gone when the bytes land. Besides the file and the mod page (for the origin block and the autofill), an install job carries `characterId`, the character the mod page showed, which is the GameBanana category's, Unassigned when it names none, or the user's Install for pick, and the host hands it to the import as the character to file every new mod under; and `turnOn`, the mod page's Turn on after installing, after which the host turns each new mod on through `ApiService.enableMod` ([`marketplace.md`](marketplace.md) §5).
 A retry keeps both. Installing a paused file again resumes its job with that press's intent, character and Turn on (`DownloadJob.pressedAgain`, §11), since the latest press is what the user asked for. A `keepArchive` job never turns anything on.
@@ -357,11 +357,11 @@ rest of the session.
 
 ## 9. What the user sees
 
-Three surfaces, and they answer different questions. The **wait modal** says *you are waiting for this, and it is still going*; the **notification** says *something is happening in the background and here is how fast*; the **panel** says *what, exactly, and let me change it*. Only a one-mod update has a wait modal: an install runs in the background from the press to its result (§10), and so does an update run, whose jobs have no window at all ([`update-runs.md`](update-runs.md) §5).
+Three surfaces, and they answer different questions. The **wait modal** says *you are waiting for this, and it is still going*; the **notification** says *something is happening in the background and here is how fast*; the **panel** says *what, exactly, and let me change it*. Only the base a dropped patch names has a wait modal, since it runs inside an install's finish with that install's window in front of the user: an install runs in the background from the press to its result (§10), and so does every update, one mod's included, whose jobs have no window at all ([`update-runs.md`](update-runs.md) §5, §9).
 
-### The wait modal: one window from the press to the question
+### The wait modal: one window from the press to the write
 
-`ProgressModal` covers the whole wait a foreground transfer puts the user in,
+`ProgressModal` covers the whole wait the named base's foreground transfer puts the user in (`writeNamedBase`),
 and it has **two phases and one window**:
 
 1. the transfer — a rate and an ETA rather than only a bar, for the reason in
@@ -373,7 +373,7 @@ and it has **two phases and one window**:
 
 **Why the second phase exists.** A modal that closes is the same signal the user
 gets when a job has *finished*, so closing it at the end of the transfer and
-opening a confirmation seconds later reads as "that's done" followed by an
+opening a question or a Working card seconds later reads as "that's done" followed by an
 interruption. The wait between them is not short: extraction is the slow part
 and it scales with the archive, which reaches 1.24 GB
 ([`gamebanana-api.md`](gamebanana-api.md) §8). There are also **two** slow steps
@@ -386,6 +386,7 @@ knows which queue job Cancel belongs to; only the caller knows when its question
 is ready. So `downloadFileWithProgress` hands its closer to a `ProgressHold`
 rather than using it, and the caller releases it immediately before the next
 thing the user sees. Without a hold the download closes its own modal, for a caller where nothing follows the transfer.
+A window gone by then, with the navigator it was on, is not closed again.
 
 **The preparing phase is not cancellable, and the button goes rather than being
 disabled.** Unpacking cannot be stopped half way and leave anything usable, and
@@ -404,13 +405,13 @@ blocking it.
 
 - **One card per download, dealt into one deck.** Every download's card joins the `downloads` deck (`notifications.md` §5), which the stack draws as one slot: the oldest download's card in front, "2 more downloading" as its last line, and the edges of up to two more above it. So a five-mod queue never takes every visible slot and folds an error under "+N more", and the notification doesn't change shape with the count: one download and five look the same. Hovering the deck spreads it into every download's card; the panel keeps the per-file view, speeds included.
 - **A Working card, because the end of a download is an event rather than a moment.** It has no clock; its bar is that download's own share (`aggregateProgress` of the one job), and a sweep while its size is unknown.
-  As the canvas draws it, the **title** names the download and stays ("Installing Victorian Ballgown", "Downloading …" for one kept as an archive or written by the update flow), and the **body** says where it is: "Waiting for a free slot", "Connecting...", "Downloading · 64.0 MB of 214.0 MB", then "Unpacking". Its portrait is the download's character.
+  As the canvas draws it, the **title** names the download and stays ("Installing Victorian Ballgown", "Downloading …" for one kept as an archive or the base a dropped patch names), and the **body** says where it is: "Waiting for a free slot", "Connecting...", "Downloading · 64.0 MB of 214.0 MB", then "Unpacking". Its portrait is the download's character.
 - **Each download's card turns into its result as it lands**, without waiting for the rest of the queue. Its "Mod installed" or saved archive (with Open folder) takes the card over in place and is dealt on top of the deck, leaving on its own clock while the next card comes up; installs finishing in turn are counted on one card, "2 mods installed".
   What an install must still say, such as a patch or a missing `.ini`, is its own card beside the deck, raised before the result.
 - **A failure leaves the deck as its own card.** The download's card becomes its Error and the stack shows it beside the deck, since a failure has to be read. A warning or a note an install ends in (an archive with no mod folder, every folder already in the library) leaves the same way, and so does a download that waits for an answer, as the one Needs you card for every waiting download (§10, `notifications.md` §4).
 - **A failed transfer is said on a card.** "Couldn't download the mod" with the download's name, Try again when its panel row would offer a retry, and Open Downloads for the reason, which the row holds. The download's own card becomes it.
-  Only a download that had a card: one that failed as it was queued (a link that won't parse) is reported by the button that queued it, a download the update flow owns by that flow, and an install failure, Open Downloads beside it, where the install ran.
-- **A download that leaves the queue without a result takes its card with it**: one cancelled, and one the update flow owns once its bytes are handed over, since that flow reports it. A paused download's card goes too, and Resume raises a new one (§11).
+  Only a download that had a card: one that failed as it was queued (a link that won't parse) is reported by the button that queued it, a named base's download by its own flow, and an install failure, Open Downloads beside it, where the install ran.
+- **A download that leaves the queue without a result takes its card with it**: one cancelled, and a named base's once its bytes are handed over, since its flow reports it. A paused download's card goes too, and Resume raises a new one (§11).
 - **No speed or time left on the card.** The canvas puts the bytes under the title and the share in the bar; the rate and the ETA are in the panel's rows.
 - **Hiding it sticks.** Its close button reads "Hide": on the deck at rest it hides every download in the deck, and spread it hides that one. A card is *raised* when its download becomes active and merely *updated* thereafter.
   A card re-raised on the next progress tick would override the user; hiding therefore holds for the downloads hidden, while a new download raises its own card, which is itself a request to be told about it.
@@ -418,8 +419,8 @@ blocking it.
 
 This is also why the stack's backstop drops the oldest card **with a clock** rather than simply the oldest: an update to a Working card that has been dropped is a no-op, so dropping one silently throws away the only report of the work it was tracking. See `notifications.md` §7.
 
-**An update run's jobs have a deck of their own** (`updates`), so a run and the Browse downloads are two slots of the stack ([`notifications.md`](notifications.md) §6). A card per job at work, titled "Updating <mod>" with its step as the body ("Connecting...", "Downloading · 79.0 MB of 233 MB", "Unpacking", "Installing · replacing the files", "Waiting", or "Stopped: <reason>" for a job the run's halt holds, landed and unpacked ones included), and "2 more updating" under the front card. The front card is the job furthest along, whatever order they started in: the oldest card takes the words of the furthest-along job, then the next, so the cards are not each tied to a job. A card is rewritten only when what it says changes, so another download's progress does not touch it. The bar is a download's share, a sweep for the unpack and the write, and empty for a job not started or held by the halt. The deck is outside the stack's backstop, so a run longer than it keeps every card ([`notifications.md`](notifications.md) §7).
-A job that ends leaves the deck and tells its result once: the mods it wrote are counted on one Done card ("Pastel Burnice updated" with "The old file is kept as a snapshot.", or "3 mods updated" with their names), whose Show opens the panel, counting one mod or several, since it is about the list they are all in ([`notifications.md`](notifications.md) §7); the mods whose file went on top of them as a patch replaced no file and are counted on a Done card of their own, "Patch added to <mod>" or "Patch added to 2 mods", with the same Show; each mod that failed has an Error card of its own, "Couldn't update <mod>", with the reason and Open Downloads, a mod a written job refused and every mod of a shared file whose transfer failed included; a skip raises nothing, since the user pressed it or the row says why. A failure every later job would share is one Error card instead, "Updates stopped", naming the mod and the reason, which stays until it is closed; it stands in for that one mod's card, and the job's other mods keep theirs.
+**An update run's jobs have a deck of their own** (`updates`), so a run and the Browse downloads are two slots of the stack ([`notifications.md`](notifications.md) §6). A card per job at work, titled "Updating <mod>", or "Reinstalling <mod>" for a reinstall, with its step as the body ("Connecting...", "Downloading · 79.0 MB of 233 MB", "Unpacking", "Installing · replacing the files", "Waiting", or "Stopped: <reason>" for a job the run's halt holds, landed and unpacked ones included), and "2 more updating" under the front card. The front card is the job furthest along, whatever order they started in: the oldest card takes the words of the furthest-along job, then the next, so the cards are not each tied to a job. A card is rewritten only when what it says changes, so another download's progress does not touch it. The bar is a download's share, a sweep for the unpack and the write, and empty for a job not started or held by the halt. The deck is outside the stack's backstop, so a run longer than it keeps every card ([`notifications.md`](notifications.md) §7).
+A job that ends leaves the deck and tells its result once: the mods it wrote are counted on one Done card ("Pastel Burnice updated" with "The old file is kept as a snapshot.", or "3 mods updated" with their names), whose Show opens the panel, counting one mod or several, since it is about the list they are all in ([`notifications.md`](notifications.md) §7); a reinstall wrote no newer file, so its mods are counted on a Done card of their own, "Pastel Burnice reinstalled" with "The folder as it was is kept as a snapshot.", or "2 mods reinstalled", with the same Show; the mods whose file went on top of them as a patch replaced no file and are counted on a Done card of their own, "Patch added to <mod>" or "Patch added to 2 mods", with the same Show; each mod that failed has an Error card of its own, "Couldn't update <mod>" or "Couldn't reinstall <mod>", with the reason and Open Downloads, a mod a written job refused and every mod of a shared file whose transfer failed included; a skip raises nothing, since the user pressed it or the row says why. A failure every later job would share is one Error card instead, "Updates stopped", naming the mod and the reason, which stays until it is closed; it stands in for that one mod's card, and the job's other mods keep theirs.
 A mod undone from its finished row ([`update-runs.md`](update-runs.md) §8) is counted off the card it was counted on, "3 mods updated" becoming "2 mods updated", and the card goes when it counted only that mod; the Undo itself raises no card, since the row says it.
 
 ### The panel
@@ -463,6 +464,7 @@ An update run's job waits in the same group with a question of its own ([`update
 
 Enter password opens §12's password window from the host, with Skip update and Update in place of Don't install and Install, and Open mod page opening the page of the layer the update is for; a wrong password asks again. Pick folder… opens the folders window in its update context, and Choose… the patch window in its update context ([`update-runs.md`](update-runs.md) §6). Update anyway is answered on the row itself; the Updates page's Answer and the Needs you card's Answer open the same question as a small window. Closing any window leaves the question waiting. The answer goes back to the job's unpack lane with what the job kept, so the archive is not unpacked twice, and a question it comes back with soon is asked in the same sitting.
 A question about one mod of a shared archive's job is that mod's: Skip update on it skips that mod alone and the job goes on with the others, while Skip update on the password or on the folders question, which the job's first mod decides, skips the whole job.
+A reinstall's row says the same in a reinstall's words: "The file has 2 folders…", "This file looks like a patch…", "Reinstalling removes the patch…", with Reinstall anyway, Skip reinstall, and Reinstall in the password window.
 
 - **The already-installed question waits like the others.** Declining it for the user turns a download into nothing that anyone asked for, and re-installing an identical archive is the repair the question exists to allow; installing it unasked is the answer the question exists to avoid. It has no dialog: its sentence fits on the row, and the row's two buttons are its two answers. The wording is "byte-identical", never "verified".
 - The other buttons open their windows: the folders window and the patch window in their install contexts, and §12's password dialog.
@@ -505,8 +507,8 @@ It asks for passwords too: every dropped archive is listed before any is unpacke
 Each listing goes on to its unpack (`ArchiveService.listArchive`, then `extractArchive(listing:)`), so an archive is listed once per drop; only one whose listing said nothing is listed again with its password: encrypted headers, a failed or timed-out listing, or no 7-Zip. A password that did not open its archive asks again during the unpack. A dropped archive has no mod page, so its dialog has no Open mod page.
 A drop whose every password was declined shows no Unpacking card and no "Nothing to import": the user said no, and nothing else happened.
 
-The update flows (`applyUpdateFlow`, `applyPatchUpdateFlow`) ask for a password the same way, over their own window, and again after one that did not open the archive: an update is a conversation the user is in. Don't install there ends the update, and so does Open mod page, which then closes every window over the pages, the update's own and the Downloads panel included, and opens the page in Browse.
-A file an update is already writing can't be fetched by a second update: it says "Already downloading", since the job in flight belongs to the first, whose flow deletes the archive when it ends.
+The base a dropped patch names (`writeNamedBase`) asks for a password the same way, over its wait window, and again after one that did not open the archive, since the user is in front of the install's window. Don't install there ends the write, and so does Open mod page, which then closes every window over the pages, the install's own and the Downloads panel included, and opens the page in Browse. An update run's password is a question of its job instead ([`update-runs.md`](update-runs.md) §6).
+A file another download is fetching can't be fetched for a named base: it says "Already downloading", since the job in flight belongs to someone else, who deletes the archive when it is done with it.
 
 The Needs you card is [`notifications.md`](notifications.md) §4.
 
@@ -591,7 +593,7 @@ The dialog closes on Install and the password is tried in the install slot: for 
 ## 13. The panel
 
 **A side panel from the right**, 440 wide, under the title bar and over a scrim that covers the sidebar and the page. It is a route on the root `Navigator`, so the title bar stays live as it does over a dialog, and it opens above whatever is on screen, a dialog included, so a card's Open Downloads always shows it. Escape, the scrim and its close button close it, and the questions it opens are above it.
-Its width is never more than the window's. A row's question opens from `DownloadQueueHost`'s context, on the root `Navigator` too, so its dialog lands above the panel, and Escape closes the dialog first. Anything that sends the user elsewhere closes the panel: Show closes it itself, and Open mod page, which the host or an update's flow answers from outside the panel, through `downloadsPanelCloseRequestProvider`. With a dialog above the panel it is taken out from under the dialog without an animation.
+Its width is never more than the window's. A row's question opens from `DownloadQueueHost`'s context, on the root `Navigator` too, so its dialog lands above the panel, and Escape closes the dialog first. Anything that sends the user elsewhere closes the panel: Show closes it itself, and Open mod page, which the host or a named base's flow answers from outside the panel, through `downloadsPanelCloseRequestProvider`. With a dialog above the panel it is taken out from under the dialog without an animation.
 
 - Rejected: a `MenuAnchor` beside the sidebar. It paints in the page's overlay, so with a dialog up the panel would open behind its barrier.
 
@@ -609,11 +611,11 @@ The file is which file of the mod page the row is: its name in mono, and the aut
 | `paused` | In progress | "Paused · 133 MB of 214 MB", the bar dimmed | Resume, Cancel |
 | `downloaded` | In progress | "214 MB · installs after the current one", the bar full | Cancel |
 | `installing` | In progress | "Unpacking" until the import starts (`InstallStage`), then "Installing", with a sweep | none, as there is no safe stopping point (§9) |
-| `updating` | In progress | "Updating" at the right, a sweep, and the step: "Unpacking the file from 2026-10-01 · old one kept as a snapshot", "Waiting for you to confirm", "Writing the file from 2026-10-01 · old one kept as a snapshot" | none |
+| `updating`, a named base | In progress | "Updating" at the right, a sweep, and the step: "Unpacking the file from 2026-10-01 · old one kept as a snapshot", "Waiting for your answer" while its password or folders question is open, "Writing the file from 2026-10-01 · old one kept as a snapshot" | none |
 | `queued` | Waiting | "156 MB · starts after the current download", or "Waiting for a free slot" while its size is unknown; the row at 75% | Remove from queue |
 | `done`, one folder installed | Finished | "Installed · Ellen Joe · 9 minutes ago" | Turn on while that mod is off, Show once it is on |
 | `done`, several folders | Finished | "3 mods installed · Ellen Joe · 9 minutes ago" | none |
-| `done`, an update by the one-mod flow | Finished | "Updated to the file from 2026-09-28 · Ellen Joe · 2 minutes ago" | Show |
+| `done`, a named base | Finished | "Installed the mod it patches · Ellen Joe · 2 minutes ago" | Show |
 | `done`, an archive saved | Finished | "Saved to the app's downloads folder · 2 minutes ago" | Show, which opens the folder |
 | `done`, nothing installed | Finished | the result's headline, such as "Nothing imported" | none |
 | `failed` | Finished | the failure as §9 words it, in red | Try again where `rowActions` offers it, else Dismiss |
@@ -641,18 +643,19 @@ What an update run's job says in the panel, beside the questions of §10:
 | writing | Updating | "Installing" | "The 2026-08-12 file is kept: replacing the files", the part of the write that has started, "linking it in" only for a mod that was on | a sweep in the accent drawn towards the text colour |
 | `waiting` | Needs your attention | the question (§10) | | |
 | `failed` | Needs your attention | | the reason, the space figures included; "GameBanana stopped sending the file. Nothing was changed." for a stall; for a job of several mods, a line for each as for `done` | none; Remove from the list |
-| `done` | Finished | Undo, while [`update-runs.md`](update-runs.md) §8 offers it | what came of its mod: "Updated · the 2026-08-12 file is a snapshot", "Patch added on top", "Skipped · still on the 2026-08-12 file" or the skip's reason ("Skipped · patch added to Shrine Maiden" for a patch put into another mod, "Skipped · Shrine Maiden was already changed by this update" for a second patch of the job meant for that mod's folder, and on that mod's own line "Skipped · Miyabi's patch went into this folder first" or "Skipped · Miyabi's patch left this folder part-way"), "Undone · back on the 2026-08-12 file" ("Undone · the patch came out of Shrine Maiden" for a patch put into another mod), or "Couldn't undo · the snapshot was pruned" in the danger colour; then where it is filed and how long ago, and under it "14 old files removed · 2 hotkeys changed · not installed from the file: Previews", only what is true, "2 hotkeys changed" opening the list of each key before and after; a job of several mods has a line for each with its own detail, and its left-out folders said once under them | none |
+| `done` | Finished | Undo, while [`update-runs.md`](update-runs.md) §8 offers it | what came of its mod: "Updated · the 2026-08-12 file is a snapshot" ("Reinstalled · …" for a reinstall), "Patch added on top", "Skipped · still on the 2026-08-12 file" or the skip's reason ("Skipped · patch added to Shrine Maiden" for a patch put into another mod, "Skipped · Shrine Maiden was already changed by this update" for a second patch of the job meant for that mod's folder, and on that mod's own line "Skipped · Miyabi's patch went into this folder first" or "Skipped · Miyabi's patch left this folder part-way"), "Undone · back on the 2026-08-12 file" ("Undone · the patch came out of Shrine Maiden" for a patch put into another mod), or "Couldn't undo · the snapshot was pruned" in the danger colour; then where it is filed and how long ago, and under it "14 old files removed · 2 hotkeys changed · not installed from the file: Previews", only what is true, "2 hotkeys changed" opening the list of each key before and after; a job of several mods has a line for each with its own detail, and its left-out folders said once under them | none |
 
 A job of several mods picked with one file says "Updating 3 mods from this file" under its file. Finished, its line says the job's outcome, and under it each mod has a line of its own, "Miyabi: Skipped · its folder was being changed", with that mod's detail and its own Undo; there is no Undo for the whole job, since each folder has its own snapshot.
 Its controls are `rowActions`': Cancel where the queue can cancel it and none while it unpacks or writes. A finished update row has no Show: Undo is drawn in its place, read per mod from the rule rather than from the job alone. A failed update offers no Try again.
 
-### Update downloads
+### The named base's download
 
-**A download the one-mod update flow owns stays on the panel until the update ends**, as the canvas's Updating row draws it, rather than ending when its bytes land, which leaves a Finished row for an update the user may still decline.
-Its bytes landing moves it to `updating`. The flow reports its steps (unpacking, the confirmation, writing) and ends the job in a `finally`, so no path leaves a row in progress: `done` with what it wrote, off the list when the user declined or cancelled, or `failed` with the flow's own headline and no Try again. A written update's row is Finished as its result window opens, not when that window is closed. Reinstall and the base fetched for a patch go through the same flow and say what they did (`JobOutcome.reinstalled`, `baseInstalled`). A transfer that fails before the handover stays as a failed row with Dismiss, since the flow that would consume a retry has already ended.
-The flow's window and cards still report it, and the host raises no card for it after the handover. The row has no controls: the window has Cancel, and a write is not stopped half way.
+One mod's Update and Reinstall are update run jobs and read as the rows above ([`update-runs.md`](update-runs.md) §9), a reinstall's Finished line "Reinstalled · the old file is a snapshot".
+The one download a flow still owns is the base a dropped patch names (`writeNamedBase`), and **it stays on the panel until its write ends**, rather than ending when its bytes land, which leaves a Finished row for a write the user may still decline.
+Its bytes landing moves it to `updating`. The flow reports its steps (unpacking, a question, writing) and ends the job in a `finally`, so no path leaves a row in progress: `done` as the base installed (`JobOutcome.baseInstalled`), off the list when the user declined or cancelled, or `failed` with the flow's own headline and no Try again. A transfer that fails before the handover stays as a failed row with Dismiss, since the flow that would consume a retry has already ended.
+The flow's window and cards report it, and the host raises no card for it after the handover. The row has no controls: the window has Cancel, and a write is not stopped half way.
 
-- Rejected: leaving update downloads off the panel. The Waiting rows' "starts after the current download" would point at a download nobody can see, and the panel is the session's record of what changed.
+- Rejected: leaving that download off the panel. The Waiting rows' "starts after the current download" would point at a download nobody can see, and the panel is the session's record of what changed.
 
 ## 14. The sidebar badge
 

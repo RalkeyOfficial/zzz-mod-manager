@@ -10,7 +10,6 @@ import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
-import 'package:mod_manager_flutter/screens/dialogs/update_flow_outcome.dart';
 import 'package:mod_manager_flutter/services/update_apply/sibling_group.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_target.dart';
@@ -86,6 +85,7 @@ void main() {
     bool flattensPatch = false,
     bool placeAsPatch = false,
     bool previewSiblings = false,
+    Set<String> siblingsToPreview = const {},
     int remoteModId = 100,
     int fileId = 2,
     DateTime? dateAdded,
@@ -99,6 +99,7 @@ void main() {
         placeAsPatch: placeAsPatch,
         asCompanion: placeAsPatch,
         previewSiblings: previewSiblings,
+        siblingsToPreview: siblingsToPreview,
       );
 
   Future<UpdatePrepareResult> prepare(
@@ -237,7 +238,7 @@ void main() {
       expect((prepared.questions.single as PatchShapedQuestion).assessment.looksLikePatch, isTrue);
     });
 
-    test('folders of the archive are left out', () async {
+    test('folders of the archive the write leaves out are found, and are not a question', () async {
       final mod = await installed(origin: recordedOrigin());
       final result = await prepare(
         requestFor(mod),
@@ -245,7 +246,8 @@ void main() {
       );
 
       final prepared = result as PreparedFolders;
-      expect((prepared.questions.single as UnusedFoldersQuestion).folders, ['previews']);
+      expect(prepared.questions, isEmpty, reason: 'the finished row says them');
+      expect(prepared.primary.preview.layout.unused, ['previews']);
     });
 
     test('a patch in the folder is not recorded, so the write would take it', () async {
@@ -258,7 +260,7 @@ void main() {
       expect((result as PreparedFolders).questions.single, isA<UnrecordedPatchQuestion>());
     });
 
-    test('the questions come in the order a confirmation states them', () async {
+    test('the questions come in the order they are asked', () async {
       final mod = await installed(origin: recordedOrigin());
       final result = await prepare(
         requestFor(mod, flattensPatch: true),
@@ -267,7 +269,6 @@ void main() {
 
       expect((result as PreparedFolders).questions.map((q) => q.runtimeType), [
         PatchShapedQuestion,
-        UnusedFoldersQuestion,
         UnrecordedPatchQuestion,
       ]);
     });
@@ -344,7 +345,7 @@ void main() {
   });
 
   group('writeUpdate', () {
-    /// What happened, in order: the folders, the steps, and the end of the writing.
+    /// The steps the write reported, in order.
     late List<String> events;
     late List<bool> markedWhileStepping;
 
@@ -357,12 +358,10 @@ void main() {
           container,
           prepared,
           targets: prepared is PreparedFolders ? [prepared.primary] : const [],
-          onFolder: (mod, index, total) => events.add('folder ${mod.id} $index/$total'),
           onStep: (mod, step) {
             events.add('step ${step.name}');
             markedWhileStepping.add(container.read(modWritesInProgressProvider).contains(mod.id));
           },
-          onWritesDone: () => events.add('done'),
         );
 
     Future<PreparedFolders> preparedUpdate(ModInfo mod, {String body = 'v2'}) async {
@@ -374,12 +373,11 @@ void main() {
       final mod = await installed(origin: recordedOrigin());
       final report = await write(await preparedUpdate(mod));
 
-      expect(events, ['folder Ellen 1/1', 'step savingSnapshot', 'step replacingFiles', 'done']);
+      expect(events, ['step savingSnapshot', 'step replacingFiles']);
       expect(markedWhileStepping, everyElement(isTrue), reason: 'the mod is marked as being written while its steps run');
       expect(container.read(modWritesInProgressProvider), isEmpty);
       expect(report.applied.single.result.success, isTrue);
       expect(report.outcome.changed, isTrue);
-      expect(report.outcome.soleFailure, isNull);
       expect(temp.read(modName, 'Body.dds'), 'v2');
       expect(temp.snapshotsOf(modName), hasLength(1));
       expect(temp.originOf(modName)?.fileId, 2, reason: 'the new file is recorded');
@@ -390,7 +388,7 @@ void main() {
       expect(await temp.service.activateMod(modName), isTrue);
       final report = await write(await preparedUpdate(mod));
 
-      expect(events, ['folder Ellen 1/1', 'step savingSnapshot', 'step replacingFiles', 'step linking', 'done']);
+      expect(events, ['step savingSnapshot', 'step replacingFiles', 'step linking']);
       expect(report.applied.single.result.reactivated, isTrue);
     });
 
@@ -427,6 +425,90 @@ void main() {
       expect(report.removedMarks, isEmpty);
     });
 
+    test("a patch write that fails at its record has dropped the mod's keys, and marked it while writing", () async {
+      temp.write(modName, 'Textures/Patch.dds', 'v1');
+      final mod = await installed(
+        origin: recordedOrigin(patches: [
+          patchFixture(modId: patchId, files: const [InstalledFile(path: 'Textures/Patch.dds', role: InstalledFileRole.added)]),
+        ]),
+      );
+      final prepared = await prepare(
+        requestFor(mod, placeAsPatch: true, remoteModId: patchId, fileId: 3),
+        zip('patch.zip', {'Mods/Ellen Fix/Textures/Patch.dds': 'v2'}),
+      );
+      service.failOriginWrites = true;
+
+      await expectLater(write(prepared as PreparedPatch), throwsStateError);
+
+      expect(temp.read(modName, 'Textures/Patch.dds'), 'v2', reason: 'the new files are in');
+      expect(service.keysDropped, contains(modName));
+      expect(markedWhileStepping, everyElement(isTrue), reason: "a press on the mod's switch waits for the write");
+      expect(container.read(modWritesInProgressProvider), isEmpty);
+    });
+
+    test('a base update over two patches records, on each, only the files placed from its own', () async {
+      temp.write(modName, 'A.dds', 'a1');
+      temp.write(modName, 'B.dds', 'b1');
+      const otherPatchId = 777;
+      final mod = await installed(
+        origin: recordedOrigin(patches: [
+          patchFixture(modId: patchId, files: const [InstalledFile(path: 'A.dds', role: InstalledFileRole.added)]),
+          patchFixture(modId: otherPatchId, files: const [InstalledFile(path: 'B.dds', role: InstalledFileRole.added)]),
+        ]),
+      );
+      // The new base keeps `A.dds` in a subfolder, so the first patch goes back there; it has no `B.dds`.
+      final prepared = await prepareUpdate(
+        container,
+        UpdateRequest(
+          mod: mod,
+          modsPath: temp.mods.path,
+          remoteModId: 100,
+          file: const GbFile(idRow: 2),
+          patchFiles: const ['A.dds', 'B.dds'],
+          patchModId: patchId,
+        ),
+        archive: zip('update.zip', {'Ellen/Ellen.ini': ini, 'Ellen/Textures/A.dds': 'base a'}),
+        onUnpacked: (made) => addTearDown(() => deleteExtraction(made.root)),
+      );
+      await write(prepared as PreparedFolders);
+
+      expect(temp.read(modName, 'Textures/A.dds'), 'a1', reason: 'the patch is back on top of the new base');
+      final patches = temp.originOf(modName)!.patches;
+      expect(patches.map((p) => p.modId), [patchId, otherPatchId]);
+      expect(patches[0].files.map((f) => f.path), ['Textures/A.dds']);
+      expect(patches[1].files.map((f) => f.path), ['B.dds']);
+    });
+
+    test('a repair keeps the Ignore its layer holds, whatever the list of newer files says', () async {
+      final ignored = DateTime.utc(2026, 9, 1);
+      final mod = await installed(origin: recordedOrigin().copyBase(updatesDismissedUntil: ignored));
+      final newer = GbFile(idRow: 3, dateAdded: DateTime.utc(2026, 10, 1));
+      Future<void> repair(ModInfo mod) async {
+        final prepared = await prepareUpdate(
+          container,
+          UpdateRequest(
+            mod: mod,
+            modsPath: temp.mods.path,
+            remoteModId: 100,
+            file: GbFile(idRow: 1, dateAdded: DateTime.utc(2026, 8, 1)),
+            published: [newer],
+            reinstall: true,
+          ),
+          archive: zip('same.zip', {'Ellen/Ellen.ini': ini, 'Ellen/Body.dds': 'v1 again'}),
+          onUnpacked: (made) => addTearDown(() => deleteExtraction(made.root)),
+        );
+        await write(prepared as PreparedFolders);
+      }
+
+      await repair(mod);
+      expect(temp.originOf(modName)?.updatesDismissedUntil, ignored, reason: 'a repair passes nothing over and takes nothing back');
+
+      final unignored = await installed(origin: recordedOrigin());
+      await repair(unignored);
+      expect(temp.originOf(modName)?.updatesDismissedUntil, isNull,
+          reason: 'a newer file the repair never showed is not ignored by it');
+    });
+
     test('a copy that fails after the folder was cleared is reported as a failure after a change', () async {
       final mod = await installed(origin: recordedOrigin());
       temp.write(modName, 'Hand merged.dds', 'mine');
@@ -438,16 +520,14 @@ void main() {
 
       final report = await write(prepared);
 
-      final failure = report.outcome.soleFailure!;
+      final failure = report.applied.single;
       expect(failure.mod.id, modName);
       expect(failure.result.failure, UpdateApplyFailure.copy);
       expect(failure.result.snapshot, isNotNull, reason: 'the snapshot taken first is the way back');
       expect(temp.has(modName, 'Hand merged.dds'), isFalse, reason: 'the folder had been cleared');
       expect(report.outcome.changed, isTrue);
-      expect(outcomeOfGroupWrite(report.applied), UpdateFlowOutcome.failedAfterChange);
       expect(container.read(modUpdateChecksProvider), {modName: mark}, reason: 'a failed write needs its mark more than before');
       expect(report.removedMarks, isEmpty);
-      expect(events.last, 'done');
       expect(temp.snapshotsOf(modName), hasLength(1));
     });
 
@@ -460,8 +540,7 @@ void main() {
 
       expect(report.applied.single.result.failure, UpdateApplyFailure.modMissing);
       expect(report.outcome.changed, isFalse);
-      expect(outcomeOfGroupWrite(report.applied), UpdateFlowOutcome.failed);
-      expect(events, ['folder Ellen 1/1', 'done'], reason: 'no step is reported for a write that never started');
+      expect(events, isEmpty, reason: 'no step is reported for a write that never started');
     });
 
     test('places a patch layer by basename, and records it against its own layer', () async {
@@ -478,7 +557,7 @@ void main() {
 
       final report = await write(prepared as PreparedPatch);
 
-      expect(events, ['step savingSnapshot', 'step replacingFiles', 'done']);
+      expect(events, ['step savingSnapshot', 'step replacingFiles']);
       expect(report.applied.single.result.success, isTrue);
       expect(report.outcome.changed, isTrue);
       expect(report.removedMarks, isEmpty, reason: 'the caller drops the folder\'s verdict for a patch');
@@ -570,18 +649,18 @@ void main() {
         addTearDown(container.dispose);
       });
 
-      test('brings the progress window down once for a base', () async {
+      test('lets go of the folder for a base, with no step reported', () async {
         final mod = await installed(origin: recordedOrigin());
         final prepared = await preparedUpdate(mod);
         failing.failIsActive = true;
 
         await expectLater(write(prepared), throwsStateError);
 
-        expect(events, ['folder Ellen 1/1', 'done']);
+        expect(events, isEmpty);
         expect(container.read(modWritesInProgressProvider), isEmpty);
       });
 
-      test('brings the progress window down once for a patch', () async {
+      test('writes nothing for a patch', () async {
         temp.write(modName, 'Textures/Patch.dds', 'v1');
         final mod = await installed(
           origin: recordedOrigin(patches: [
@@ -596,7 +675,8 @@ void main() {
 
         await expectLater(write(prepared as PreparedPatch), throwsStateError);
 
-        expect(events, ['done']);
+        expect(events, isEmpty);
+        expect(container.read(modWritesInProgressProvider), isEmpty);
         expect(temp.read(modName, 'Textures/Patch.dds'), 'v1', reason: 'nothing was written');
       });
     });
@@ -605,6 +685,9 @@ void main() {
   group('the archive also installed other mods', () {
     final published = DateTime(2026, 1, 1);
     const names = ['Ellen', 'Miyabi', 'Soukaku', 'Nicole'];
+
+    /// A job that picked the whole group: every other member is previewed.
+    const picked = {'Miyabi', 'Soukaku', 'Nicole'};
 
     ModOrigin groupOrigin(String name, {int fileId = 1, DateTime? dismissedUntil, bool recorded = true}) => originFixture(
           modId: 100,
@@ -615,7 +698,7 @@ void main() {
           updatesDismissedUntil: dismissedUntil,
         );
 
-    /// Ellen is updated. Miyabi is offered ticked, Soukaku is offered unticked because its updates were ignored, and Nicole is already on the file.
+    /// Ellen is updated. Miyabi and Soukaku are offered, Soukaku with its updates ignored, and Nicole is already on the file.
     /// [recordedLayout] false leaves Ellen with no layout on record, which is what asks the folders question.
     Future<ModInfo> library({bool recordedLayout = true}) async {
       final origins = {
@@ -637,17 +720,15 @@ void main() {
         });
 
     Future<PreparedFolders> prepared(ModInfo mod, [File? archive]) async =>
-        await prepare(requestFor(mod, previewSiblings: true, dateAdded: published), archive ?? groupZip()) as PreparedFolders;
+        await prepare(requestFor(mod, previewSiblings: true, siblingsToPreview: picked, dateAdded: published), archive ?? groupZip()) as PreparedFolders;
 
-    test('are offered, with the ones that start unticked, the ones refused and the folders left out', () async {
+    test('are offered, a mod whose updates were ignored included, and the ones refused say why', () async {
       final group = (await prepared(await library())).group;
 
       expect(group.targets.map((t) => t.mod.id), unorderedEquals(['Miyabi', 'Soukaku']));
-      expect({for (final t in group.targets) t.mod.id: t.startsAccepted}, {'Miyabi': true, 'Soukaku': false});
-      expect(group.targets.firstWhere((t) => t.mod.id == 'Soukaku').caution, SiblingCaution.dismissed);
+      expect({for (final t in group.targets) t.mod.id: t.canProceed}, {'Miyabi': true, 'Soukaku': true});
       expect({for (final t in group.targets) t.mod.id: t.preview.layout.mappings.single.source}, {'Miyabi': 'Miyabi', 'Soukaku': 'Soukaku'});
       expect(group.refused.map((r) => (r.mod.id, r.reason)), [('Nicole', SiblingRefusal.alreadyCurrent)]);
-      expect(group.otherFolders, ['Nicole'], reason: 'a refused member\'s folder is left out');
     });
 
     test('are not looked for when the request leaves them out', () async {
@@ -658,14 +739,39 @@ void main() {
       expect(result.group.refused, isEmpty);
     });
 
+    test('are previewed only when the request names them, and refuse a primary whose folder one claims all the same',
+        () async {
+      final mod = await library(recordedLayout: false);
+      final one = await prepare(
+          requestFor(mod, previewSiblings: true, siblingsToPreview: {'Soukaku'}, dateAdded: published), groupZip())
+          as UpdateAsks;
+      final asked = one.question as FoldersQuestion;
+      final miyabi = await prepare(
+        requestFor(mod, previewSiblings: true, dateAdded: published),
+        groupZip(),
+        foldersAnswer: asked.answer([asked.choices.firstWhere((c) => c.name == 'Miyabi').path]),
+      ) as PreparedFolders;
+
+      expect(miyabi.group.targets, isEmpty, reason: 'no member is previewed for a job of one');
+      expect(miyabi.primary.refusal, SiblingRefusal.sourceCollision);
+
+      final ellen = await prepare(
+        requestFor(mod, previewSiblings: true, siblingsToPreview: {'Soukaku'}, dateAdded: published),
+        groupZip(),
+        foldersAnswer: asked.answer([asked.choices.firstWhere((c) => c.name == 'Ellen').path]),
+      ) as PreparedFolders;
+      expect(ellen.group.targets.map((t) => t.mod.id), ['Soukaku']);
+      expect(ellen.primary.refusal, isNull);
+    });
+
     test('see the layout the user picked for the primary, so a folder both claim is refused for both', () async {
       final mod = await library(recordedLayout: false);
       final archive = groupZip(['Ellen', 'Miyabi']);
-      final asked = (await prepare(requestFor(mod, previewSiblings: true, dateAdded: published), archive) as UpdateAsks).question
+      final asked = (await prepare(requestFor(mod, previewSiblings: true, siblingsToPreview: picked, dateAdded: published), archive) as UpdateAsks).question
           as FoldersQuestion;
 
       Future<PreparedFolders> picking(String folder) async => await prepare(
-            requestFor(mod, previewSiblings: true, dateAdded: published),
+            requestFor(mod, previewSiblings: true, siblingsToPreview: picked, dateAdded: published),
             archive,
             foldersAnswer: asked.answer([asked.choices.firstWhere((c) => c.name == folder).path]),
           ) as PreparedFolders;
@@ -680,7 +786,6 @@ void main() {
       expect(miyabi.group.targets, isEmpty);
       expect(miyabi.primary.refusal, SiblingRefusal.sourceCollision);
       expect(miyabi.primary.canProceed, isFalse, reason: 'the group refused the primary\'s folder');
-      expect(miyabi.primary.startsAccepted, isFalse);
       expect({for (final r in miyabi.group.refused) r.mod.id: r.reason}, containsPair('Miyabi', SiblingRefusal.sourceCollision));
       expect({for (final r in miyabi.group.refused) r.mod.id: r.reason}, containsPair('Ellen', SiblingRefusal.sourceCollision));
       expect(unpacks, hasLength(1));
@@ -689,27 +794,25 @@ void main() {
     test('are written only into the targets the caller passes, and a refused primary or none is rejected', () async {
       final mod = await library(recordedLayout: false);
       final archive = groupZip(['Ellen', 'Miyabi']);
-      final asked = (await prepare(requestFor(mod, previewSiblings: true, dateAdded: published), archive) as UpdateAsks).question
+      final asked = (await prepare(requestFor(mod, previewSiblings: true, siblingsToPreview: picked, dateAdded: published), archive) as UpdateAsks).question
           as FoldersQuestion;
       final refusedPrimary = await prepare(
-        requestFor(mod, previewSiblings: true, dateAdded: published),
+        requestFor(mod, previewSiblings: true, siblingsToPreview: picked, dateAdded: published),
         archive,
         foldersAnswer: asked.answer([asked.choices.firstWhere((c) => c.name == 'Miyabi').path]),
       ) as PreparedFolders;
-      var done = 0;
 
       await expectLater(
-        writeUpdate(container, refusedPrimary, targets: const [], onWritesDone: () => done++),
+        writeUpdate(container, refusedPrimary, targets: const []),
         throwsArgumentError,
         reason: 'nothing is chosen for the caller',
       );
       await expectLater(
-        writeUpdate(container, refusedPrimary, targets: [refusedPrimary.primary], onWritesDone: () => done++),
+        writeUpdate(container, refusedPrimary, targets: [refusedPrimary.primary]),
         throwsArgumentError,
         reason: 'a folder the group refused is not written',
       );
 
-      expect(done, 0);
       expect(temp.read('Ellen', 'Body.dds'), 'v1');
       expect(temp.snapshotsOf('Ellen'), isEmpty);
     });
@@ -723,9 +826,7 @@ void main() {
             container,
             prepared,
             targets: targets,
-            onFolder: (mod, index, total) => events.add('folder ${mod.id} $index/$total'),
             onStep: (mod, step) => events.add('${mod.id} ${step.name}'),
-            onWritesDone: () => events.add('done'),
           );
 
       const mark = UpdateCheck(outcome: UpdateOutcome.updateAvailable);
@@ -739,14 +840,12 @@ void main() {
         final report = await write(preparedUpdate, [target('Miyabi'), target('Ellen'), target('Soukaku')]);
 
         expect(events, [
-          'folder Miyabi 1/3', 'Miyabi savingSnapshot', 'Miyabi replacingFiles',
-          'folder Ellen 2/3', 'Ellen savingSnapshot', 'Ellen replacingFiles',
-          'folder Soukaku 3/3', 'Soukaku savingSnapshot', 'Soukaku replacingFiles',
-          'done',
+          'Miyabi savingSnapshot', 'Miyabi replacingFiles',
+          'Ellen savingSnapshot', 'Ellen replacingFiles',
+          'Soukaku savingSnapshot', 'Soukaku replacingFiles',
         ]);
         expect(report.applied.map((a) => a.mod.id), ['Miyabi', 'Ellen', 'Soukaku']);
         expect(report.applied.every((a) => a.result.success), isTrue);
-        expect(report.outcome.soleFailure, isNull);
         for (final name in ['Miyabi', 'Ellen', 'Soukaku']) {
           expect(temp.read(name, 'Body.dds'), 'v2', reason: name);
           expect(temp.snapshotsOf(name), hasLength(1), reason: name);
@@ -775,8 +874,6 @@ void main() {
           ('Soukaku', null),
         ]);
         expect(report.outcome.changed, isTrue);
-        expect(report.outcome.soleFailure, isNull, reason: 'the failure is one of several attempts');
-        expect(outcomeOfGroupWrite(report.applied), UpdateFlowOutcome.written);
         expect(temp.read('Ellen', 'Body.dds'), 'v2');
         expect(temp.read('Soukaku', 'Body.dds'), 'v2', reason: 'the write went on after the failure');
         expect(temp.has('Miyabi', 'Body.dds'), isFalse, reason: 'its folder had been cleared');

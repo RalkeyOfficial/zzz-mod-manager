@@ -15,7 +15,7 @@ import '../../services/update_apply/update_applier.dart';
 import '../../services/writes_in_flight.dart';
 import '../../utils/state_providers.dart';
 import '../components/import_failure_message.dart';
-import 'apply_update_flow.dart' show updateFailureMessage;
+import 'update_failure_message.dart';
 
 final Logger _log = Logger('update.apply');
 

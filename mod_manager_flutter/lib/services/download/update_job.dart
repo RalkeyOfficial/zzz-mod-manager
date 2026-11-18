@@ -58,13 +58,15 @@ class UpdateTask {
   const UpdateTask({required this.mods, this.published = const <GbFile>[], this.kind = UpdateKind.update});
 
   /// The mod the job is for first, then the other picked mods of the same archive, written in this order.
-  /// Never empty on a job, since `DownloadQueue.enqueueUpdate` adds no job without a mod.
+  /// Never empty on a job, since `DownloadQueue.enqueueUpdates` adds no job without a mod.
   final List<UpdateMod> mods;
 
   /// Every file the check found newer, so a pick below the newest records the rest as passed over.
   final List<GbFile> published;
 
   final UpdateKind kind;
+
+  bool get isReinstall => kind == UpdateKind.reinstall;
 
   UpdateMod get primary => mods.first;
 
@@ -95,6 +97,21 @@ class UpdateEnqueue {
   /// Whose portrait leads the job's row and card.
   final String? characterId;
 }
+
+/// Why one file of a press added no job (`docs/update-runs.md` §9).
+enum UpdateNotAdded {
+  /// Every layer it names is already in a job of the run that has not ended.
+  inRun,
+
+  /// Another download holds its file and it cannot join that download (`joinsUpdateJob`).
+  fileHeld,
+
+  /// Its mod is no longer in the library.
+  notInLibrary,
+}
+
+/// What one file of a press came to: the job it is in, or why it added none.
+typedef UpdatePressed = ({DownloadJob? job, UpdateNotAdded? notAdded});
 
 /// What an update stage keeps that holds an unpack in the temp folder.
 /// It is the one place the queue learns what to delete when the job ends, through `ArchiveService.deleteExtraction`.
@@ -268,6 +285,10 @@ enum UpdateSkipReason {
   /// Nothing was written; [UpdateModResult.alongWith] names the folder, [UpdateModResult.changedBy] the write that changed it,
   /// and this mod keeps its update mark (`docs/update-runs.md` §6).
   changedByThisUpdate,
+
+  /// A reinstall's layer records another file than when Reinstall was pressed: a restore or an update landed meanwhile,
+  /// and writing the pressed file would undo it.
+  fileChanged,
 }
 
 /// How one mod of an ended update job came out.

@@ -83,7 +83,7 @@ Future<void> undoUpdate(ProviderContainer container, int seq, String modId) asyn
   queue.markUndone(seq, modId);
   _log.info('update undone', fields: {'mod': modId, 'folder': folderId, 'by': record.takeOut == null ? 'restore' : 'take_out'});
 
-  final repeat = result.patchAdded ? kUpdatesPatchRepeat : (result.end == UpdateModEnd.written ? kUpdatesDoneRepeat : null);
+  final repeat = updateDoneRepeatOf(job, result);
   if (repeat != null) {
     final library = {for (final mod in container.read(modsProvider)) mod.id: mod};
     container

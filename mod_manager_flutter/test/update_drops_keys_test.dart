@@ -7,11 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
-import 'package:mod_manager_flutter/models/installed_file.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
-import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
-import 'package:mod_manager_flutter/screens/dialogs/apply_update_flow.dart';
+import 'package:mod_manager_flutter/screens/dialogs/named_base_flow.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/download_service.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
@@ -25,15 +23,14 @@ import 'support/recording_service.dart';
 import 'support/system_temp.dart';
 import 'support/temp_library.dart';
 
-/// An update drops the mod's cached keys whether or not it lands: a write that failed part-way may still have changed
-/// the folder, and a file written over one of the same size can keep its times on NTFS, so the `.ini` stamp alone
-/// could miss it (`docs/library-screen.md` §12). While it writes, the mod is marked as being written, which holds a
-/// press on its switch (§16).
+/// A write of the base a dropped patch names drops the mod's cached keys whether or not it lands: a write that failed
+/// part-way may still have changed the folder, and a file written over one of the same size can keep its times on
+/// NTFS, so the `.ini` stamp alone could miss it (`docs/library-screen.md` §12). While it writes, the mod is marked as
+/// being written, which holds a press on its switch (§16). An update run's writes are the run's own tests.
 ///
 /// The writes fail where they fail last, at the record, after the files are in.
 void main() {
   const modName = 'Ellen';
-  const patchId = 605460;
 
   late TempLibrary temp;
   late RecordingService service;
@@ -67,18 +64,22 @@ void main() {
     return GbFile(idRow: fileId, file: 'ellen$fileId.zip', filesize: body.length, downloadUrl: '$url');
   }
 
-  Future<ModInfo> installed(WidgetTester tester, ModOrigin origin) async {
+  Future<ModInfo> installed(WidgetTester tester) async {
+    final origin = originFixture(
+      modId: 100,
+      modIdConfidence: OriginConfidence.exact,
+      fileId: 1,
+      versionConfidence: OriginConfidence.exact,
+      ingest: const ModIngest(folders: [modName]),
+    );
     temp.write(modName, 'Ellen.ini', '[KeySwap]\nkey = VK_1\n');
     await tester.runAsync(() => temp.writeOrigin(modName, origin));
     return ModInfo(id: modName, name: modName, characterId: 'ellen', isActive: false, origin: origin);
   }
 
-  /// Runs [flow] from a button, with every origin write refused once it starts, and waits for it to end.
-  Future<UpdateFlowOutcome?> runFailingAtTheRecord(
-    WidgetTester tester,
-    Future<UpdateFlowOutcome> Function(BuildContext context, WidgetRef ref) flow,
-  ) async {
-    UpdateFlowOutcome? changed;
+  /// Writes [file] as [mod]'s base from a button, with every origin write refused once it starts, and waits for it to end.
+  Future<bool?> runFailingAtTheRecord(WidgetTester tester, ModInfo mod, GbFile file) async {
+    bool? changed;
     final container = ProviderContainer(overrides: [
       ...service.overrides,
       downloadServiceProvider.overrideWith(
@@ -98,8 +99,15 @@ void main() {
       tester,
       Consumer(
         builder: (context, ref, _) => ElevatedButton(
-          onPressed: () async => changed = await flow(context, ref),
-          child: const Text('update'),
+          onPressed: () async => changed = await writeNamedBase(
+            context,
+            ref,
+            mod: mod,
+            remoteModId: 100,
+            file: file,
+            patchFiles: const [],
+          ),
+          child: const Text('install'),
         ),
       ),
       container: container,
@@ -108,7 +116,7 @@ void main() {
     service.failOriginWrites = true;
 
     // The download's progress window spins until the flow ends, so the frames are pumped by hand.
-    await tester.runAsync(() => tester.tap(find.text('update')));
+    await tester.runAsync(() => tester.tap(find.text('install')));
     for (var i = 0; i < 100 && changed == null; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
@@ -117,51 +125,28 @@ void main() {
     return changed;
   }
 
-  testWidgets("an update that fails after writing the folder drops the mod's keys, and marked it while writing",
+  testWidgets("a write that fails after writing the folder drops the mod's keys, and marked it while writing",
       (tester) async {
-    final mod = await installed(
-      tester,
-      originFixture(
-        modId: 100,
-        modIdConfidence: OriginConfidence.exact,
-        fileId: 1,
-        versionConfidence: OriginConfidence.exact,
-        ingest: const ModIngest(folders: [modName]),
-      ),
-    );
+    final mod = await installed(tester);
     final file = serve(2, {'Ellen/Ellen.ini': '[KeySwap]\nkey = VK_2\n'});
 
-    await runFailingAtTheRecord(
-      tester,
-      (context, ref) => applyUpdateFlow(context, ref, mod: mod, remoteModId: 100, file: file, confirm: false),
-    );
+    await runFailingAtTheRecord(tester, mod, file);
 
     expect(temp.read(modName, 'Ellen.ini'), contains('VK_2'), reason: 'the new files are in');
     expect(service.keysDropped, contains(modName));
     expect(markedWriting, {modName}, reason: "a press on the mod's switch waits for the write");
   });
 
-  testWidgets('a write into one folder shows a Working card, which becomes its failure with Copy details',
+  testWidgets('the write shows a Working card under its own title, which becomes its failure with Copy details',
       (tester) async {
-    final mod = await installed(
-      tester,
-      originFixture(
-        modId: 100,
-        modIdConfidence: OriginConfidence.exact,
-        fileId: 1,
-        versionConfidence: OriginConfidence.exact,
-        ingest: const ModIngest(folders: [modName]),
-      ),
-    );
+    final mod = await installed(tester);
     final file = serve(2, {'Ellen/Ellen.ini': '[KeySwap]\nkey = VK_2\n'});
 
-    await runFailingAtTheRecord(
-      tester,
-      (context, ref) => applyUpdateFlow(context, ref, mod: mod, remoteModId: 100, file: file, confirm: false),
-    );
+    await runFailingAtTheRecord(tester, mod, file);
 
-    final working = raised.where((n) => n.kind == NotificationKind.working && n.title == 'Updating…').toList();
-    expect(working, isNotEmpty);
+    final working = raised.where((n) => n.kind == NotificationKind.working).toList();
+    expect(working.map((n) => n.title), contains('Installing the mod it patches…'));
+    expect(working.map((n) => n.title), isNot(contains('Updating…')), reason: 'nothing is being updated');
     expect(working.first.body, modName);
     expect(working.first.characterId, 'ellen');
     final card = flowContainer.read(notificationsProvider).single;
@@ -171,62 +156,9 @@ void main() {
     expect(card.actions.map((a) => a.label), ['Copy details']);
   });
 
-  testWidgets("the base a dropped patch named is written under its own title, not the update's", (tester) async {
-    final mod = await installed(
-      tester,
-      originFixture(
-        modId: 100,
-        modIdConfidence: OriginConfidence.exact,
-        fileId: 1,
-        versionConfidence: OriginConfidence.exact,
-        ingest: const ModIngest(folders: [modName]),
-      ),
-    );
-    final file = serve(2, {'Ellen/Ellen.ini': '[KeySwap]\nkey = VK_2\n'});
-
-    await runFailingAtTheRecord(
-      tester,
-      (context, ref) =>
-          applyUpdateFlow(context, ref, mod: mod, remoteModId: 100, file: file, asCompanion: true, confirm: false),
-    );
-
-    final titles = [for (final n in raised) if (n.kind == NotificationKind.working) n.title];
-    expect(titles, contains('Installing the mod it patches…'));
-    expect(titles, isNot(contains('Updating…')));
-  });
-
-  testWidgets("a patch update that fails after writing the folder drops the mod's keys, and marked it while writing",
-      (tester) async {
-    temp.write(modName, 'Textures/Patch.dds', 'v1');
-    final mod = await installed(
-      tester,
-      originFixture(
-        modId: 100,
-        modIdConfidence: OriginConfidence.exact,
-        patches: [
-          patchFixture(
-            modId: patchId,
-            files: const [InstalledFile(path: 'Textures/Patch.dds', role: InstalledFileRole.added)],
-          ),
-        ],
-      ),
-    );
-    final file = serve(3, {'Ellen Fix/Textures/Patch.dds': 'v2'});
-
-    final changed = await runFailingAtTheRecord(
-      tester,
-      (context, ref) => applyPatchUpdateFlow(context, ref, mod: mod, remoteModId: patchId, file: file, asCompanion: true),
-    );
-
-    expect(changed, UpdateFlowOutcome.failed);
-    expect(temp.read(modName, 'Textures/Patch.dds'), 'v2', reason: 'the new files are in');
-    expect(service.keysDropped, contains(modName));
-    expect(markedWriting, {modName}, reason: "a press on the mod's switch waits for the write");
-  });
-
-  group('the unpack an update made', () {
-    // The system temp folder is pointed into the library's, so what an update leaves there can be seen apart from
-    // other tests' work.
+  group('the unpack the write made', () {
+    // The system temp folder is pointed into the library's, so what a write leaves there can be seen apart from other
+    // tests' work.
     late Directory systemTemp;
     setUp(() {
       systemTemp = Directory(p.join(temp.root.path, 'system_temp'))..createSync();
@@ -240,51 +172,12 @@ void main() {
         ];
 
     testWidgets('is deleted whole when the mod came out a level down, as Mods/<mod>', (tester) async {
-      final mod = await installed(
-        tester,
-        originFixture(
-          modId: 100,
-          modIdConfidence: OriginConfidence.exact,
-          fileId: 1,
-          versionConfidence: OriginConfidence.exact,
-          ingest: const ModIngest(folders: [modName]),
-        ),
-      );
+      final mod = await installed(tester);
       final file = serve(2, {'Mods/Ellen/Ellen.ini': '[KeySwap]\nkey = VK_2\n'});
 
-      await runFailingAtTheRecord(
-        tester,
-        (context, ref) => applyUpdateFlow(context, ref, mod: mod, remoteModId: 100, file: file, confirm: false),
-      );
+      await runFailingAtTheRecord(tester, mod, file);
 
       expect(temp.read(modName, 'Ellen.ini'), contains('VK_2'), reason: 'the unpack ran and was written from');
-      expect(leftOver(), isEmpty);
-    });
-
-    testWidgets("and a patch update's too", (tester) async {
-      temp.write(modName, 'Textures/Patch.dds', 'v1');
-      final mod = await installed(
-        tester,
-        originFixture(
-          modId: 100,
-          modIdConfidence: OriginConfidence.exact,
-          patches: [
-            patchFixture(
-              modId: patchId,
-              files: const [InstalledFile(path: 'Textures/Patch.dds', role: InstalledFileRole.added)],
-            ),
-          ],
-        ),
-      );
-      final file = serve(3, {'Mods/Ellen Fix/Textures/Patch.dds': 'v2'});
-
-      await runFailingAtTheRecord(
-        tester,
-        (context, ref) =>
-            applyPatchUpdateFlow(context, ref, mod: mod, remoteModId: patchId, file: file, asCompanion: true),
-      );
-
-      expect(temp.read(modName, 'Textures/Patch.dds'), 'v2', reason: 'the unpack ran and was written from');
       expect(leftOver(), isEmpty);
     });
   });

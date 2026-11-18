@@ -102,16 +102,39 @@ String updateInstallingText(AppLocalizations loc, UpdateWriteStep? step) => step
 String updateStoppedText(AppLocalizations loc, UpdateHalt halt) =>
     loc.t('downloads.update.stopped', params: {'reason': updateFailureText(loc, halt.cause)});
 
-/// The Updates page row's status for [phase].
-String updatePhaseLabel(AppLocalizations loc, UpdatePhase phase) => switch (phase) {
+/// The Updates page row's status for [phase], of [job].
+String updatePhaseLabel(AppLocalizations loc, DownloadJob job, UpdatePhase phase) => switch (phase) {
       UpdateAsking() => loc.t('library.updates.status.needs_you'),
       UpdateStopped() => loc.t('library.updates.status.stopped'),
-      UpdateInLine() => loc.t('library.updates.status.waiting'),
+      UpdateInLine() =>
+        loc.t(job.isReinstall ? 'library.updates.status.waiting_reinstall' : 'library.updates.status.waiting'),
       UpdateConnecting() => loc.t('downloads.connecting'),
       UpdateDownloading() => loc.t('library.updates.status.downloading'),
       UpdateChecking() => loc.t('downloads.update.checking'),
       UpdateInstalling(:final step) => updateInstallingText(loc, step),
     };
+
+/// A Working card's title for [job]: "Updating Ellen", or "Reinstalling Ellen".
+String updateCardTitle(AppLocalizations loc, DownloadJob job) => loc.t(
+    job.isReinstall ? 'downloads.update.reinstall_card_title' : 'downloads.update.card_title',
+    params: {'mod': job.subject});
+
+/// The failure card's title for [mod], a mod of [job]: "Couldn't update Ellen", or "Couldn't reinstall Ellen".
+String updateFailedTitle(AppLocalizations loc, DownloadJob job, String mod) => loc.t(
+    job.isReinstall ? 'downloads.update.reinstall_failed_title' : 'downloads.update.failed_title',
+    params: {'mod': mod});
+
+/// The Updates row's status for [job] once it failed: "Couldn't update", or "Couldn't reinstall".
+String updateFailedLabel(AppLocalizations loc, DownloadJob job) =>
+    loc.t(job.isReinstall ? 'library.updates.status.failed_reinstall' : 'library.updates.status.failed');
+
+/// Skip at an update job's question: "Skip update", or "Skip reinstall" for a [reinstall].
+String updateSkipLabel(AppLocalizations loc, {required bool reinstall}) =>
+    loc.t(reinstall ? 'downloads.update.skip_reinstall' : 'downloads.update.skip');
+
+/// The answer that takes a patch nothing records with the old version: "Update anyway", or "Reinstall anyway" for a [reinstall].
+String updateAnywayLabel(AppLocalizations loc, {required bool reinstall}) =>
+    loc.t(reinstall ? 'downloads.update.reinstall_anyway' : 'downloads.update.update_anyway');
 
 /// A Working card's body for an update job at [phase]: the step it is on.
 String updateCardBody(AppLocalizations loc, DownloadJob job, UpdatePhase phase) => switch (phase) {
@@ -157,17 +180,22 @@ String queuedPlaceText(AppLocalizations loc, UpdateQueuedPlace place, int? size)
   };
 }
 
-/// What a waiting update's question says on its row.
-String updateQuestionText(AppLocalizations loc, DownloadJob job, {int folderCount = 0}) =>
-    switch (job.updateWait) {
-      UpdateWait(passwordFailed: true) => loc.t('downloads.question.password_wrong'),
-      UpdateWait(question: UpdateQuestionKind.password) || null => loc.t('downloads.question.password'),
-      UpdateWait(question: UpdateQuestionKind.folders) =>
-        loc.plural('downloads.update.question.folders', folderCount, params: {'count': '$folderCount'}),
-      UpdateWait(question: UpdateQuestionKind.patchShaped) => loc.t('downloads.update.question.patch_shaped'),
-      UpdateWait(question: UpdateQuestionKind.unrecordedPatch) =>
-        loc.t('downloads.update.question.unrecorded_patch'),
-    };
+/// What a waiting update's question says on its row, in a reinstall's words for a reinstall.
+String updateQuestionText(AppLocalizations loc, DownloadJob job, {int folderCount = 0}) {
+  final reinstall = job.isReinstall;
+  return switch (job.updateWait) {
+    UpdateWait(passwordFailed: true) => loc.t('downloads.question.password_wrong'),
+    UpdateWait(question: UpdateQuestionKind.password) || null => loc.t('downloads.question.password'),
+    UpdateWait(question: UpdateQuestionKind.folders) => loc.plural(
+        reinstall ? 'downloads.update.question.reinstall_folders' : 'downloads.update.question.folders', folderCount,
+        params: {'count': '$folderCount'}),
+    UpdateWait(question: UpdateQuestionKind.patchShaped) => loc.t(
+        reinstall ? 'downloads.update.question.reinstall_patch_shaped' : 'downloads.update.question.patch_shaped'),
+    UpdateWait(question: UpdateQuestionKind.unrecordedPatch) => loc.t(reinstall
+        ? 'downloads.update.question.reinstall_unrecorded_patch'
+        : 'downloads.update.question.unrecorded_patch'),
+  };
+}
 
 /// Why an update failed: one of the run's own failures, or a transfer's.
 /// [keptIn] is the folder an archive that could not be unpacked was left in.
@@ -218,6 +246,18 @@ const String kUpdatesDoneRepeat = 'update-run-done';
 /// The repeat key of the counted "Patch added to N mods" card, which a patch taken out by Undo counts down.
 const String kUpdatesPatchRepeat = 'update-run-patch';
 
+/// The repeat key of the counted "N mods reinstalled" card, which an undone reinstall counts down.
+const String kReinstallsDoneRepeat = 'update-run-reinstalled';
+
+/// The repeat key of the counted card [result], a mod of [job], was told on, or null when it was told on none:
+/// the one an Undo of it counts down.
+String? updateDoneRepeatOf(DownloadJob job, UpdateModResult result) => switch (result) {
+      UpdateModResult(patchAdded: true) => kUpdatesPatchRepeat,
+      UpdateModResult(end: UpdateModEnd.written) when job.isReinstall => kReinstallsDoneRepeat,
+      UpdateModResult(end: UpdateModEnd.written) => kUpdatesDoneRepeat,
+      _ => null,
+    };
+
 /// [modId]'s name, a mod of [job]: the library's [mod], else the name it had when the job was made, else its folder id.
 /// The one name a mod of a run goes by on the cards, so the card an undone update counts down finds it.
 String updateModName(ModInfo? mod, DownloadJob job, String modId) =>
@@ -262,7 +302,7 @@ String updateUndoProblemText(AppLocalizations loc, UpdateUndoProblem problem) =>
         'downloads.update.undo_reason.written_since',
     });
 
-/// What came of one mod of a finished update job, as one line: "Updated · the 12 Aug file is a snapshot", "Patch added on top",
+/// What came of one mod of a finished update job, as one line: "Updated · the 12 Aug file is a snapshot", "Reinstalled · …" for a reinstall, "Patch added on top",
 /// "Skipped · its folder was being changed", "Couldn't update" with why, "Undone · back on the 12 Aug file", "Couldn't undo" with why.
 /// [heldFileDate] is the date of the file the mod held before the write, [stillOn] the one it holds now, and [nameOf] names another mod.
 String updateModLineText(
@@ -283,7 +323,8 @@ String updateModLineText(
   }
   return switch (result.end) {
     UpdateModEnd.written when result.patchAdded => loc.t('downloads.update.patch_on_top'),
-    UpdateModEnd.written => loc.t('downloads.update.updated_line', params: {'detail': updateSnapshotText(loc, heldFileDate)}),
+    UpdateModEnd.written => loc.t(job.isReinstall ? 'downloads.update.reinstalled_line' : 'downloads.update.updated_line',
+        params: {'detail': updateSnapshotText(loc, heldFileDate)}),
     UpdateModEnd.skipped =>
       updateSkipText(loc, result.skipReason, stillOn: stillOn, result: result, nameOf: nameOf),
     UpdateModEnd.failed || UpdateModEnd.refused => loc.t('downloads.update.failed_line',
@@ -313,6 +354,7 @@ String updateSkipText(
     UpdateSkipReason.folderRenamed => loc.t('downloads.update.reason.renamed'),
     UpdateSkipReason.sharedFileNotWritten => loc.t('downloads.update.reason.shared_file'),
     UpdateSkipReason.ignoredMeanwhile => loc.t('downloads.update.reason.ignored'),
+    UpdateSkipReason.fileChanged => loc.t('downloads.update.reason.file_changed'),
     UpdateSkipReason.alreadyUpdated => alongWith == null
         ? loc.t('downloads.update.reason.already_updated')
         : loc.t('downloads.update.reason.updated_along_with', params: {'mod': alongWith}),

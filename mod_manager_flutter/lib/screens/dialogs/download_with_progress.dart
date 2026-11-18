@@ -20,12 +20,8 @@ import 'progress_modal.dart';
 /// Fetches one published file **while the user waits**, with a modal progress
 /// dialog in front of it.
 ///
-/// The one remaining foreground transfer, and the exception rather than the
-/// rule: every download the user starts from the marketplace goes to the queue
-/// and runs in the background. This exists for `applyUpdateFlow`, which is a
-/// *conversation* — download, show what is about to be written over an installed
-/// mod, write only if they agree — and holding that open across a tab switch
-/// would mean asking about a mod the user has since navigated away from.
+/// The one remaining foreground transfer, and the exception rather than the rule: every download the user starts goes to the queue and runs in the background, an update run's included.
+/// This exists for the base a dropped patch names (`writeNamedBase`), which runs inside an install's finish with that install's window still in front of the user.
 ///
 /// It still goes through the queue, so the panel shows every transfer the app is
 /// making and the concurrency cap covers all of them. A
@@ -60,9 +56,6 @@ Future<ForegroundDownload?> downloadFileWithProgress(
   /// closes here, which is what a caller with nothing further to do wants. See
   /// [ProgressHold].
   ProgressHold? hold,
-
-  /// Told why the result is null, for a caller that treats a cancel differently from a failure.
-  void Function(DownloadStop reason)? onStopped,
 }) async {
   final loc = context.loc;
   // Read before the first await and kept: the dialog this runs behind can be
@@ -92,7 +85,6 @@ Future<ForegroundDownload?> downloadFileWithProgress(
       characterId: characterId,
       actions: [openDownloadsAction(loc, ProviderScope.containerOf(context, listen: false))],
     );
-    onStopped?.call(DownloadStop.alreadyRunning);
     return null;
   }
 
@@ -109,7 +101,6 @@ Future<ForegroundDownload?> downloadFileWithProgress(
     // all.
     report(loc.t('marketplace.download_failed_title'));
     queue.remove(job.seq);
-    onStopped?.call(DownloadStop.failed);
     return null;
   }
 
@@ -120,10 +111,11 @@ Future<ForegroundDownload?> downloadFileWithProgress(
       queue.progressOf(job.seq).listen((p) => progress.value = p);
 
   var closed = false;
+  // A navigator gone with its window has nothing left to close.
   void close() {
     if (closed) return;
     closed = true;
-    navigator.pop();
+    if (navigator.mounted) navigator.pop();
   }
 
   unawaited(
@@ -160,11 +152,9 @@ Future<ForegroundDownload?> downloadFileWithProgress(
     return result;
   } on DownloadCancelledException {
     close();
-    onStopped?.call(DownloadStop.cancelled);
     return null;
   } catch (e) {
     close();
-    onStopped?.call(DownloadStop.failed);
     if (e is DownloadStalledException) {
       // The one recoverable failure, so its body is the way out rather than the
       // name of what stalled.
@@ -195,18 +185,6 @@ Future<ForegroundDownload?> downloadFileWithProgress(
       progress.dispose();
     }
   }
-}
-
-/// Why [downloadFileWithProgress] returned null.
-enum DownloadStop {
-  /// The user cancelled the transfer.
-  cancelled,
-
-  /// The transfer failed, and a notification has said so.
-  failed,
-
-  /// Another job was already fetching the file, so nothing was started.
-  alreadyRunning,
 }
 
 /// A foreground download's archive, and the queue job the caller now owns until it ends it.

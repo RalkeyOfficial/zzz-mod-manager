@@ -64,41 +64,12 @@ enum SiblingRefusal {
   sourceCollision,
 }
 
-/// A member that is offered but **not pre-ticked**.
-///
-/// The middle state between writing a folder and refusing to, and it exists
-/// because both of these are things the user may well want and neither is
-/// something to do to them by default. The archive is already downloaded, so
-/// offering costs nothing; the row is named, noted and one tap from being taken.
-enum SiblingCaution {
-  /// It holds a file published **after** the one being installed, so writing it
-  /// is a downgrade.
-  ///
-  /// Routine, because updating members one at a time is the status quo this
-  /// feature replaces: two mods from one archive diverge as soon as one of them
-  /// is updated alone. The user pressed Update while looking at *another* mod's
-  /// file list, and nothing on that screen said what this one was on.
-  holdsNewer,
-
-  /// The user waved this mod's updates away, and this file is not past the point
-  /// they waved away up to.
-  ///
-  /// `ModDownload.updatesDismissedUntil` means "I have seen what this mod
-  /// published up to here and I don't want it". Pre-ticking against a standing
-  /// instruction is bad enough on its own; `ModDownload.updatedTo` then
-  /// *replaces* the dismissal with what the pick warrants, which for the newest
-  /// file listed is nothing, so taking it would also erase the instruction with
-  /// nothing on screen saying so.
-  dismissed,
-}
-
 /// One mod the archive can be written into, and how.
 class SiblingTarget {
   const SiblingTarget({
     required this.mod,
     required this.route,
     required this.source,
-    this.caution,
   });
 
   final ModInfo mod;
@@ -109,9 +80,6 @@ class SiblingTarget {
   /// The top-level folder of the archive this member's files come from, as a
   /// basename.
   final String source;
-
-  /// Why this row is offered unticked, or null to offer it ticked.
-  final SiblingCaution? caution;
 }
 
 /// A member that is not offered, and the reason to say out loud.
@@ -126,7 +94,6 @@ class SiblingGroupPlan {
   const SiblingGroupPlan({
     this.targets = const <SiblingTarget>[],
     this.refused = const <SiblingRefused>[],
-    this.otherFolders = const <String>[],
     this.primaryRefused,
   });
 
@@ -137,19 +104,6 @@ class SiblingGroupPlan {
   final List<SiblingTarget> targets;
 
   final List<SiblingRefused> refused;
-
-  /// Top-level folders of the archive that **nothing this write touches** — a
-  /// `previews/` folder, a mod that is not in the library, and the folder of any
-  /// member that was refused.
-  ///
-  /// It is deliberately *not* "belongs to no mod of yours": a refused member's
-  /// folder does belong to one of their mods, and the same screen says so two
-  /// sections above. What this list means is which of the download's bytes go
-  /// unused, which is the useful half and the one the wording states.
-  ///
-  /// Named rather than dropped: a user watching two thirds of a download go
-  /// unused deserves to be told why.
-  final List<String> otherFolders;
 
   /// Set when the **primary** collides with a sibling over one folder, which is
   /// the one refusal that can reach the mod the user chose.
@@ -164,16 +118,13 @@ class SiblingGroupPlan {
 ///
 /// [subjectModId] is the download being updated and [target] the file that would
 /// be installed. [incomingFolders] are the archive's top-level folder
-/// **basenames**. [published] is what the check surfaced as newer than what the
-/// primary holds — used only to place a member's own recorded file against
-/// [target], which is the difference between updating it and rolling it back.
+/// **basenames**.
 SiblingGroupPlan planSiblingUpdates({
   required ModInfo primary,
   required Iterable<ModInfo> library,
   required int subjectModId,
   required GbFile target,
   required List<String> incomingFolders,
-  List<GbFile> published = const <GbFile>[],
 
   /// The layout the primary is written with when it is not its recorded one: the answer the user gave at a layout stop.
   /// Without it the primary's claims are read off a record that just failed to replay, so it claims nothing.
@@ -184,7 +135,6 @@ SiblingGroupPlan planSiblingUpdates({
     library: library,
     subjectModId: subjectModId,
     target: target,
-    published: published,
   );
   if (screened.kept.isEmpty && screened.refused.isEmpty) {
     return SiblingGroupPlan.none;
@@ -215,7 +165,6 @@ SiblingGroupPlan planSiblingUpdates({
       mod: member,
       route: route,
       source: layout.mappings.single.source,
-      caution: candidate.caution,
     ));
   }
 
@@ -261,27 +210,10 @@ SiblingGroupPlan planSiblingUpdates({
     kept.add(target);
   }
 
-  final primaryRefused = primarySources.any(contested);
-
-  // **What this write actually goes into**, which is what [otherFolders] is the
-  // complement of. The primary is a member like any other here: a refused
-  // sibling's folder is named as unused, so a refused primary's has to be too —
-  // keeping it out would omit exactly one refused folder from that list, on no
-  // rule the screen could state.
-  final claimed = <String>{
-    if (!primaryRefused)
-      for (final source in primarySources) source.toLowerCase(),
-    for (final target in kept) target.source.toLowerCase(),
-  };
-
   return SiblingGroupPlan(
     targets: kept,
     refused: refused,
-    otherFolders: [
-      for (final folder in incomingFolders)
-        if (!claimed.contains(folder.toLowerCase())) folder,
-    ]..sort(),
-    primaryRefused: primaryRefused ? SiblingRefusal.sourceCollision : null,
+    primaryRefused: primarySources.any(contested) ? SiblingRefusal.sourceCollision : null,
   );
 }
 
@@ -290,17 +222,13 @@ SiblingGroupPlan planSiblingUpdates({
 /// **What can be answered before the download**, and the reason this is separate
 /// from [planSiblingUpdates]: membership and the recorded file id are on record,
 /// where which folder each member takes needs the archive in hand. So the update
-/// dialog can say "2 other mods came from this archive" while the confirmation
-/// is the first screen that can promise anything about them.
-///
-/// Cautioned members are counted, because the hint promises they will be
-/// *offered* rather than written.
+/// dialog can say "2 other mods came from this archive" without promising anything
+/// about them.
 List<ModInfo> siblingsAwaiting({
   required ModInfo primary,
   required Iterable<ModInfo> library,
   required int subjectModId,
   required GbFile target,
-  List<GbFile> published = const <GbFile>[],
 }) =>
     [
       for (final candidate in _screenMembers(
@@ -308,31 +236,27 @@ List<ModInfo> siblingsAwaiting({
         library: library,
         subjectModId: subjectModId,
         target: target,
-        published: published,
       ).kept)
         candidate.mod,
     ];
 
 /// One member of the group that this write could reach, with how it would land.
 class _Candidate {
-  const _Candidate(this.mod, this.route, this.caution);
+  const _Candidate(this.mod, this.route);
 
   final ModInfo mod;
   final UpdateWriteRoute route;
-  final SiblingCaution? caution;
 }
 
-/// Membership, the two refusals that need no archive, and the two cautions.
+/// Membership, and the two refusals that need no archive.
 ///
-/// Shared so the pre-download count and the confirmation cannot come to
-/// disagree about who is in the group: a mod named in the hint and then missing
-/// from the list reads as the app having lost it.
+/// Shared so the pre-download count and the preview cannot come to disagree
+/// about who is in the group.
 ({List<_Candidate> kept, List<SiblingRefused> refused}) _screenMembers({
   required ModInfo primary,
   required Iterable<ModInfo> library,
   required int subjectModId,
   required GbFile target,
-  required List<GbFile> published,
 }) {
   final group = primary.origin?.ingest?.siblingGroup;
   // The fast exit, and it is the case for essentially every mod in a real
@@ -343,13 +267,6 @@ class _Candidate {
 
   final kept = <_Candidate>[];
   final refused = <SiblingRefused>[];
-
-  // When each file the check surfaced was published, so a member's own recorded
-  // file can be placed against the one being installed.
-  final publishedAt = <int, DateTime>{
-    for (final file in published)
-      if (file.dateAdded case final date?) file.idRow: date,
-  };
 
   for (final member in library) {
     if (member.id == primary.id) continue;
@@ -366,70 +283,19 @@ class _Candidate {
       continue;
     }
 
-    final layer = member.origin?.base;
-
     // Unknown is not a match: a folder with no recorded file id is a target, not
     // something already holding this version.
-    if (layer?.fileId == target.idRow) {
+    if (member.origin?.base?.fileId == target.idRow) {
       refused.add(
         SiblingRefused(mod: member, reason: SiblingRefusal.alreadyCurrent),
       );
       continue;
     }
 
-    kept.add(_Candidate(
-      member,
-      route,
-      _cautionFor(
-        layer: layer,
-        target: target,
-        publishedAt: publishedAt,
-      ),
-    ));
+    kept.add(_Candidate(member, route));
   }
 
   return (kept: kept, refused: refused);
-}
-
-/// Whether this member is offered unticked, and why.
-///
-/// **A downgrade beats a dismissal** when both apply: rolling the folder back is
-/// the larger surprise, and it is the one the user could not have seen coming
-/// from the file list they were looking at.
-///
-/// **A member whose recorded file is not among [publishedAt] gets no caution,
-/// and that is a real hole rather than an impossibility.** [published] is the
-/// check's own candidate pool, which has already had removed from it: files the
-/// author **archived**, release-group siblings of the *primary's* installed
-/// file, and anything stamped with the primary's version. So a member holding an
-/// archived newer file cannot be placed and is offered ticked — authors archive
-/// superseded files routinely.
-///
-/// Erring toward offering is still the right side to err on: a wrong caution
-/// costs a tick, where refusing hides a mod the user wants. Closing it properly
-/// needs the archived list (`GbMod.allFiles`) rather than the check's pool,
-/// which is a second request on this path — filed in
-/// `docs/applying-updates.md` §7 rather than done here.
-SiblingCaution? _cautionFor({
-  required ModDownload? layer,
-  required GbFile target,
-  required Map<int, DateTime> publishedAt,
-}) {
-  if (layer == null) return null;
-
-  final held = layer.fileId == null ? null : publishedAt[layer.fileId];
-  final incoming = target.dateAdded;
-  if (held != null && incoming != null && held.isAfter(incoming)) {
-    return SiblingCaution.holdsNewer;
-  }
-
-  // The same comparison `_withDismissal` makes: a finding with no date cannot be
-  // shown to be covered, so it is not, and the caution does not apply.
-  final until = layer.updatesDismissedUntil;
-  if (until != null && incoming != null && !incoming.isAfter(until)) {
-    return SiblingCaution.dismissed;
-  }
-  return null;
 }
 
 /// Which folders of the archive the primary takes: one for a separate layout, several for a combined one,

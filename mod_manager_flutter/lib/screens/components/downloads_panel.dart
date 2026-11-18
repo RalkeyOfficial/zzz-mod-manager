@@ -475,7 +475,7 @@ class _DownloadRow extends ConsumerWidget {
           DownloadRowAction.updateAnyway => OutlinedButton(
               style: smallButtonStyle(context),
               onPressed: () => questions.updateAnyway(job.seq),
-              child: Text(loc.t('downloads.update.update_anyway')),
+              child: Text(updateAnywayLabel(loc, reinstall: job.isReinstall)),
             ),
           DownloadRowAction.answer => OutlinedButton(
               style: smallButtonStyle(context),
@@ -490,7 +490,7 @@ class _DownloadRow extends ConsumerWidget {
           DownloadRowAction.skipUpdate => TextButton(
               style: smallButtonStyle(context),
               onPressed: () => skipUpdateQuestion(ProviderScope.containerOf(context, listen: false), job),
-              child: Text(loc.t('downloads.update.skip')),
+              child: Text(updateSkipLabel(loc, reinstall: job.isReinstall)),
             ),
           DownloadRowAction.openModPage => TextButton(
               style: smallButtonStyle(context),
@@ -1248,7 +1248,7 @@ String _progressLine(AppLocalizations loc, DownloadJob job) {
       final date = job.file.dateAdded;
       final params = {if (date != null) 'date': formatResolveDate(date)};
       return switch (job.updateStep) {
-        UpdateStep.confirming => loc.t('downloads.update_confirming'),
+        UpdateStep.asking => loc.t('downloads.needs_you'),
         UpdateStep.writing =>
           loc.t(date == null ? 'downloads.update_writing_undated' : 'downloads.update_writing', params: params),
         UpdateStep.unpacking || UpdateStep.unpacked || null =>

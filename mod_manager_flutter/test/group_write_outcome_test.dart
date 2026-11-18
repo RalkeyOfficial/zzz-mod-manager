@@ -112,30 +112,4 @@ void main() {
       );
     });
   });
-
-  group('the failure a notification reports', () {
-    test('names the folder that was attempted, not the one opened', () {
-      // With the primary unticked the sole attempt is a sibling. Naming the
-      // wrong mod sends the user to restore something never touched.
-      final outcome =
-          summariseGroupWrite([failed('Ellen Blue', UpdateApplyFailure.copy)]);
-
-      expect(outcome.soleFailure?.mod.id, 'Ellen Blue');
-    });
-
-    test('is absent when the one attempt succeeded', () {
-      expect(summariseGroupWrite([ok('Ellen Red')]).soleFailure, isNull);
-    });
-
-    test('is absent for a group, which reports in the dialog instead', () {
-      // Three notifications would bury the one thing worth reading: which
-      // folders landed.
-      final outcome = summariseGroupWrite([
-        ok('Ellen Red'),
-        failed('Ellen Blue', UpdateApplyFailure.copy),
-      ]);
-
-      expect(outcome.soleFailure, isNull);
-    });
-  });
 }

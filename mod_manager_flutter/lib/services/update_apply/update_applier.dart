@@ -1010,7 +1010,7 @@ bool _isSidecar(String relativePath) {
   return normalized == dir || normalized.startsWith('$dir/');
 }
 
-/// Everything the update flow can tell the user before it writes anything.
+/// Everything an update's preview finds out before it writes anything.
 class UpdatePreview {
   const UpdatePreview({
     required this.layout,

@@ -753,10 +753,8 @@ That naming rule is shared by every surface that shows a file — see
 [§7](#7-how-a-file-is-named).
 
 **The "Update" button is the primary action, and it is the only control in this
-feature that touches a live install.** It downloads the file the list marks and
-writes it over the mod folder — see
-[`applying-updates.md`](applying-updates.md) for the mechanism, the snapshot and
-what the confirmation must say before any of it happens.
+feature that touches a live install.** It puts the file the list marks in the download queue as a job of an update run, which writes it over the mod folder, and closes the dialog —
+see [`update-runs.md`](update-runs.md) §9 for the run of one and [`applying-updates.md`](applying-updates.md) for the mechanism, the snapshot and the standard facts the dialog states beside the button.
 
 Two rules about *when* it appears, and both are about not guessing on the user's
 behalf:
@@ -876,24 +874,19 @@ The file the Update button writes goes through the same flow as every other upda
 
 ### The other mods from the same archive
 
-One archive can have installed several mods, and pressing Update covers all of
-them from a single download — that write and its rules are
-[`applying-updates.md` §4](applying-updates.md#one-archive-several-mods-one-download).
-What belongs *here* is the one line this dialog carries about it: *"2 other mods
-came from the same archive as this one. Updating will offer them too."*
+One archive can have installed several mods, and picking them together in the Update N list writes all of them from a single download —
+that write and its rules are [`applying-updates.md` §4](applying-updates.md#one-archive-several-mods-one-download).
+This dialog's Update writes only the mod it is about. What belongs *here* is the one line it carries about the others:
+*"2 other mods came from the same archive as this one. This updates only this mod; updating them together from the Updates page downloads the file once."*
 
 **It promises nothing about those mods**, and cannot. Whether each one's folder
 still matches this archive is a question about the archive, which is not
-downloaded yet — so the offer belongs to the confirmation, which is the first
-screen that can answer it. What this line *can* say exactly is who is in the
-group and who already holds the file being installed, because both are on record.
+downloaded yet. What this line *can* say exactly is who is in the group and who
+already holds the file being installed, because both are on record.
 
-The count is screened on the same rule the confirmation uses, offline: a matching
+The count is screened offline on the rule the group's preview uses: a matching
 `ingest.sibling_group`, a stack that puts this download at the bottom, and a
-recorded file id that is not already this one. Sharing that screening is
-deliberate — a mod named here and then missing from the next screen would read as
-the app having lost it. Members the confirmation will offer *unticked* are still
-counted, because "offer" is all this line claims.
+recorded file id that is not already this one.
 
 **Two gates keep it free, both about not paying for a folder walk over the whole library.** No sibling group is the case for every mod that predates the origin block, so the field being absent ends it rather than starting a scan — and no finding means there is no Update button for the line to sit beside, so an up-to-date mod that *is* in a group does not pay for it either.
 The library is read from disk when the dialog opens rather than off `libraryProvider`, for the freshness rule in [`../mod_manager_flutter/CLAUDE.md`](../mod_manager_flutter/CLAUDE.md)'s State section.

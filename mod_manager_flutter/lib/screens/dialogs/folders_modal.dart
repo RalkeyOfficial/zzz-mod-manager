@@ -58,11 +58,11 @@ final class FoldersUpdate extends FoldersContext {
   /// The upload date of the file the mod holds.
   final DateTime? heldFileDate;
 
-  /// Writing the file the mod holds again, from the one-mod window's Reinstall.
+  /// Writing the file the mod holds again: the question of a reinstall's job.
   final bool reinstall;
 }
 
-/// What the folders window was answered with: the folders ticked and how they are installed, or Don't install or Skip this update ([declined]).
+/// What the folders window was answered with: the folders ticked and how they are installed, or Don't install, Skip this update or Skip this reinstall ([declined]).
 /// Closing the window answers nothing, which is null.
 class FolderPick {
   const FolderPick({required this.folders, this.combine = false, this.combinedName = ''}) : declined = false;
@@ -148,7 +148,7 @@ class _FoldersModalState extends State<FoldersModal> {
 
     final (String leave, String go, String status) = switch (question) {
       FoldersUpdate(:final mod, :final reinstall) => (
-          loc.t(reinstall ? 'mods.dialog.cancel' : 'mods.folders.skip_update'),
+          loc.t(reinstall ? 'mods.folders.skip_reinstall' : 'mods.folders.skip_update'),
           loc.t(reinstall ? 'mods.folders.reinstall_mod' : 'mods.folders.update_mod', params: {'mod': mod.name}),
           count == 0
               ? loc.t('mods.folders.update_status_none')
@@ -211,7 +211,8 @@ class _FoldersModalState extends State<FoldersModal> {
     final n = widget.choices.length;
     final archive = widget.question.archiveName;
     final tail = switch (widget.question) {
-      FoldersUpdate(:final mod) => loc.t('mods.folders.subtitle_update', params: {'mod': mod.name}),
+      FoldersUpdate(:final mod, :final reinstall) =>
+        loc.t(reinstall ? 'mods.folders.subtitle_reinstall' : 'mods.folders.subtitle_update', params: {'mod': mod.name}),
       FoldersInstall() => switch (widget.summaries.values.fold(0, (sum, s) => sum + s.bytes)) {
           0 => null,
           final bytes => formatBytes(bytes),

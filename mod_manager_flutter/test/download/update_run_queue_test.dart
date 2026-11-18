@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
-import 'package:mod_manager_flutter/screens/dialogs/update_modal.dart';
+import 'package:mod_manager_flutter/screens/components/update_press.dart';
 import 'package:mod_manager_flutter/services/download/download_exceptions.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
@@ -61,7 +61,9 @@ void main() {
       );
 
   DownloadJob? enqueueUpdate(int fileId, List<UpdateMod> mods, {int? size}) =>
-      queue().enqueueUpdate(file: fileFor(fileId, size: size), subject: mods.first.modId, task: UpdateTask(mods: mods));
+      queue().enqueueUpdates([
+        UpdateEnqueue(file: fileFor(fileId, size: size), subject: mods.first.modId, task: UpdateTask(mods: mods)),
+      ]).single.job;
 
   /// A file that arrives as soon as it is asked for.
   void instant(int fileId) => rig.transport.enqueue(DownloadQueueRig.urlFor(fileId), body: body);
@@ -109,9 +111,9 @@ void main() {
       UpdatePick pick(int fileId) =>
           UpdatePick(modId: 'Ellen', file: fileFor(fileId), subject: const DownloadKey.base(100), published: const []);
 
-      expect(queue().enqueueUpdates([updateEnqueueOf(pick(1), ellen)]).single, isNotNull);
-      expect(queue().enqueueUpdates([updateEnqueueOf(pick(1), ellen)]).single, isNull);
-      expect(queue().enqueueUpdates([updateEnqueueOf(pick(2), ellen)]).single, isNull);
+      expect(queue().enqueueUpdates([updateEnqueueOf(pick(1), ellen)]).single.job, isNotNull);
+      expect(queue().enqueueUpdates([updateEnqueueOf(pick(1), ellen)]).single.job, isNull);
+      expect(queue().enqueueUpdates([updateEnqueueOf(pick(2), ellen)]).single.job, isNull);
       expect(jobs(), hasLength(1));
     });
 
@@ -136,6 +138,44 @@ void main() {
       expect(enqueueUpdate(1, [baseOf('Ellen', 1)]), isNull);
     });
 
+    group('a reinstall and an update of one archive are never one job', () {
+      UpdateEnqueue pressOf(String modId, UpdateKind kind) => UpdateEnqueue(
+            file: fileFor(1),
+            subject: modId,
+            task: UpdateTask(kind: kind, mods: [baseOf(modId, 100)]),
+          );
+
+      test('an update pressed while a reinstall holds the file adds nothing, and says the file is held', () {
+        rig.controlled(1);
+        final reinstall = queue().enqueueUpdates([pressOf('Ellen', UpdateKind.reinstall)]).single;
+        expect(reinstall.job, isNotNull);
+
+        final update = queue().enqueueUpdates([pressOf('Ellen Alt', UpdateKind.update)]).single;
+        expect(update.job, isNull);
+        expect(update.notAdded, UpdateNotAdded.fileHeld);
+        expect(jobOf(reinstall.job!.seq).update!.mods.map((m) => m.modId), ['Ellen'], reason: 'the reinstall writes its mod alone');
+      });
+
+      test('a reinstall pressed while an update holds the file adds nothing, and says the file is held', () {
+        rig.controlled(1);
+        final update = queue().enqueueUpdates([pressOf('Ellen', UpdateKind.update)]).single;
+        expect(update.job, isNotNull);
+
+        final reinstall = queue().enqueueUpdates([pressOf('Ellen Alt', UpdateKind.reinstall)]).single;
+        expect(reinstall.job, isNull);
+        expect(reinstall.notAdded, UpdateNotAdded.fileHeld);
+        expect(jobOf(update.job!.seq).update!.kind, UpdateKind.update);
+        expect(jobOf(update.job!.seq).update!.mods.map((m) => m.modId), ['Ellen']);
+      });
+
+      test('a press for a layer already in the run says so, not that its file is held', () {
+        rig.controlled(1);
+        queue().enqueueUpdates([pressOf('Ellen', UpdateKind.update)]);
+        final again = queue().enqueueUpdates([pressOf('Ellen', UpdateKind.reinstall)]).single;
+        expect(again.notAdded, UpdateNotAdded.inRun);
+      });
+    });
+
     test('a pick for a file whose job has been unpacked adds nothing, since it could not join that unpack', () {
       seed([updateJob(1, state: DownloadJobState.updating, step: UpdateStep.unpacked)]);
       expect(enqueueUpdate(1, [baseOf('Lycaon', 7)]), isNull);
@@ -148,7 +188,7 @@ void main() {
         UpdateEnqueue(file: fileFor(1), subject: 'patch', task: UpdateTask(mods: [patchOf('Ellen', 1)])),
         UpdateEnqueue(file: fileFor(2), subject: 'base', task: UpdateTask(mods: [baseOf('Ellen', 2)])),
       ]);
-      expect(added[1]!.seq, lessThan(added[0]!.seq));
+      expect(added[1].job!.seq, lessThan(added[0].job!.seq));
     });
 
     test('a job added while the run is halted is held by the same halt', () {
@@ -532,6 +572,17 @@ void main() {
       ]);
       seeded.clearFinished(updatesOnly: true);
       expect([for (final j in jobs()) j.seq], [2, 3]);
+    });
+
+    test("the Updates page's Clear finished leaves a finished reinstall, which its run line does not count", () {
+      final seeded = seed([
+        updateJob(1, state: DownloadJobState.done),
+        updateJob(2, state: DownloadJobState.done, kind: UpdateKind.reinstall),
+      ]);
+      seeded.clearFinished(updatesOnly: true);
+      expect([for (final j in jobs()) j.seq], [2]);
+      seeded.clearFinished();
+      expect(jobs(), isEmpty, reason: "the panel's Clear finished takes it");
     });
 
     test('neither Clear finished takes a failed update, which only Remove from the list does', () {

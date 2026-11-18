@@ -31,7 +31,7 @@ likewise overwrites one of the mod's files. So a mixed folder looks completely
 ordinary from the outside: one `.ini`, every referenced file present, nothing extra.
 What tells the two apart is the record the patch keeps of the files it wrote, and that record is the one thing the wipe hands back:
 an update to the base puts the patch's files back from the snapshot onto the new layout ([§6](#base-first-then-patch--for-both-halves-of-a-mixed-folder)).
-A patch nothing recorded goes with the old version, and the confirmation says so ([§3](#3-a-mod-with-no-file-record)).
+A patch nothing recorded goes with the old version, and the update stops to ask before it is written ([§3](#3-a-mod-with-no-file-record)).
 
 Three properties fall out of rewriting in place, each of which a design that swapped the folder for a new one would need machinery for:
 
@@ -58,8 +58,9 @@ A folder the user drops onto a mod they already have is written the same way, wi
 `.zzz-mod-manager/`, recursively. `utils/directory_copy.dart` is the copy into the
 emptied folder.
 
-**The flows outlive the window that started them.** The update flows (`applyUpdateFlow`, `applyPatchUpdateFlow`) and the `prepareUpdate` and `writeUpdate` they call read providers and invalidate through the app's container, never through the window's `ref`, which throws once that window is closed. A window closed after the confirmation, or during a patch update, which asks nothing, leaves the write to finish and the row to say what happened, where a `ref` read after the write would turn a landed write into a failure. Before the confirmation a closed window ends the flow with nothing written.
-An update run's two stages (`prepareUpdateJob`, `writeUpdateJob`, [`update-runs.md`](update-runs.md) §11) have no window at all: `DownloadQueueHost` drives them through the app's container, and the same rule holds for them.
+**The writes outlive the window that started them.** `prepareUpdate` and `writeUpdate` take no `BuildContext`: they read providers and invalidate through the app's container, never through a window's `ref`, which throws once that window is closed, and a `ref` read after the write would turn a landed write into a failure.
+Every update is a job of an update run, one mod's Update and Reinstall included ([`update-runs.md`](update-runs.md) §9): its two stages (`prepareUpdateJob`, `writeUpdateJob`, §11 there) have no window at all, and `DownloadQueueHost` drives them through the app's container.
+The one write of a downloaded file that still has a window is the base a dropped patch names (`writeNamedBase`, [§6](#6-the-order-and-why-it-is-the-safety-argument)): it reads the same container, so a window closed while it prepares or writes leaves the write to finish and the row to say what happened, and one closed while its folders question is open ends it with nothing written.
 
 ### What goes, what comes back, and the patch layer's own update
 
@@ -334,10 +335,11 @@ way, and they can decline to answer and move on.
   neither. That decides whether the layer added on top of the mod carries a
   `mod_id` — the layer itself is recorded either way — and nothing else
   ([`origin-tracking.md` §10](origin-tracking.md#the-install-asks-too-at-the-moment-it-finds-a-patch)).
-- **Before an update.** If the *incoming* download has dangling references, the
-  folder being written into must be mixed. The confirmation says so, and states that
-  only part of the folder is being replaced. This works on the existing library with
-  no recorded data and no extra request, because the new archive is already in hand.
+- **Before an update.** If the *incoming* download has dangling references, it is
+  shaped like a patch, and the update stops to ask where it goes as a patch layer,
+  placed and never written by the wipe ([`update-runs.md`](update-runs.md) §6). This
+  works on the existing library with no recorded data and no extra request, because
+  the new archive is already in hand.
   Only the `.ini` rule is used here: an update replaces a folder that already
   works, so "it brought assets and no `.ini`" says nothing — the `.ini` it needs is
   the one already on disk.
@@ -354,7 +356,7 @@ own update usually contains the same fix.
 
 A base update does not read the base's record, so a mod installed before the app recorded file lists updates exactly like one installed yesterday:
 the folder is emptied and the new version written. The record the update *does* read is the patch's, and that is where a missing one shows:
-a patch nothing recorded cannot be put back, so it goes with the old version. The confirmation says so before the write, since the folder looks complete either way afterwards,
+a patch nothing recorded cannot be put back, so it goes with the old version. The update stops and asks before the write, Update anyway or Skip, since the folder looks complete either way afterwards,
 and the snapshot holds it.
 
 Inferring which files were the old version's — from a record, from the resources the `.ini` files name, from anything — is rejected.
@@ -388,8 +390,8 @@ something plausible.
 **At a stop the flow asks once**, with the folders window in its update context (`folders_modal.dart`, opened by `pickUpdateFolders`):
 what the mod has now, the archive's folders, and no separate-or-combined choice, since an update lands in the one folder it is for.
 One folder ticked is the mod itself; several become subfolders named after each, the shape a combined import produces (`ingestFromPick`).
-The preview is taken again with that answer, the confirmation is the ordinary one, and after the write `ingestAfterUpdate` records the layout from the mappings,
-so the next update replays it. Cancelling the picker is the same as cancelling the confirmation.
+The preview is taken again with that answer, and after the write `ingestAfterUpdate` records the layout from the mappings,
+so the next update replays it. Skip this update in the picker, Skip this reinstall for a reinstall, skips the job; in a run, closing the window leaves the question waiting ([`update-runs.md`](update-runs.md) §6), and for the base a dropped patch names it ends the write.
 Nothing is ticked. A folder named like the mod's own folder or one of its recorded folders is hinted "Same name as your folder", and one named like the file "Named like the file"; no `.ini` rule ticks anything,
 because an archive that installed several mods holds a `.ini` in each, and ticking them all would fold the other mods into this one.
 The group planner is handed the picked layout too, so a folder the pick claims and a sibling claims is refused for both, as any other collision is.
@@ -408,15 +410,15 @@ its **recorded** subfolder names rather than the archive's, because the subfolde
 what the mod's own `.ini` paths were written against.
 
 Folders in the archive that are not part of this mod — a `previews/` folder, or a
-sibling mod that lives in its own library folder — are named in the confirmation
-rather than dropped silently.
+sibling mod that lives in its own library folder — are named on the finished row
+("not installed from the file: Previews") rather than dropped silently.
 
 ### One archive, several mods, one download
 
 An archive that installed as several mods produces several folders, each with its own
-origin block, its own update check and its own layout to replay. Pressing Update on
-one of them downloads once and offers **every** member of the group on the same
-confirmation, each ticked. `sibling_group.dart` is the decision and it is pure.
+origin block, its own update check and its own layout to replay.
+Picking several of them in the Update N list downloads once and writes each picked member in turn, as one job for the file ([`update-runs.md`](update-runs.md) §1, §9);
+a member not picked is not written and keeps its update mark. `sibling_group.dart` is the decision and it is pure.
 
 **Two identifiers, and neither is a folder name.**
 
@@ -428,8 +430,8 @@ confirmation, each ticked. `sibling_group.dart` is the decision and it is pure.
 **"Sibling" means two unrelated things in this feature's neighbourhood**, and they
 meet here. A *sibling variant* is a co-released file on one mod page, used to
 suppress a verdict ([`update-checks.md` §3](update-checks.md#3-how-the-comparison-actually-works)); a *sibling group* is
-a set of mods from one archive, used to fan a write out. The hazard the cautions
-below exist for is precisely one being written into the other.
+a set of mods from one archive, used to fan a write out. The hazard the refusals
+below guard against is precisely one being written into the other.
 
 **A record may drive a write where a guess may not.** Every other multi-mod inference
 here informs and never drives. A sibling group is not an inference: the app watched
@@ -438,7 +440,7 @@ the write it authorises is `exact`. The consequence is that a **backfilled libra
 no groups and never will** — nothing on disk records that two folders came from one
 archive — so this only ever fires for an archive installed through the app.
 
-Four refusals, each named on the confirmation rather than silently dropping a member:
+Four refusals, each a failed row with its reason rather than silently dropping a member:
 
 | Refusal | What it means |
 |---|---|
@@ -447,37 +449,7 @@ Four refusals, each named on the confirmation rather than silently dropping a me
 | `layoutChanged` | Its recorded folder is not in the archive under any name, and there is more than one to pick from |
 | `sourceCollision` | Two members claim the same folder of the archive |
 
-**Two cautions sit between offering a folder and refusing it**, and are the middle
-state because both describe something the user may well want and neither is a thing
-to do to them by default. The row is listed, carries its reason, and starts
-**unticked**:
-
-| Caution | What it means |
-|---|---|
-| `holdsNewer` | It holds a file published *after* the one being installed, so writing it is a downgrade |
-| `dismissed` | The user waved this mod's updates away, and this file is not past the point they waved away up to |
-
-`holdsNewer` is the routine one, because members diverge as soon as one is updated
-alone — which is the status quo this feature replaces. The user pressed Update while
-looking at *another* mod's file list, so nothing on screen said what this one was on.
-Neither is a refusal: the archive is already downloaded, so offering costs nothing,
-and deliberately taking one variant across a whole group is exactly what this screen
-is for. A downgrade beats a dismissal where both apply, being the larger surprise.
-
-`dismissed` matters more than it looks, because `ModDownload.updatedTo` **replaces**
-`updates_dismissed_until` with whatever the pick warrants, and for the newest file
-listed that is nothing — so writing a member the user had ignored would not merely
-override the instruction, it would erase it.
-
-**The comparison uses data already in hand**, with no extra request:
-`UpdateCheck.newerFiles`, the check's own candidate pool, is what a member's recorded
-file is placed against. That pool is **already filtered**, though — archived files,
-release-group siblings of the primary's installed file, and anything stamped with the
-primary's version are all gone from it — so a member the pool cannot place gets no
-caution. That is a real hole and not an impossibility; it is named in
-[§7](#known-gaps). Erring toward offering is still the right side: a wrong caution
-costs a tick, where refusing hides a mod. The repair and patch paths pass no pool at
-all and reduce to "is it on this exact file?", losing nothing they had.
+A run writes exactly the members the user picked, and a picked member already on the picked file is skipped as already updated ([`update-runs.md`](update-runs.md) §9).
 
 **The collision guard is what grouping buys beyond bandwidth.** On its own each member
 matches its recorded folder, writes, and is silently wrong — one folder's contents
@@ -487,26 +459,25 @@ being the mod the user pressed the button on is not evidence. It also catches th
 commoner shape, since the single-folder rename absorption above is right for a lone
 mod and wrong for a group — an archive that collapsed three folders into one would
 otherwise have every member absorb the same one.
+So the group is read whenever the mod the update is for has one, a press of that mod alone included: only the picked mods are written, and the group is there to refuse a pick that another member contests. The guard reads the members' records alone, so only the picked members are previewed, and a press of one mod previews no other member's folder.
+A repair and a companion's write do not look for the group.
 
-**With nothing left writable, the screen says what stopped each mod and stops
-there.** A group can refuse every one of its members while each member's own layout
-is fine, so "blocked" is *nothing is writable*, never *the layout is unreadable* —
-and a confirmation body below that title would describe a write that cannot happen and name the file being installed.
+**With nothing left writable, each mod's row says what stopped it.** A group can refuse
+every one of its members while each member's own layout is fine, so "blocked" is
+*nothing is writable*, never *the layout is unreadable*.
 
-**A folder the write does not go into is named as unused, whichever member recorded
-it.** That list is the complement of what is written, so a refused member's folder
-belongs to it — including the primary's. It is deliberately *not* "belongs to no mod
-of yours": a contested folder does belong to one, and the refusal two sections above
-is what says so.
+**A folder of the archive no written mod took is named on the finished row, whichever member recorded it**, a refused member's included, since nothing wrote it ([`update-runs.md`](update-runs.md) §5).
 
 **The write is per folder and not all-or-nothing.** Each member is deactivated,
 snapshotted, written and reactivated on its own, so one failing leaves the others
 correctly updated — and stopping would waste the download this exists to share. The
-result dialog reports a block per folder with that folder's own keybind diff, because
-which folder a fact belongs to is part of the fact.
+finished job has a line per mod with that folder's own files and keybind changes
+([`update-runs.md`](update-runs.md) §5), because which folder a fact belongs to is part
+of the fact.
 
-**The snapshot, overwrite and keybind notices are said once for the group** rather than per member.
-The counts differ per folder and stay on their own rows.
+**The snapshot, overwrite and keybind facts are said once**, in the footer of the list the
+press was made from, rather than per member. The counts differ per folder and stay on
+their own rows.
 
 **Retention runs between folders, not once at the end.** Three members of a large
 archive add three whole-folder snapshots against the 5 GB budget in
@@ -775,14 +746,14 @@ The reasoning, recorded so it is not re-proposed:
   one writes a broken `.ini` into the folder — strictly worse than a key the user
   retypes in thirty seconds.
 
-What survives is **read-only**: the result dialog names the keys this update moved.
+What survives is **read-only**: the finished row names the keys this update moved.
 `IniParserService.parseCharacterDirectory` already turns a folder into keybinds, so it
 is two existing calls — the snapshot and the folder afterwards — with no matching, no
 conflict logic and no write path. A reset keybind is otherwise self-announcing in the
 worst way: the user finds out by pressing the old key in-game and having nothing
 happen.
 
-Key changes made in Edit info are not carried over either. The `;zenith:` marker comments they leave in the `.ini` ([`key-editing.md`](key-editing.md)) are replaced with the file, so after an update the author's keys are back and the result dialog's list is how the user learns what moved.
+Key changes made in Edit info are not carried over either. The `;zenith:` marker comments they leave in the `.ini` ([`key-editing.md`](key-editing.md)) are replaced with the file, so after an update the author's keys are back and the finished row's list of changed hotkeys is how the user learns what moved.
 
 **A diff, not an inventory** (`services/update_apply/keybind_changes.dart`). The first
 version listed every keybind the mod had before the update, which is unreadable — a
@@ -803,30 +774,24 @@ they were.
 
 ## 6. The order, and why it is the safety argument
 
-`screens/dialogs/apply_update_flow.dart` owns the sequence of windows, and the work between them is in `services/update_apply/`: `prepareUpdate` (`update_prepare.dart`) is steps 2 and 3, and `writeUpdate` (`update_write.dart`) is steps 5 and 6.
+Every update is a job of an update run ([§7](#updating-several-mods), [`update-runs.md`](update-runs.md)), one mod's Update and Reinstall included, and the work is in `services/update_apply/`: `prepareUpdate` (`update_prepare.dart`) is steps 2 and 3, and `writeUpdate` (`update_write.dart`) is steps 5 and 6.
 Each step exists to make the next one refusable:
 
-1. **Download** to `<appData>/downloads`. Cancellable; nothing local has changed.
+1. **Download** to `<appData>/downloads`. Nothing local has changed.
 2. **Extract to temp** and check it produced folders. A failed extraction keeps the
    archive and says where it is.
 3. **Preview** — layout and patch shape. Every question that can only be asked before the wipe.
    A question that stops the preparation (the archive's password, which of the archive's folders is this mod) comes back as a value and the preparation is called again with the answer.
-   The three that a confirmation states (a patch-shaped download, folders left out, a patch nothing records) are found together once the preview exists.
-4. **Ask.** Including the accepted keybind loss and the snapshot, stated rather than
-   discovered. Those three sit together under *what this does to the folder*, with
-   **the snapshot first within that section** — overwriting and reverting keybinds
-   are only acceptable because a copy was taken, so the copy is read before the two
-   things it pays for. The patch warning is the only notice given the amber emphasis,
-   because it is the only one that changes what the update will *do* rather than
-   describing it.
+   The rest (a patch-shaped download, a patch nothing records) are found together once the preview exists, and so are the folders the write leaves out, which are no question: the finished row names them.
+4. **The consent, and the questions.** The press is the consent to the standard facts, which are stated beside the button that makes it: the snapshot, the folder's contents replaced, and the hand edits and rebound keys that go with them, in the footer of the Update N list, in a line above the buttons of the one-mod update window, and in the Reinstall card. A patch layer's Update in that window has a line of its own, since it places the patch's new version and empties nothing. A question only the user can answer stops the job before anything is written ([`update-runs.md`](update-runs.md) §3, §6).
 5. **Deactivate → snapshot → wipe → copy → put the patch back → reactivate.**
 6. **Record** the new origin block, prune snapshots, rescan.
 
-An update run ([§7](#updating-several-mods)) keeps this order as the three parts of a job, with step 4 split between the press and the questions: steps 1 to 3 are its download and its unpack lane (`prepareUpdateJob`), the press of Update N is the consent the confirmation gives here, with the snapshot and the replaced contents stated in the list's footer, and a question only the user can answer stops the job before anything is written; steps 5 and 6 are its write (`writeUpdateJob`), which previews the folder again first.
-A run never writes a patch-shaped download, and never clears a folder holding a patch nothing records without asking: the preview stops the job as a question, for the mod it is for from its own preview and for every other picked mod of the same archive from that mod's own preview, as the confirmation checked every folder it was about to write.
+A job keeps this order as its three parts: steps 1 to 3 are its download and its unpack lane (`prepareUpdateJob`), step 4 is the press and any question, and steps 5 and 6 are its write (`writeUpdateJob`), which previews the folder again first.
+A run never writes a patch-shaped download, and never clears a folder holding a patch nothing records without asking: the preview stops the job as a question, for the mod it is for from its own preview and for every other picked mod of the same archive from that mod's own preview.
 
-The one-mod flow's orchestration is at the widget layer because it is a *conversation*.
-Every decision inside it, and the unpack, the preview and the write themselves, are in `services/update_apply/`, which knows nothing about dialogs and is tested against real temp directories rather than a fake filesystem.
+The base a dropped patch names (`writeNamedBase`, `screens/dialogs/named_base_flow.dart`) is the one write that keeps a window of its own, since it runs inside an install's finish with that install's window in front of the user: the download and the unpack in the wait window, the password and the folders asked over it, then the write behind a Working card. It asks nothing else, since the user named the base a moment before, and nothing reports the write in a window; its failure is a card.
+Every decision, and the unpack, the preview and the write themselves, are in `services/update_apply/`, which knows nothing about dialogs and is tested against real temp directories rather than a fake filesystem.
 The point of the mechanism is what it does to files, so a fake would be asserting the fake's semantics.
 
 `UpdateApplier` reports each part of a write as it starts through an optional `onStep` (`UpdateWriteStep`): saving the old file as a snapshot, replacing the files, and linking it in.
@@ -835,31 +800,32 @@ A write has no progress to report, so these are the only things that can be said
 The patch placement reports the same three, and a callback that throws is logged and ignored, since the write has already turned the mod off.
 
 What the applier does with a download shaped like a patch is pinned by `test/update_applier_patch_shaped_wipe_test.dart`: `_write` clears the folder with no branch on the download's shape, so a patch-shaped file written as a base update leaves only the patch's own files and the recorded patch put back.
-The modal update flow accepts a patch-shaped base update and the applier clears the folder first, while the confirmation's warning (`patch_warning`) says everything else in the folder is left as it is, which does not match what the wipe does.
-That is the applier's behaviour and not a way to write a patch; a patch is a layer, placed by `applyPatchInto`.
+That is the applier's behaviour and not a way to write a patch; a patch is a layer, placed by `applyPatchInto`. No update reaches it: a run stops a patch-shaped download as a question.
+The named base reaches it only for a base whose archive is itself shaped like a patch, and there the folder's whole content is the patch set aside and put back, so nothing the folder held is lost.
 
 ### The same order, for a repair
 
 **"Reinstall this version…" is an update at the file id already recorded.**
-`screens/dialogs/reinstall_flow.dart` fetches the mod page, finds that one file and
-hands it to the same flow — so a repair inherits the snapshot, the wipe and the patch
-put back without any of them existing twice. Only the wording
-differs, and it has to: "Update Ellen?" in front of a reinstall reads as an offer of
-something newer.
+`screens/dialogs/reinstall_flow.dart` fetches the mod page, finds that one file and puts it in the download queue as a job of the kind `reinstall`, a run of one ([`update-runs.md`](update-runs.md) §9),
+so a repair inherits the snapshot, the wipe and the patch put back without any of them existing twice. Only the wording differs, and it has to: "Updated" on a repair's row reads as if something newer was installed,
+so the job says "Reinstalling", "Waiting to reinstall", "Couldn't reinstall", "Skip reinstall" and "Reinstalled" wherever an update's says the update's word, its questions included.
 
-**It asks first, in its own card, and the confirmation after the download is not asked twice.**
+**It asks first, in its own card, and nothing after it asks again.**
 `ReinstallDialog` opens once the page is fetched, so it can name the file: its name, the author's words for it, when it was uploaded and its size, then the three steps: the folder is saved as a snapshot; the file is downloaded and unpacked, then the folder is cleared and the author's files are written into it; a recorded patch is put back on top, and anything else the user changed, rebound keys included, stays in the snapshot only, while the mod stays on or off as it is.
 Cancel there writes nothing and starts no download.
-Pressing Reinstall is the consent for those standard facts, so the confirmation (`showUpdateConfirmDialog`) is shown only when the preview has something the card could not say: a layout that cannot be reconciled, a download shaped like a patch, folders in the archive that the write leaves out, or a patch in the folder that cannot be put back (`confirmationHasNews`, set by `confirmOnlyIfNeeded`).
-Otherwise two screens would state the same things twice. The result dialog's keys explainer says the author's file replaced the keys, since nothing newer was installed.
+Pressing Reinstall is the consent for those standard facts, and the job stops only for what the card could not say: the archive's password, which of its folders is the mod, a download shaped like a patch, or a patch in the folder nothing records ([`update-runs.md`](update-runs.md) §6).
+A repair records no dismissal of its own: it writes the file the layer already names, so it passes nothing over, and the newer files were never shown beside the card.
+Its job carries no published list, so a patch it places on top records none either, and its base write keeps the dismissal the layer holds (`keepDismissal`), so an Ignore the user wrote stays.
+Rejected: carrying the check's published list, which would record a dismissal through `dismissalAfterTaking` for every newer file of a mod reinstalled while an update is pending; and writing the base's dismissal from that empty list, which clears an Ignore the user wrote.
+A repair that waited in the run is skipped when the layer's record names another file than at the press, a restore or an update landed meanwhile, since writing the pressed file would undo it.
 
 It needs its own surface because the update dialog appears when there is a *finding*,
 and a repair is wanted precisely when there is none — a mod broken by a game patch, a
 file deleted by accident, an edit that went wrong.
 
 **It is offered for a file on record on a tracked mod** (`canReinstall`, over `OriginConfidence.namesFile`), in the right-click menu and on the History tab of the mod's page alike.
-A file worked out in the tracking screen counts: the Library names it as the user's file everywhere, and a Reinstall button missing beside "In use" with nothing saying why reads as a fault. A wrong file is undone from the snapshot the flow takes first.
-A mod page worked out rather than confirmed (`mod_id_confidence` at `inferred`) counts too, and `canReinstall` asks nothing of it: a page parsed from the mod's source link is the user's own registration, not the app's guess at a name. The write still waits for the user's yes on the confirmation, behind the same snapshot. Decided with the user; it is kept as it is rather than asking for the page to be confirmed first.
+A file worked out in the tracking screen counts: the Library names it as the user's file everywhere, and a Reinstall button missing beside "In use" with nothing saying why reads as a fault. A wrong file is undone from the snapshot the write takes first, with the finished row's Undo or from History.
+A mod page worked out rather than confirmed (`mod_id_confidence` at `inferred`) counts too, and `canReinstall` asks nothing of it: a page parsed from the mod's source link is the user's own registration, not the app's guess at a name. The write still waits for the user's yes on the card, behind the same snapshot. Decided with the user; it is kept as it is rather than asking for the page to be confirmed first.
 A date with no file ("Dated only") names nothing to download, and a mod marked Local was said not to come from its page.
 
 Two things it is not:
@@ -994,7 +960,7 @@ has a predecessor. Nothing else can distinguish them afterwards.
   downloads into one it thinks is one.
 
 A folder with **no** record — merged by hand, or installed before the record
-existed — still gets its base update, with the confirmation saying plainly that the
+existed — still gets its base update, after a question saying plainly that the
 patch cannot be put back. Offered rather than refused because the update is what
 the user wants and the snapshot makes it reversible; said rather than silent
 because the loss is invisible otherwise.
@@ -1043,7 +1009,7 @@ may be checked for updates, and still cannot be removed, because nothing says wh
 of the folder's files are its — so the menu entry is **absent** rather than present
 and refusing. Forgetting the record instead is *not* offered for that case, and
 that is a correction to an earlier design: the record is what makes the next base
-update set the patch aside and what makes the confirmation warn when it cannot, so
+update set the patch aside and what makes an update stop and ask when it cannot, so
 dropping it while the files stayed took the patch's only protection away
 ([`origin-tracking.md` §10](origin-tracking.md#taking-a-patch-out)).
 
@@ -1123,10 +1089,12 @@ One card per folder, on the layer that has the update, marked Patch when that is
 A job's write is this document's: snapshot, clear, copy, the recorded patch put back, record ([§1](#1-the-mechanism-is-wipe-and-write), [§6](#6-the-order-and-why-it-is-the-safety-argument)).
 - **What stops a job and asks.** The archive's password, asked in the archive password window and asked again after one that did not open the archive; which of the archive's folders is the mod, when the layout is unknown or changed, asked in the folders window; a download shaped like a patch, asked in the patch window, whose answers put it on top of the mod or of a different mod as a patch layer, by placement; and a folder holding a patch nothing records, asked as Update anyway or Skip update ([`update-runs.md`](update-runs.md) §6). Each is asked about the mod it is about, the mod the job is for or another picked mod of the same archive. Closing a window leaves the question waiting; Skip update ends it, writing nothing to that mod and leaving its update mark. A patch-shaped download is never written by the update's clear ([§6](#6-the-order-and-why-it-is-the-safety-argument)).
 - **A failure is the mod's own.** It has its own row, card and reason, and the other jobs go on. A failure every later job would share (no room, a snapshot that could not be taken, a write that failed part-way) holds the jobs not yet written instead, each reading "Stopped" with the reason, reported by one card, "Updates stopped" ([`update-runs.md`](update-runs.md) §4.4). Nothing on screen sets a stopped run going again: a held job leaves only by its Downloads panel row's Cancel or Remove from queue, and the rest wait until the app is closed.
-- **A mod whose folder something else is writing at its turn is skipped**, and so is one whose folder something else started writing after its job began reading it, one that left the library or whose folder was renamed meanwhile, one whose update was ignored since the press (in the session's verdict, or a sidecar dismissal written or raised since the press that reaches the picked file), and one whose layer's record names another file than at the press while the session's verdict no longer offers the update (the one-mod Update window, or another job of the run); each has its reason on its row ([`update-runs.md`](update-runs.md) §10). So a write through the one-mod window or an Ignore, made while a job waits or while it reads, is not written over or erased.
+- **A mod whose folder something else is writing at its turn is skipped**, and so is one whose folder something else started writing after its job began reading it, one that left the library or whose folder was renamed meanwhile, one whose update was ignored since the press (in the session's verdict, or a sidecar dismissal written or raised since the press that reaches the picked file), and one whose layer's record names another file than at the press while the session's verdict no longer offers the update (another job of the run, or Update it); each has its reason on its row ([`update-runs.md`](update-runs.md) §10). So another write or an Ignore, made while a job waits or while it reads, is not written over or erased.
   The limit is the session's verdict, which a restore leaves as it is: a restore made before the job's turn that brings back a newer file than the picked one, or a file with no record, leaves the verdict offering the update, and the job writes the picked file over it. That write takes its snapshot first, so the restored version is on the mod's History tab. A restore of a version whose record names the picked file, or whose sidecar holds another dismissal than at the press that reaches it, is read as already updated or ignored.
 - **Mods picked with the same file are one job**: one download, one unpack, and a write per folder in the order picked. The run writes only the picked mods; a member of the archive's group that was not picked stays marked ([§4](#one-archive-several-mods-one-download)).
 - **A second press for a mod already in the run adds nothing**, and neither does a pick whose file another download already holds past the point it could join; a Note says how many picks were not added and names them. A press during a run takes later places than the first press's jobs, so a patch picked in the earlier press is written before a base picked in the later one; the base write puts the recorded patch back, so the folder comes out the same.
+- **One mod's Update and Reinstall are a run of one** ([`update-runs.md`](update-runs.md) §9). The update window's Update puts one job in the queue through the same press, logged as the same consent, and closes, a line above its buttons saying what the list's footer says; Reinstall's card puts in one job of the kind `reinstall`. A second press for a layer already in the run adds nothing there too, and a Note says why.
+An update the user had ignored is still installable from the window: the dismissal it was pressed over is not read as an Ignore made meanwhile, so only one written or raised after the press skips the job.
 
 Keybinds rebound inside a folder are reverted by each update's shipped `.ini` and are not carried over, as [§5](#what-survives-of-preserve-the-users-ini-edits) states; the list's footer says so before the press.
 
@@ -1138,13 +1106,6 @@ Stated because each one bounds what this feature currently promises.
   written at install and the offline backfill cannot reconstruct it, so a library that
   predates the origin block gets no grouped updates, ever
   ([§4](#one-archive-several-mods-one-download)).
-- **A member holding an *archived* newer file is still offered ticked.** The
-  downgrade caution places a member's recorded file against the check's candidate
-  pool, and that pool excludes files the author has archived — so a member updated
-  alone to a file since superseded cannot be placed, and writing this one takes it
-  back two releases. Closing it needs `GbMod.allFiles` instead of the pool, which is a
-  second request on the update path; the caution catches every *published* newer file
-  as it stands.
 - **A repair does not group, so it still pays one download per folder.** `reinstall`
   suppresses the group outright, on the grounds that the user asked about one folder —
   which leaves three broken members of one archive costing three transfers of it, the
@@ -1154,7 +1115,7 @@ Stated because each one bounds what this feature currently promises.
   do it in bulk is that they broke together.
 - **A patch nothing recorded is lost to the next base update.** The wipe takes it
   and only a record can put it back. Every mixed folder assembled by hand before the
-  app recorded patch files is in that state, the confirmation names it, and the
+  app recorded patch files is in that state, the update stops to ask about it, and the
   snapshot holds the files — but the app cannot rebuild the folder from them.
 - **A mixed folder is only watched in full once the user says what else is in it.**
   The origin block's own fields describe one download, and in the common ordering
@@ -1181,7 +1142,7 @@ Stated because each one bounds what this feature currently promises.
   `utils/directory_copy.dart`, with one behavioural difference: it follows links,
   where the shared one does not. Unifying them changes the *import* path's behaviour,
   so it was left alone rather than fixed as a drive-by.
-- **Cancelling at the confirmation costs a full re-download.** `archiveConsumed` is set once extraction succeeds and the dialog comes after it, so backing out deletes the archive.
+- **Skipping an update at its question costs a full re-download.** A Skip that ends the job deletes its archive and its unpack ([`update-runs.md`](update-runs.md) §7), and so does declining the base a dropped patch names.
   That is deliberate: the alternative is keeping every declined archive in a folder the user does not manage, and archives reach 1.24 GB. It is a real cost on a slow connection.
 - **Not verified on Windows.** That includes the deactivation for open file handles in [§1](#1-the-mechanism-is-wipe-and-write):
   it exists because the game's loader holds handles there, and no update has yet run against a held file.

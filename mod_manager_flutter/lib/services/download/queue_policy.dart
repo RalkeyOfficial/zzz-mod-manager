@@ -322,10 +322,13 @@ UpdateHalt? currentHalt(List<DownloadJob> jobs) {
   return null;
 }
 
-/// Whether a pick for [existing]'s file can join it: an update job that has not waited and whose bytes have not been unpacked.
+/// Whether a pick of the kind [kind] for [existing]'s file can join it: an update job that has not waited and whose bytes have not been unpacked.
 /// A later pick could not join an unpack already made, and two transfers of one file share a `.part`.
-bool joinsUpdateJob(DownloadJob existing) =>
+/// Only updates join each other: a reinstall writes the file a layer holds and an update a newer one, so neither can stand for the other's write.
+bool joinsUpdateJob(DownloadJob existing, {UpdateKind kind = UpdateKind.update}) =>
     existing.isUpdate &&
+    kind == UpdateKind.update &&
+    existing.update?.kind == UpdateKind.update &&
     !existing.hasWaited &&
     (existing.state == DownloadJobState.queued ||
         existing.state == DownloadJobState.running ||
@@ -429,7 +432,7 @@ enum DownloadRowAction {
 ///   nothing is worse than the row simply being history.
 /// - **An install failure offers no retry either.** The bytes were fine; what
 ///   failed was the unpack, and re-fetching two hundred megabytes to hit the
-///   same error is not a fix. Neither does an update's: the update flow that
+///   same error is not a fix. Neither does a named base's: the flow that
 ///   would consume a fresh download is gone.
 List<DownloadRowAction> rowActions(
   DownloadJob job,

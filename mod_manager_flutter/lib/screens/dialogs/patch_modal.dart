@@ -81,12 +81,16 @@ final class PatchUpdateContext extends PatchModalContext {
     required this.subject,
     required super.library,
     super.source,
+    this.reinstall = false,
   });
 
   final ModInfo mod;
 
   /// The download, as the rows and the disclosure read it. Its [PatchInstallSubject.destinations] rank the library.
   final PatchInstallSubject subject;
+
+  /// A reinstall's download, the file [mod] holds, whose window says so in its own words.
+  final bool reinstall;
 }
 
 /// What an update's patch window was answered with: the folder the patch goes on top of, or Skip this update.
@@ -232,9 +236,9 @@ class _PatchModalState extends State<PatchModal> {
     String label;
     String? status;
     switch (question) {
-      case PatchUpdateContext(:final subject):
-        title = loc.t('mods.patch_modal.title_update');
-        leave = loc.t('mods.patch_modal.skip_update');
+      case PatchUpdateContext(:final subject, :final reinstall):
+        title = loc.t(reinstall ? 'mods.patch_modal.title_reinstall' : 'mods.patch_modal.title_update');
+        leave = loc.t(reinstall ? 'mods.patch_modal.skip_reinstall' : 'mods.patch_modal.skip_update');
         final picked = _picked[subject.modName];
         (label, status) = switch (_modeOf(subject)) {
           _Mode.own => (loc.t('mods.patch_modal.go_on_top'), null),
@@ -288,7 +292,8 @@ class _PatchModalState extends State<PatchModal> {
     final palette = ZenithPalette.of(context);
     final source = _question.source;
     final where = switch (_question) {
-      PatchUpdateContext(:final mod) => loc.t('mods.patch_modal.source_update', params: {'mod': mod.name}),
+      PatchUpdateContext(:final mod, :final reinstall) =>
+        loc.t(reinstall ? 'mods.patch_modal.source_reinstall' : 'mods.patch_modal.source_update', params: {'mod': mod.name}),
       PatchInstallContext() when source == null => null,
       PatchInstallContext() => loc.t('mods.patch_modal.source_gamebanana'),
     };
@@ -339,11 +344,12 @@ class _PatchModalState extends State<PatchModal> {
           label: subject.modName,
           spacing: 12,
           children: [
-            if (question case PatchUpdateContext(:final mod))
+            if (question case PatchUpdateContext(:final mod, :final reinstall))
               ChoiceCard(
                 selected: mode == _Mode.own,
                 title: loc.t('mods.patch_modal.on_top', params: {'mod': mod.name}),
-                titleTrailing: DashedHint(loc.t('mods.patch_modal.on_top_hint')),
+                titleTrailing:
+                    DashedHint(loc.t(reinstall ? 'mods.patch_modal.on_top_hint_reinstall' : 'mods.patch_modal.on_top_hint')),
                 description: loc.t('mods.patch_modal.on_top_desc'),
                 onTap: () => setState(() => _modes[subject.modName] = _Mode.own),
               ),

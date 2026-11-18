@@ -419,6 +419,100 @@ void main() {
       });
     });
 
+    group("an update the user had ignored, pressed in the one-mod window (docs/update-checks.md: still installable)", () {
+      final ignoredUntil = DateTime.utc(2026, 3, 1);
+      const ignoredVerdict = UpdateCheck(
+        outcome: UpdateOutcome.updateAvailable,
+        dismissed: true,
+        subject: DownloadKey.base(100),
+      );
+
+      // The verdict dismisses the layer, and the sidecar holds the Ignore the press was made over.
+      Future<DownloadJob> pressedOverIgnore() async {
+        await installed(recorded: origin().copyBase(updatesDismissedUntil: ignoredUntil));
+        container.read(modUpdateChecksProvider.notifier).state = {modName: ignoredVerdict};
+        final job = landed(
+          plainZip(),
+          published: ignoredUntil,
+          mods: [UpdateMod(modId: modName, layer: const DownloadKey.base(100), heldFileId: 1, heldDismissedUntil: ignoredUntil)],
+        );
+        return unpacked(job, await prepared(job));
+      }
+
+      test('ignored before the press: the picked file is written', () async {
+        final result = await writeUpdateJob(container, await pressedOverIgnore());
+        expect(resultFor(result, modName).end, UpdateModEnd.written);
+        expect(temp.read(modName, 'Body.dds'), 'v2');
+      });
+
+      test('ignored again after the press: skipped, and nothing is written', () async {
+        final job = await pressedOverIgnore();
+        final raised = DateTime.utc(2026, 4, 1);
+        await temp.writeOrigin(modName, origin().copyBase(updatesDismissedUntil: raised));
+
+        final result = await writeUpdateJob(container, job);
+        expect((result as UpdateStageSkipped).reason, UpdateSkipReason.ignoredMeanwhile);
+        expect(temp.read(modName, 'Body.dds'), 'v1');
+      });
+
+      test('not ignored at the press and ignored after it: skipped, and nothing is written', () async {
+        await installed();
+        final job = landed(plainZip(), published: ignoredUntil);
+        final ready = await prepared(job);
+        await temp.writeOrigin(modName, origin().copyBase(updatesDismissedUntil: ignoredUntil));
+        container.read(modUpdateChecksProvider.notifier).state = {modName: ignoredVerdict};
+
+        final result = await writeUpdateJob(container, unpacked(job, ready));
+        expect((result as UpdateStageSkipped).reason, UpdateSkipReason.ignoredMeanwhile);
+        expect(temp.read(modName, 'Body.dds'), 'v1');
+      });
+    });
+
+    group('a reinstall', () {
+      DownloadJob reinstallOf(File archive) => landed(archive).copyWith(
+            update: UpdateTask(kind: UpdateKind.reinstall, mods: [baseOf(modName, 100, heldFileId: 2)]),
+          );
+
+      test('is written and settles as reinstalled, its record and its Ignore kept', () async {
+        final ignored = DateTime.utc(2026, 5, 1);
+        await installed(recorded: origin().copyBase(fileId: 2, updatesDismissedUntil: ignored));
+        final job = reinstallOf(plainZip());
+
+        final result = await writeUpdateJob(container, unpacked(job, await prepared(job)));
+        expect((result as UpdateStageWritten).outcome, JobOutcome.reinstalled);
+        expect(temp.read(modName, 'Body.dds'), 'v2');
+        final record = await service.readModOrigin(modName);
+        expect(record?.fileId, 2);
+        expect(record?.updatesDismissedUntil, ignored);
+      });
+
+      test("is not refused by its archive's group, which it does not look for", () async {
+        // A sibling of the same group, on an older file, records the same folder: an update would refuse both claimants.
+        const grouped = ModIngest(folders: [modName], siblingGroup: 'g1');
+        await installed(recorded: origin().copyBase(fileId: 2).copyWith(ingest: grouped));
+        temp.write('Ellen Copy', 'Ellen.ini', ini);
+        await temp.writeOrigin('Ellen Copy', origin().copyWith(ingest: grouped));
+        final job = reinstallOf(plainZip());
+
+        final result = await writeUpdateJob(container, unpacked(job, await prepared(job)));
+        expect((result as UpdateStageWritten).outcome, JobOutcome.reinstalled);
+        expect(temp.read(modName, 'Body.dds'), 'v2');
+      });
+
+      test('whose layer names another file than at the press is skipped, and nothing is written', () async {
+        await installed(recorded: origin().copyBase(fileId: 2));
+        final job = reinstallOf(plainZip());
+        final ready = await prepared(job);
+        // An older snapshot restored meanwhile: the record names the file it held then.
+        await temp.writeOrigin(modName, origin());
+        temp.write(modName, 'Body.dds', 'v0');
+
+        final result = await writeUpdateJob(container, unpacked(job, ready));
+        expect((result as UpdateStageSkipped).reason, UpdateSkipReason.fileChanged);
+        expect(temp.read(modName, 'Body.dds'), 'v0');
+      });
+    });
+
     test('a layer that named no file at the press and names one now is already updated, not written back', () async {
       // Marked current by date: the record names no file.
       await installed(
@@ -819,6 +913,51 @@ void main() {
       expect(resultFor(result, modName).end, UpdateModEnd.written);
       expect(resultFor(result, 'Rina').end, UpdateModEnd.refused);
       expect(temp.read('Rina', 'Rina.ini'), ini, reason: 'nothing is written into it');
+    });
+
+    test("a press of one mod whose archive collapsed its group's folders into one is refused, and nothing is written",
+        () async {
+      await group();
+      // Every member would absorb the one folder; the group is what sees two mods claim it.
+      final collapsed = landed(
+        zip('collapsed.zip', {'Everything/Ellen.ini': ini, 'Everything/Body.dds': 'v2'}),
+        mods: [baseOf(modName, 100, heldFileId: 1)],
+        published: published,
+      );
+      final ready = await prepared(collapsed);
+
+      final result = await writeUpdateJob(container, unpacked(collapsed, ready));
+      expect(resultFor(result, modName).end, UpdateModEnd.refused);
+      for (final name in names) {
+        expect(temp.read(name, 'Body.dds'), 'v1', reason: name);
+      }
+    });
+
+    test("a press of one mod in a group previews no other member's folder at either stage, and a job of two its other one",
+        () async {
+      final capture = LogCapture();
+      Log.install(LogRouter(sinks: [capture]));
+      addTearDown(() => Log.install(LogRouter()));
+      List<Object?> previewed() => [
+            for (final r in capture.records)
+              if (r.message == 'update looked at the archive group') r.fields['previewed'],
+          ];
+      await group();
+
+      final one = job([modName]);
+      final ready = await prepared(one);
+      final written = await writeUpdateJob(container, unpacked(one, ready));
+      expect(resultFor(written, modName).end, UpdateModEnd.written);
+      expect(previewed(), [<String>[], <String>[]], reason: 'the unpack and the write each read the group, and preview no member');
+      for (final name in ['Miyabi', 'Soukaku']) {
+        expect(temp.read(name, 'Body.dds'), 'v1', reason: name);
+      }
+
+      capture.records.clear();
+      await prepared(job([modName, 'Miyabi']));
+      expect(previewed(), [
+        ['Miyabi'],
+      ]);
     });
 
     test('a busy sibling is skipped and one already on the file says so, while the others are written', () async {
