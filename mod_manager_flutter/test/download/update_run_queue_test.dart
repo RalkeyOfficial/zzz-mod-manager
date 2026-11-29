@@ -14,11 +14,13 @@ import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/download_request.dart';
 import 'package:mod_manager_flutter/services/download/queue_policy.dart';
 import 'package:mod_manager_flutter/services/download/update_job.dart';
+import 'package:mod_manager_flutter/services/log/log_level.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart' show UpdateWriteStep;
 import 'package:mod_manager_flutter/services/writes_in_flight.dart';
 import 'package:path/path.dart' as p;
 
 import '../support/download_queue_rig.dart';
+import '../support/log_capture.dart';
 import '../support/seeded_queue.dart';
 import '../support/update_jobs.dart';
 
@@ -231,7 +233,26 @@ void main() {
       expect(jobOf(4).state, DownloadJobState.running, reason: 'an update run has no Pause');
     });
 
+    test("an update download that cannot reach the server logs its cause once, with the job's mod", () async {
+      final capture = LogCapture.install();
+      rig.transport.enqueueError(DownloadQueueRig.urlFor(1), const SocketException('no route'));
+      final job = enqueueUpdate(1, [baseOf('Ellen', 1)])!;
+      await waitUntil(() => jobOf(job.seq).state == DownloadJobState.failed, 'the transfer to fail');
+
+      final failed = capture.withMessage('download failed');
+      expect(failed, hasLength(1));
+      expect(failed.single.source, 'download');
+      expect(failed.single.level, LogLevel.error);
+      expect(failed.single.error, isA<DownloadNetworkException>());
+      expect(failed.single.fields, containsPair('job', job.seq));
+      expect(failed.single.fields, containsPair('intent', 'update'));
+      expect(failed.single.fields, containsPair('mod', 'Ellen'));
+      expect(failed.single.fields, containsPair('file', 'mod1.zip'));
+      expect(capture.withMessage('update run halted'), isEmpty, reason: 'a network failure is one mod\'s own');
+    });
+
     test('a stalled transfer goes to the end of the line once, and fails the second time', () async {
+      final capture = LogCapture.install();
       rig.stallTimeout = const Duration(milliseconds: 100);
       rig.controlled(1);
       rig.controlled(1);
@@ -243,6 +264,18 @@ void main() {
       await waitUntil(() => jobOf(job.seq).state == DownloadJobState.failed, 'the second stall');
       expect(jobOf(job.seq).error, isA<DownloadStalledException>());
       expect(jobs().where((j) => j.halt != null), isEmpty, reason: 'a stall is one node, not the disk');
+      final stalled = capture.withMessage('transfer stalled');
+      expect(stalled, hasLength(2));
+      for (final line in stalled) {
+        expect(line.level, LogLevel.warning);
+        expect(line.fields, allOf(containsPair('file', 'mod1.zip'), containsPair('file_id', 1)));
+      }
+      final failed = capture.withMessage('download failed');
+      expect(failed, hasLength(1), reason: 'only the second stall ends the job');
+      expect(failed.single.level, LogLevel.error);
+      expect(failed.single.error, same(jobOf(job.seq).error));
+      expect(capture.records.where((r) => r.level.index >= LogLevel.error.index), [failed.single],
+          reason: 'the first stall is no failure');
     });
 
     test('a job tried again goes to the end of the line and has its own stall to spare', () async {
@@ -366,6 +399,24 @@ void main() {
       await runToTheEnd(written);
       expect(written, [other.seq, earlier.seq, patch.seq], reason: 'the earlier job is unpacked and written first');
     });
+
+    // Every run's seconds per stage, for any later measurement to read (docs/update-runs.md §4.5). The write's own lines are the write stage's.
+    test('each stage the queue sees a job through logs the mod and the seconds it took', () async {
+      final capture = LogCapture.install();
+      instant(1);
+      enqueueUpdate(1, [baseOf('Ellen', 1)]);
+      await runToTheEnd([]);
+
+      final ended = capture.withMessage('update stage ended');
+      expect([for (final r in ended) r.fields['stage']],
+          ['download', 'waited_for_unpack', 'unpack_and_preview', 'waited_for_install']);
+      for (final r in ended) {
+        final stage = r.fields['stage'];
+        expect(r.source, 'update', reason: '$stage');
+        expect(r.fields['mod'], 'Ellen', reason: '$stage');
+        expect(r.fields['seconds'], allOf(isA<num>(), greaterThanOrEqualTo(0)), reason: '$stage');
+      }
+    });
   });
 
   group('the halt', () {
@@ -418,6 +469,42 @@ void main() {
       seeded.continueUpdates();
       expect(jobs().every((j) => j.halt == null), isTrue);
       expect(seeded.claimNextForHost()?.seq, 105);
+    });
+
+    test('a halt logs one error, with the job, the mod that stopped the run and the failure as its error', () {
+      final capture = LogCapture.install();
+      final seeded = seed([
+        updateJob(101, state: DownloadJobState.updating, step: UpdateStep.writing),
+        updateJob(102, state: DownloadJobState.downloaded),
+        updateJob(103, state: DownloadJobState.updating, step: UpdateStep.unpacking),
+      ]);
+      const failure = UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 10, availableBytes: 2);
+      seeded.settleUpdate(101, const UpdateStageFailed(failure));
+
+      final halted = capture.withMessage('update run halted');
+      expect(halted, hasLength(1), reason: 'one line for the run, however many jobs it holds');
+      expect(halted.single.source, 'update');
+      expect(halted.single.level, LogLevel.error);
+      expect(halted.single.fields, {'job': 101, 'mod': 'mod101'});
+      expect(halted.single.error, same(failure));
+    });
+
+    test('a download refused for space logs the halt, the refusal as its error', () async {
+      final capture = LogCapture.install();
+      rig.freeSpace = 1;
+      instant(1);
+      final job = enqueueUpdate(1, [baseOf('Lycaon', 1)])!;
+      await waitUntil(() => jobOf(job.seq).state == DownloadJobState.failed, 'the refusal for space');
+
+      final halted = capture.withMessage('update run halted');
+      expect(halted, hasLength(1));
+      expect(halted.single.level, LogLevel.error);
+      expect(halted.single.fields, {'job': job.seq, 'mod': 'Lycaon'});
+      expect(halted.single.error, isA<InsufficientSpaceException>());
+      expect(capture.withMessage('download failed'), isEmpty, reason: 'the halt line is the failure, with its cause');
+      final refused = capture.withMessage('refused for space').single;
+      expect(refused.level, LogLevel.warning);
+      expect(refused.fields, allOf(containsPair('file', 'mod1.zip'), containsPair('file_id', 1)));
     });
 
     test("a failure of one mod's own stops nothing else", () {

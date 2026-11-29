@@ -1,10 +1,8 @@
 /// Transfer rate and ETA over a sliding window.
 ///
-/// A bare percentage bar is not enough here. Mod archives reach 1.24 GB, and a
-/// degraded CDN node has been measured serving at 0.08 MB/s — roughly 25 minutes
-/// for one file, with no way to route around it. Over a wait that long the user
-/// needs to know whether anything is actually moving, and roughly how long is
-/// left, which is what this provides.
+/// A bare percentage bar is not enough here. Mod archives reach 1.24 GB, and a degraded CDN node has been measured serving at 0.08 MB/s,
+/// roughly 25 minutes for one file, and a retry cannot be counted on to land on another node.
+/// Over a wait that long the user needs to know whether anything is actually moving, and roughly how long is left, which is what this provides.
 ///
 /// The window matters: an instantaneous rate computed from the last chunk swings
 /// wildly, and a cumulative average from the start never recovers from a slow

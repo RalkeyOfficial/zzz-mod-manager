@@ -72,11 +72,9 @@ Three rules:
   path at the call site hides the real one from the only code that knows how to
   shorten it properly.
 
-`Logger` is synchronous and reachable with no `ref` and no `BuildContext` —
-`FlutterError.onError` is a sync callback and `PlatformDispatcher.onError` must
-*return a bool*, so a logger that had to be awaited could not be used for
-crashes. An uninitialised `Log` is a working `Log`: it writes to the terminal at
-`warning` and above, so a unit test needs no setup.
+`Logger` is synchronous and reachable with no `ref` and no `BuildContext` — `FlutterError.onError` is a sync callback and `PlatformDispatcher.onError` must *return a bool*, so a logger that had to be awaited could not be used for crashes.
+An uninitialised `Log` is a working `Log`: it writes to the terminal at `warning` and above, so a unit test needs no setup.
+The test suite's `flutter_test_config.dart` narrows that to a test that fails: a test's warnings and errors print beside its failure and nowhere else, since many tests fail something on purpose.
 
 ## 4. Tags
 
@@ -88,11 +86,11 @@ than which file noticed it.
 | `app` | Startup, the header, first run, a failed initialisation, closing while writes are in flight |
 | `system` | The machine description (§7) |
 | `gamebanana.client` | Requests, responses, retries, cache, parse failures |
-| `download` | Resume decisions, stalls, collisions |
+| `download` | Resume decisions, collisions, a stall and a refusal for space (`transfer stalled` and `refused for space`, warnings naming the file, since a first stall of an update job ends nothing), and every download that failed, Browse's and an update run's (`download failed`, an error, with the cause, the OS error behind a network or write failure included, as its error); an update run's failure that halts the run is the halt's line instead (`update run halted`, an error, under `update`) |
 | `download.pump` / `download.worker` | The isolate arm, and lines relayed from inside it (§8) |
 | `archive` | Extraction, 7-Zip, unsafe entries |
 | `install` | A Browse download's install: its questions, Turn on after installing, the mod page a card's Install fetches |
-| `update` | The update dialog's own steps, such as a failed scan for a sibling group; the press that starts an update run (`update run pressed`); an update run's jobs, their halt and the seconds each stage took (`update stage ended`); Undo on a finished row, `update undone` with the mod, the folder and whether it was a restore or a Take out, and `update not undone` with the reason and, when something threw, the error |
+| `update` | The update dialog's own steps, such as a failed scan for a sibling group; the press that starts an update run (`update run pressed`); an update run's jobs, their halt (an error, with the failure that stopped the run as its error) and the seconds each stage took (`update stage ended`); Undo on a finished row, `update undone` with the mod, the folder and whether it was a restore or a Take out, and `update not undone` with the reason and, when something threw, the error |
 | `update.apply` | The applier's phases |
 | `update.check` | The startup update check failing |
 | `update.app` | The About page's check for a newer release of the app ([`app-updates.md`](app-updates.md)) |
@@ -167,11 +165,9 @@ A log nobody can read is a log nobody reads.
 - **The body of a response is never logged** — its length always, and 120
   characters of its head on a parse failure.
 
-Notifications are logged from a single hook in `NotificationCenter.show`, so
-every card the user sees is in the file with the failure that caused it, and no
-call site has to remember. The text is already localized, so a Ukrainian UI
-writes Ukrainian there — correct, because the point is to record what was on
-screen.
+Notifications are logged from a single hook in `NotificationCenter.show`, so every card the user sees is in the file, and no call site has to remember.
+The hook records the card, not its cause: the failure behind a card is the owning area's own line (§4), such as `download failed` or `update run halted`.
+The text is already localized, so a Ukrainian UI writes Ukrainian there — correct, because the point is to record what was on screen.
 
 Confirmations are logged where each answer is *consumed*, through
 `logConfirmation` — an update applied, a mod deleted, a patch destination chosen.
@@ -205,13 +201,9 @@ session silently.
 
 ### The header
 
-Two blocks, and the split is deliberate. The synchronous half — app version, OS,
-Dart, locale, CPU count, the log's own path, what redaction is in force — is
-written the moment the file opens and costs nothing. The rest spawns processes:
-distro, display server, desktop, and every external tool with its version and
-where it was found. That runs **unawaited after `runApp`**, because a `where 7z`
-walking a cold Windows `PATH` is a visible pause, and paying for a diagnostic
-with the startup it exists to protect is the wrong trade.
+Two blocks, and the split is deliberate. The synchronous half — app version, the mode it was built in (`release`, `profile` or `debug`), OS, Dart, locale, CPU count, the log's own path, what redaction is in force — is written the moment the file opens and costs nothing.
+The rest spawns processes: distro, display server, desktop, and every external tool with its version and where it was found.
+That runs **unawaited after `runApp`**, because a `where 7z` walking a cold Windows `PATH` is a visible pause, and paying for a diagnostic with the startup it exists to protect is the wrong trade.
 
 A missing tool is a `warning`, so a machine with no extractor says on its own
 that archive imports cannot work. **Only tools the app actually runs are

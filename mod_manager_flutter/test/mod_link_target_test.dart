@@ -2,17 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mod_manager_flutter/services/log/log_format.dart';
-import 'package:mod_manager_flutter/services/log/log_level.dart';
-import 'package:mod_manager_flutter/services/log/log_record.dart';
-import 'package:mod_manager_flutter/services/log/log_sinks.dart';
-import 'package:mod_manager_flutter/services/log/logger.dart';
 import 'package:mod_manager_flutter/services/mod_manager_service.dart';
 import 'package:mod_manager_flutter/services/platform_service.dart';
 import 'package:mod_manager_flutter/services/platform_service_linux.dart';
 import 'package:path/path.dart' as p;
 
 import 'support/link_fails_under.dart';
+import 'support/log_capture.dart';
 import 'support/temp_library.dart';
 
 /// **A mod is on only when the link named after it points at its own folder.** A link of that name into any other
@@ -155,14 +151,12 @@ void main() {
   });
 
   group('renaming a mod that is on', () {
-    late _Capture capture;
+    late LogCapture capture;
 
     setUp(() async {
       installMod('Ellen');
       expect(await temp.service.activateMod('Ellen'), isTrue);
-      capture = _Capture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
+      capture = LogCapture.install();
     });
 
     test('replaces a dead link of the new name, and logs where it pointed', () async {
@@ -173,7 +167,7 @@ void main() {
       expect(Link(linkOf('Ellen School')).targetSync(), temp.modFolder('Ellen School').path);
       expect(await temp.service.isModActive('Ellen School'), isTrue);
       expect(FileSystemEntity.typeSync(linkOf('Ellen'), followLinks: false), FileSystemEntityType.notFound);
-      final replaced = capture.records.singleWhere((r) => r.message == 'link replaced');
+      final replaced = capture.withMessage('link replaced').single;
       expect(replaced.fields['from'], '/media/unplugged/Ellen School');
     });
 
@@ -357,20 +351,16 @@ void main() {
   });
 
   group('the log', () {
-    late _Capture capture;
+    late LogCapture capture;
 
-    setUp(() {
-      capture = _Capture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
-    });
+    setUp(() => capture = LogCapture.install());
 
     test('a removed link records where it pointed', () async {
       installMod('Ellen');
       await temp.service.activateMod('Ellen');
       await temp.service.deactivateMod('Ellen');
 
-      final removed = capture.records.singleWhere((r) => r.message == 'link removed');
+      final removed = capture.withMessage('link removed').single;
       expect(removed.fields['target'], temp.modFolder('Ellen').path);
     });
 
@@ -385,17 +375,4 @@ void main() {
       expect(replaced.fields['target'], temp.modFolder('Ellen').path);
     });
   });
-}
-
-class _Capture extends LogSink {
-  final records = <LogRecord>[];
-
-  @override
-  LogFormat get format => LogFormat.file;
-
-  @override
-  LogLevel get threshold => LogLevel.debug;
-
-  @override
-  void write(LogRecord record, String line) => records.add(record);
 }

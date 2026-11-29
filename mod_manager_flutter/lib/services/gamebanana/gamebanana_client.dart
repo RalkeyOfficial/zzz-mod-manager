@@ -388,9 +388,7 @@ class GameBananaClient {
     }
   }
 
-  /// 1s, 2s, 4s… Node assignment upstream is deterministic per file, so an
-  /// immediate retry storm buys nothing; spacing attempts out is the only
-  /// thing that helps, and only for genuine throttling.
+  /// 1s, 2s, 4s… An immediate retry storm buys nothing: spacing attempts out is the only thing that helps, and only for genuine throttling.
   Duration _backoffFor(int attempt) => Duration(seconds: 1 << attempt);
 
   /// Drops every cached response. Useful behind a manual "refresh" action.

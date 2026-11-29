@@ -7,6 +7,7 @@ import 'package:mod_manager_flutter/services/download/download_pump.dart';
 import 'package:mod_manager_flutter/services/download/inline_download_pump.dart';
 import 'package:mod_manager_flutter/services/download/io_download_transport.dart';
 import 'package:mod_manager_flutter/services/download/isolate_download_pump.dart';
+import 'package:mod_manager_flutter/services/log/log_format.dart';
 
 import '../support/loopback_file_server.dart';
 
@@ -158,12 +159,13 @@ void runPumpContract(String name, DownloadPump Function() make) {
       // raw `SocketException` its transport threw, the isolate one cannot send
       // that object across a port and so maps it. `DownloadService._open` is
       // what normalises both into `DownloadNetworkException`.
+      // Either way the OS error is in the rendered text: the isolate one carries it across as its cause.
       await expectLater(
         pump.open(
           Uri.parse('http://127.0.0.1:1/nope.bin'),
           connectTimeout: const Duration(seconds: 5),
         ),
-        throwsA(anything),
+        throwsA(predicate((Object e) => describeError(e).contains('SocketException'))),
       );
     });
   });

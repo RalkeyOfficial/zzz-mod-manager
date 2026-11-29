@@ -22,6 +22,7 @@ import 'queue_policy.dart';
 import 'update_job.dart';
 
 final Logger _log = Logger('update');
+final Logger _downloadLog = Logger('download');
 
 /// Logs a Skip at an update [question] about [mod], the job's first mod when null.
 /// Only the user's own Skip is a declined question; a [reason] the answer found is not the user saying no.
@@ -281,6 +282,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
         update: update,
       );
       state = [...state, job];
+      _logDownloadFailed(job, job.error!);
       _completerFor(seq).completeError(job.error!);
       return job;
     }
@@ -708,7 +710,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
       modId: mod.modId,
       modName: mod.name ?? (identical(mod, job.update!.primary) ? job.subject : null),
     );
-    _log.warning('update run halted', error: cause, fields: {'job': job.seq, 'mod': mod.modId});
+    _log.error('update run halted', error: cause, fields: {'job': job.seq, 'mod': mod.modId});
     state = [
       for (final job in state)
         if (job.isUpdate && !job.isTerminal && job.halt == null) job.withHalt(halt) else job,
@@ -717,8 +719,8 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
 
   /// Logs how long [job] spent in the stage it is leaving, and starts the clock on the next.
   ///
-  /// The first real runs are the measurement the update limits wait for (`docs/update-runs.md` §4.5),
-  /// so each stage's seconds are in the log: the download, the waits for the unpack and the install lanes, and the unpack and preview.
+  /// Every run puts its seconds per stage in the log, for any later measurement of the update limits to read (`docs/update-runs.md` §4.5):
+  /// the download, the waits for the unpack and the install lanes, and the unpack and preview.
   /// The write stage times the write and its steps itself, since only it knows whether a write started.
   void _timeStage(DownloadJob job, String stage) {
     if (!job.isUpdate) return;
@@ -973,15 +975,29 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
       _replace(seq, (j) => j.restarted(deferred: true, stalled: true, halt: j.halt));
     } else {
       _stageSince.remove(seq);
+      final halts = job != null && job.isUpdate && haltsUpdateRun(error);
+      if (job != null && !halts) _logDownloadFailed(job, error);
       _replace(
         seq,
         (j) => j.copyWith(state: DownloadJobState.failed, error: error, finishedAt: DateTime.now()).withHalt(null),
       );
       _completeError(seq, error);
-      if (job != null && job.isUpdate && haltsUpdateRun(error)) _haltUpdates(job, job.update!.primary, error);
+      if (halts) _haltUpdates(job, job.update!.primary, error);
     }
     _pump();
   }
+
+  /// The error line of a download that failed, with its cause, which the card's own line does not carry.
+  /// Written for every failure that ends a job but one that halts an update run, whose line is the halt's.
+  /// The service's `transfer stalled` and `refused for space` are the events, at warning: a first stall of an update job ends nothing.
+  static void _logDownloadFailed(DownloadJob job, Object error) =>
+      _downloadLog.error('download failed', error: error, fields: {
+        'job': job.seq,
+        'intent': job.intent.name,
+        'mod': job.update?.primary.modId ?? job.subject,
+        'file': job.file.file,
+        'received': job.progress?.received,
+      });
 
   void _releaseConnection(int seq) {
     _subscriptions.remove(seq)?.cancel();

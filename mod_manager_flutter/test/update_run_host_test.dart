@@ -24,7 +24,6 @@ import 'package:mod_manager_flutter/services/download/download_request.dart';
 import 'package:mod_manager_flutter/services/download/queue_policy.dart';
 import 'package:mod_manager_flutter/services/download/update_job.dart';
 import 'package:mod_manager_flutter/services/log/log_sinks.dart';
-import 'package:mod_manager_flutter/services/log/logger.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart' show UpdateWriteStep;
 import 'package:mod_manager_flutter/services/update_apply/update_layout.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_prepare.dart';
@@ -1045,12 +1044,10 @@ void main() {
     });
 
     testWidgets("the password window's Skip is logged as one declined question, and Open mod page as none", (t) async {
-      final capture = LogCapture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
+      final capture = LogCapture.install();
       List<Map<String, Object?>> declines() => [
-            for (final r in capture.records)
-              if (r.message == 'answered' && r.fields['decision'] == 'declined') r.fields,
+            for (final r in capture.withMessage('answered'))
+              if (r.fields['decision'] == 'declined') r.fields,
           ];
 
       final container = seeded([landed(1, 10)]);
@@ -1292,10 +1289,8 @@ void main() {
 
     testWidgets("Skip on the last mod left ends the job with each mod's own reason, and only the user's Skip is a declined question",
         (t) async {
-      final capture = LogCapture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
-      int declines() => capture.records.where((r) => r.message == 'answered' && r.fields['decision'] == 'declined').length;
+      final capture = LogCapture.install();
+      int declines() => capture.withMessage('answered').where((r) => r.fields['decision'] == 'declined').length;
 
       final container = seeded([
         landed(1, 10, mods: [baseOf('mod1', 1), baseOf('Shrine', 1), baseOf('Ellen', 1)]),
@@ -1349,9 +1344,7 @@ void main() {
     });
 
     testWidgets('a skip of the last mod left for a reason the answer found is logged with that mod', (t) async {
-      final capture = LogCapture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
+      final capture = LogCapture.install();
       final container = seeded([
         landed(1, 10, mods: [baseOf('mod1', 1), baseOf('Shrine', 1)]),
       ], library: [kimono, shrine]);
@@ -1368,7 +1361,7 @@ void main() {
       await t.runAsync(() => skipUpdateQuestion(container, jobOf(container, 1), reason: UpdateSkipReason.ignoredMeanwhile));
       await frames(t);
       expect(jobOf(container, 1).outcome, JobOutcome.skipped);
-      expect([for (final r in capture.records) if (r.message == 'update skipped at its question') r.fields['mod']], ['Shrine']);
+      expect([for (final r in capture.withMessage('update skipped at its question')) r.fields['mod']], ['Shrine']);
     });
 
     testWidgets('while an answered job is waited for, the other questions can be answered', (t) async {
@@ -1398,9 +1391,7 @@ void main() {
     });
 
     testWidgets('an answer given in a window whose question was skipped meanwhile is dropped, and says nothing', (t) async {
-      final capture = LogCapture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
+      final capture = LogCapture.install();
       final container = await patchQuestion(t, mods: [baseOf('mod1', 1), baseOf('Shrine', 1)]);
       await answer(t, container, 1);
       expect(find.text('This update looks like a patch'), findsOneWidget);
@@ -1627,9 +1618,7 @@ void main() {
       ];
       for (final (action, asks, title, skip) in cases) {
         testWidgets(action, (t) async {
-          final capture = LogCapture();
-          Log.install(LogRouter(sinks: [capture]));
-          addTearDown(() => Log.install(LogRouter()));
+          final capture = LogCapture.install();
           final container = seeded([
             landed(1, 10, mods: [baseOf('mod1', 1), baseOf('Shrine', 1)]),
           ], library: [kimono, shrine]);
@@ -1671,9 +1660,7 @@ void main() {
     });
 
     testWidgets("a window's Skip the queue takes is logged once, as the question's declined answer", (t) async {
-      final capture = LogCapture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
+      final capture = LogCapture.install();
       final container = await patchQuestion(t, mods: [baseOf('mod1', 1), baseOf('Shrine', 1)]);
       await answer(t, container, 1);
       await t.runAsync(() async {

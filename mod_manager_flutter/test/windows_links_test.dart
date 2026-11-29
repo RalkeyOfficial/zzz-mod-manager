@@ -2,11 +2,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mod_manager_flutter/services/log/log_format.dart';
-import 'package:mod_manager_flutter/services/log/log_level.dart';
-import 'package:mod_manager_flutter/services/log/log_record.dart';
-import 'package:mod_manager_flutter/services/log/log_sinks.dart';
-import 'package:mod_manager_flutter/services/log/logger.dart';
 import 'package:mod_manager_flutter/services/platform_service.dart';
 import 'package:mod_manager_flutter/services/platform_service_linux.dart';
 import 'package:mod_manager_flutter/services/platform_service_windows.dart';
@@ -16,6 +11,7 @@ import 'package:mod_manager_flutter/services/windows/windows_paths.dart';
 import 'package:path/path.dart' as p;
 
 import 'support/fake_windows_link_calls.dart';
+import 'support/log_capture.dart';
 
 /// The UTF-16 code units of [bytes] from [start], [length] bytes of them, read little-endian.
 String _utf16At(Uint8List bytes, int start, int length) {
@@ -191,14 +187,12 @@ void main() {
     const link = r'C:\ZZMI\Mods\Ellen';
     late FakeWindowsLinkCalls calls;
     late WindowsPlatformService platform;
-    late _Capture capture;
+    late LogCapture capture;
 
     setUp(() {
       calls = FakeWindowsLinkCalls();
       platform = WindowsPlatformService(calls: calls);
-      capture = _Capture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
+      capture = LogCapture.install();
     });
 
     Iterable<String> messages() => capture.records.map((r) => r.message);
@@ -245,7 +239,7 @@ void main() {
       expect(await platform.replaceModLink(link, r'D:\New\Ellen'), isTrue);
 
       expect(calls.links, {link: (kind: 'symlink', target: r'D:\New\Ellen')});
-      final replaced = capture.records.singleWhere((r) => r.message == 'link replaced');
+      final replaced = capture.withMessage('link replaced').single;
       expect(replaced.fields['from'], r'D:\Old\Ellen');
     });
 
@@ -322,7 +316,7 @@ void main() {
 
         expect(calls.links, isEmpty);
         expect(messages(), isNot(contains('symlink refused, falling back to a junction')));
-        final failed = capture.records.where((r) => r.message == 'link failed');
+        final failed = capture.withMessage('link failed');
         expect(failed, hasLength(2));
         expect(failed.map((r) => (r.error as FileSystemException).osError?.errorCode), [code, code]);
       });
@@ -396,17 +390,4 @@ void main() {
       expect(dead, isEmpty);
     });
   });
-}
-
-class _Capture extends LogSink {
-  final records = <LogRecord>[];
-
-  @override
-  LogFormat get format => LogFormat.file;
-
-  @override
-  LogLevel get threshold => LogLevel.debug;
-
-  @override
-  void write(LogRecord record, String line) => records.add(record);
 }

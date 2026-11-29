@@ -10,7 +10,6 @@ import 'package:mod_manager_flutter/screens/dialogs/reinstall_flow.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/update_job.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
-import 'package:mod_manager_flutter/services/log/logger.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
@@ -182,9 +181,7 @@ void main() {
     // The page carries the file, so the flow asks. The card is the consent, so the job is all the press does.
     final ignored = DateTime.utc(2026, 9, 1);
     final newer = GbFile(idRow: 1800000, dateAdded: DateTime.utc(2026, 10, 1));
-    final capture = LogCapture();
-    Log.install(LogRouter(sinks: [capture]));
-    addTearDown(() => Log.install(LogRouter()));
+    final capture = LogCapture.install();
     final mod = modWith(tracked(fileId: 1732269).copyBase(updatesDismissedUntil: ignored)).copyWith(uid: 'uid-rabbit');
     final container = await press(tester, mod, check: UpdateCheck(
       outcome: UpdateOutcome.updateAvailable,

@@ -235,6 +235,12 @@ A legitimate transfer over a degraded CDN node runs ~25 minutes and must be allo
 to. The progress UI is built for the same reality: a rate and an ETA rather than
 just a bar, cancellable and resumable throughout.
 
+**A slow download is not moved to another node, and no list of bad nodes is kept.** Considered and not built.
+In one probe six nodes each served the same file, at speeds from 0.45 to 18 MB/s, and in another 13 of the 15 node names tried answered for one file ([`gamebanana-api.md`](gamebanana-api.md) §8), so resuming a slow transfer from a faster node could work. It loses on three counts.
+A node's speed swings within minutes, so a list goes stale, and the bad node of an hour ago may be the fastest now. That nodes other than the assigned one serve a file is observed for two files, not promised by GameBanana, and the node names would have to be learned rather than hard-coded. And choosing nodes goes around GameBanana's own load balancing.
+A slow transfer runs to its end instead, and what helps is that the other downloads go on around it: three update downloads at once and two Browse ones (§7, [`update-runs.md`](update-runs.md) §4.1).
+The stall timeout above and an update job sent once to the end of the line act only on a transfer that stops, and Try again only on one that failed.
+
 ## 6. Hashing
 
 `services/archive_hash.dart` — md5 for archive fingerprinting. Free during a
@@ -253,12 +259,10 @@ The queue exists because the tail measured in
 time to hold the whole app behind a modal barrier.
 
 **Two transfers at once, and the reason is not throughput.**
-`gamebanana-api.md` §8 measured that node assignment is deterministic per file and
-that more connections to *one* file do not make it arrive faster, so no claim is
-made that concurrency speeds anything up. What it buys is that a file on a
-degraded node does not hold up everything queued behind it. Two is the smallest
-number that delivers that; higher was not measured, so it was not chosen — and
-each connection costs a spawned isolate (§2).
+`gamebanana-api.md` §8 measured that more connections to *one* file do not make it arrive faster, so no claim is made that concurrency speeds anything up.
+What it buys is that a file on a degraded node does not hold up everything queued behind it. Two is the smallest number that delivers that, and each connection costs a spawned isolate (§2).
+A retry of that file is no way around the node to count on: one session found node assignment deterministic per file, and a later one saw each of six files served by two or three nodes across requests, so a retry can land on another node and can land on the same one.
+An update run's downloads are a pool of three of their own, and three and six transfers at once are measured on one Linux machine only ([`update-runs.md`](update-runs.md) §4.5).
 
 **A job is de-duplicated on the GameBanana file id, and that is correctness
 rather than politeness.** Two runs of one file would write the same `.part` and

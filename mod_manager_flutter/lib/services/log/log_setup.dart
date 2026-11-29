@@ -212,6 +212,11 @@ void installErrorHandlers() {
   };
 }
 
+/// The mode the app was built in, as the header names it: `release`, `profile` or `debug`.
+@visibleForTesting
+String buildModeName({bool release = kReleaseMode, bool profile = kProfileMode}) =>
+    release ? 'release' : (profile ? 'profile' : 'debug');
+
 /// What every log file opens with, before anything has happened.
 ///
 /// The half that costs nothing: no process, no file read beyond what is already
@@ -222,7 +227,7 @@ void logStartupHeader({required bool fileLogging}) {
   final redactor = Log.router.redactor;
   log.info('started', fields: {
     'version': AppConstants.appVersion,
-    'build': kReleaseMode ? 'release' : 'debug',
+    'build': buildModeName(),
     'os': Platform.operatingSystem,
     'os_version': Platform.operatingSystemVersion,
     'dart': Platform.version.split(' ').first,

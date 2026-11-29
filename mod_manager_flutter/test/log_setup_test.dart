@@ -21,6 +21,13 @@ void main() {
 
   Directory logs() => Directory('${tmp.path}${Platform.pathSeparator}logs');
 
+  test("the header's build names the mode the app was built in, a profile build included", () {
+    expect(buildModeName(release: true, profile: false), 'release');
+    expect(buildModeName(release: false, profile: true), 'profile');
+    expect(buildModeName(release: false, profile: false), 'debug');
+    expect(buildModeName(), 'debug', reason: 'the tests run in debug');
+  });
+
   group('reading the setting off the disk', () {
     test('a config saying no means no', () {
       expect(
@@ -163,6 +170,7 @@ void main() {
       final text = logs().listSync().whereType<File>().single.readAsStringSync();
       expect(text, contains('app  started'));
       expect(text, contains('version='));
+      expect(text, contains('build=${buildModeName()}'), reason: 'the mode the app was built in');
       expect(text, contains('os='));
       expect(text, contains('username_token='),
           reason: 'whether the bare name is censored is stated, not implied');

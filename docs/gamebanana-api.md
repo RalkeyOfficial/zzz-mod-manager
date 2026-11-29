@@ -978,30 +978,20 @@ So hash on the way past — there is no second chance.
 
 The single biggest surprise of the measurement, and it shapes the whole retry design.
 
-> **Every figure in this section was measured with a standalone `dart run`
-> script, never through the app.** That distinction is not pedantry — it is where
-> a real bug hid for a whole release. These numbers describe what the *network*
-> will give you; what the *downloader* delivered was capped at ~3 MB/s by the
-> isolate it ran on, entirely independently of anything here. If you are
-> comparing an in-app rate against a number below, you are comparing two
-> different things. See `mod_manager_flutter/CLAUDE.md` § "The download layer".
+> **Every figure in this section was measured with a standalone `dart run` script or with `curl`, outside the app, except the one rate marked as through the app.** That distinction is not pedantry — it is where a real bug hid for a whole release.
+> These numbers describe what the *network* will give you; what the *downloader* delivered was capped at ~3 MB/s by the isolate it ran on, entirely independently of anything here.
+> If you are comparing an in-app rate against a number below, you are comparing two different things. See `mod_manager_flutter/CLAUDE.md` § "The download layer".
 >
-> **Treat these as samples, not as a node's settled property.** A later session
-> watched the node serving one file swing **2.4 → 26 MB/s within ten minutes**,
-> which is wider than the gap between "healthy" and "degraded" claimed below. The
-> deterministic-assignment finding may well still hold — the retry design rests
-> on it — but it rests on one session's sampling, and a second session could not
-> reproduce the stability.
+> **Treat these as samples, not as a node's settled property.** A later session watched the node serving one file swing **2.4 → 26 MB/s within ten minutes**, which is wider than the gap between "healthy" and "degraded" claimed below.
+> The deterministic assignment below is the first session's sample. A second session could not reproduce the stability, and a third (one Linux machine, through a VPN, 2026-11-29, measured with `curl`) saw each of six files served by two or three different nodes across its requests, while one other file stayed on one slow node across its requests. So assignment is not reliably deterministic: a retry can land on another node, and it can land on the same one.
 
-- A healthy node serves at **14–22 MB/s** (655 MB in ~35 s).
+- A healthy node served at **14–22 MB/s** (655 MB in ~35 s) in the first session, and through a VPN on 2026-11-29 at 12–17 MB/s to one stream in that session's transfer test and up to 18 MB/s in its node probe (below).
 - `filecache43` served at **0.83 MB/s**, degrading to **~0.08 MB/s** over the same
   hour — 20–200× slower. It was slow for *every* file it served, including one that
   streams at 10 MB/s from `filecache30`/`filecache38`. So it's the **node**, not the
   file, and not our client.
-- **Node assignment is deterministic per filename** — 10/10 samples for a given file
-  resolved to the same node, and different files resolve to different nodes.
-  **Therefore a retry cannot escape a degraded node.** Reconnecting to the same
-  `/dl/` link lands you on the same slow machine every time.
+- **In the first session, node assignment was deterministic per filename**: 10/10 samples for a given file resolved to the same node, different files resolved to different nodes, and reconnecting to the same `/dl/` link landed on the same slow machine every time.
+  The 2026-11-29 session saw otherwise for all six of its files, each served by two or three nodes across requests (one went `filecache43`, then 36, then 43; another 35, 39, 20), while one file of the library build that session made stayed on one slow node across its requests. A retry can therefore escape a degraded node, but nothing promises it will.
 - Opening 4 parallel range connections recovered only ~2 MB/s in total, so the limit
   is not per-connection and multi-part downloading doesn't rescue it.
 
@@ -1011,20 +1001,12 @@ What that means for anything downloading from here:
   needs ~25 minutes at best, and got worse while being measured. Any fixed ceiling
   would cancel legitimate downloads; only a **stall timeout** — N seconds with *zero*
   bytes received — distinguishes a dead transfer from a slow one.
-- **Retrying cannot route around a bad node, but it can catch a better moment on
-  it.** Node choice really is deterministic per filename — mod `704111` resolved to
-  `filecache31` on every sample — so a retry always lands on the same machine. What
-  it does *not* mean is that the answer will be the same: that node served the same
-  file at **~0.6 MB/s through the app one minute and ~12 MB/s the next**, with `curl`
-  from outside the app measuring 10.35 and 12.14 MB/s across the same window. So a
-  slow transfer is worth retrying later even though it cannot be rerouted, and a
-  single slow download is **not** evidence of anything about the client. Resume from
-  the current offset regardless — it costs nothing and it is what makes the retry
-  cheap.
-- *(Observation, not a recommendation: the same file fetched directly from another
-  `filecacheNN` host is fast. Hard-coding node numbers is undocumented, discourteous
-  and will break — don't build on it. Recorded only so the cause isn't
-  re-investigated.)*
+- **A retry may or may not route around a bad node, and either way it can catch a better moment.** Node choice was stable for some files — mod `704111` resolved to `filecache31` on every sample — and moved between two or three nodes for each of the six files of the 2026-11-29 transfer test (above), so a retry is not something to count on for a different machine.
+  Landing on the same node does not mean the same answer: that node served the same file at **~0.6 MB/s through the app one minute and ~12 MB/s the next**, with `curl` from outside the app measuring 10.35 and 12.14 MB/s across the same window. So a slow transfer is worth retrying later, and a single slow download is **not** evidence of anything about the client. Resume from the current offset regardless — it costs nothing and it is what makes the retry cheap.
+- **Nodes the download link did not pick answered for a file, in two probes** (2026-11-29, with `curl`, outside the app). An observation, not a recommendation.
+  A one-byte range request for `jane_vacation_v2.rar` went to 15 node names: each of the 13 tried between `filecache20` and `filecache54` answered `206`, though the download link redirected that file to only one or two of them, and `filecache10` and `filecache60` answered `404`. The numbers of that range not tried say nothing either way. The first megabyte of another file had the same md5 from two nodes.
+  Six seconds of `velinauniform_2a1a8.zip` from six nodes: `filecache35` 0.45 MB/s, `filecache20` 0.7, `filecache52` 1.5, `filecache45` 4.5, `filecache53` 16.3 and `filecache38` 18 (the whole 101 MB in 5.6 s), while `filecache38` had served the same file at 0.25 MB/s earlier that day.
+  GameBanana documents none of this, and node names hard-coded into a client will break. Switching a slow download to another node was considered and is not built; the decision is [`downloads.md`](downloads.md) §5.
 
 Our downloader's side of this — the stall timeout, resume policy, socket
 backpressure, and why the transfer runs on a spawned isolate — is in
@@ -1190,10 +1172,7 @@ Collected so nobody rediscovers them:
 - **`_ts…` of `0` means never.** `_nStatus` is a string.
 - **A root-category filter includes subcategories**, so counts won't exactly match
   `_nItemCount` (4591 vs 4589 for ZZZ Character Skins — close, not equal).
-- **Download speed is a property of the CDN node, not of your connection.** Node
-  choice is deterministic per filename, so a slow file stays slow however often you
-  retry. Don't read a 0.8 MB/s transfer as a bug in the client
-  ([§8](#8-downloading-a-file)).
+- **Download speed is a property of the CDN node, not of your connection.** Node choice was stable per filename in one session and moved between nodes for most files in another, so a slow file may stay slow across retries or land on a faster node. Don't read a 0.8 MB/s transfer as a bug in the client ([§8](#8-downloading-a-file)).
 - **No `Content-Disposition` on downloads.** The filename only exists in `_sFile`.
 - **Errors never list valid values.** If something is "not recognized", consult
   [§4](#4-sorting-and-filtering) rather than guessing; the guess-rate is low.
@@ -1230,7 +1209,5 @@ diff <(curl -s https://gamebanana.com/apiv11/Mod/698834/ProfilePage | python3 -c
      <(curl -s https://gamebanana.com/apiv13/Mod/698834/ProfilePage | python3 -c 'import json,sys;print("\n".join(sorted(json.load(sys.stdin))))')
 ```
 
-The download numbers in [§8](#8-downloading-a-file) are the perishable ones — node
-health changes, and the size distribution drifts as mods are uploaded. The
-*structural* claims (range support, redirect count, ETag stability, deterministic
-node assignment) are the ones worth re-testing before trusting §8 again.
+The download numbers in [§8](#8-downloading-a-file) are the perishable ones — node health changes, and the size distribution drifts as mods are uploaded.
+The *structural* claims (range support, redirect count, ETag stability, and whether node assignment is per file, which two sessions disagree on) are the ones worth re-testing before trusting §8 again.

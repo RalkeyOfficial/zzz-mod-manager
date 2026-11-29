@@ -10,14 +10,10 @@ import 'package:mod_manager_flutter/services/download/download_handle.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/download_request.dart';
-import 'package:mod_manager_flutter/services/log/log_format.dart';
-import 'package:mod_manager_flutter/services/log/log_level.dart';
-import 'package:mod_manager_flutter/services/log/log_record.dart';
-import 'package:mod_manager_flutter/services/log/log_sinks.dart';
-import 'package:mod_manager_flutter/services/log/logger.dart';
 import 'package:path/path.dart' as p;
 
 import 'support/localized_harness.dart';
+import 'support/log_capture.dart';
 import 'support/temp_library.dart';
 
 /// Path to a 7-Zip binary, or null when none is installed.
@@ -85,11 +81,20 @@ void main() {
           for (final e in Directory.systemTemp.listSync())
             if (p.basename(e.path).startsWith('zzz_archive_extract_')) e.path,
         };
+    // Other test files unpack into the same temp folder at once, and one of theirs can be deleted while it is read.
+    bool holdsThisMod(String path) {
+      try {
+        return Directory(path).listSync(recursive: true).any((e) => e.path.contains(modName));
+      } on FileSystemException {
+        return false;
+      }
+    }
+
     final before = now();
     await body();
     return [
       for (final path in now().difference(before))
-        if (Directory(path).listSync(recursive: true).any((e) => e.path.contains(modName))) Directory(path),
+        if (holdsThisMod(path)) Directory(path),
     ];
   }
 
@@ -175,9 +180,7 @@ void main() {
     }, skip: _sevenZip == null ? '7z not installed' : null);
 
     test('the password never reaches a log line', () async {
-      final capture = _Capture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
+      final capture = LogCapture.install();
 
       final archive = headers7z();
       await ArchiveService.needsPassword(archive);
@@ -263,21 +266,4 @@ class _HeldQueue extends DownloadQueue {
   }
 
   void hold(DownloadJob job) => state = [job];
-}
-
-class _Capture extends LogSink {
-  final records = <LogRecord>[];
-  final lines = <String>[];
-
-  @override
-  LogFormat get format => LogFormat.file;
-
-  @override
-  LogLevel get threshold => LogLevel.debug;
-
-  @override
-  void write(LogRecord record, String line) {
-    records.add(record);
-    lines.add(line);
-  }
 }

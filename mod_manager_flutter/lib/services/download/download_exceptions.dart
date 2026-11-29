@@ -12,8 +12,15 @@ sealed class DownloadException implements Exception {
 
   final String message;
 
+  /// The error underneath, when one was raised below: the OS error behind a network or write failure.
+  Object? get cause => null;
+
+  /// The type, the message and the cause, which the log renders and the UI never shows: it maps the type onto l10n keys.
   @override
-  String toString() => '$runtimeType: $message';
+  String toString() {
+    final cause = this.cause;
+    return cause == null ? '$runtimeType: $message' : '$runtimeType: $message: $cause';
+  }
 }
 
 /// The user pressed Cancel. Not an error — call sites should swallow it rather
@@ -51,6 +58,7 @@ class DownloadHttpException extends DownloadException {
 class DownloadNetworkException extends DownloadException {
   const DownloadNetworkException(super.message, {this.cause});
 
+  @override
   final Object? cause;
 }
 
@@ -58,6 +66,7 @@ class DownloadNetworkException extends DownloadException {
 class DownloadWriteException extends DownloadException {
   const DownloadWriteException(super.message, {this.cause});
 
+  @override
   final Object? cause;
 }
 

@@ -6,17 +6,12 @@ import 'update_job.dart';
 
 /// How many transfers may hold a connection at once.
 ///
-/// **Two, and the reason is not throughput.** `gamebanana-api.md` §8 measured
-/// that a CDN node is assigned deterministically per file and that opening more
-/// connections to one file does not make it arrive faster — so concurrency buys
-/// nothing on a single download and no claim is made that it does. What it buys
-/// is that a file served by a degraded node at 0.08 MB/s for twenty-five minutes
-/// does not hold up everything queued behind it. Two is the smallest number that
-/// delivers that.
+/// **Two, and the reason is not throughput.**
+/// `gamebanana-api.md` §8 measured that more connections to one file do not make it arrive faster, so no claim is made that concurrency speeds up a download.
+/// What it buys is that a file served by a degraded node at 0.08 MB/s for twenty-five minutes does not hold up everything queued behind it.
+/// Two is the smallest number that delivers that. A retry of that file cannot be counted on to leave the node.
 ///
-/// Higher was not measured, so it is not chosen. Each connection also costs a
-/// spawned isolate ([DownloadPump]), which is the other reason not to raise it
-/// on a guess.
+/// Each connection also costs a spawned isolate ([DownloadPump]), which is the other reason not to raise it.
 const int kDownloadConcurrency = 2;
 
 // The four limits of an update run (`docs/update-runs.md` §4.1): constants with no setting, until a measured run says otherwise (§4.5).
@@ -32,7 +27,7 @@ const int kUpdateLookaheadBytes = 1024 * 1024 * 1024;
 
 // U and I are honoured by the policy below, but `DownloadQueueHost` runs one loop per lane and awaits each job,
 // so both are 1 in practice whatever they say.
-// Raising either needs a host that runs jobs side by side, and its tests (U9).
+// Raising either needs a host that runs jobs side by side, and its tests.
 
 /// U: update unpacks at once.
 const int kUpdateUnpackConcurrency = 1;
@@ -62,9 +57,6 @@ const int kInstallChainConcurrency = 1;
 List<DownloadJob> admissions(
   List<DownloadJob> jobs, {
   int concurrency = kDownloadConcurrency,
-  int updateConcurrency = kUpdateDownloadConcurrency,
-  int lookaheadCount = kUpdateLookaheadCount,
-  int lookaheadBytes = kUpdateLookaheadBytes,
 }) {
   var running = jobs.where((j) => j.state.holdsConnection && !j.isUpdate).length;
   final starting = <DownloadJob>[];
@@ -83,15 +75,7 @@ List<DownloadJob> admissions(
     starting.add(job);
     running++;
   }
-  return [
-    ...starting,
-    ...updateAdmissions(
-      jobs,
-      concurrency: updateConcurrency,
-      lookaheadCount: lookaheadCount,
-      lookaheadBytes: lookaheadBytes,
-    ),
-  ];
+  return [...starting, ...updateAdmissions(jobs)];
 }
 
 /// The update jobs to start downloading now: the jobs of [updateLine] that [updateHolds] holds nothing back.
@@ -254,21 +238,17 @@ bool _isUpdateAt(DownloadJob job, UpdateStep step) =>
 
 /// U: the next landed update job to unpack and preview, or null.
 ///
-/// None while [closing], while [concurrency] unpacks run, or while the archives unpacking and unpacked together reach [waiting]:
+/// None while [closing], while [kUpdateUnpackConcurrency] unpacks run,
+/// or while the archives unpacking and unpacked together reach [kUpdateUnpackedWaiting]:
 /// what an unpack produces is the one archive allowed to wait for the install.
 /// An unpacked job held by its folder's pipeline ([isHeldByPipeline]) does not count.
 /// A job a halt holds back, or whose folder an earlier job of the run has not finished with, waits.
-DownloadJob? nextUpdateToUnpack(
-  List<DownloadJob> jobs, {
-  bool closing = false,
-  int concurrency = kUpdateUnpackConcurrency,
-  int waiting = kUpdateUnpackedWaiting,
-}) {
+DownloadJob? nextUpdateToUnpack(List<DownloadJob> jobs, {bool closing = false}) {
   if (closing) return null;
   final unpacking = jobs.where((j) => _isUpdateAt(j, UpdateStep.unpacking)).length;
   final unpacked =
       jobs.where((j) => _isUpdateAt(j, UpdateStep.unpacked) && !isHeldByPipeline(j, jobs)).length;
-  if (unpacking >= concurrency || unpacking + unpacked >= waiting) return null;
+  if (unpacking >= kUpdateUnpackConcurrency || unpacking + unpacked >= kUpdateUnpackedWaiting) return null;
   final candidates = [
     for (final job in jobs)
       if (job.isUpdate &&
@@ -284,13 +264,9 @@ DownloadJob? nextUpdateToUnpack(
 int _installChainBusy(List<DownloadJob> jobs) =>
     jobs.where((j) => j.state == DownloadJobState.installing || _isUpdateAt(j, UpdateStep.writing)).length;
 
-/// I: the next unpacked update job to write, or null while the install chain is full or [closing].
-DownloadJob? nextUpdateToWrite(
-  List<DownloadJob> jobs, {
-  bool closing = false,
-  int concurrency = kInstallChainConcurrency,
-}) {
-  if (closing || _installChainBusy(jobs) >= concurrency) return null;
+/// I: the next unpacked update job to write, or null while the install chain is full ([kInstallChainConcurrency]) or [closing].
+DownloadJob? nextUpdateToWrite(List<DownloadJob> jobs, {bool closing = false}) {
+  if (closing || _installChainBusy(jobs) >= kInstallChainConcurrency) return null;
   final candidates = [
     for (final job in jobs)
       if (_isUpdateAt(job, UpdateStep.unpacked) && job.halt == null && folderPipelineFree(job, jobs)) job,
@@ -302,13 +278,9 @@ DownloadJob? nextUpdateToWrite(
 ///
 /// One that waited on a question goes first, then the one asked for first.
 /// Nothing starts once [closing]: the app is about to exit, and a write it began would be cut off.
-DownloadJob? nextForInstallChain(
-  List<DownloadJob> jobs, {
-  bool closing = false,
-  int concurrency = kInstallChainConcurrency,
-}) {
-  final install = nextAwaitingHost(jobs, closing: closing, concurrency: concurrency);
-  final update = nextUpdateToWrite(jobs, closing: closing, concurrency: concurrency);
+DownloadJob? nextForInstallChain(List<DownloadJob> jobs, {bool closing = false}) {
+  final install = nextAwaitingHost(jobs, closing: closing);
+  final update = nextUpdateToWrite(jobs, closing: closing);
   if (install == null || update == null) return install ?? update;
   if (install.hasWaited != update.hasWaited) return install.hasWaited ? install : update;
   return install.seq < update.seq ? install : update;
@@ -364,12 +336,8 @@ DownloadJob? activeJobForFile(List<DownloadJob> jobs, int fileId) {
 ///
 /// **A job that has waited goes ahead of jobs that have not.** Its user has just
 /// answered its question, and is at the screen for what follows.
-DownloadJob? nextAwaitingHost(
-  List<DownloadJob> jobs, {
-  bool closing = false,
-  int concurrency = kInstallChainConcurrency,
-}) {
-  if (closing || _installChainBusy(jobs) >= concurrency) return null;
+DownloadJob? nextAwaitingHost(List<DownloadJob> jobs, {bool closing = false}) {
+  if (closing || _installChainBusy(jobs) >= kInstallChainConcurrency) return null;
   DownloadJob? first;
   for (final job in jobs) {
     if (job.state != DownloadJobState.downloaded) continue;

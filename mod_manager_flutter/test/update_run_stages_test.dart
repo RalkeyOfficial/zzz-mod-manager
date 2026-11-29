@@ -19,7 +19,6 @@ import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/download_request.dart';
 import 'package:mod_manager_flutter/services/download/update_job.dart';
-import 'package:mod_manager_flutter/services/log/logger.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_layout.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_prepare.dart';
@@ -199,10 +198,8 @@ void main() {
     });
 
     test('reading which mods are left out logs no skip for a first mod that is not there; the stage that skips it does', () async {
-      final capture = LogCapture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
-      int notThere() => capture.records.where((r) => r.message == 'update skipped, the mod is not there').length;
+      final capture = LogCapture.install();
+      int notThere() => capture.withMessage('update skipped, the mod is not there').length;
       final job = landed(plainZip());
 
       expect(await modsLeftOut(container, job), isEmpty);
@@ -332,6 +329,25 @@ void main() {
 
       await writeUpdateJob(seeded, writing);
       expect(steps, [UpdateWriteStep.savingSnapshot, UpdateWriteStep.replacingFiles]);
+    });
+
+    // Every run's seconds per stage, for any later measurement to read (docs/update-runs.md §4.5).
+    test('a write logs the seconds of each of its steps and of the whole write, with the mod', () async {
+      final capture = LogCapture.install();
+      await installed();
+      expect(await service.activateMod(modName), isTrue, reason: 'a mod that is on is linked again, its last step');
+      final job = landed(plainZip());
+      final ready = await prepared(job);
+
+      expect(await writeUpdateJob(container, unpacked(job, ready)), isA<UpdateStageWritten>());
+      final ended = capture.withMessage('update stage ended');
+      expect([for (final r in ended) r.fields['stage']], ['snapshot', 'wipe_and_copy', 'link_and_prune', 'write']);
+      for (final r in ended) {
+        final stage = r.fields['stage'];
+        expect(r.source, 'update', reason: '$stage');
+        expect(r.fields['mod'], modName, reason: '$stage');
+        expect(r.fields['seconds'], allOf(isA<num>(), greaterThanOrEqualTo(0)), reason: '$stage');
+      }
     });
 
     test('a folder the host passes as being written is skipped', () async {
@@ -935,13 +951,9 @@ void main() {
 
     test("a press of one mod in a group previews no other member's folder at either stage, and a job of two its other one",
         () async {
-      final capture = LogCapture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
-      List<Object?> previewed() => [
-            for (final r in capture.records)
-              if (r.message == 'update looked at the archive group') r.fields['previewed'],
-          ];
+      final capture = LogCapture.install();
+      List<Object?> previewed() =>
+          [for (final r in capture.withMessage('update looked at the archive group')) r.fields['previewed']];
       await group();
 
       final one = job([modName]);

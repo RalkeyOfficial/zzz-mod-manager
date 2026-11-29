@@ -4,16 +4,13 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/core/constants.dart';
 import 'package:mod_manager_flutter/services/api_service.dart';
-import 'package:mod_manager_flutter/services/log/log_format.dart';
 import 'package:mod_manager_flutter/services/log/log_level.dart';
-import 'package:mod_manager_flutter/services/log/log_record.dart';
-import 'package:mod_manager_flutter/services/log/log_sinks.dart';
-import 'package:mod_manager_flutter/services/log/logger.dart';
 import 'package:mod_manager_flutter/services/mod_manager_service.dart' show LibraryOverlap;
 import 'package:mod_manager_flutter/services/platform_service.dart' show replacementLinkName;
 import 'package:mod_manager_flutter/services/shader_fixes/shader_fixes_service.dart';
 import 'package:path/path.dart' as p;
 
+import 'support/log_capture.dart';
 import 'support/temp_library.dart';
 
 /// **Changing the library points the links into the old folder at the new one.** Only a link whose target is exactly
@@ -127,9 +124,7 @@ void main() {
     writeMod(newRoot, 'Ellen');
     expect(await relink(), isEmpty);
 
-    final capture = _Capture();
-    Log.install(LogRouter(sinks: [capture]));
-    addTearDown(() => Log.install(LogRouter()));
+    final capture = LogCapture.install();
 
     expect(await temp.service.relinkLibrary(oldRoot, newRoot), isEmpty);
 
@@ -141,9 +136,7 @@ void main() {
     writeMod(oldRoot, 'Ellen');
     await temp.service.activateMod('Ellen');
     writeMod(newRoot, 'Ellen');
-    final capture = _Capture();
-    Log.install(LogRouter(sinks: [capture]));
-    addTearDown(() => Log.install(LogRouter()));
+    final capture = LogCapture.install();
 
     await relink();
 
@@ -248,16 +241,14 @@ void main() {
     } on FileSystemException {
       // Unreadable, as the test needs.
     }
-    final capture = _Capture();
-    Log.install(LogRouter(sinks: [capture]));
-    addTearDown(() => Log.install(LogRouter()));
+    final capture = LogCapture.install();
 
     expect(await relink(), ['Lucy']);
 
     expect(targetOf('Ellen'), p.join(newRoot, 'Ellen'));
     expect(targetOf('Miyabi'), p.join(newRoot, 'Miyabi'));
     expect(targetOf('Lucy'), p.join(oldRoot, 'Lucy'));
-    final warning = capture.records.singleWhere((r) => r.message == 'could not relink');
+    final warning = capture.withMessage('could not relink').single;
     expect(warning.level, LogLevel.warning);
     expect(warning.fields['mod'], 'Lucy');
   });
@@ -417,15 +408,13 @@ void main() {
       test('a swap that comes on logs no refusal, and its lines tell the two copies apart', () async {
         await oldCopyOn({hashA: 'old bytes'});
         writeMod(newRoot, 'Jiggle', shaders: {hashA: 'new bytes'});
-        final capture = _Capture();
-        Log.install(LogRouter(sinks: [capture]));
-        addTearDown(() => Log.install(LogRouter()));
+        final capture = LogCapture.install();
 
         expect(await ApiService.enableMod('Jiggle'), isTrue);
 
         expect(capture.records.where((r) => r.message.contains('refused')), isEmpty);
-        final removed = capture.records.singleWhere((r) => r.message == 'shader file removed');
-        final placed = capture.records.singleWhere((r) => r.message == 'shader file placed');
+        final removed = capture.withMessage('shader file removed').single;
+        final placed = capture.withMessage('shader file placed').single;
         expect(placed.fields['from'], p.join(newRoot, 'Jiggle'));
         expect([removed.fields['uid'], placed.fields['uid']], everyElement(isNotNull));
         expect(removed.fields['uid'], isNot(placed.fields['uid']));
@@ -778,17 +767,4 @@ void main() {
       expect(targetOf('Ellen'), p.join(oldRoot, 'Ellen'));
     });
   });
-}
-
-class _Capture extends LogSink {
-  final records = <LogRecord>[];
-
-  @override
-  LogFormat get format => LogFormat.file;
-
-  @override
-  LogLevel get threshold => LogLevel.debug;
-
-  @override
-  void write(LogRecord record, String line) => records.add(record);
 }

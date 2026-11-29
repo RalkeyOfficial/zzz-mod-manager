@@ -13,7 +13,6 @@ import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/origin_write.dart';
 import 'package:mod_manager_flutter/services/download/update_job.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
-import 'package:mod_manager_flutter/services/log/logger.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
 import 'package:mod_manager_flutter/services/writes_in_flight.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
@@ -180,9 +179,7 @@ void main() {
     });
 
     testWidgets('Update puts one job in the queue, logs the press as the consent, and closes', (tester) async {
-      final capture = LogCapture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
+      final capture = LogCapture.install();
       await open(tester);
       // The user's own pick, below the newest.
       await tester.tap(find.text('ellen2.zip'));
@@ -262,9 +259,7 @@ void main() {
 
     test('a pick whose mod has left the library is counted on the Note, and the consent names only the picks queued',
         () async {
-      final capture = LogCapture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
+      final capture = LogCapture.install();
       rig.controlled(newer.idRow);
       final file = GbFile(
         idRow: newer.idRow,

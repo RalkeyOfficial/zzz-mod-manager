@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mod_manager_flutter/services/log/log_format.dart';
 import 'package:mod_manager_flutter/services/log/log_level.dart';
-import 'package:mod_manager_flutter/services/log/log_record.dart';
-import 'package:mod_manager_flutter/services/log/log_sinks.dart';
-import 'package:mod_manager_flutter/services/log/logger.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
+
+import 'support/log_capture.dart';
 
 /// The notification queue: the list half, with no widgets and no clock.
 ///
@@ -398,18 +396,14 @@ void main() {
   });
 
   group('the log', () {
-    late _Capture sink;
-    setUp(() {
-      sink = _Capture();
-      Log.install(LogRouter(sinks: [sink]));
-    });
-    tearDown(() => Log.install(LogRouter()));
+    late LogCapture sink;
+    setUp(() => sink = LogCapture.install());
 
     test('every raise and every merge logs once, with its kind', () {
       center().error('Failed', body: 'Ellen');
       center().done('Mod installed', body: 'A', repeat: const NotificationRepeat('install-done', subjects: ['A']));
       center().done('Mod installed', body: 'B', repeat: const NotificationRepeat('install-done', subjects: ['B']));
-      final notified = sink.records.where((r) => r.message == 'notified').toList();
+      final notified = sink.withMessage('notified');
       expect(notified, hasLength(3));
       expect(notified.first.level, LogLevel.error);
       expect(notified.first.fields['kind'], 'error');
@@ -446,17 +440,4 @@ void main() {
       expect(state().map((n) => n.title), ['from a context', 'from a ref']);
     });
   });
-}
-
-class _Capture extends LogSink {
-  final List<LogRecord> records = [];
-
-  @override
-  LogFormat get format => LogFormat.file;
-
-  @override
-  LogLevel get threshold => LogLevel.debug;
-
-  @override
-  void write(LogRecord record, String line) => records.add(record);
 }

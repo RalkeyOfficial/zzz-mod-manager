@@ -24,7 +24,6 @@ import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/download_request.dart';
 import 'package:mod_manager_flutter/services/download/update_job.dart';
-import 'package:mod_manager_flutter/services/log/logger.dart';
 import 'package:mod_manager_flutter/services/origin_write.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart' show UpdateWriteStep;
 import 'package:mod_manager_flutter/services/update_apply/update_run_stages.dart';
@@ -336,17 +335,15 @@ void main() {
     test('a second press while the first is running finds its mark, so it does nothing and stores nothing', () async {
       await plainUpdate();
       await offered(modName);
-      final capture = LogCapture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
+      final capture = LogCapture.install();
 
       await Future.wait([undoUpdate(container, 1, modName), undoUpdate(container, 1, modName)]);
 
       expect(job().resultFor(modName)!.undone, isTrue);
       expect(job().resultFor(modName)!.undoProblem, isNull, reason: 'the second press is not read as a write by something else');
       expect(temp.snapshotsOf(modName), hasLength(2), reason: 'one restore, which saved the folder once');
-      expect(capture.records.where((r) => r.message == 'update undone'), hasLength(1));
-      expect([for (final r in capture.records) if (r.message == 'update not undone') r.fields['reason']], ['beingWritten']);
+      expect(capture.withMessage('update undone'), hasLength(1));
+      expect([for (final r in capture.withMessage('update not undone')) r.fields['reason']], ['beingWritten']);
     });
 
     test('the merged "N mods updated" card counts the undone mod off', () async {

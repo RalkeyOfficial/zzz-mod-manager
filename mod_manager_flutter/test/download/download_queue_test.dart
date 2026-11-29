@@ -7,9 +7,12 @@ import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/services/download/download_exceptions.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
+import 'package:mod_manager_flutter/services/log/log_level.dart';
+import 'package:mod_manager_flutter/services/log/log_record.dart';
 
 import '../support/download_queue_rig.dart';
 import '../support/fake_download_transport.dart';
+import '../support/log_capture.dart';
 
 /// The queue, end to end, against a scripted transport and a temp directory.
 ///
@@ -688,6 +691,80 @@ void main() {
       // Without that the second attempt succeeds and nothing ever hears.
       final result = await queue().completionOf(job.seq);
       expect(result.file.readAsBytesSync(), body);
+    });
+
+    // A failed download has one error line with its cause, beside the card's own line (docs/logging.md §4 and §6).
+    group('a failure is logged once, an error with its cause', () {
+      late LogCapture capture;
+      setUp(() => capture = LogCapture.install());
+      List<LogRecord> failed() => capture.withMessage('download failed');
+
+      test('a transfer that cannot reach the server', () async {
+        transport.enqueueError(urlFor(1), const SocketException('no route'));
+        enqueue(1);
+        await waitUntil(() => jobOf(1).state == DownloadJobState.failed, 'the transfer to fail');
+
+        expect(failed(), hasLength(1));
+        final line = failed().single;
+        expect(line.source, 'download');
+        expect(line.level, LogLevel.error);
+        expect(line.error, same(jobOf(1).error));
+        expect(line.fields, containsPair('job', 1));
+        expect(line.fields, containsPair('intent', 'install'));
+        expect(line.fields, containsPair('mod', 'mod 1'));
+        expect(line.fields, containsPair('file', 'mod1.rar'));
+        expect(capture.lines[capture.records.indexOf(line)], contains('SocketException: no route'),
+            reason: 'the rendered line names the error underneath, not only that the server was not reached');
+      });
+
+      test('a url that will not parse', () {
+        final job = queue().enqueue(
+          file: const GbFile(idRow: 1, file: 'broken.rar', downloadUrl: 'http://[oops'),
+          subject: 'broken',
+          intent: DownloadIntent.install,
+        );
+        expect(failed(), hasLength(1));
+        expect(failed().single.error, same(job.error));
+        expect(failed().single.fields, containsPair('file', 'broken.rar'));
+      });
+
+      test('a transfer that breaks after bytes arrived', () async {
+        final controller = rig.controlled(1, contentLength: body.length);
+        enqueue(1);
+        controller.add(body.sublist(0, 80));
+        await waitUntil(() => (jobOf(1).progress?.received ?? 0) == 80, 'bytes to arrive');
+        controller.addError(const SocketException('connection reset'));
+        await waitUntil(() => jobOf(1).state == DownloadJobState.failed, 'the transfer to fail');
+
+        expect(failed(), hasLength(1));
+        expect(failed().single.error, same(jobOf(1).error));
+        expect(failed().single.fields, containsPair('received', 80));
+      });
+
+      test('a stall and a refusal for space, each a warning from the service and the failure from the queue', () async {
+        rig.stallTimeout = const Duration(milliseconds: 100);
+        rig.controlled(1);
+        enqueue(1);
+        await waitUntil(() => jobOf(1).state == DownloadJobState.failed, 'the stall');
+        expect(jobOf(1).error, isA<DownloadStalledException>());
+
+        rig.freeSpace = 1;
+        transport.enqueue(urlFor(2), body: body);
+        enqueue(2);
+        await waitUntil(() => jobOf(2).state == DownloadJobState.failed, 'the refusal for space');
+        expect(jobOf(2).error, isA<InsufficientSpaceException>());
+
+        final stalled = capture.withMessage('transfer stalled');
+        final refused = capture.withMessage('refused for space');
+        expect((stalled.length, refused.length), (1, 1));
+        expect(stalled.single.fields, allOf(containsPair('file', 'mod1.rar'), containsPair('file_id', 1)));
+        expect(refused.single.fields, allOf(containsPair('file', 'mod2.rar'), containsPair('file_id', 2)));
+        expect([...stalled, ...refused].map((r) => r.level), everyElement(LogLevel.warning));
+        expect([for (final line in failed()) line.fields['job']], [1, 2], reason: 'both end the job');
+        expect(failed().map((r) => r.level), everyElement(LogLevel.error));
+        expect(failed()[0].error, same(jobOf(1).error));
+        expect(failed()[1].error, same(jobOf(2).error));
+      });
     });
   });
 

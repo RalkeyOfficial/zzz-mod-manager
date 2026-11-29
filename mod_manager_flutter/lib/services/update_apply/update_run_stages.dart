@@ -888,7 +888,7 @@ UpdateFailure updateFailureOf(UpdateApplyResult result) => switch (result.failur
       UpdateApplyFailure.modMissing || null => UpdateFailure(UpdateFailureKind.other, cause: result.error),
     };
 
-/// Logs how long a write took, and each of its steps, for the measurement the update limits wait for (`docs/update-runs.md` §4.5).
+/// Logs how long a write took, and each of its steps: every run's seconds per stage, for any later measurement to read (`docs/update-runs.md` §4.5).
 ///
 /// The folders of a write are written one after another, so a step ends when the next one starts.
 /// The last step runs to the end of the write, the record and the prune included:

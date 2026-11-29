@@ -5,13 +5,10 @@ import 'package:mod_manager_flutter/models/keybind_info.dart';
 import 'package:mod_manager_flutter/services/ini_files_stamp.dart';
 import 'package:mod_manager_flutter/services/ini_key_editor.dart';
 import 'package:mod_manager_flutter/services/ini_parser_service.dart';
-import 'package:mod_manager_flutter/services/log/log_format.dart';
 import 'package:mod_manager_flutter/services/log/log_level.dart';
-import 'package:mod_manager_flutter/services/log/log_record.dart';
-import 'package:mod_manager_flutter/services/log/log_sinks.dart';
-import 'package:mod_manager_flutter/services/log/logger.dart';
 import 'package:path/path.dart' as p;
 
+import 'support/log_capture.dart';
 import 'support/temp_library.dart';
 
 /// **A mod's keys are read from the `.ini` files ZZMI loads, and follow those
@@ -112,9 +109,7 @@ void main() {
     );
 
     test('a missing folder has no stamp, and logs nothing', () async {
-      final capture = _Capture();
-      Log.install(LogRouter(sinks: [capture]));
-      addTearDown(() => Log.install(LogRouter()));
+      final capture = LogCapture.install();
 
       expect(
         await IniFilesStamp.take(library.modFolder('Nobody').path),
@@ -137,9 +132,7 @@ void main() {
         } on FileSystemException {
           // Unreadable, as the test needs.
         }
-        final capture = _Capture();
-        Log.install(LogRouter(sinks: [capture]));
-        addTearDown(() => Log.install(LogRouter()));
+        final capture = LogCapture.install();
 
         expect(await IniFilesStamp.take(folder), isNull);
         // Every return to the window takes the stamp again; the folder is named once.
@@ -278,17 +271,4 @@ void main() {
       expect(await keysOf('Ellen'), ['VK_F5']);
     });
   });
-}
-
-class _Capture extends LogSink {
-  final records = <LogRecord>[];
-
-  @override
-  LogFormat get format => LogFormat.file;
-
-  @override
-  LogLevel get threshold => LogLevel.debug;
-
-  @override
-  void write(LogRecord record, String line) => records.add(record);
 }

@@ -21,13 +21,10 @@ import 'resume_policy.dart';
 
 /// Downloads mod archives into `<appData>/downloads`, resumably.
 ///
-/// The shape of this is dictated by measurements against the real CDN: files
-/// reach 1.24 GB, a degraded node serves at 0.08 MB/s for ~25 minutes, and node
-/// assignment is deterministic per file so retrying cannot route around it. The
-/// consequences run through everything below — resume is a first-class path
-/// rather than polish, the timeout is a **stall** timeout rather than a total
-/// duration, and progress reports a rate so the user can tell a slow download
-/// from a dead one.
+/// The shape of this is dictated by measurements against the real CDN: files reach 1.24 GB, a degraded node serves at 0.08 MB/s for ~25 minutes,
+/// and a retry cannot be counted on to route around it, since node assignment held per file in one session and not in another.
+/// The consequences run through everything below — resume is a first-class path rather than polish, the timeout is a **stall** timeout rather than a total duration,
+/// and progress reports a rate so the user can tell a slow download from a dead one.
 ///
 /// **Every decision lives here; only the socket→disk pump does not.** Reading
 /// the socket on the root isolate costs ~2.3 ms per event, which caps a download
@@ -141,6 +138,8 @@ class DownloadService {
     if (available == null || required <= available) return;
 
     _log.warning('refused for space', fields: {
+      'file': run._filename,
+      'file_id': run.request.fileId,
       'required': required,
       'available': available,
       'in_flight': _runs.length,
@@ -610,6 +609,7 @@ class _Run {
       // because the next attempt resumes from exactly there.
       _log.warning('transfer stalled', fields: {
         'file': _filename,
+        'file_id': request.fileId,
         'received': _received,
         'total': _total,
         'after': service.stallTimeout,

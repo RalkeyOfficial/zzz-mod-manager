@@ -461,15 +461,13 @@ Future<void> _downloadWorker(_WorkerRequest request) async {
     finish(<Object?>[_kDone, outcome.bytesWritten, outcome.md5]);
   } catch (error) {
     ticker.cancel();
-    _workerLog(request.reply, LogLevel.warning, 'transfer failed', {
-      'written': written,
-      'kind': error is DownloadWriteException ? 'write' : 'network',
-    });
+    // A download exception's own cause, or its type and message would arrive twice in the rebuilt one's text.
+    final cause = error is DownloadException ? error.cause : error;
     finish(<Object?>[
       _kError,
       error is DownloadWriteException ? _kindWrite : _kindNetwork,
       error is DownloadException ? error.message : 'Transfer failed',
-      '$error',
+      cause == null ? null : '$cause',
     ]);
   }
 }
