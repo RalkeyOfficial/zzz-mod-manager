@@ -60,10 +60,6 @@ final downloadServiceProvider = Provider<DownloadService>((ref) {
 final downloadQueueProvider =
     NotifierProvider<DownloadQueue, List<DownloadJob>>(DownloadQueue.new);
 
-/// The update run as the Updates page, the panel, the deck and the badge count it.
-final updateRunSummaryProvider =
-    Provider<UpdateRunSummary>((ref) => summariseUpdateRun(ref.watch(downloadQueueProvider)));
-
 /// The update job of a mod, by folder id, for its Updates row:
 /// the one going, else the last that ended, with what it came to for that mod.
 final updateJobOfModProvider = Provider.family<ModUpdateState?, String>(
@@ -71,7 +67,8 @@ final updateJobOfModProvider = Provider.family<ModUpdateState?, String>(
 );
 
 /// The mods Update N offers: those with a newer file to install ([updatableModsProvider]) whose layer is not already in
-/// an update job that has not ended. A press during a run adds only these (`docs/update-runs.md` §9).
+/// an update job that has not ended ([layersInRun]), one Cancel all reached included until its stage settles.
+/// A press during a run adds only these (`docs/update-runs.md` §9).
 final modsToUpdateProvider = Provider<List<(ModInfo, UpdateCheck)>>((ref) {
   final updatable = ref.watch(updatableModsProvider);
   if (updatable.isEmpty) return const [];
@@ -417,21 +414,14 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
   /// the bottom as a stranger. A partial left on disk is still picked up — that
   /// is the download service's business, not the queue's.
   ///
-  /// **Refused while something else is fetching the same file**, on exactly the
-  /// rule [enqueue] follows and for exactly the same reason: two transfers of
-  /// one file share a `.part` and a resume record in a shared directory, and
-  /// append two streams into a corrupt archive that still looks plausible. A
-  /// stale failed row beside a fresh job for the same file is not a contrived
-  /// case — the failed row stays in the panel by design, and pressing Download
-  /// again is what a user does with it.
+  /// **Refused wherever Try again is not offered** ([offersTryAgain]): a failure past the transfer,
+  /// a file something else is fetching, since two transfers of one file share a `.part` and append two streams into a corrupt archive that still looks plausible,
+  /// and an update while another update job of one of its folders has not ended.
   ///
-  /// An update job goes to the end of the line, held by the run's halt if it is halted,
-  /// and is refused while another job of the run holds one of its layers.
+  /// An update job goes to the end of the line with its own stall to spare, held by the run's halt if it is halted.
   void retry(int seq) {
     final job = _jobOf(seq);
-    if (job == null || !job.isTerminal) return;
-    if (activeJobForFile(state, job.file.idRow) != null) return;
-    if (job.isUpdate && job.update!.mods.any((mod) => layerInRun(state, mod))) return;
+    if (job == null || !offersTryAgain(job, state)) return;
     _completions.remove(seq);
     _completerFor(seq);
     final halt = currentHalt(state);
@@ -683,6 +673,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
   /// and what each held is deleted, as [cancel] does to one.
   /// A job unpacking or writing is let finish its stage ([DownloadJob.stopOnSettle]):
   /// an unpack that lands is deleted and not written, and a write ends as it ends.
+  /// Meanwhile either keeps its layers ([layerInRun]), so a press for its mod adds nothing, and its file ([activeJobForFile]).
   /// The halt ends with the run it held.
   Future<void> cancelAllUpdates() async {
     final stopping = [for (final job in state) if (job.isUpdate && job.cancellable) job];

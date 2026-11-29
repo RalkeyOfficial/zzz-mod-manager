@@ -886,6 +886,10 @@ class _RunStatus extends ConsumerWidget {
     // Read only for a mod whose write Undo could take back; the rule is the one the panel reads (`updateUndoProvider`).
     final wrote = phase == null && result != null && result.hasWrite;
     final undoOffered = wrote && ref.watch(updateUndoProvider((seq: job.seq, modId: mod.id))) == null;
+    // Selected, so a tick of another download does not rebuild the row (`offersTryAgain`, the panel's rule).
+    final tryAgain = failed &&
+        result == null &&
+        ref.watch(downloadQueueProvider.select((jobs) => offersTryAgain(job, jobs)));
     final facts = phase == null ? UpdateFinishedFacts.of(job, mod.id) : null;
 
     Widget? bar;
@@ -899,7 +903,7 @@ class _RunStatus extends ConsumerWidget {
       final UpdatePhase working => (updatePhaseLabel(loc, job, working), palette.text),
       null when result?.undone ?? false => (loc.t('downloads.update.undone'), palette.text2),
       null when result?.undoProblem != null => (loc.t('downloads.update.undo_failed'), palette.badgeMissing.foreground),
-      null when failed && result == null && job.error is! UpdateFailure => (
+      null when result == null && failedInTransfer(job) => (
           loc.t('library.updates.status.download_failed'),
           palette.badgeMissing.foreground,
         ),
@@ -940,6 +944,13 @@ class _RunStatus extends ConsumerWidget {
         reason = updateUndoneText(loc, job, result!, heldFileDate: facts!.heldFileDate, nameOf: (id) => _modName(ref, id));
       case null when failed:
         reason = updateFailureText(loc, result?.failure ?? job.error, keptIn: job.archive?.parent.path);
+        if (tryAgain) {
+          link = ZenithLink(
+            loc.t('downloads.retry'),
+            onTap: () => ref.read(downloadQueueProvider.notifier).retry(job.seq),
+            style: text.bodySmall?.copyWith(fontWeight: FontWeight.w600, color: palette.accent),
+          );
+        }
       case null when wrote:
         // A press that did nothing keeps what the write did on the row, under why.
         if (result.undoProblem case final problem?) reason = updateUndoProblemText(loc, problem);

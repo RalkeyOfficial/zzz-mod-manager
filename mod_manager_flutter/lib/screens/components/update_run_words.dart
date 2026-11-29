@@ -218,7 +218,7 @@ String updateFailureText(AppLocalizations loc, Object? error, {String? keptIn}) 
           UpdateFailureKind.refused => loc.t('downloads.update.failure.refused'),
           UpdateFailureKind.other => loc.t('downloads.update.failure.other'),
         },
-      // An update's row offers no Try again, so a stall is not told to try one.
+      // Try again sits beside it wherever the rule offers it (`offersTryAgain`), so the line names only what happened.
       DownloadStalledException() => loc.t('downloads.update.failure.stalled'),
       _ => downloadFailureText(loc, error),
     };

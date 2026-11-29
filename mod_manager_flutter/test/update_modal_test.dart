@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/core/palette.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
@@ -12,6 +15,7 @@ import 'package:mod_manager_flutter/screens/dialogs/update_modal.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/origin_write.dart';
+import 'package:mod_manager_flutter/services/update_apply/update_space.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 
@@ -81,13 +85,18 @@ void main() {
     Map<String, UpdateCheck>? checks,
     Size surfaceSize = const Size(1200, 900),
     List<DownloadJob> jobs = const [],
+    UpdateSpaceProbe? space,
   }) async {
     written = [];
     result = null;
     closed = false;
     final library = mods ?? [shark, kimono];
     container = ProviderContainer(
-      overrides: [libraryOf(library), downloadQueueProvider.overrideWith(() => SeededQueue(jobs))],
+      overrides: [
+        libraryOf(library),
+        downloadQueueProvider.overrideWith(() => SeededQueue(jobs)),
+        if (space != null) updateSpaceProbeProvider.overrideWithValue(space),
+      ],
     );
     addTearDown(container.dispose);
     container.read(modUpdateChecksProvider.notifier).state = checks ?? {'Shark': sharkCheck(), 'Kimono': kimonoCheck()};
@@ -314,6 +323,63 @@ void main() {
     await open(tester, mods: [kimono], checks: {'Kimono': check});
 
     expect(find.textContaining('a best guess, not a guarantee'), findsOneWidget);
+  });
+
+  group('the space warning (docs/update-runs.md §10)', () {
+    const megabyte = 1 << 20;
+    UpdateSpaceProbe probe(int? free, {List<List<String>>? asked}) => (ids) async {
+          asked?.add(ids);
+          return UpdateSpaceReading(
+            freeBytes: free,
+            folderBytes: const {'Shark': 100 * megabyte, 'Kimono': 120 * megabyte},
+          );
+        };
+    Finder warning() => find.textContaining('may not fit');
+
+    testWidgets("says so in amber when the picks and every picked folder's snapshot are more than is free, and Update stays",
+        (tester) async {
+      final asked = <List<String>>[];
+      await open(tester, space: probe(300 * megabyte, asked: asked));
+      expect(asked, [
+        ['Shark', 'Kimono'],
+      ], reason: 'read once, as the list opens');
+
+      // Crimson Kimono's sole file starts picked: 233 MB and a snapshot of its 120 MB folder.
+      expect(find.text('This update may not fit: 353 MB needed, 300 MB free.'), findsOneWidget);
+      final palette = ZenithPalette.of(tester.element(warning()));
+      expect(tester.widget<Text>(warning()).style?.color, palette.badgeUpdate.foreground);
+      expect(tester.widget<FilledButton>(footerButton('Update 1 mod')).onPressed, isNotNull, reason: 'it warns only');
+
+      await pickFile(tester, 'SharkHoodie_v2.1.7z');
+      expect(find.text('These updates may not fit: 593 MB needed, 300 MB free.'), findsOneWidget,
+          reason: 'both files, and a snapshot of each folder');
+      expect(asked, hasLength(1), reason: 'a pick reads nothing again');
+
+      await tester.tap(find.byKey(const ValueKey('ignore_Kimono')));
+      await tester.pumpAndSettle();
+      expect(warning(), findsNothing, reason: '140 MB and a 100 MB snapshot fit');
+    });
+
+    testWidgets('says nothing while the picks fit', (tester) async {
+      await open(tester, space: probe(10 << 30));
+      expect(warning(), findsNothing);
+    });
+
+    testWidgets('says nothing when the free space is not known', (tester) async {
+      await open(tester, space: probe(null));
+      expect(warning(), findsNothing);
+    });
+
+    testWidgets('says nothing until the reading is in, and the list is usable meanwhile', (tester) async {
+      final reading = Completer<UpdateSpaceReading>();
+      await open(tester, space: (_) => reading.future);
+      expect(warning(), findsNothing);
+      expect(tester.widget<FilledButton>(footerButton('Update 1 mod')).onPressed, isNotNull);
+
+      reading.complete(const UpdateSpaceReading(freeBytes: 1, folderBytes: {}));
+      await tester.pumpAndSettle();
+      expect(warning(), findsOneWidget);
+    });
   });
 
   testWidgets('a narrow window does not overflow, and the footer stays in reach', (tester) async {

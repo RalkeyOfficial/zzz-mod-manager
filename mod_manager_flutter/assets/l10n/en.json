@@ -1298,6 +1298,8 @@
       "group_label": "Newer files for {mod}",
       "footnote": "Ignoring an update stops it showing as a newer file; anything uploaded after it still does. Undo it here, or with Stop ignoring on the mod's History tab.",
       "footer": "Each update keeps the file you have now as a snapshot, then replaces the folder's contents. Changes you made by hand and keys you rebound are replaced by the author's.",
+      "may_not_fit_single": "This update may not fit: {needed} needed, {free} free.",
+      "may_not_fit_plural": "These updates may not fit: {needed} needed, {free} free.",
       "action_none": "Update",
       "action_single": "Update {count} mod",
       "action_plural": "Update {count} mods"
@@ -1714,6 +1716,8 @@
     "needs_you_many_plural": "{count} downloads are waiting for your answer",
     "update": {
       "group": "Updating",
+      "cancel_all": "Cancel all",
+      "continue": "Continue",
       "footer": "Each update keeps the file it replaces as a snapshot.",
       "waiting": "Waiting",
       "downloads_next": "{size} · downloads next",
@@ -1725,6 +1729,7 @@
       "unpacking": "Unpacking",
       "checking": "Checking what is in the file",
       "installing": "Installing",
+      "installing_will_finish": "Installing · will finish",
       "kept_step": "The {date} file is kept: {step}",
       "kept_step_undated": "The old file is kept: {step}",
       "shared_single": "Updating {count} mod from this file",

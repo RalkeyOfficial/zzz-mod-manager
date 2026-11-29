@@ -16,6 +16,7 @@ import 'package:mod_manager_flutter/screens/components/downloads_panel.dart';
 import 'package:mod_manager_flutter/screens/components/question_parts.dart';
 import 'package:mod_manager_flutter/screens/components/update_run_words.dart';
 import 'package:mod_manager_flutter/screens/dialogs/install_archive_flow.dart';
+import 'package:mod_manager_flutter/services/download/download_exceptions.dart' show InsufficientSpaceException;
 import 'package:mod_manager_flutter/services/download/download_handle.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
@@ -284,11 +285,11 @@ void main() {
       expect(stages.prepared, [1, 2]);
       stages.writeFails(1, const UpdateFailure(UpdateFailureKind.noSpace));
       await frames(t);
-      expect(container.read(updateRunSummaryProvider).halt, isNotNull);
+      expect(currentHalt(container.read(downloadQueueProvider)), isNotNull);
 
       await t.runAsync(() => container.read(downloadQueueProvider.notifier).cancelAllUpdates());
       await frames(t);
-      expect(container.read(updateRunSummaryProvider).halt, isNull, reason: 'Cancel all ends the halt');
+      expect(currentHalt(container.read(downloadQueueProvider)), isNull, reason: 'Cancel all ends the halt');
 
       stages.ready(2);
       await frames(t);
@@ -541,6 +542,86 @@ void main() {
 
       final failures = [for (final n in cards(container)) if (n.kind == NotificationKind.error) n.title];
       expect(failures, unorderedEquals(["Couldn't update Rina", "Couldn't update mod 2", "Couldn't update Nicole"]));
+      List<String> actionsOf(String title) =>
+          [for (final a in cards(container).singleWhere((n) => n.title == title).actions) a.label];
+      expect(actionsOf("Couldn't update Rina"), ['Open Downloads'], reason: 'refused at the write, so no download helps');
+      expect(actionsOf("Couldn't update mod 2"), ['Try again', 'Open Downloads'], reason: 'a transfer failure');
+      expect(actionsOf("Couldn't update Nicole"), ['Try again', 'Open Downloads']);
+      await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets("a transfer failure's Try again sends the job to the end of the line", (t) async {
+      // Three downloads ahead, so the lookahead keeps the job tried again in line and nothing leaves the test.
+      final container = seeded([
+        updateJob(1, state: DownloadJobState.running),
+        for (final seq in [2, 3, 4]) updateJob(seq, state: DownloadJobState.running),
+      ]);
+      await host(t, container);
+      (container.read(downloadQueueProvider.notifier) as SeededQueue).put(1, DownloadJobState.failed);
+      await frames(t);
+      final card = cards(container).singleWhere((n) => n.title == "Couldn't update mod 1");
+      expect(card.actions.first.label, 'Try again');
+
+      card.actions.first.onPressed();
+      await frames(t);
+      expect(jobOf(container, 1).state, DownloadJobState.queued);
+      expect(jobOf(container, 1).deferred, isTrue, reason: 'Try again sends it to the end of the line');
+      await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets("a failed job's cards go once it is tried again from anywhere, or removed, so no Try again is left dead",
+        (t) async {
+      // Three downloads ahead, so the lookahead keeps the job tried again in line and nothing leaves the test.
+      final container = seeded([
+        updateJob(1, state: DownloadJobState.running, mods: [baseOf('mod1', 1), baseOf('Nicole', 1)]),
+        updateJob(5, state: DownloadJobState.running),
+        for (final seq in [2, 3, 4]) updateJob(seq, state: DownloadJobState.running),
+      ]);
+      await host(t, container);
+      final queue = container.read(downloadQueueProvider.notifier) as SeededQueue;
+      List<String> failures() => [for (final n in cards(container)) if (n.kind == NotificationKind.error) n.title];
+
+      queue.put(1, DownloadJobState.failed);
+      queue.put(5, DownloadJobState.failed);
+      await frames(t);
+      expect(failures(), unorderedEquals(["Couldn't update mod 1", "Couldn't update Nicole", "Couldn't update mod 5"]),
+          reason: 'each mod of a shared file has its own card');
+
+      // From the Downloads panel's row, as the row's Try again calls it.
+      queue.retry(1);
+      await frames(t);
+      expect(failures(), ["Couldn't update mod 5"], reason: "both of the shared file's cards go");
+
+      queue.remove(5);
+      await frames(t);
+      expect(failures(), isEmpty);
+      await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets("a failed job's card with Try again goes once a second press for its mod takes its folder", (t) async {
+      // Three downloads ahead, so the second press's job stays in line and nothing leaves the test.
+      final container = seeded([
+        updateJob(1, state: DownloadJobState.running),
+        for (final seq in [2, 3, 4]) updateJob(seq, state: DownloadJobState.running),
+      ]);
+      await host(t, container);
+      final queue = container.read(downloadQueueProvider.notifier) as SeededQueue;
+      queue.put(1, DownloadJobState.failed);
+      await frames(t);
+      expect(cards(container).singleWhere((n) => n.title == "Couldn't update mod 1").actions.first.label, 'Try again');
+
+      queue.enqueueUpdates([
+        UpdateEnqueue(
+          file: const GbFile(idRow: 50, file: 'mod1-new.zip', filesize: 10, downloadUrl: 'https://gamebanana.com/dl/50'),
+          subject: 'mod 1',
+          task: UpdateTask(mods: [baseOf('mod1', 1)]),
+        ),
+      ]);
+      await frames(t);
+      expect(jobOf(container, 1).state, DownloadJobState.failed, reason: 'its row still shows the failure');
+      expect(offersTryAgain(jobOf(container, 1), container.read(downloadQueueProvider)), isFalse);
+      expect(cards(container).where((n) => n.kind == NotificationKind.error), isEmpty,
+          reason: 'its Try again would do nothing now');
       await t.pump(const Duration(seconds: 6));
     });
 
@@ -579,9 +660,85 @@ void main() {
       final errors = [for (final n in cards(container)) if (n.kind == NotificationKind.error) n];
       expect(errors.single.title, 'Updates stopped');
       expect(errors.single.body, 'mod 1: Not enough space — 2.0 MB needed, 1.0 MB free. Nothing was changed.');
+      expect([for (final a in errors.single.actions) a.label], ['Continue', 'Open Downloads']);
       await t.pump(const Duration(minutes: 1));
       expect(cards(container).where((n) => n.title == 'Updates stopped'), hasLength(1), reason: 'it has no clock');
+
+      errors.single.actions.first.onPressed();
+      await frames(t);
+      expect(currentHalt(container.read(downloadQueueProvider)), isNull, reason: "the card's Continue is the heading's");
+      expect(cards(container).where((n) => n.title == 'Updates stopped'), isEmpty, reason: 'the card goes with the halt');
+      final own = cards(container).singleWhere((n) => n.kind == NotificationKind.error);
+      expect(own.title, "Couldn't update mod 1", reason: 'the failure it stood in for takes its place');
+      expect(own.body, 'Not enough space — 2.0 MB needed, 1.0 MB free. Nothing was changed.');
+      expect([for (final a in own.actions) a.label], ['Open Downloads'], reason: 'a failure past the download');
+      expect(stages.prepared, [1, 2]);
     });
+
+    testWidgets("Cancel all ends a halt: the halting mod's own card takes the halt card's place, with its Try again",
+        (t) async {
+      const full = InsufficientSpaceException('full', requiredBytes: 2 * mb, availableBytes: mb);
+      const halt = UpdateHalt(cause: full, bySeq: 1, modId: 'mod1');
+      // Two jobs the halt holds in line, so nothing leaves the test.
+      final container = seeded([
+        updateJob(1, state: DownloadJobState.failed, error: full),
+        updateJob(2, halt: halt),
+        updateJob(3, halt: halt),
+      ]);
+      await host(t, container);
+      expect([for (final n in cards(container)) if (n.kind == NotificationKind.error) n.title], ['Updates stopped']);
+
+      await t.runAsync(container.read(downloadQueueProvider.notifier).cancelAllUpdates);
+      await frames(t);
+      final errors = [for (final n in cards(container)) if (n.kind == NotificationKind.error) n];
+      expect(errors.single.title, "Couldn't update mod 1");
+      expect([for (final a in errors.single.actions) a.label], ['Try again', 'Open Downloads'],
+          reason: 'nothing else holds its folder or its file now');
+    });
+
+    for (final still in [false, true]) {
+      final motion = still ? 'under reduced motion' : 'with animations on';
+
+      /// A run halted by mod 1's full disk, its card up, under the motion setting of the loop.
+      Future<ProviderContainer> halted(WidgetTester t) async {
+        if (still) {
+          t.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+          addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+        }
+        final container = seeded([landed(1, 10), landed(2, 20)]);
+        await host(t, container);
+        stages.ready(1);
+        await frames(t);
+        stages.writeFails(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb));
+        await frames(t);
+        expect(cards(container).where((n) => n.title == 'Updates stopped'), hasLength(1));
+        return container;
+      }
+
+      List<String> errors(ProviderContainer container) =>
+          [for (final n in cards(container)) if (n.kind == NotificationKind.error) n.title];
+
+      testWidgets("Continue pressed on the halt card puts the halting mod's own card in its place, $motion", (t) async {
+        final container = await halted(t);
+        await t.tap(find.widgetWithText(TextButton, 'Continue'));
+        await frames(t);
+        expect(currentHalt(container.read(downloadQueueProvider)), isNull);
+        expect(errors(container), ["Couldn't update mod 1"], reason: 'its own Continue is not the user closing it');
+      });
+
+      testWidgets('a halt card the user closed is not replaced when the halt ends, $motion', (t) async {
+        final container = await halted(t);
+        await t.tap(find.byWidgetPredicate((w) => w is Icon && w.semanticLabel == 'Close'));
+        await frames(t);
+        expect(errors(container), isEmpty);
+
+        // The Updating heading's Continue, in the Downloads panel.
+        container.read(downloadQueueProvider.notifier).continueUpdates();
+        await frames(t);
+        expect(currentHalt(container.read(downloadQueueProvider)), isNull);
+        expect(errors(container), isEmpty);
+      });
+    }
 
     testWidgets("a halt names the mod whose write halted it, and the job's other failed mods have their cards",
         (t) async {

@@ -7,10 +7,12 @@ import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/screens/components/update_press.dart';
+import 'package:mod_manager_flutter/screens/components/update_run_words.dart' show UpdateStopped, updatePhaseOf;
 import 'package:mod_manager_flutter/services/download/download_exceptions.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/download_request.dart';
+import 'package:mod_manager_flutter/services/download/queue_policy.dart';
 import 'package:mod_manager_flutter/services/download/update_job.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart' show UpdateWriteStep;
 import 'package:mod_manager_flutter/services/writes_in_flight.dart';
@@ -316,7 +318,7 @@ void main() {
       expect([for (final seq in written) jobOf(seq).update!.primary.isPatchLayer], [false, true]);
     });
 
-    test('Try again on a base while its patch is unpacked: the base is written first, and the run goes on', () async {
+    test('Try again on a base waits for its patch to end, so it never previews a folder being written', () async {
       instant(101);
       final seeded = seed([
         updateJob(101, state: DownloadJobState.failed, size: 50 * mb, mods: [baseOf('Ellen', 101)])
@@ -325,10 +327,44 @@ void main() {
         updateJob(103, state: DownloadJobState.downloaded, mods: [baseOf('Lycaon', 103)]),
       ]);
       seeded.retry(101);
+      expect(jobOf(101).state, DownloadJobState.failed, reason: 'the patch of its folder has not ended');
       final written = <int>[];
       await runToTheEnd(written);
-      expect(written.indexOf(101), lessThan(written.indexOf(102)), reason: 'base before patch');
-      expect(written, containsAll([101, 102, 103]));
+      expect(written, [102, 103]);
+
+      seeded.retry(101);
+      await runToTheEnd(written);
+      expect(written, [102, 103, 101], reason: 'tried again once the folder is free, and the run goes on');
+    });
+
+    test('a pick that joins an earlier job holds a later unpacked job of its folder, which takes no place', () async {
+      final transfer = rig.controlled(1);
+      final earlier = enqueueUpdate(1, [baseOf('Lycaon', 1)])!;
+      instant(2);
+      final patch = enqueueUpdate(2, [patchOf('Ellen', 2)])!;
+      await waitUntil(() => jobOf(patch.seq).state == DownloadJobState.downloaded, 'the patch to land');
+      expect(queue().claimNextUpdateUnpack()?.seq, patch.seq);
+      queue().settleUpdate(patch.seq, const UpdateStageReady());
+      instant(3);
+      final other = enqueueUpdate(3, [baseOf('Nicole', 3)])!;
+      await waitUntil(() => jobOf(other.seq).state == DownloadJobState.downloaded, 'the other file to land');
+      expect(queue().claimNextUpdateUnpack(), isNull, reason: 'the unpacked patch holds the one place');
+
+      // A pick of Ellen's base for the earlier job's file, still downloading, joins it.
+      expect(enqueueUpdate(1, [baseOf('Ellen', 1)])?.seq, earlier.seq);
+      expect(jobOf(earlier.seq).update!.folders, {'Lycaon', 'Ellen'});
+      expect(isHeldByPipeline(jobOf(patch.seq), jobs()), isTrue);
+      expect(queue().claimNextForHost(), isNull, reason: 'the patch waits for the earlier job of its folder');
+      expect(queue().claimNextUpdateUnpack()?.seq, other.seq, reason: 'the held patch leaves the place free');
+      queue().settleUpdate(other.seq, const UpdateStageReady());
+
+      transfer
+        ..add(body)
+        ..close();
+      await waitUntil(() => jobOf(earlier.seq).state == DownloadJobState.downloaded, 'the earlier file to land');
+      final written = <int>[];
+      await runToTheEnd(written);
+      expect(written, [other.seq, earlier.seq, patch.seq], reason: 'the earlier job is unpacked and written first');
     });
   });
 
@@ -373,7 +409,7 @@ void main() {
         expect(jobOf(seq).halt?.bySeq, 101, reason: 'job $seq');
         expect((jobOf(seq).halt?.cause as UpdateFailure?)?.kind, UpdateFailureKind.noSpace);
       }
-      expect(container.read(updateRunSummaryProvider).halt?.bySeq, 101);
+      expect(currentHalt(jobs())?.bySeq, 101);
 
       seeded.settleUpdate(105, const UpdateStageReady());
       expect(seeded.claimNextForHost(), isNull, reason: 'held back from the write');
@@ -415,13 +451,13 @@ void main() {
           await queue().cancelAllUpdates();
           queue().settleUpdate(103, const UpdateStageReady());
         }
-        expect(container.read(updateRunSummaryProvider).halt, isNull);
+        expect(currentHalt(jobs()), isNull);
         expect(jobs().where((j) => j.halt != null), isEmpty);
 
         rig.controlled(2);
         queue().retry(job.seq);
         expect(jobOf(job.seq).halt, isNull, reason: 'nothing is halted now');
-        expect(container.read(updateRunSummaryProvider).halt, isNull);
+        expect(currentHalt(jobs()), isNull);
 
         rig.controlled(7);
         final pressed = enqueueUpdate(7, [baseOf('Nicole', 7)])!;
@@ -440,6 +476,23 @@ void main() {
       expect(jobs().where((j) => j.halt != null), isEmpty);
     });
 
+    test('Continue pressed twice starts each held job once', () async {
+      rig.controlled(103);
+      final seeded = seed([
+        updateJob(101, state: DownloadJobState.updating, step: UpdateStep.writing),
+        updateJob(102, state: DownloadJobState.downloaded),
+        updateJob(103),
+      ]);
+      seeded.settleUpdate(101, const UpdateStageFailed(UpdateFailure(UpdateFailureKind.noSpace)));
+      seeded.continueUpdates();
+      final after = jobs();
+      seeded.continueUpdates();
+      expect(identical(jobs(), after), isTrue, reason: 'the second press changes nothing');
+      expect(jobOf(103).state, DownloadJobState.running);
+      await waitUntil(() => rig.transport.requests.isNotEmpty, 'the held transfer to start');
+      expect(rig.transport.requests, hasLength(1), reason: 'one transfer, not two');
+    });
+
     test('Try again during a halt is held by it, so it does not write onto a full disk', () {
       final seeded = seed([
         updateJob(101, state: DownloadJobState.failed).copyWith(error: const DownloadNetworkException('reset')),
@@ -450,6 +503,24 @@ void main() {
       seeded.retry(101);
       expect(jobOf(101).halt?.bySeq, 102, reason: 'the halt is live, held by job 103');
       expect(jobOf(101).state, DownloadJobState.queued, reason: 'not admitted');
+    });
+
+    test('a press during a halt is held by it, reads Stopped, and Continue lets it go', () {
+      final seeded = seed([
+        updateJob(101, state: DownloadJobState.updating, step: UpdateStep.writing),
+        updateJob(102, state: DownloadJobState.downloaded),
+      ]);
+      seeded.settleUpdate(101, const UpdateStageFailed(UpdateFailure(UpdateFailureKind.noSpace)));
+
+      rig.controlled(7);
+      final pressed = enqueueUpdate(7, [baseOf('Nicole', 7)])!;
+      expect(jobOf(pressed.seq).halt?.bySeq, 101);
+      expect(jobOf(pressed.seq).state, DownloadJobState.queued, reason: 'not admitted onto a full disk');
+      expect(updatePhaseOf(jobOf(pressed.seq)), isA<UpdateStopped>(), reason: 'its row says Stopped, as the others do');
+
+      seeded.continueUpdates();
+      expect(jobOf(pressed.seq).halt, isNull);
+      expect(jobOf(pressed.seq).state, DownloadJobState.running);
     });
   });
 
@@ -477,6 +548,24 @@ void main() {
       expect(jobOf(101).outcome, JobOutcome.updated, reason: 'a write in flight ends as it ends');
     });
 
+    test('pressed twice, the second press stops nothing more and the write still ends as it ends', () async {
+      final seen = <List<int>>[];
+      final seeded = seed([
+        updateJob(101, state: DownloadJobState.updating, step: UpdateStep.writing),
+        updateJob(102),
+      ]);
+      container.listen(downloadQueueProvider, (_, next) => seen.add([for (final j in next) j.seq]));
+      await Future.wait([seeded.cancelAllUpdates(), seeded.cancelAllUpdates()]);
+      await seeded.cancelAllUpdates();
+      expect(seen.first, [101]);
+      expect(jobs().single.stopOnSettle, isTrue);
+
+      seeded.settleUpdate(101, const UpdateStageWritten(JobOutcome.updated));
+      expect(jobOf(101).outcome, JobOutcome.updated);
+      await seeded.cancelAllUpdates();
+      expect(jobOf(101).outcome, JobOutcome.updated, reason: 'an ended job is not touched');
+    });
+
     test('ends the halt: nothing is held, and the next press runs', () async {
       final seeded = seed([
         updateJob(101, state: DownloadJobState.updating, step: UpdateStep.writing),
@@ -484,18 +573,155 @@ void main() {
         updateJob(103),
       ]);
       seeded.settleUpdate(101, const UpdateStageFailed(UpdateFailure(UpdateFailureKind.noSpace)));
-      expect(container.read(updateRunSummaryProvider).halt, isNotNull);
+      expect(currentHalt(jobs()), isNotNull);
 
       await seeded.cancelAllUpdates();
-      expect(container.read(updateRunSummaryProvider).halt, isNull);
+      expect(currentHalt(jobs()), isNull);
       seeded.settleUpdate(102, const UpdateStageFailed(UpdateFailure(UpdateFailureKind.noSpace)));
-      expect(container.read(updateRunSummaryProvider).halt, isNull, reason: 'a cancelled job halts nothing');
+      expect(currentHalt(jobs()), isNull, reason: 'a cancelled job halts nothing');
 
       rig.controlled(7);
       final added = enqueueUpdate(7, [baseOf('Nicole', 7)])!;
       expect(added.halt, isNull);
       expect(jobOf(added.seq).state, DownloadJobState.running);
     });
+
+    test('an unpack Cancel all let finish keeps its layer until it settles, so a press for its mod adds nothing', () async {
+      final ellen = baseOf('Ellen', 1);
+      final seeded = seed([
+        updateJob(101, state: DownloadJobState.updating, step: UpdateStep.unpacking, mods: [ellen]),
+        updateJob(102),
+      ]);
+      await seeded.cancelAllUpdates();
+      expect(jobOf(101).stopOnSettle, isTrue);
+      expect(layersInRun(jobs()).contains('Ellen', ellen.layer), isTrue, reason: 'its row is still in the panel');
+
+      rig.controlled(7);
+      final refused = seeded.enqueueUpdates([
+        UpdateEnqueue(file: fileFor(7), subject: 'Ellen', task: UpdateTask(mods: [ellen])),
+      ]).single;
+      expect(refused.job, isNull);
+      expect(refused.notAdded, UpdateNotAdded.inRun, reason: 'the Note says it is already in Downloads');
+
+      seeded.settleUpdate(101, const UpdateStageReady());
+      expect(gone(101), isTrue, reason: 'it lands and is not written');
+      expect(layersInRun(jobs()).isEmpty, isTrue, reason: 'so Update N lists the mod again');
+      final pressed = enqueueUpdate(7, [ellen]);
+      expect(pressed, isNotNull);
+      expect(jobOf(pressed!.seq).state, DownloadJobState.running);
+    });
+
+    test('a write Cancel all let finish keeps its layer until it ends, so a press for its mod adds nothing', () async {
+      final ellen = baseOf('Ellen', 1);
+      final seeded = seed([
+        updateJob(101, state: DownloadJobState.updating, step: UpdateStep.writing, mods: [ellen]),
+        updateJob(102),
+      ]);
+      await seeded.cancelAllUpdates();
+      expect(jobOf(101).stopOnSettle, isTrue);
+      expect(layersInRun(jobs()).contains('Ellen', ellen.layer), isTrue, reason: 'the write finishes and is recorded');
+
+      rig.controlled(7);
+      final refused = seeded.enqueueUpdates([
+        UpdateEnqueue(file: fileFor(7), subject: 'Ellen', task: UpdateTask(mods: [ellen])),
+      ]).single;
+      expect(refused.notAdded, UpdateNotAdded.inRun);
+      expect(updateJobOfMod(jobs(), 'Ellen')?.job.seq, 101, reason: 'its row follows the write, whose Undo reaches it');
+
+      seeded.settleUpdate(101, const UpdateStageWritten(JobOutcome.updated));
+      expect(layersInRun(jobs()).isEmpty, isTrue);
+      expect(enqueueUpdate(7, [ellen]), isNotNull, reason: 'the layer is free once the write ends');
+    });
+
+    test('a press for the file of a job Cancel all let finish adds nothing until that job lets go of it', () async {
+      final ellen = baseOf('Ellen', 1);
+      final archive = File(p.join(rig.temp.path, 'mod101.zip'))..writeAsStringSync('bytes');
+      final seeded = seed([
+        updateJob(101, state: DownloadJobState.updating, step: UpdateStep.unpacking, mods: [ellen], archive: archive),
+      ]);
+      await seeded.cancelAllUpdates();
+
+      // A new transfer of the file would land as the archive this unpack reads, and its settle deletes by that name.
+      // Another mod of the same archive, since Ellen's own layer is still held.
+      final refused = seeded.enqueueUpdates([
+        UpdateEnqueue(file: fileFor(101), subject: 'Ellen Alt', task: UpdateTask(mods: [baseOf('Ellen Alt', 1)])),
+      ]).single;
+      expect(refused.job, isNull);
+      expect(refused.notAdded, UpdateNotAdded.fileHeld);
+
+      seeded.settleUpdate(101, const UpdateStageReady());
+      expect(gone(101), isTrue, reason: 'it lands and is not written');
+      await waitUntil(() => !archive.existsSync(), 'its archive to go');
+
+      rig.controlled(101);
+      expect(enqueueUpdate(101, [ellen]), isNotNull, reason: 'the file is free again');
+    });
+  });
+
+  group('Try again', () {
+    test('a failed transfer goes to the end of the line with its own stall to spare', () {
+      rig.controlled(1);
+      rig.controlled(2);
+      rig.controlled(3);
+      final seeded = seed([
+        updateJob(101, state: DownloadJobState.failed, error: const DownloadStalledException('', stallTimeout: Duration(seconds: 60))),
+      ]);
+      for (final fileId in [1, 2, 3]) {
+        enqueueUpdate(fileId, [baseOf('mod$fileId', fileId)]);
+      }
+      seeded.retry(101);
+      expect(jobOf(101).state, DownloadJobState.queued, reason: 'three are ahead of it');
+      expect(jobOf(101).deferred, isTrue);
+      expect(jobOf(101).stalled, isFalse, reason: 'being tried again and having stalled are two flags');
+      expect(jobOf(101).error, isNull);
+    });
+
+    test('is refused after a failure past the download', () {
+      final seeded = seed([
+        updateJob(101, state: DownloadJobState.failed, error: const UpdateFailure(UpdateFailureKind.unpackFailed)),
+      ]);
+      seeded.retry(101);
+      expect(jobOf(101).state, DownloadJobState.failed);
+    });
+
+    test('is refused while another job of the run holds its layer', () {
+      final ellen = baseOf('Ellen', 1);
+      rig.controlled(7);
+      final seeded = seed([
+        updateJob(101, state: DownloadJobState.failed, mods: [ellen], error: const DownloadNetworkException('reset')),
+      ]);
+      enqueueUpdate(7, [ellen]);
+      seeded.retry(101);
+      expect(jobOf(101).state, DownloadJobState.failed);
+    });
+
+    for (final step in [UpdateStep.writing, UpdateStep.unpacking]) {
+      test('is refused while a later job of the same folder is at ${step.name}, Cancel all reaching it or not, and offered once it ends',
+          () async {
+        rig.controlled(101);
+        final seeded = seed([
+          updateJob(101, state: DownloadJobState.failed, mods: [baseOf('Ellen', 101)], error: const DownloadNetworkException('reset')),
+          updateJob(102, state: DownloadJobState.updating, step: step, mods: [patchOf('Ellen', 102)]),
+          updateJob(103),
+        ]);
+        seeded.retry(101);
+        expect(jobOf(101).state, DownloadJobState.failed, reason: 'its folder is being worked on by a later job');
+
+        await seeded.cancelAllUpdates();
+        expect(jobOf(102).stopOnSettle, isTrue);
+        expect(offersTryAgain(jobOf(101), jobs()), isFalse, reason: 'a job Cancel all let finish still works on the folder');
+        seeded.retry(101);
+        expect(jobOf(101).state, DownloadJobState.failed);
+
+        seeded.settleUpdate(
+          102,
+          step == UpdateStep.writing ? const UpdateStageWritten(JobOutcome.patchAdded) : const UpdateStageReady(),
+        );
+        expect(offersTryAgain(jobOf(101), jobs()), isTrue);
+        seeded.retry(101);
+        expect(jobOf(101).state, DownloadJobState.running);
+      });
+    }
   });
 
   group('the ends of a job', () {
@@ -652,7 +878,6 @@ void main() {
       seeded.settleUpdate(1, const UpdateStageAsks(UpdateWait(UpdateQuestionKind.folders)));
       expect(jobOf(1).state, DownloadJobState.waiting);
       expect(jobOf(1).updateWait?.question, UpdateQuestionKind.folders);
-      expect(container.read(updateRunSummaryProvider).asking, 1);
       expect(container.read(updateJobOfModProvider('mod1'))?.job.seq, 1);
     });
 

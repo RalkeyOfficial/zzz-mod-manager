@@ -338,6 +338,16 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   NotificationHandle? _haltCard;
   UpdateHalt? _halt;
 
+  /// Whether the user closed [_haltCard] by hand, by its close button or its Open Downloads.
+  /// Its own Continue closes it too, which is not this: [_haltContinuedOnCard] tells the two apart.
+  bool _haltCardClosed = false;
+  bool _haltContinuedOnCard = false;
+
+  /// The failure cards of each failed update job, by `seq`, and whether each has Try again.
+  /// Each goes once its job is no longer failed, and one with Try again goes once the rule no longer offers it ([offersTryAgain]),
+  /// so no card is left whose Try again does nothing.
+  final Map<int, List<({NotificationHandle card, bool tryAgain})>> _failureCards = {};
+
   late final DownloadQuestions _questions;
 
   @override
@@ -387,7 +397,15 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
       unawaited(_drain());
       unawaited(_drainUnpacks());
     });
+    ref.listen<List<AppNotification>>(notificationsProvider, (_, cards) => _noteHaltCardClosed(cards));
     return widget.child;
+  }
+
+  /// Records that the halt card left the stack while the host still holds it, and not by its own Continue: the user closed it.
+  void _noteHaltCardClosed(List<AppNotification> cards) {
+    final card = _haltCard;
+    if (card == null || _haltContinuedOnCard || cards.any((n) => n.id == card.id)) return;
+    _haltCardClosed = true;
   }
 
   // ── Saying what is happening ───────────────────────────────────────────────
@@ -541,18 +559,11 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// queued, which never had a card, by the button that queued it.
   void _reportFailedTransfers(List<DownloadJob> jobs) {
     for (final job in jobs) {
-      if (job.state != DownloadJobState.failed ||
-          job.error is InstallFailure ||
-          job.intent == DownloadIntent.callerHandles ||
-          !_cards.containsKey(job.seq)) {
-        continue;
-      }
+      if (!failedInTransfer(job) || !_cards.containsKey(job.seq)) continue;
       final loc = context.loc;
       final container = ProviderScope.containerOf(context, listen: false);
       final actions = [
-        if (rowActions(job, jobs).contains(DownloadRowAction.retry))
-          retryAction(loc,
-              () => container.read(downloadQueueProvider.notifier).retry(job.seq)),
+        ?_tryAgainFor(job, jobs, loc, container),
         openDownloadsAction(loc, container),
       ];
       _takeCardFor(job)!.update(
@@ -569,6 +580,17 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// [job]'s card, handed over to its result. The host lets go of it, so the
   /// job leaving the queue does not dismiss the result.
   NotificationHandle? _takeCardFor(DownloadJob job) => _cards.remove(job.seq);
+
+  /// A failure card's Try again for [job], where [offersTryAgain] offers it against [jobs].
+  static NotificationAction? _tryAgainFor(
+    DownloadJob job,
+    List<DownloadJob> jobs,
+    AppLocalizations loc,
+    ProviderContainer container,
+  ) =>
+      offersTryAgain(job, jobs)
+          ? retryAction(loc, () => container.read(downloadQueueProvider.notifier).retry(job.seq))
+          : null;
 
   /// Whether [_syncUpdates] is due, once the change that called for it has finished.
   bool _updateSyncDue = false;
@@ -593,12 +615,30 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// A job that ends tells its result once: the mods it updated are counted on one Done card, "3 mods updated", whose Show opens the Downloads panel,
   /// the mods whose file went on top as a patch on another, "Patch added to 2 mods", and each mod that failed has an Error card of its own.
   /// A skip says nothing, since the user pressed it or the row says why.
-  /// A halt is one Error card that stays until it is closed, in place of the failure that caused it. A question is on the Needs you card ([_syncNeedsYou]).
+  /// A failure card goes once its job is no longer failed, and one with Try again once the rule no longer offers it;
+  /// the job's row still shows the failure.
+  /// A halt is one Error card in place of the failure that caused it, which stays until it is closed or the halt ends;
+  /// when the halt ends and the user has not closed the card, its own Continue aside, the failure it stood in for takes its place.
+  /// A question is on the Needs you card ([_syncNeedsYou]).
   void _syncUpdates(List<DownloadJob> jobs) {
     final loc = context.loc;
     final notify = context.notify;
     final container = ProviderScope.containerOf(context, listen: false);
     final halt = currentHalt(jobs);
+
+    final bySeq = {for (final job in jobs) job.seq: job};
+    for (final seq in [..._failureCards.keys]) {
+      final job = bySeq[seq];
+      final failed = job != null && job.state == DownloadJobState.failed;
+      final tryAgainGone = failed && !offersTryAgain(job, jobs);
+      final cards = _failureCards[seq]!;
+      for (final held in [...cards]) {
+        if (failed && !(tryAgainGone && held.tryAgain)) continue;
+        held.card.dismiss();
+        cards.remove(held);
+      }
+      if (cards.isEmpty) _failureCards.remove(seq);
+    }
 
     final before = _updateStates;
     _updateStates = {for (final job in jobs) if (job.isUpdate) job.seq: job.state};
@@ -607,12 +647,19 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
         if (!job.isUpdate || !job.isTerminal) continue;
         final was = before[job.seq];
         if (was != null && was.isTerminal) continue;
-        _reportUpdateEnd(job, loc, notify, container, halt: halt ?? _halt);
+        _reportUpdateEnd(job, jobs, loc, notify, container, halt: halt ?? _halt);
       }
     }
 
     if (!identical(halt, _halt)) {
-      _haltCard?.dismiss();
+      final ended = _halt;
+      // A card the user closed by hand is not brought back.
+      if (ended != null && !_haltCardClosed) _raiseHaltingFailure(ended, jobs, loc, notify, container);
+      final card = _haltCard;
+      _haltCard = null;
+      card?.dismiss();
+      _haltCardClosed = false;
+      _haltContinuedOnCard = false;
       _haltCard = halt == null ? null : _raiseHalt(halt, jobs, loc, notify, container);
       _halt = halt;
     }
@@ -658,8 +705,10 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
 
   /// What came of an ended update job, told once: its updated mods on the counted Done card, a reinstall's on a counted card of its own,
   /// its patches put on top on their own counted Done card, and an Error card for each mod that failed. The failure of the mod that halted the run ([halt]) is told by the halt's card instead.
+  /// A failed transfer's card offers Try again where the row does ([offersTryAgain]), read against [jobs].
   void _reportUpdateEnd(
     DownloadJob job,
+    List<DownloadJob> jobs,
     AppLocalizations loc,
     NotificationCenter notify,
     ProviderContainer container, {
@@ -726,16 +775,52 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
       // The halt's card stands in for the one mod whose failure caused it; the job's other mods have their own, the
       // same failure included when it covered the whole job.
       if (halt != null && halt.bySeq == job.seq && halt.modId == modId && identical(failure, halt.cause)) continue;
-      notify.error(
-        updateFailedTitle(loc, job, nameOf(modId)),
-        body: updateFailureText(loc, failure, keptIn: job.archive?.parent.path),
-        characterId: library[modId]?.characterId ?? job.characterId,
-        actions: [openDownloadsAction(loc, container)],
-      );
+      _raiseFailure(job, jobs, modId, failure, loc, notify, container, name: nameOf(modId), mod: library[modId]);
     }
   }
 
-  /// "Updates stopped": which mod stopped the run and why. An Error card, which stays until it is closed.
+  /// "Couldn't update" with the mod's name for [modId], a mod of [job], with Try again where [offersTryAgain] offers it against [jobs].
+  /// A card of a failed job is kept in [_failureCards], so it goes once the job is no longer failed or its Try again no longer holds.
+  void _raiseFailure(
+    DownloadJob job,
+    List<DownloadJob> jobs,
+    String modId,
+    Object? failure,
+    AppLocalizations loc,
+    NotificationCenter notify,
+    ProviderContainer container, {
+    required String name,
+    required ModInfo? mod,
+  }) {
+    final tryAgain = _tryAgainFor(job, jobs, loc, container);
+    final card = notify.error(
+      updateFailedTitle(loc, job, name),
+      body: updateFailureText(loc, failure, keptIn: job.archive?.parent.path),
+      characterId: mod?.characterId ?? job.characterId,
+      actions: [?tryAgain, openDownloadsAction(loc, container)],
+    );
+    if (job.state == DownloadJobState.failed) (_failureCards[job.seq] ??= []).add((card: card, tryAgain: tryAgain != null));
+  }
+
+  /// The failure card [halt]'s card stood in for, raised in its place once the halt has ended:
+  /// otherwise no card would name the mod that stopped the run. Nothing when that job is no longer failed or no longer listed.
+  void _raiseHaltingFailure(
+    UpdateHalt halt,
+    List<DownloadJob> jobs,
+    AppLocalizations loc,
+    NotificationCenter notify,
+    ProviderContainer container,
+  ) {
+    final job = jobs.where((job) => job.seq == halt.bySeq).firstOrNull;
+    final modId = halt.modId ?? job?.update?.primary.modId;
+    if (job == null || job.state != DownloadJobState.failed || modId == null) return;
+    final mod = container.read(modsProvider).where((m) => m.id == modId).firstOrNull;
+    _raiseFailure(job, jobs, modId, halt.cause, loc, notify, container,
+        name: updateModName(mod, job, modId), mod: mod);
+  }
+
+  /// "Updates stopped": which mod stopped the run and why. An Error card, which stays until it is closed or the halt ends.
+  /// Its Continue is the Updating heading's, for a user who made room without opening the Downloads panel.
   NotificationHandle _raiseHalt(
     UpdateHalt halt,
     List<DownloadJob> jobs,
@@ -752,7 +837,13 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
       loc.t('downloads.update.halt_title'),
       body: name == null ? reason : loc.t('downloads.update.halt_body', params: {'mod': name, 'reason': reason}),
       characterId: mod?.characterId ?? by?.characterId,
-      actions: [openDownloadsAction(loc, container)],
+      actions: [
+        NotificationAction(loc.t('downloads.update.continue'), () {
+          _haltContinuedOnCard = true;
+          container.read(downloadQueueProvider.notifier).continueUpdates();
+        }),
+        openDownloadsAction(loc, container),
+      ],
     );
   }
 

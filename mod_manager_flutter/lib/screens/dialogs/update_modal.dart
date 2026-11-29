@@ -10,9 +10,12 @@ import '../../models/gamebanana/gamebanana.dart';
 import '../../models/mod_download.dart';
 import '../../models/origin_enums.dart';
 import '../../services/download/download_queue.dart';
+import '../../services/log/logger.dart';
 import '../../services/origin_summary.dart';
 import '../../services/origin_write.dart';
+import '../../services/update_apply/update_space.dart';
 import '../../services/update_check.dart';
+import '../../utils/byte_format.dart';
 import '../../utils/categories.dart' show libraryGroupOf;
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
@@ -22,6 +25,8 @@ import '../components/update_file_rows.dart';
 import '../components/update_press.dart';
 import '../components/zenith_controls.dart';
 import '../components/zenith_dialog.dart';
+
+final Logger _log = Logger('update');
 
 /// Every mod with a newer file in one list: a file to pick for each, and Ignore for the ones to leave. Resolves to the
 /// picks, or null when the user left without pressing Update. Nothing is written by this dialog but the ignores, which
@@ -80,7 +85,41 @@ class _UpdateModalState extends ConsumerState<UpdateModal> {
   /// Folders with an ignore or an undo of this dialog's still being written.
   final Set<String> _working = {};
 
+  /// The free space and the listed folders' sizes, read once as the list opens; null until read, and the footer warns of nothing until then.
+  UpdateSpaceReading? _space;
+
   AppLocalizations get loc => context.loc;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_readSpace());
+  }
+
+  Future<void> _readSpace() async {
+    try {
+      final reading = await ref.read(updateSpaceProbeProvider)([for (final entry in _entries) entry.id]);
+      if (mounted) setState(() => _space = reading);
+    } catch (error) {
+      _log.warning('free space for the update list not read', error: error);
+    }
+  }
+
+  /// The space warning's figures for the picks as they stand, or null when they fit or nothing is known.
+  ({int needed, int free})? _shortfall() {
+    final space = _space;
+    if (space == null) return null;
+    return updateSpaceShortfall(space, [
+      for (final entry in _entries)
+        if (!_ignored.containsKey(entry.id))
+          if (_picked[entry.id] case final fileId?)
+            (
+              modId: entry.id,
+              fileId: fileId,
+              fileBytes: entry.check.newerFiles.where((file) => file.idRow == fileId).firstOrNull?.filesize ?? 0,
+            ),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +128,7 @@ class _UpdateModalState extends ConsumerState<UpdateModal> {
     final library = {for (final mod in ref.watch(modsProvider)) mod.id: mod};
     final writing = ref.watch(modWritesInProgressProvider);
     final count = _entries.where((e) => !_ignored.containsKey(e.id) && _picked.containsKey(e.id)).length;
+    final shortfall = _shortfall();
 
     return ZenithDialog.sectioned(
       width: 760,
@@ -120,7 +160,23 @@ class _UpdateModalState extends ConsumerState<UpdateModal> {
       ),
       footerStart: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),
-        child: Text(loc.t('mods.update_bulk.footer'), style: text.bodySmall?.copyWith(color: palette.text2)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            Text(loc.t('mods.update_bulk.footer'), style: text.bodySmall?.copyWith(color: palette.text2)),
+            // A warning in the amber of a notice; the button stays, since the real checks are at the unpack and the snapshot.
+            if (shortfall != null)
+              Text(
+                loc.plural('mods.update_bulk.may_not_fit', count, params: {
+                  'needed': formatBytes(shortfall.needed),
+                  'free': formatBytes(shortfall.free),
+                }),
+                style: text.bodySmall?.copyWith(color: palette.badgeUpdate.foreground),
+              ),
+          ],
+        ),
       ),
       actions: [
         OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: Text(loc.t('mods.update.later'))),

@@ -232,7 +232,8 @@ bool folderPipelineFree(DownloadJob job, List<DownloadJob> jobs) {
 /// Whether [job] has landed or been unpacked and waits for an earlier job of its folder to end.
 ///
 /// The admission keeps a job out of the line while its folder is held,
-/// so this happens only when the earlier job came after it went past the line: it was tried again, or a pick of an earlier job's file joined it.
+/// so this happens only when the earlier job came after it went past the line: a pick of an earlier job's file joined it.
+/// Try again cannot bring one back while a later job of its folder has not ended ([offersTryAgain]).
 /// Such a job counts under neither the lookahead nor the one unpacked place, since it cannot go on until the earlier job has,
 /// and counting it would let it hold the very places that job needs.
 bool isHeldByPipeline(DownloadJob job, List<DownloadJob> jobs) =>
@@ -313,11 +314,15 @@ DownloadJob? nextForInstallChain(
   return install.seq < update.seq ? install : update;
 }
 
+/// Whether [job] is an update run's job that has not ended: the one rule the halt, the layers held, Try again,
+/// the Updating group and its heading's buttons start from, each narrowing it as it says.
+bool isLiveUpdate(DownloadJob job) => job.isUpdate && !job.isTerminal;
+
 /// The halt holding the run, if one is: the halt of the first job that has not ended and carries one.
 /// Every job a halt holds carries the same one, so which job it is read from matters only for being one rule.
 UpdateHalt? currentHalt(List<DownloadJob> jobs) {
   for (final job in jobs) {
-    if (job.isUpdate && !job.isTerminal && job.halt != null) return job.halt;
+    if (isLiveUpdate(job) && job.halt != null) return job.halt;
   }
   return null;
 }
@@ -340,6 +345,9 @@ bool joinsUpdateJob(DownloadJob existing, {UpdateKind kind = UpdateKind.update})
 /// Terminal jobs are ignored on purpose: a finished or failed row is history,
 /// and refusing to re-download something that failed is the opposite of what the
 /// user pressing it again is asking for.
+///
+/// An update job Cancel all reached while its stage ran ([DownloadJob.stopOnSettle]) still covers its file until that stage settles:
+/// its unpack reads the archive, and settling deletes the archive by its name, which is the name a new transfer of the file lands as.
 DownloadJob? activeJobForFile(List<DownloadJob> jobs, int fileId) {
   for (final job in jobs) {
     if (job.isTerminal) continue;
@@ -409,8 +417,7 @@ enum DownloadRowAction {
   /// Show the mod in the Characters view, or the folder a saved archive is in.
   show,
 
-  /// Fetch it again. Offered only where fetching again can help: a stalled or
-  /// refused transfer.
+  /// Fetch it again. Offered only where fetching again can help: a failed transfer ([offersTryAgain]).
   retry,
 
   /// Take a failed row off the list. Nothing is undone; it is already over.
@@ -424,16 +431,8 @@ enum DownloadRowAction {
 /// For a finished install of one folder, [modIsOn] says whether that mod is on and [modBeingWritten] whether its folder is being written;
 /// Turn on is offered while it is off and not being written, Show once it is on.
 ///
-/// Two answers depend on the rest of the list, so this takes it rather than looking at one job in isolation:
-///
-/// - **A failure that another job is already re-fetching offers no retry.**
-///   Pressing it would be refused by [DownloadQueue.retry] — one transfer per
-///   file id, or two of them share a `.part` — and a button that silently does
-///   nothing is worse than the row simply being history.
-/// - **An install failure offers no retry either.** The bytes were fine; what
-///   failed was the unpack, and re-fetching two hundred megabytes to hit the
-///   same error is not a fix. Neither does a named base's: the flow that
-///   would consume a fresh download is gone.
+/// A failed row offers Try again where [offersTryAgain] says, which depends on the rest of the list, so this takes it rather than looking at one job in isolation.
+/// A failed update has Remove from the list beside it; a failed download has Remove from the list only in its place.
 List<DownloadRowAction> rowActions(
   DownloadJob job,
   List<DownloadJob> jobs, {
@@ -453,8 +452,9 @@ List<DownloadRowAction> rowActions(
               : DownloadRowAction.answer,
           DownloadRowAction.skipUpdate,
         ],
-      // A failed update is only taken off the list: no Try again is offered on it.
-      DownloadJobState.failed when job.isUpdate => const [DownloadRowAction.dismiss],
+      DownloadJobState.failed when job.isUpdate => offersTryAgain(job, jobs)
+          ? const [DownloadRowAction.retry, DownloadRowAction.dismiss]
+          : const [DownloadRowAction.dismiss],
       DownloadJobState.waiting => job.wait?.question == InstallQuestion.password
           ? [DownloadRowAction.answer, if (job.mod != null) DownloadRowAction.openModPage]
           : const [DownloadRowAction.answer, DownloadRowAction.dontInstall],
@@ -462,13 +462,44 @@ List<DownloadRowAction> rowActions(
       DownloadJobState.updating =>
         job.cancellable ? const [DownloadRowAction.cancel] : const [],
       DownloadJobState.done => _finishedActions(job, modIsOn, modBeingWritten),
-      DownloadJobState.failed => job.error is InstallFailure ||
-              job.error is UpdateFailure ||
-              job.intent == DownloadIntent.callerHandles ||
-              activeJobForFile(jobs, job.file.idRow) != null
-          ? const [DownloadRowAction.dismiss]
-          : const [DownloadRowAction.retry],
+      DownloadJobState.failed =>
+        offersTryAgain(job, jobs) ? const [DownloadRowAction.retry] : const [DownloadRowAction.dismiss],
     };
+
+/// Whether [job] failed in its transfer: the bytes never arrived.
+/// Not an install's failure or an update's past its download, where the bytes arrived,
+/// and not a named base's download, whose flow words its own failure.
+bool failedInTransfer(DownloadJob job) =>
+    job.state == DownloadJobState.failed &&
+    job.error is! InstallFailure &&
+    job.error is! UpdateFailure &&
+    job.intent != DownloadIntent.callerHandles;
+
+/// Whether Try again can fetch [job] again, given the rest of the list: the one rule the panel's row, the Updates page's row,
+/// the failure card and [DownloadQueue.retry] read (`docs/update-runs.md` §7).
+///
+/// - **A failed transfer only** ([failedInTransfer]): past it, fetching the bytes again changes nothing.
+/// - **Not while another job fetches the same file**, since two transfers of one file share a `.part`:
+///   the failed row stays by design, and pressing Download or Update again is what a user does with it.
+/// - **Not for an update while another update job of one of its folders has not ended**, whatever their order,
+///   one Cancel all reached included. A job tried again keeps its place in the order asked for,
+///   so the folder's pipeline, which waits only on earlier jobs, would let it unpack and preview a folder the later job is writing.
+///   This covers its own layer, which is in one job at a time.
+bool offersTryAgain(DownloadJob job, List<DownloadJob> jobs) =>
+    failedInTransfer(job) &&
+    activeJobForFile(jobs, job.file.idRow) == null &&
+    !(job.isUpdate &&
+        jobs.any((other) => isLiveUpdate(other) && other.update!.folders.any(job.update!.folders.contains)));
+
+/// What the Downloads panel's Updating heading offers for the run as a whole (`docs/update-runs.md` §10).
+/// Cancel all with more than one update job that has not ended and that Cancel all has not reached already, a job waiting on a question counted,
+/// or while the run is halted; Continue while it is halted.
+/// The heading is drawn whenever it offers one, with no row under it when every job it counts waits on a question.
+({bool cancelAll, bool continueRun}) updateRunControls(List<DownloadJob> jobs) {
+  final halted = currentHalt(jobs) != null;
+  final live = jobs.where((job) => isLiveUpdate(job) && !job.stopOnSettle).length;
+  return (cancelAll: halted || live > 1, continueRun: halted);
+}
 
 List<DownloadRowAction> _finishedActions(
   DownloadJob job,
@@ -496,50 +527,6 @@ List<DownloadRowAction> _finishedActions(
     case null:
       return const [];
   }
-}
-
-/// An update run as the surfaces count it. The run has no object of its own: this is read off the jobs.
-class UpdateRunSummary {
-  const UpdateRunSummary({this.live = 0, this.asking = 0, this.done = 0, this.failed = 0, this.halt});
-
-  static const UpdateRunSummary none = UpdateRunSummary();
-
-  /// Update jobs still going to do something without the user: queued, downloading, unpacking, waiting for the install or writing.
-  final int live;
-
-  /// Update jobs waiting on a question.
-  final int asking;
-
-  /// Update jobs that ended without failing, skipped and undone ones included.
-  final int done;
-
-  final int failed;
-
-  /// What stopped the run, while it is stopped.
-  final UpdateHalt? halt;
-
-  bool get isEmpty => live == 0 && asking == 0 && done == 0 && failed == 0;
-}
-
-UpdateRunSummary summariseUpdateRun(List<DownloadJob> jobs) {
-  var live = 0;
-  var asking = 0;
-  var done = 0;
-  var failed = 0;
-  for (final job in jobs) {
-    if (!job.isUpdate) continue;
-    switch (job.state) {
-      case DownloadJobState.waiting:
-        asking++;
-      case DownloadJobState.done:
-        done++;
-      case DownloadJobState.failed:
-        failed++;
-      default:
-        live++;
-    }
-  }
-  return UpdateRunSummary(live: live, asking: asking, done: done, failed: failed, halt: currentHalt(jobs));
 }
 
 /// One mod's place in an update run, for its row: the job, and once the job has ended what it came to for this mod.
@@ -580,15 +567,18 @@ bool clearedByClearFinished(DownloadJob job) =>
     job.isTerminal && !(job.isUpdate && job.state == DownloadJobState.failed);
 
 /// Whether a job of the run that has not ended already holds [mod]'s layer: a second press for it adds nothing.
+///
+/// A job Cancel all reached while its stage ran ([DownloadJob.stopOnSettle]) keeps its layers until that stage settles,
+/// an unpack as well as a write, so its mod is not offered again while the job is still on its row.
 bool layerInRun(List<DownloadJob> jobs, UpdateMod mod) => jobs.any(
-      (job) => job.isUpdate && !job.isTerminal && job.update!.mods.any(mod.sameLayerAs),
+      (job) => isLiveUpdate(job) && job.update!.mods.any(mod.sameLayerAs),
     );
 
 /// Every layer [layerInRun] holds, as one value that compares equal while the layers do, so a provider selecting it
 /// is not told about a progress tick.
 LayersInRun layersInRun(List<DownloadJob> jobs) => LayersInRun({
       for (final job in jobs)
-        if (job.isUpdate && !job.isTerminal)
+        if (isLiveUpdate(job))
           for (final mod in job.update!.mods) (mod.modId, mod.layer),
     });
 
@@ -631,14 +621,15 @@ bool _heldAtGate(DownloadJob job) => switch (job.state) {
       _ => false,
     };
 
-/// The update jobs still at work without the user (not waiting on a question, not ended), in the order of work:
+/// The update jobs still at work without the user ([isLiveUpdate], not waiting on a question), in the order of work:
 /// the furthest along first, a download by how much has arrived, and the queued ones in the order they start, then the
 /// ones a halt holds. Ties go by the order they were asked for.
+/// A job Cancel all reached is listed until it settles, since its stage is still running; a question is in Needs your attention instead.
 List<DownloadJob> updatesInOrderOfWork(List<DownloadJob> jobs) {
   final line = {for (final (i, job) in updateLine(jobs).indexed) job.seq: i};
   final working = [
     for (final job in jobs)
-      if (job.isUpdate && !job.isTerminal && job.state != DownloadJobState.waiting) job,
+      if (isLiveUpdate(job) && job.state != DownloadJobState.waiting) job,
   ];
   int byPlace(DownloadJob a, DownloadJob b) {
     final rank = _workRank(a).compareTo(_workRank(b));

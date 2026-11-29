@@ -157,6 +157,7 @@ class _DownloadsPanelState extends ConsumerState<DownloadsPanel> {
     ];
     final waiting = [for (final j in jobs) if (!j.isUpdate && j.state == DownloadJobState.queued && !j.resumed) j];
     final finished = [for (final j in jobs) if (j.isTerminal && !needsAttention(j)) j]..sort(_newestFirst);
+    final controls = updateRunControls(jobs);
 
     final groups = <(String, Color?, List<DownloadJob>)>[
       (loc.t('downloads.group_attention', params: {'count': '${attention.length}'}), palette.attentionTile.foreground, attention),
@@ -164,7 +165,8 @@ class _DownloadsPanelState extends ConsumerState<DownloadsPanel> {
       (loc.t('downloads.group_in_progress'), null, inProgress),
       (loc.t('downloads.group_waiting'), null, waiting),
       (loc.t('downloads.group_finished'), null, finished),
-    ].where((g) => g.$3.isNotEmpty).toList();
+      // The Updating heading stays while it has a button, every job it counts waiting on a question included.
+    ].where((g) => g.$3.isNotEmpty || (identical(g.$3, updating) && (controls.cancelAll || controls.continueRun))).toList();
 
     final actions = _RowCallbacks(
       jobs: jobs,
@@ -207,7 +209,10 @@ class _DownloadsPanelState extends ConsumerState<DownloadsPanel> {
                           spacing: 10,
                           children: [
                             for (final (i, (label, color, rows)) in groups.indexed) ...[
-                              _GroupLabel(label, first: i == 0, color: color),
+                              if (identical(rows, updating))
+                                _UpdatingHeading(label, first: i == 0, controls: controls)
+                              else
+                                _GroupLabel(label, first: i == 0, color: color),
                               for (final job in rows) _DownloadRow(key: ValueKey(job.seq), job: job, actions: actions),
                             ],
                           ],
@@ -377,14 +382,64 @@ class _GroupLabel extends StatelessWidget {
   final bool first;
   final Color? color;
 
+  /// The space above the label: less over the panel's first group.
+  static double topOf({required bool first}) => first ? 4 : 12;
+
+  static const double _bottom = 4;
+
   @override
   Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.fromLTRB(2, first ? 4 : 12, 2, 4),
+        padding: EdgeInsets.fromLTRB(2, topOf(first: first), 2, _bottom),
         child: Text(
           text.toUpperCase(),
           style: ZenithType.of(context).caps.copyWith(color: color ?? ZenithPalette.of(context).text3),
         ),
       );
+}
+
+/// The Updating group's heading, with the run's own controls at its right as ghost buttons (`docs/update-runs.md` §10, [updateRunControls]):
+/// Cancel all while more than one update job has not ended and Cancel all has not reached, a question counted, and on a halted run however many it holds;
+/// Continue beside it while the run is halted.
+class _UpdatingHeading extends ConsumerWidget {
+  const _UpdatingHeading(this.text, {required this.first, required this.controls});
+
+  final String text;
+  final bool first;
+  final ({bool cancelAll, bool continueRun}) controls;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final loc = context.loc;
+    final queue = ref.read(downloadQueueProvider.notifier);
+    if (!controls.cancelAll && !controls.continueRun) return _GroupLabel(text, first: first);
+    return Row(
+      children: [
+        Expanded(child: _GroupLabel(text, first: first)),
+        Padding(
+          // The label's top less its bottom puts the buttons' centre on the label's text.
+          padding: EdgeInsets.only(top: _GroupLabel.topOf(first: first) - _GroupLabel._bottom),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 2,
+            children: [
+              if (controls.continueRun)
+                TextButton(
+                  style: smallButtonStyle(context),
+                  onPressed: queue.continueUpdates,
+                  child: Text(loc.t('downloads.update.continue')),
+                ),
+              if (controls.cancelAll)
+                TextButton(
+                  style: smallButtonStyle(context),
+                  onPressed: () => unawaited(queue.cancelAllUpdates()),
+                  child: Text(loc.t('downloads.update.cancel_all')),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// What a row reads from the panel: the queue and the library, and the two calls that need the panel's context.
@@ -925,7 +980,8 @@ class _UpdateWorking extends StatelessWidget {
         bar = _Bar(value: fraction ?? 0);
         line = phase is UpdateConnecting ? loc.t('downloads.connecting') : _updateTransferLine(loc, job);
       case UpdateInstalling(:final step):
-        trailing = loc.t('downloads.update.installing');
+        // Cancel all lets a write in flight end as it ends, so its row says it goes on.
+        trailing = loc.t(job.stopOnSettle ? 'downloads.update.installing_will_finish' : 'downloads.update.installing');
         // The installing bar is the accent drawn towards the text colour, so it reads apart from a download's.
         bar = _Bar(value: null, color: Color.lerp(palette.text, palette.accent, 0.55));
         line = switch (step) {

@@ -725,9 +725,9 @@ void main() {
         expect(admitted(jobs), [for (final (base, _) in pairs) base.seq]);
       });
 
-      test('a later job of a folder that landed before an earlier one came back holds no place', () {
-        // Tried again: the base is back in line while its patch is already unpacked.
-        final base = update(50, modId: 'Ellen', layer: const DownloadKey.base(1), deferred: true);
+      test('a later job of a folder that was unpacked before a join brought an earlier job to it holds no place', () {
+        // Joined: a pick of Ellen's base joined an earlier job's file while Ellen's patch, asked for later, was already unpacked.
+        final base = update(50, modId: 'Ellen', layer: const DownloadKey.base(1));
         final patch = update(10,
             state: DownloadJobState.updating,
             step: UpdateStep.unpacked,
@@ -790,6 +790,114 @@ void main() {
       expect(rowActions(unpackFailed, [unpackFailed]), [DownloadRowAction.dismiss]);
     });
 
+    group('Try again, one rule (docs/update-runs.md §7)', () {
+      DownloadJob failedWith(Object error, {String? modId, DownloadKey? layer, UpdateKind kind = UpdateKind.update}) {
+        final seq = ++nextSeq;
+        return updateJob(seq,
+            state: DownloadJobState.failed,
+            error: error,
+            kind: kind,
+            mods: [UpdateMod(modId: modId ?? 'mod$seq', layer: layer ?? DownloadKey.base(seq))]);
+      }
+
+      test('a failed transfer of an update or a reinstall offers Try again beside Remove from the list', () {
+        for (final error in <Object>[
+          const DownloadStalledException('stalled', stallTimeout: Duration(seconds: 60)),
+          const DownloadNetworkException('reset'),
+          const DownloadHttpException('gone', statusCode: 404),
+          const InsufficientSpaceException('full', requiredBytes: 2, availableBytes: 1),
+          const DownloadWriteException('disk'),
+        ]) {
+          for (final kind in UpdateKind.values) {
+            final failed = failedWith(error, kind: kind);
+            expect(offersTryAgain(failed, [failed]), isTrue, reason: '$error, ${kind.name}');
+            expect(rowActions(failed, [failed]), [DownloadRowAction.retry, DownloadRowAction.dismiss]);
+          }
+        }
+      });
+
+      test('no failure past the download offers it, whatever its kind', () {
+        for (final kind in UpdateFailureKind.values) {
+          final failed = failedWith(UpdateFailure(kind));
+          expect(offersTryAgain(failed, [failed]), isFalse, reason: kind.name);
+        }
+      });
+
+      test('not while another job fetches its file, or holds its layer', () {
+        final stale = failedWith(const DownloadNetworkException('reset'), modId: 'Ellen', layer: const DownloadKey.base(1));
+        final sameLayer = update(10, modId: 'Ellen', layer: const DownloadKey.base(1), state: DownloadJobState.running);
+        expect(offersTryAgain(stale, [stale, sameLayer]), isFalse, reason: 'a layer is in one job at a time');
+        expect(rowActions(stale, [stale, sameLayer]), [DownloadRowAction.dismiss]);
+
+        final browse = job(fileId: stale.file.idRow, state: DownloadJobState.running);
+        expect(offersTryAgain(stale, [stale, browse]), isFalse, reason: 'two transfers of one file share a .part');
+        expect(offersTryAgain(stale, [stale]), isTrue);
+      });
+
+      test('a job that is not failed offers none', () {
+        for (final state in [DownloadJobState.done, DownloadJobState.queued, DownloadJobState.running]) {
+          final other = update(10, state: state);
+          expect(offersTryAgain(other, [other]), isFalse, reason: state.name);
+        }
+      });
+    });
+
+    group('Cancel all and Continue on the Updating heading', () {
+      const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.noSpace), bySeq: 99);
+
+      test('Cancel all with more than one update job that has not ended', () {
+        expect(updateRunControls([update(10)]), (cancelAll: false, continueRun: false));
+        expect(updateRunControls([update(10), update(10, state: DownloadJobState.waiting)]),
+            (cancelAll: true, continueRun: false));
+        expect(updateRunControls([update(10), update(10, state: DownloadJobState.done), job()]),
+            (cancelAll: false, continueRun: false), reason: 'an ended job and a Browse download are not the run');
+      });
+
+      test('jobs waiting on questions are counted, though the Updating group does not list them', () {
+        final asking = [update(10, state: DownloadJobState.waiting), update(10, state: DownloadJobState.waiting)];
+        expect(updateRunControls(asking), (cancelAll: true, continueRun: false));
+        expect(updatesInOrderOfWork(asking), isEmpty);
+      });
+
+      test('a job Cancel all already reached is not counted', () {
+        final finishing = writing(10).copyWith(stopOnSettle: true);
+        expect(updateRunControls([finishing, update(10)]), (cancelAll: false, continueRun: false));
+      });
+
+      test('a halted run has Continue and Cancel all, one job held or several', () {
+        expect(updateRunControls([update(10, halt: halt)]), (cancelAll: true, continueRun: true));
+        expect(updateRunControls([update(10, halt: halt), update(10, halt: halt)]), (cancelAll: true, continueRun: true));
+      });
+    });
+
+    test('an unpack or a write Cancel all let finish keeps its layer and its file until it settles', () {
+      for (final busy in [unpacking(10), writing(10)]) {
+        final finishing = busy.copyWith(stopOnSettle: true);
+        final mod = finishing.update!.primary;
+        expect(layerInRun([finishing], mod), isTrue, reason: '${busy.updateStep}');
+        expect(layersInRun([finishing]).contains(mod.modId, mod.layer), isTrue);
+        expect(activeJobForFile([finishing], finishing.file.idRow), same(finishing));
+        final settled = finishing.copyWith(state: DownloadJobState.done);
+        expect(layerInRun([settled], mod), isFalse);
+      }
+    });
+
+    test('Try again waits for every other update job of its folders to end, before or after it, one Cancel all reached included', () {
+      DownloadJob failedOf(String modId) => updateJob(++nextSeq,
+          state: DownloadJobState.failed,
+          error: const DownloadNetworkException('reset'),
+          mods: [UpdateMod(modId: modId, layer: DownloadKey.base(nextSeq))]);
+      final stale = failedOf('Ellen');
+      final patch = updateJob(stale.seq + 1,
+          state: DownloadJobState.updating,
+          step: UpdateStep.writing,
+          mods: [UpdateMod(modId: 'Ellen', layer: DownloadKey.patch(stale.seq + 1))]);
+      expect(offersTryAgain(stale, [stale, patch]), isFalse, reason: 'a later job writes the folder');
+      expect(offersTryAgain(stale, [stale, patch.copyWith(stopOnSettle: true)]), isFalse);
+      expect(offersTryAgain(stale, [stale, patch.copyWith(state: DownloadJobState.done)]), isTrue);
+      expect(offersTryAgain(stale, [stale, update(10, modId: 'Lycaon')]), isTrue, reason: 'another folder');
+    });
+
     test('the halt of the run is one rule, read off the jobs that have not ended', () {
       const first = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.noSpace), bySeq: 1);
       const ended = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.snapshotFailed), bySeq: 2);
@@ -838,7 +946,7 @@ void main() {
       expect(haltsUpdateRun(const DownloadStalledException('', stallTimeout: Duration(seconds: 60))), isFalse);
     });
 
-    test('the run summary and the job of a mod', () {
+    test('the job of a mod', () {
       const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.noSpace), bySeq: 3);
       final jobs = [
         update(10, modId: 'Ellen', halt: halt),
@@ -848,10 +956,6 @@ void main() {
         unpacked(10, modId: 'Anby'),
         job(state: DownloadJobState.running),
       ];
-      final summary = summariseUpdateRun(jobs);
-      expect((summary.live, summary.asking, summary.done, summary.failed), (2, 1, 1, 1));
-      expect(summary.halt, same(halt));
-      expect(summariseUpdateRun([job()]).isEmpty, isTrue);
 
       expect(updateJobOfMod(jobs, 'Ellen')?.job.seq, jobs.first.seq,
           reason: 'the one going wins over the one that ended');

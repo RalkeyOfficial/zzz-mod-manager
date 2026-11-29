@@ -676,7 +676,7 @@ void main() {
 
     test('a retried job can be awaited again', () async {
       transport.enqueueError(urlFor(1), const SocketException('no route'));
-      final job = enqueue(1, intent: DownloadIntent.callerHandles);
+      final job = enqueue(1, intent: DownloadIntent.keepArchive);
       await expectLater(
         queue().completionOf(job.seq),
         throwsA(isA<DownloadNetworkException>()),
