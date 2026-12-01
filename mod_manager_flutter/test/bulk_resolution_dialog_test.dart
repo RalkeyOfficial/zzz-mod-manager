@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_mod.dart';
+import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
@@ -12,6 +13,8 @@ import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_endpoints.dart';
 import 'package:mod_manager_flutter/services/gamebanana/remote_mod_metadata.dart';
 import 'package:mod_manager_flutter/services/origin_write.dart';
+import 'package:mod_manager_flutter/screens/components/resolve/file_choice_panel.dart';
+import 'package:mod_manager_flutter/screens/components/resolve/identity_search_panel.dart';
 import 'package:mod_manager_flutter/screens/dialogs/bulk_resolution_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/resolve_origin_dialog.dart';
 import 'package:mod_manager_flutter/services/bulk_resolution.dart';
@@ -604,7 +607,8 @@ void main() {
     Finder inResolveDialog(Finder finder) =>
         find.descendant(of: find.byType(ResolveOriginDialog), matching: finder);
 
-    /// Opens the first row's dialog and binds it to a page by pasting its url.
+    /// Opens the first row's dialog and binds it to a page by pasting its url and picking a file,
+    /// which a mod not tracked yet needs before Start tracking.
     Future<void> resolveFirst(WidgetTester tester) async {
       await tester.tap(find.widgetWithText(TextButton, resolveLabel).first);
       await tester.pumpAndSettle();
@@ -614,7 +618,12 @@ void main() {
       );
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      await tester.tap(inResolveDialog(find.text('Save')));
+      final file = inResolveDialog(find.text('v77.zip'));
+      await tester.ensureVisible(file);
+      await tester.pumpAndSettle();
+      await tester.tap(file);
+      await tester.pumpAndSettle();
+      await tester.tap(inResolveDialog(find.text('Start tracking')));
       await tester.pumpAndSettle();
     }
 
@@ -657,7 +666,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expectBuilt(ResolveOriginDialog);
-      expect(find.text('Which mod is this?'), findsOneWidget);
+      expect(inResolveDialog(find.byType(IdentitySearchPanel)), findsOneWidget);
       expect(find.byType(BulkResolutionDialog), findsOneWidget);
       expect(dialog.opened, ['Ellen Swimsuit']);
     });
@@ -862,9 +871,42 @@ void main() {
       expect(result.mods, ['tracked']);
     });
 
-    testWidgets('Resolve opens on the mod as saved, not as the screen found it',
-        (tester) async {
-      // Naming what a patch applies to saves without settling the row, so the screen's own copy goes out of date.
+    testWidgets('Resolve opens on the mod as saved, not as the screen found it', (tester) async {
+      // The sidecar changed after the screen was built: a base was named for the patch.
+      const patchOrigin = ModOrigin(
+        provenance: OriginProvenance.importedFolder,
+        ingest: ModIngest(patchShaped: true),
+      );
+      final dialog = realDialog();
+      dialog.gateway.onDisk['RabbitFX'] = patchOrigin.withBaseInserted(
+        const ModDownload(modId: 528481, modIdConfidence: OriginConfidence.user, name: 'Megalodon Maid Ellen'),
+      );
+      await runFlow(
+        tester,
+        planBulkResolution(
+          mods: [
+            mod('tracked', origin: origin(modIdConfidence: OriginConfidence.user)),
+            mod('RabbitFX', origin: patchOrigin),
+          ],
+          records: {
+            1: remote(name: 'One file page', files: [file(900)]),
+          },
+        ),
+        resolveOrigin: dialog.open,
+        overrides: dialog.overrides,
+        readOrigin: dialog.gateway.read,
+      );
+      await expand(tester);
+      await tester.tap(find.widgetWithText(TextButton, resolveLabel));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ResolveOriginDialog), findsOneWidget);
+      // The folder has a base on record, so the dialog opens on it rather than on the page search.
+      expect(find.byType(IdentitySearchPanel), findsNothing);
+      expect(find.textContaining('Megalodon Maid Ellen'), findsWidgets);
+    });
+
+    testWidgets('naming what a patch applies to settles the row, with the base\'s page', (tester) async {
       const patchOrigin = ModOrigin(
         provenance: OriginProvenance.importedFolder,
         ingest: ModIngest(patchShaped: true),
@@ -890,13 +932,24 @@ void main() {
       await expand(tester);
       await tester.tap(find.widgetWithText(TextButton, resolveLabel));
       await tester.pumpAndSettle();
-      expect(find.text('Which mod is this?'), findsOneWidget);
+      expect(inResolveDialog(find.byType(IdentitySearchPanel)), findsOneWidget);
 
       await tester.enterText(
         inResolveDialog(find.byType(TextField)),
         'https://gamebanana.com/mods/531649',
       );
       await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      // Naming waits for step 2 on a layer with nothing on record, as Start tracking does.
+      final fileRow = inResolveDialog(find.text('rabbitfx_fixer_exe_version.zip'));
+      await tester.dragUntilVisible(
+        fileRow,
+        inResolveDialog(find.descendant(of: find.byType(FileChoicePanel), matching: find.byType(Scrollable))).first,
+        const Offset(0, -100),
+      );
+      await tester.ensureVisible(fileRow);
+      await tester.pumpAndSettle();
+      await tester.tap(fileRow);
       await tester.pumpAndSettle();
       final nameBase = find.text('Name the mod it patches');
       await tester.ensureVisible(nameBase);
@@ -909,16 +962,13 @@ void main() {
 
       expect(find.byType(ResolveOriginDialog), findsNothing);
       expect(dialog.gateway.onDisk['RabbitFX']!.base!.modId, 528481);
-      // Saved, but not a settled row: the button stays.
-      final resolve = find.widgetWithText(TextButton, resolveLabel);
-      expect(resolve, findsOneWidget);
-
-      await tester.tap(resolve);
-      await tester.pumpAndSettle();
-      expect(find.byType(ResolveOriginDialog), findsOneWidget);
-      // The folder now has a base on record, so the dialog opens on it rather than on the page search.
-      expect(find.text('Which mod is this?'), findsNothing);
-      expect(find.textContaining('Megalodon Maid Ellen'), findsWidgets);
+      // The page picked in step 1 is written on the patch's own layer in the same write.
+      expect(dialog.gateway.onDisk['RabbitFX']!.patches.single.modId, 531649);
+      expect(dialog.gateway.onDisk['RabbitFX']!.patches.single.fileId, 1491924);
+      // Naming the base binds the folder to the base's page, so the row is settled and names it.
+      expect(find.widgetWithText(TextButton, resolveLabel), findsNothing);
+      expect(find.text(resolvedLine), findsOneWidget);
+      expect(find.text('Megalodon Maid Ellen'), findsOneWidget);
     });
   });
 }

@@ -8,6 +8,7 @@ import '../../models/gamebanana/gamebanana.dart';
 import '../../services/gamebanana/file_selection.dart';
 import '../../utils/byte_format.dart';
 import '../components/mod_thumb.dart';
+import '../components/question_parts.dart' show NumberBox;
 import '../components/resolve/resolve_fragments.dart' show formatResolveDate;
 import '../components/zenith_dialog.dart';
 
@@ -40,17 +41,7 @@ class ReinstallDialog extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 12,
       children: [
-        Container(
-          width: 22,
-          height: 22,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: palette.raised,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: palette.fieldBorder),
-          ),
-          child: Text('$number', style: ZenithType.of(context).monoSmall.copyWith(color: palette.textProse)),
-        ),
+        NumberBox(number: number),
         Expanded(
           child: Text(loc.t(key), style: text.bodyMedium?.copyWith(color: palette.textProse)),
         ),

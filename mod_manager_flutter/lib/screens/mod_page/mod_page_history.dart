@@ -19,7 +19,6 @@ import '../../services/patch_removal.dart';
 import '../../services/update_check.dart';
 import '../../utils/byte_format.dart';
 import '../../utils/state_providers.dart';
-import '../components/character_tile.dart';
 import '../components/folder_downloads_summary.dart' show sharedPageFile;
 import '../components/latest_update_post.dart';
 import '../components/mod_detail_parts.dart';
@@ -355,50 +354,28 @@ class _PatchRow extends StatelessWidget {
         ? loc.t('library.history.cant_take_out_files')
         : loc.t('library.history.cant_take_out_page');
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: palette.outline),
-      ),
-      child: Row(
-        spacing: 12,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: SizedBox(
-              width: 44,
-              height: 30,
-              child: DottedGround(ground: palette.groundFor(elementToneOf(mod.characterId)), spacing: 6),
+    return LayerRow(
+      characterId: mod.characterId,
+      title: DownloadTitle(download: patch, folderName: mod.name, page: page),
+      lines: [
+        if (sharedPageFile(mod.origin, patch, page: page) case final shared?)
+          LayerFileText(shared, nameStyle: ZenithType.of(context).mono.copyWith(color: palette.textProse))
+        else if (file != null)
+          Text(fileDisplayName(file), style: ZenithType.of(context).mono.copyWith(color: palette.textProse)),
+        if (facts.isNotEmpty) Text(facts, style: text.bodySmall?.copyWith(color: palette.text3)),
+        if (why != null) Text(why, style: text.bodySmall?.copyWith(color: palette.text3, fontStyle: FontStyle.italic)),
+      ],
+      trailing: [
+        if (removable)
+          WorkingAction(
+            onPressed: onTakeOut,
+            builder: (context, onPressed) => OutlinedButton(
+              style: smallButtonStyle(context),
+              onPressed: onPressed,
+              child: Text(loc.t('library.history.take_out')),
             ),
           ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 2,
-              children: [
-                DownloadTitle(download: patch, folderName: mod.name, page: page),
-                if (sharedPageFile(mod.origin, patch, page: page) case final shared?)
-                  LayerFileText(shared, nameStyle: ZenithType.of(context).mono.copyWith(color: palette.textProse))
-                else if (file != null)
-                  Text(fileDisplayName(file), style: ZenithType.of(context).mono.copyWith(color: palette.textProse)),
-                if (facts.isNotEmpty) Text(facts, style: text.bodySmall?.copyWith(color: palette.text3)),
-                if (why != null) Text(why, style: text.bodySmall?.copyWith(color: palette.text3, fontStyle: FontStyle.italic)),
-              ],
-            ),
-          ),
-          if (removable)
-            WorkingAction(
-              onPressed: onTakeOut,
-              builder: (context, onPressed) => OutlinedButton(
-                style: smallButtonStyle(context),
-                onPressed: onPressed,
-                child: Text(loc.t('library.history.take_out')),
-              ),
-            ),
-        ],
-      ),
+      ],
     );
   }
 }

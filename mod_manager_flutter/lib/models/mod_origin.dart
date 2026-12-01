@@ -327,6 +327,11 @@ class ModOrigin {
   /// The stack without its bottom layer, roles re-derived: the first patch becomes the base.
   ModOrigin withoutBase() => copyWith(downloads: _reroled(patches));
 
+  /// The same base with [patches] over it, in that order, roles re-derived. An empty stack gets an empty base first.
+  ModOrigin withPatches(List<ModDownload> patches) => copyWith(
+        downloads: _reroled([downloads.isEmpty ? const ModDownload() : downloads.first, ...patches]),
+      );
+
   /// A dismissal — or its undo, with a null [until] — recorded against **one
   /// layer**.
   ///

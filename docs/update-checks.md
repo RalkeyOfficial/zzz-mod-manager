@@ -250,6 +250,7 @@ The installed file is identified by `origin.file_id`, or failing that by a
 is exact-grade knowledge and costs nothing (it is the same lookup the resolve
 dialog runs), but *recording* it is a resolution, and resolutions are written by
 the resolve dialog, never as a side effect of asking a question.
+A layer whose answer is "I don't know which file" (`assumed_latest` with a baseline and no `file_id`) skips the hash and is judged by its date ([below](#when-only-a-date-is-known)): that answer is the user's, and the hash stays on record only as a fact about the archive, for duplicate detection and for the resolve dialog's preselection if they pick a file after all.
 
 **The variant label is read from the sidecar first, then from the published
 record.** That is load-bearing rather than tidy: the strongest verdict is "the

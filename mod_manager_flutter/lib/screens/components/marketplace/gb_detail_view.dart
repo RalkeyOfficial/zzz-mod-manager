@@ -756,11 +756,11 @@ class _InstallForCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(10),
-      side: BorderSide(color: pickedBorder(palette)),
+      side: BorderSide(color: pickedFileBorder(palette)),
     );
     return Material(
       key: const ValueKey('install_for'),
-      color: pickedGround(palette),
+      color: pickedRowFill(palette),
       shape: shape,
       child: InkWell(
         customBorder: shape,

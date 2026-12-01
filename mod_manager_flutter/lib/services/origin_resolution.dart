@@ -383,7 +383,7 @@ class OriginResolution {
   }) {
     if (existing == null) return null;
     final observed = installedAt ?? existing.installedAt;
-    final baseline = _latest(observed, remoteCreatedAt);
+    final baseline = datedBaseline(observed, remoteCreatedAt);
     if (baseline == null) return null;
     return existing.copyWith(
       installedAt: existing.installedAt ?? observed,
@@ -396,11 +396,8 @@ class OriginResolution {
           : existing.installedAtIsProxy,
     // **The bottom layer's baseline.** "I got this mod around then" is about
     // what the folder is; a patch written over it arrived whenever it arrived
-    // and carries its own.
-    ).withBase((download) => download.copyWith(
-          versionConfidence: OriginConfidence.assumedLatest,
-          baselineRemoteDate: baseline,
-        ));
+    // and carries its own. It replaces a file on record: one answer per layer.
+    ).withBase((download) => download.withDateOnly(baseline));
   }
 
   /// "Not from GameBanana / it's my own" — the card shows "Local" and asks for
@@ -424,9 +421,13 @@ class OriginResolution {
   static ModOrigin resumeTracking(ModOrigin existing) =>
       existing.copyWith(tracking: OriginTracking.auto);
 
-  static DateTime? _latest(DateTime? a, DateTime? b) {
-    if (a == null) return b;
-    if (b == null) return a;
-    return a.isAfter(b) ? a : b;
+  /// The date an "I don't know which file" answer compares against:
+  /// [date] floored at the page's creation date [pageCreated], either alone when the other is unknown.
+  /// [assumeCurrent] writes it, the update check compares with it and the tracking dialog's dated card shows it,
+  /// so the three cannot disagree.
+  static DateTime? datedBaseline(DateTime? date, DateTime? pageCreated) {
+    if (date == null) return pageCreated;
+    if (pageCreated == null) return date;
+    return pageCreated.isAfter(date) ? pageCreated : date;
   }
 }

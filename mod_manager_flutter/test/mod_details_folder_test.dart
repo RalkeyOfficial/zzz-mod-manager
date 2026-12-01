@@ -194,8 +194,9 @@ void main() {
     });
 
     testWidgets("a folder named after its patch never puts the patch's name on the base", (tester) async {
-      // A patch installed as its own folder, with the mod it patches fetched in: the folder is named after the
-      // patch's archive. The names saved at install are what the rows show, with no page in hand.
+      // A patch installed as its own folder, with the mod it patches fetched in:
+      // the folder is named after the patch's archive.
+      // The names saved at install are what the rows show, with no page in hand.
       final stacked = origin(patches: [patch]);
       await open(
         tester,

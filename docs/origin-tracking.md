@@ -270,41 +270,45 @@ producing forever — is resolved *by the user*, through the per-mod resolve dia
 **It stays per-mod.** Two folders from one mod page are common (two in a measured 23-mod library), and each needs its own trip through the dialog although the identity answer is the same.
 That case belongs to the bulk pass ([§7](#7-the-bulk-resolution-pass)), not to a dialog grown to handle several folders.
 
+### The steps
+
+The dialog is the board `TrackingModal`, titled Update tracking, with the mod, its character and a badge in the header: Not tracked, Tracked, Base unknown for a folder recorded as a patch with a page and no base named (as its library card says), or Local for a mod with tracking off.
+A mod not tracked yet gets a line of introduction above the steps; a reopened one does not.
+Its parts are in `resolve_origin_view.dart`, and the search box and file list are `components/resolve/`, shared with the step that names another download ([§10](#naming-what-a-patch-applies-to)).
+
+1. **GameBanana page.** With no page, a search seeded with the folder name, which also takes a pasted link. With one, its address in a read-only field with Search instead beside it, and a Found card: the page's name, then the submitter and the page's own character when the page was picked from a search result (the record holds neither, and the folder's character is not the page's), how many current files the page publishes and when the newest of them was uploaded. A page that will not load says so, with Try again.
+2. **Which file from that page is in this folder?** One pick, as radio rows, though the board draws ticks: a layer records one file, and a second file of the same page goes in through step 3 as a patch. Each row has the filename, its variant text and upload date, its size, and the hints that say why it is ranked. A file another layer records is greyed with "Already in this folder" and cannot be picked; in the step that adds a patch, the file the base records or is about to record is greyed the same way, so neither picker can name the other's file.
+   "I don't know which file" is a link at the right of the step's heading, and an answer like a file: choosing it puts the list away for a dated card, and "Pick a file instead" on the card brings the list back. One answer per layer, so a picked file and the date replace each other.
+3. **Patches in this folder**, optional, for a folder whose page is known: the patches on top, in the order they go on, which a drag or ↑ and ↓ changes ([§10](#the-order-of-the-patches)), and Add a patch from GameBanana ([§10](#adding-a-patch-by-hand)). Its rows show while the page loads and after it fails to load, since they and their × read only the record; with no page loaded, Save writes step 3's changes alone.
+   In a folder recorded as a patch with no base named, the step holds the card that names the mod it patches ([§10](#naming-what-a-patch-applies-to)), since a patch always sits on a base, whichever was installed first. It lists the folder's one layer, the patch, without a × or a handle, since it is the folder's only layer, and Add a patch is disabled with "Name the mod this patches first": in the record the bottom layer is the base, so a layer added on top would make the stack read the patch as the base.
+   With a base named, the folder is an ordinary stack: steps 1 and 2 answer for the base, and the step lists the folder's own patch first, with no × and no handle, and offers "This is just one mod after all".
+
+Under the steps, "Download the description, images and tags from GameBanana", off by default, which fills only what the mod is missing ([`metadata-autofill.md`](metadata-autofill.md)), and "Not from GameBanana, or it's my own".
+The footer's button is Start tracking for a folder with no page on record and Save for one that has; it is live when the answer differs from the record or step 3 has a change.
+Start tracking also waits for step 2: a file or "I don't know which file", never a page alone, since a page with neither gives the update check nothing to compare. A reopened mod can still save a change of page alone, which clears the old page's file and date ([below](#what-it-is-allowed-to-write)).
+The line beside it says "Updates uploaded after {date} are found with the rest of your library" while "I don't know which file" is the answer, and "Pick a file, or say you don't know which" while a loaded page waits for a file: on a mod not tracked yet until step 2 is answered, on a tracked one while none is on record and nothing else is staged. Otherwise it says that tracked mods are checked with the rest of the library once there is something to save or nothing left to answer, and nothing while the page loads or after it fails to.
+With "This is just one mod after all" staged, steps 1 and 2 and the download card take nothing until it is taken back, since Save writes only step 3 then, and the line does not name step 2's date.
+Staging it puts steps 1 and 2 back to what is on record, so the locked steps show what stays rather than a page or file Save will not write; Keep it restores nothing picked before, and the user picks again.
+A page that arrives after another was picked in step 1 is ignored, here and in the step that names another download, so its files are never listed or saved under the page picked since.
+With tracking off, the dialog shows only that notice and Track this mod again, and fetches nothing.
+
+Step 1's page, step 2's file or date, step 3's patches and their order, and the install date are one write: one `writeOrigin` transform, run when Save or Start tracking is pressed, and Cancel writes nothing.
+"Not from GameBanana" writes only `tracking: off`.
+
 ### What it says is already recorded
 
-Before offering to change anything, the dialog states the current answer — two lines
-inside the identity card, folded from the block by `summarizeOrigin()`
-(`services/origin_summary.dart`), plus an **on record** chip on the file row the
-block names.
-
-It had none of this: the dialog read `mod_id` to know what to fetch and `installed_at`
-to rank files, and never read `file_id`, `version_confidence` or
-`baseline_remote_date` at all. So it could not state its own subject's answer, and a
-resolved mod opened looking exactly like one never touched — with no row selected,
-because the recorded file was not among the things that preselected.
+The dialog states the current answer in step 2, folded from the block by `summarizeOrigin()` (`services/origin_summary.dart`): an **on record** badge on the file row the block names, or, for a date on record, the dated card in place of the list.
+Step 1 adds nothing under its Found card: the page is in its field, and which file is recorded is step 2's badge.
 
 Rules worth knowing:
 
-- **Two lines, because the block has two independent axes.** Knowing the mod says
-  nothing about knowing the file, and the same field reads very differently at
-  different tiers: "you confirmed this" and "worked out from the source link — not
-  confirmed" are the same `mod_id`.
 - **The recorded file is preselected, and every selection says why.** The ambiguity
   worth removing is not *that* something is selected but *what put it there*, so "on
-  record" and "our best guess" carry different chips. This is also why the recorded
+  record" is a filled badge and a guess a dashed hint. This is also why the recorded
   row is preselected ahead of a suggestion.
-- **The recorded baseline is quoted, never a recomputed one.** `assumeCurrent` clamps
-  the stored baseline to the mod's creation date, so it legitimately differs from the
-  install date the dialog would derive today; quoting the derived one would state a
-  cutoff that is not in force.
-- **The summary disappears after "Change".** `mod_id` then names a different mod than
-  the block does, and the recorded file, version and baseline all belong to the
-  previous one.
-- **The panel is inside the identity card, not beside it.** A second bordered box
-  cost about forty pixels and pushed the escape hatches below the fold. The file
-  picker's height came down from 280 to 230 to pay for the two lines — that list
-  scrolls inside itself and so loses no content, while the hatches beneath it have
-  nowhere to go.
+- **The dated card quotes the date the update check compares against.** On record, that is the stored baseline floored at the page's creation date, as the check floors it ([`update-checks.md`](update-checks.md)); the per-mod dialog stores a clamped baseline already, and the bulk action does not. A fresh answer quotes the date it will record: the install date or the page's creation date, whichever is later, never today's date. On record the card reads "You have it since {date}" and says no file is recorded; fresh it reads "You have it as of {date}".
+- **The record is read only while step 1 names its page.** After "Search instead", `mod_id` names a different mod than the block does, and the recorded file, version and baseline all belong to the previous one.
+- **The file list is bounded at 230 and scrolls inside itself**, so it loses no content while what sits under it stays one click away.
 
 ### What it is allowed to write
 
@@ -314,9 +318,9 @@ claim*.
 
 | Answer | Writes |
 |---|---|
-| Confirm / pick a mod page | `mod_id` at **`user`**. Rebinding to a *different* mod clears `file_id`, `version`, `version_label` and `baseline_remote_date`, and keeps `archive_md5`. |
+| Confirm / pick a mod page | `mod_id` at **`user`**. Rebinding to a *different* mod clears `file_id`, `version`, `version_label`, `baseline_remote_date` and `updates_dismissed_until`, puts `version_confidence` back to unknown and takes the new page's name (none without its record), and keeps `archive_md5` and `files`, which describe the bytes on disk. |
 | Pick a file | `file_id`, `version` (`_sVersion`), `version_label` (`_sDescription`) at **`user`** — or at **`exact`** when the row was matched by a banked `archive_md5`, **or when the row picked is the one already recorded at `exact`**. |
-| "I don't know which" | `version_confidence: assumed_latest` and `baseline_remote_date`. No file, no version. |
+| "I don't know which" | `version_confidence: assumed_latest` and `baseline_remote_date`. No file, no version: a `file_id`, `version` and `version_label` on record are cleared, since the update check reads a file before a date. `archive_md5` stays, a fact about the archive, and the check does not match it on a layer answered this way ([`update-checks.md`](update-checks.md#when-only-a-date-is-known)). The date is the install date floored at the page's creation date (`OriginResolution.datedBaseline`, which the check and the dated card use too). A base named under a patch takes the page's creation date alone, the folder's install date being the patch's. |
 | "Not from GameBanana / it's my own" | `tracking: "off"`. Identity is left in place, so turning it back on is an undo. |
 
 Rules worth knowing before changing any of it:
@@ -343,7 +347,7 @@ Rules worth knowing before changing any of it:
 - **Every published file is ranked, current and archived alike.** An old install matches a superseded file far more often than the current one.
   Both kinds arrive in the mod's `Mod/Multi` record (`fetchModRecord`), folded into one `_aFiles` and told apart by `_bIsArchived`, so `rankResolveCandidates` takes that one combined list.
 - **The dialog reads the record the update check reads, not the mod page.** It is the per-mod check's request and its ten-minute cache entry, shared with the update dialog and the folder's name lookups, so opening one of them right after another costs no request; it is also a quarter of `ProfilePage`'s bytes ([`update-checks.md` §6](update-checks.md#6-where-a-result-lives-and-what-it-looks-like)).
-  The full mod page is fetched only on Save with "Also fill in the description, images and tags this mod is missing" ticked, because the description, tags, category and gallery that fill copies are not what `Mod/Multi` is asked for, and the description is most of a profile's size.
+  The full mod page is fetched only on Save with "Download the description, images and tags from GameBanana" ticked, because the description, tags, category and gallery that fill copies are not what `Mod/Multi` is asked for, and the description is most of a profile's size.
   A fetch that fails there skips the fill and still saves the answer.
 - **The date candidate is the newest file that already existed**, not the nearest in
   absolute terms: a file uploaded *after* the install cannot be the installed one.
@@ -406,7 +410,7 @@ Five rules, in the order they matter:
   The count leads the title because the answer is usually either nothing or most of the selection, and a user expecting the first who gets the second has had dozens of mods rewritten on a press.
   It also names what it is *not* touching among the ticked mods (untracked mods, mods with no derivable install date, and the folders below whose question is another layer's), so "12 mods" can't be mistaken for "all of them".
   The plan is built from **the ticked rows the table shows**, the filter and the search together, so a mod ticked and then hidden is never planned: a control that rewrites more mods than it is showing is the failure this rule exists to avoid.
-- **A Base unknown folder is not eligible.** A date for one layer of a folder whose base mod nobody named leaves it asking, so it is settled by naming the base mod, from the resolve dialog's naming row ([§10](#10-a-folder-that-holds-two-downloads)).
+- **A Base unknown folder is not eligible.** A date for one layer of a folder whose base mod nobody named leaves it asking, so it is settled by naming the base mod, from the tracking dialog's naming card ([§10](#10-a-folder-that-holds-two-downloads)).
 - **Nor is a folder whose patch's file is unknown.** "Which file?" is also the badge of a folder whose base file is known and whose identified patch's file isn't (`modOriginStatus`), and the date this action writes is the base's: it would turn the known file into a date and leave the question. A folder where both are unknown is left out for the same reason.
   The planner and the write share one test, `bulkAssumeCurrentEligible`: the folder asks "Which file?" of its base alone and has a date added. Both kinds of folder above are listed under "Left as they are" as settled in the tracking screen.
 - **The baseline it writes is unclamped, and that is a deferred problem, not a solved
@@ -503,7 +507,8 @@ The button opens the per-mod resolve dialog ([§5](#5-the-resolve-dialog)) on to
   The next check covers it.
 - **"Not from GameBanana" settles a row too.** It shows a done mark and "Marked as not from GameBanana — saved now", with no page name, since there is none.
   A cancelled dialog, or any other answer, leaves the row as it was.
-- **Each Resolve opens on the mod as saved now.** The screen's own copy of each mod is from when it opened, and a step that saves without settling the row — naming what a patch applies to — leaves that copy out of date.
+- **Naming what a patch applies to settles a row too.** The dialog answers with the base's page, which is what the folder is from then on, and the row names it.
+- **Each Resolve opens on the mod as saved now.** The screen's own copy of each mod is from when it opened, and a save that does not settle the row, or a change from elsewhere, leaves that copy out of date.
   So every press reads the mod's origin block from disk first (`readModOrigin`) and opens the dialog on that, never on the copy.
 - **A settled row has no button.** Its question is answered, and a page bound after "not from GameBanana" would leave the folder marked as the user's own while the row says to check again.
   The button is also disabled while a dialog is open, so a double click opens one.
@@ -816,7 +821,7 @@ list:
 
 ### Where it is shown
 
-**Four surfaces, one set of rules.** The resolve dialog reads the stack through `screens/components/folder_downloads_summary.dart`, and the update dialog gives each download a full report of its own, as said further down.
+**Four surfaces, one set of rules.** The tracking dialog's step 3 lists the patches on top ([§5](#the-steps)), with their names from `screens/components/folder_downloads_summary.dart`, and the update dialog gives each download a full report of its own, as said further down.
 The Library's details panel and the Overview of the mod's page draw it as the canvas does, as "Made of N mods" (`ModMadeOf` in `mod_detail_parts.dart`, [`library-screen.md`](library-screen.md) §12): a Base or Patch badge, the name, and the file, author and upload date once the session holds the page.
 The History tab of the mod's page lists the patches on top with what each changed and a Take out ([`library-screen.md`](library-screen.md) §15).
 Everything below holds for all four.
@@ -858,10 +863,10 @@ So each surface takes the best name it has, through one helper, `downloadName` (
 | Surface | Where a page comes from |
 |---|---|
 | Update dialog *(section headers, not this section)* | The records its own check fetched, which it also keeps for the session. Failing that, a layer with no saved name and no page in hand is looked up, **but only when the check did not run**: every reopen and every arrival from a card badge, since `initState` skips the check once a verdict is on record. Withheld once the check has run: a name missing then means that download's request failed, and asking again is a second failure per download on an offline check. |
-| Resolve dialog | The session's pages, else one small `Mod/Multi` request: it is already talking to GameBanana, and this is not a request it would otherwise make. |
+| Tracking dialog, step 3 | The session's pages, else one small `Mod/Multi` request per patch page: it is already talking to GameBanana, and this is not a request it would otherwise make. A failed one leaves the saved name. |
 | Details panel | The session's pages (`knownModPagesProvider`: a check's records and the pages an install or a dialog fetched). **It never fetches**: selecting a mod should not spend a request the user did not ask for. |
 
-Every row with a page links to it, because an id is not something a person can act on: a ↗ button in the dialogs, the name itself in the details panel.
+Every row with a page links to it, because an id is not something a person can act on: a ↗ button in the update dialog, the name itself in the details panel and in the tracking dialog's step 3.
 
 No surface explains *why* one folder holds two: the canvas's "base first, patches on top" and the Base and Patch badges say it.
 
@@ -891,9 +896,10 @@ download is; see
 [`update-checks.md`](update-checks.md#the-dialog). The section here is for the two
 surfaces where the folder's contents are *context* rather than the subject.
 
-**The affordance is on the row, not beside the list.** A separate editable row below the list would put one download in a place of its own again; as a button on the row it looks like every other entry with one more thing on it.
-Which rows offer one, and which of the two actions each offers, is passed in by layer (its `DownloadKey`) rather than derived: what can be done to a layer depends on which flows exist, not on anything visible in the row, and a widget guessing would offer a button that does nothing.
-The resolve dialog gives a patch *remove* and a patch-shaped folder's bottom layer *change* (see [below](#taking-a-patch-out)); the details panel gives none, its summary being a read-only answer to "what is this".
+**What a row offers follows from what can be done to that layer**, not from anything visible in it.
+In the tracking dialog's step 3, a patch with no list of its files has a × that takes it off the record ([below](#adding-a-patch-by-hand)), and a patch whose files Zenith knows has none, with a note that says where it can be taken out, if anywhere ([below](#taking-a-patch-out)).
+A patch-shaped folder with nothing named under it gets step 3's naming card ([below](#naming-what-a-patch-applies-to)), and step 3 lists its one layer as its patch, without a ×. Once a base is named, steps 1 and 2 change the base, and step 3 lists the folder's own patch without a ×, with "This is just one mod after all" to take the base back off.
+The details panel offers nothing, its summary being a read-only answer to "what is this".
 
 ### Naming what a patch applies to
 
@@ -901,13 +907,16 @@ Only the user can. They assembled the folder by hand, possibly from a source the
 never saw, so there is nothing to infer from and no bulk pass can propose it — folder
 names match one mod at most.
 
-The route is a **pushed step** off the resolve dialog
-(`screens/dialogs/companion_resolve_dialog.dart`), reached from a row that appears
-only when the folder is recorded as patch-shaped, or from that folder's bottom
-layer once one has been named. It
-is pushed rather than inline because that dialog is at its height budget and its two
-escape hatches must stay one click from the bottom ([§5](#5-the-resolve-dialog)) — a
-second identity card inline is exactly what pushes them off it.
+The route is a **pushed step** off the tracking dialog (`screens/dialogs/companion_resolve_dialog.dart`, placed `underneath`), reached from step 3's card "Name the mod it patches" in a folder recorded as patch-shaped with nothing underneath.
+It is pushed rather than inline because a second search and file list inline would push the dialog's escape hatches away from the bottom ([§5](#5-the-resolve-dialog)).
+Its write happens when that step closes rather than at Save: it is a decision about a different mod, and making the user press Save afterwards invites them to close the dialog believing they already had.
+It writes in the same transform what steps 1 and 2 hold for the folder's own layer, bound to that layer before the base is inserted under it, so nothing answered there is dropped when the dialog closes: the page step 1 names, and the file or "I don't know which file". It does not run the page fill the download card asks for, which is about the page step 1 names.
+So the card waits for step 2 by the rule Start tracking follows for a mod not tracked yet: while the folder's own layer has no file or date on record for the page step 1 names, it is disabled until a file or "I don't know which file" is chosen, with "Pick a file, or say you don't know which, first." under it. A page alone is not enough, and while the page loads or after it failed to, step 2 cannot be answered, so the card waits then too. This also keeps a file preselected while the naming step is open from being written without the user having seen it picked. A layer already answered on record for that page keeps the card live.
+It answers its caller with the base's page, so the bulk resolution pass counts the folder's row as settled ([§7](#7-the-bulk-resolution-pass)).
+
+Once a base is named, the card is gone and steps 1 and 2 are where the base changes: they answer for the bottom layer, through `bind`. The same page keeps everything on the layer and only raises its confidence; another page keeps the layer's `files` and `archive_md5` and clears its file, version, date, dismissal and name ([§5](#what-it-is-allowed-to-write)).
+Step 2 ranks the base's files with no folder name and no install date, since both are the patch's, and its "I don't know which file" records the page's own creation date.
+"This is just one mod after all" is a quiet button in step 3, staged like a × and written by Save; staged, it says that saving takes the base off the record, with Keep it beside it.
 
 Both steps share `IdentitySearchPanel` and `FileChoicePanel`
 (`screens/components/resolve/`), so "on record" and "our best guess" cannot come to
@@ -920,7 +929,7 @@ What it may write is narrower than the identity step:
 | Pick a mod page | A layer **inserted at index 0**, `mod_id` at **`user`**. Never `exact` — we did not download these bytes. What was the only layer becomes the patch above it, with no role field to rewrite. |
 | Pick a file | `file_id`, `version`, `version_label` at `user` on that layer. A banked-hash row's `exact` is discarded: the hash is a fact about the archive the layer *above* came from. |
 | "I don't know which" | `assumed_latest` plus the other mod's **own creation date** as the baseline. The folder's install date belongs to the download we performed. |
-| "This folder is one mod after all" | Removes the bottom layer and clears `patch_shaped`. What is left is one download that patches nothing, which is an ordinary mod. A wrong answer has to be undoable, or naming one is a trap. |
+| "This is just one mod after all" (step 3) | Removes the bottom layer and clears `patch_shaped`, and `ingest.patch_files` unless a patch left lists its own files to derive it from: the list named the folder's own files as the patch, and the next update would set them aside and write the old copies back. What is left is one download that patches nothing, which is an ordinary mod. A wrong answer has to be undoable, or naming one is a trap. Steps 1 and 2 are about the base that comes off, so Save writes only step 3 with it. |
 
 **A mod page is never refused as the base**, the patch's own included: a base and a patch of one page are two layers ([above](#two-layers-of-one-page)).
 **A file the folder already holds is**: its row in the file picker is greyed, with "Already in this folder" under it.
@@ -947,6 +956,57 @@ performed the download and knows exactly which file it was. Offering the search
 would let an exact record be re-aimed
 at a mod page its bytes never came from.
 
+### Adding a patch by hand
+
+A patch copied into a folder from another GameBanana page, by the user and not through an install, is recorded from the tracking dialog's step 3 so its updates are found too.
+Add a patch from GameBanana opens the same pushed step placed `onTop`, titled Add a patch, with no "one mod after all" answer since there is nothing on top to undo.
+**It only records.** Nothing is downloaded and no file in the folder moves; the step says so under its list.
+
+What an added layer may hold:
+
+- **`user`, never `exact`**, for the page and the file, or `assumed_latest` with the page's own creation date for "I don't know which file". No `archive_md5`, and an empty file list, since the app did not write those files.
+- **A file or "I don't know which file", answered before Add is live.** A page with neither reads "Which file?" for good, since no later pass asks about a patch.
+- Its role comes from its position, on top.
+
+What the step refuses, before anything is staged:
+
+- **A file any layer holds, both ways.** The add step greys the base's file, the one picked in step 2 or else the one on record, and every patch's; step 2 greys every patch's file, the staged ones included. `pickFile` would otherwise decline the whole save with the wrong message.
+- **A page already recorded as a patch**, greyed with "Already added", and a pasted link to it says so. Adding it would go through `withLayerOnTop`, which replaces the patch of the same page and wipes its file list and `exact` record with it.
+- **Never two patches of one page:** a base page may be added as a patch of itself ([above](#two-layers-of-one-page)), but never as two patches.
+- **Anything, in a folder recorded as a patch with no base named.** Add a patch from GameBanana is disabled with "Name the mod this patches first": in the record the bottom layer is the base, so a layer added on top would make the stack read the patch as the base.
+
+Adds, the ×'s removals and the order are **staged in the dialog** and written in the one transform of Save or Start tracking ([§5](#the-steps)): the patches without the removed ones, the page and file or date of steps 1 and 2 on the base, the patches in step 3's order with the added ones among them (`withPatches`), then `withRebuiltPatchFiles`.
+The removals come first so a file a removed patch held is free for step 2 to pick; the other order has `pickFile` decline the save. A × never clears `patch_shaped`: the flag says the folder's own install was a patch, which never stops being true (`ModOrigin.needsBase`), and the folder's own patch has no × anyway.
+Cancel discards them, which is safe here because they are listed in step 3 before the button that writes them.
+The transform runs only on the stack the dialog opened on: a layer added meanwhile (a queued patch install) declines the save with "its tracking changed while this dialog was open".
+
+**A patch with no list of its files has a ×**, whether added here or recorded by hand, and the × takes it off the record when the dialog saves, nothing more.
+Such a record does not protect the patch's files the way an installed patch's does: a base update cannot put them back, since nothing says which files are the patch's. While no patch in the folder has a file list and no older `ingest.patch_files` names them, the update asks first ([`applying-updates.md`](applying-updates.md#which-files-are-the-patchs)), and step 3 says that updating the mod under such patches takes their files out of the folder and the saved copy keeps them. Taking the last of them off the record takes that question away; beside a patch with a file list it is never asked.
+**A patch whose files Zenith knows has no ×.** The record is what sets the patch aside on a base update and puts it back; forgetting it while the files stay is worse than doing nothing. Its note says where it can be taken out:
+
+- **With a page and a list of its files**, it says to take it out from the History tab, which removes the files and the record together ([below](#taking-a-patch-out)).
+- **With a list and no page**, a patch dragged in from disk, it says that with no GameBanana page on record it can't be taken out here or from the History tab, which says the same.
+- **Installed before each layer listed its files**, it has no list of its own, and the folder's `ingest.patch_files` names them. That list belongs to the patch directly on the base, the one patch such a record holds, so that patch counts as one whose files are known, and its note says, as the History tab does, that which files are its wasn't recorded, so it can't be taken out here or from the History tab. Taking it off would leave `patch_files` naming files no layer records, which the next base update sets aside and puts back for nobody; clearing the list with it instead would let the next base update take that patch's files, still in the folder, out without asking.
+  A layer named by hand in step 3 (`mod_id` at `user`, in a folder that is not patch-shaped) is never that patch, wherever it sits: it wrote no files, so it is only a record and keeps its ×.
+
+The tracking dialog never runs that removal itself: a dialog about tracking does not delete files.
+
+### The order of the patches
+
+Step 3 lists the patches in the order they go on, bottom first, each with its place in the order, and the user changes it by dragging a row's handle or with ↑ and ↓ on a focused handle. The order is staged with the rest of step 3 and written by Save; Cancel discards it.
+**Reordering the record moves no file.** The folder holds whatever was copied in last, and the order says what the user states that to be.
+
+What the order changes:
+
+- **Which patch counts as on top.** Take out lists the patches topmost first (`removablePatches`), and each puts back the originals its own layer displaced, so taking out a lower patch whose files a higher one overwrote would put the mod's originals back over the higher patch.
+- **Whose store of displaced originals a base update rebuilds.** A base update sets aside the folder's recorded patch files, writes the new version and puts those files back by path, in one set, so the put-back itself does not depend on the order; the store it rebuilds as they go back is that of the topmost patch that can be taken out, one with a page and a list of its files (`patchStoreToRebuild`, the same test as `removablePatches`, for an update from GameBanana and one from a dropped folder alike). A patch added in step 3 has no list of its files, so it never takes the rebuild from an installed patch under it.
+  With no such patch, it is the patch the update gives the files to: a single patch with a page in a folder whose `ingest.patch_files` is not empty, a record from before each layer listed its files. The update hands that patch every file it puts back, which makes it one Take out offers, so its store is rebuilt with them. Otherwise no store is rebuilt.
+
+So a move is refused when it would change the relative order of two patches that both have a list of their files and share at least one path: the folder holds the upper one's version of that file, and Take out relies on the record's order being the order the files were placed in. The rows snap back and a line under the list says "{a} and {b} change the same files, so they stay in the order Zenith put them in." Every other move is allowed: a patch with no list of its files was copied in by hand, and its place in the order is the user's own statement.
+
+The first row stays first, with no handle and nothing dropped above it, in two cases, both because the layer is known by being the one directly on the base: the folder's own patch in a patch-shaped folder with a base named ("This is just one mod after all" takes the layer under it off, and the folder's own layer has to be the one left), and the patch the older `ingest.patch_files` belongs to. The base itself is not in the list, and in a folder recorded as a patch with no base named the one layer has no handle either.
+The transform runs only on the stack the dialog opened on, as for adds and removals, since step 3's rows name the recorded layers by their place in it.
+
 ### Taking a patch out
 
 The one thing a patch's record cannot know on its own is whether those files are
@@ -958,55 +1018,28 @@ the folder's headline through `foldDownloads`
 ([`update-checks.md`](update-checks.md)), and the updates dialog offers to write
 files back that the user removed on purpose.
 
-**The row runs the real removal**, the same
-[`removePatchFlow`](applying-updates.md#taking-a-patch-back-out) the mod's
-right-click menu does: it deletes what the patch added, puts the mod's own files
-back, and snapshots first.
+**Remove patch… in the right-click menu, Take out on the History tab and the update dialog's patch section run the real removal**, [`removePatchFlow`](applying-updates.md#taking-a-patch-back-out): it deletes what the patch added, puts the mod's own files back, and snapshots first.
+All three offer it only for a patch with a page and a list of its files (`removablePatches`), since without the list nothing says which of the folder's files are the patch's, and guessing would delete the mod's.
 
-**Forgetting the record while the files stayed was worse than doing nothing**, and
-that is why it is not an option. The record is what makes the next base update set
-the patch aside instead of writing over it, and what makes the update stop and ask
-when it cannot — so "stop tracking this patch" took the patch's only protection
-away and left the patch. Worse, with a *second* patch recorded the derived
-`patch_files` was rebuilt without the forgotten one, so the next base update
-flattened it with no warning at all.
+**Forgetting the record of an installed patch while its files stay is worse than doing nothing**, so no surface offers it. The record is what makes the next base update set the patch aside instead of writing over it, and with a second patch recorded the derived `patch_files` would be rebuilt without the forgotten one, so the next base update would flatten it with no warning at all.
+A patch with no list of its files, and none in an older `ingest.patch_files`, is only a record; the tracking dialog's × takes it off ([above](#adding-a-patch-by-hand)).
 
-So there is one action, and it does what the situation allows:
+What the removal does, by what is in the folder:
 
 | The recorded files are | What happens |
 |---|---|
-| **gone from the folder** | The record is dropped. There is nothing else to do, and the record was a lie. |
+| **gone from the folder** | The record is dropped, with a note that the patch was already gone. There is nothing else to do, and the record was a lie. |
 | **there, and the registry knows them** | The real removal: `added` files deleted, `replaced` files restored from the store. |
-| **there, with no registry** | **Refused, and the record is kept.** Nothing says which of the folder's files are the patch's, and the record is what still makes the base update warn. What is useful to say is: delete those files yourself and the app will see they are gone. |
 
 The removal is confirmed rather than immediate, and the confirmation states counts
 — what goes, what comes back, and what it cannot put back — because a delete
 affordance's first suggestion is that the *mod's* files go, and none do. Recorded
 through `logConfirmation('patch.remove', …)`. Installing that patch through the app
-again records it again; the install prompt is the only route to one.
+again records it again.
 
-**Every surface runs the same flow**, and that is deliberate rather than convenient:
-the menu entry is where a mod action belongs, and the row, in this dialog or on the
-History tab of the mod's page, is where the user is looking at the patch. Two spellings of one operation is how the record-only version
-came to exist.
+**Every surface runs the same flow**: the menu entry is where a mod action belongs, and the History tab and the update dialog are where the user is looking at the patch.
 
-**Which affordance a row carries comes from what can be done to that layer**
-(`FolderRowAction`, `screens/components/folder_downloads_summary.dart`), stated per
-row by the caller rather than derived: what is possible depends on which flows
-exist, not on anything visible in the row, and a widget guessing would offer a
-button that does nothing. In the resolve dialog a patch row offers removal, and the
-**bottom** layer offers *change* only for a patch-shaped folder — the one place a
-"this is just one mod after all" undo exists. An ordinary mod's base row carries
-nothing, because the identity card above it is the whole story there. That undo drops the bottom layer and
-re-derives the stored roles, so the layer left is the base on disk as well as by position.
-
-The row that *opens* the naming step is only the **empty** case — patch-shaped,
-nothing underneath. Once a base exists it is the layer the identity card edits, so a
-second row for it would be the duplicate this section exists to avoid.
-
-The write happens on its own rather than folding into Save — it is a decision about a
-different mod, and making the user press Save afterwards invites them to close the
-dialog believing they already had.
+A patch-shaped folder's named base is changed through steps 1 and 2, and taken back off with "This is just one mod after all" in step 3, the one place that undo exists. It drops the bottom layer and re-derives the stored roles, so the layer left is the base on disk as well as by position.
 
 ### The install asks too, at the moment it finds a patch
 
@@ -1073,7 +1106,7 @@ operation either way.
 
 **With no identity the card stays quiet, and that ordering is deliberate.**
 `untracked` outranks `secondIdentityUnknown` in `modOriginStatus`, so a hand-dragged patch shows the quiet informational mark rather than the blue "Base unknown" — there is no page to watch for *either* half of the folder yet, so the blue state's offer ("name the other mod and get a real answer about it") has nothing to be an offer about.
-It is still counted in **needs attention** as untracked, so the folder is never lost, and the resolve dialog offers the naming row regardless — that row keys on `needsBase`, not on the badge.
+It is still counted in **needs attention** as untracked, so the folder is never lost, and the tracking dialog offers the naming card once a page is picked in step 1 — that card keys on `needsBase`, not on the badge, and with no page on the folder's own layer step 3 and its card are hidden until step 1 names one. The dialog's header badge follows the card's: Not tracked until the folder has a page.
 The blue mark appears the moment the folder is resolved to a mod page, which is the whole reason the flag is written at install rather than when it is wanted.
 The same ordering is what keeps the bulk "assume current" pass from writing baselines for folders it cannot check.
 

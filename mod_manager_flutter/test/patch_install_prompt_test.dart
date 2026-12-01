@@ -608,8 +608,7 @@ void main() {
 
       final held = find.text('v34.zip');
       await tester.ensureVisible(held);
-      final scheme = Theme.of(tester.element(held)).colorScheme;
-      expect(tester.widget<Text>(held).style?.color, scheme.onSurface.withValues(alpha: 0.38));
+      expect(tester.widget<Opacity>(find.ancestor(of: held, matching: find.byType(Opacity)).first).opacity, .5);
       expect(find.text('Already in this folder'), findsOneWidget);
 
       final other = find.text('v33.zip');

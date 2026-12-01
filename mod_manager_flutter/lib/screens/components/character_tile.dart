@@ -8,6 +8,7 @@ import '../../l10n/app_localizations.dart';
 import '../../utils/categories.dart';
 import '../../utils/zzz_characters.dart';
 import 'character_avatar.dart';
+import 'zenith_controls.dart' show DottedGround;
 
 /// The element tile for a row of the character list: the agent's attribute, or [ElementTone.neutral] for a
 /// category, the Proxies, an agent whose attribute is not announced yet and unassigned mods.
@@ -134,3 +135,49 @@ String libraryGroupName(String groupId, AppLocalizations loc) {
 
 /// Whether [groupId] is one of the rows under "Other types".
 bool isOtherType(String groupId) => isBuiltInCategory(groupId) || groupId == unknownCharacterId;
+
+/// The dotted ground of [characterId]'s element as a [width] by [height] tile with corners of [radius]:
+/// what stands in for a mod or page with no image.
+/// [child] is drawn over it, and [bordered] adds the outline a question's tile has.
+class CharacterGroundTile extends StatelessWidget {
+  const CharacterGroundTile({
+    super.key,
+    required this.characterId,
+    required this.width,
+    required this.height,
+    required this.radius,
+    this.spacing = 7,
+    this.bordered = false,
+    this.child,
+  });
+
+  final String? characterId;
+  final double width;
+  final double height;
+  final double radius;
+
+  /// The distance between dots.
+  final double spacing;
+  final bool bordered;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = ZenithPalette.of(context);
+    final ground = DottedGround(ground: palette.groundFor(elementToneOf(characterId ?? unknownCharacterId)), spacing: spacing);
+    final corners = BorderRadius.circular(radius);
+    final tile = ClipRRect(
+      borderRadius: corners,
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: child == null ? ground : Stack(fit: StackFit.expand, children: [ground, child!]),
+      ),
+    );
+    if (!bordered) return tile;
+    return Container(
+      foregroundDecoration: BoxDecoration(borderRadius: corners, border: Border.all(color: palette.outline)),
+      child: tile,
+    );
+  }
+}

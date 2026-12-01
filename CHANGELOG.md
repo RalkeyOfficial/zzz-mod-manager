@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Mod cards show how well each mod is set up for update checking: "Which file?" or "Base unknown" in blue when there is something to sort out, "Dated only" or "Not tracked" in grey, and "Local" for a mod you marked as your own. A Needs attention filter narrows a character's mods to the ones to sort out.
   - "Update tracking…" in a mod's right-click menu links it to its GameBanana page and records which file you have.
   - That dialog can settle for the install date instead, or stop asking if the mod isn't from GameBanana.
+  - Update tracking can record patches copied in from other GameBanana pages by hand, and the order they go on; it changes no files.
   - "Mark N as current" in All mods settles the ticked mods that ask "Which file?", using the date each mod was added. It lists them first, each with a box to untick.
   - After a library check, one screen confirms mod pages and fills in versions, and the Updates page opens it again.
 - Mods can be checked for updates, one at a time, the ones ticked in All mods, or the whole library, and only when you press it. An amber "Newer file" badge shows what has something newer, or "Maybe newer" when that rests on a guess.
@@ -97,8 +98,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A patch whose files don't belong in the mod you picked installs as its own mod instead, and says which of the two reasons it was.
   - A folder holding a patch plus the mod it patches can be told about both, and both are checked for updates.
   - Checking such a folder for updates reports on both mods in full — each with its own verdict, its own before-and-after and its own Update button.
-  - Its details panel lists the mods it is made of by name, base first and patches on top, with each one's file, author and upload date once the app has its page. The tracking dialog lists both side by side, each marked as the mod or the patch. Which one you installed first makes no difference to how any of it reads.
-  - A patch can be taken back out, from "Remove patch…" in the mod's right-click menu, from its row in the tracking dialog, or with Take out on the mod's History tab: the files it added are deleted and the mod's own files come back. It saves a copy of the mod first, tells you what it will do before it does it, and says so when one of your mod's files was never saved.
+  - Its details panel lists the mods it is made of by name, base first and patches on top, with each one's file, author and upload date once the app has its page. The tracking dialog lists the patches on top. Which one you installed first makes no difference to how any of it reads.
+  - A patch can be taken back out, from "Remove patch…" in the mod's right-click menu or with Take out on the mod's History tab: the files it added are deleted and the mod's own files come back. It saves a copy of the mod first, tells you what it will do before it does it, and says so when one of your mod's files was never saved.
   - Updating a patch takes its old version back out: your mod's own files return wherever the new patch no longer replaces them, and anything the old patch added and the new one doesn't goes.
   - A patch you dragged in yourself is remembered too, so it survives an update to the mod under it — even though it has no page to check for updates and can't be taken out from the menu.
 - Every install records the files it wrote, with their sizes.

@@ -10,6 +10,7 @@ import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_image.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_mod.dart';
+import 'package:mod_manager_flutter/screens/components/character_tile.dart' show CharacterGroundTile;
 import 'package:mod_manager_flutter/screens/components/download_queue_host.dart';
 import 'package:mod_manager_flutter/screens/components/downloads_button.dart';
 import 'package:mod_manager_flutter/screens/components/downloads_panel.dart';
@@ -247,8 +248,13 @@ void main() {
 
       final thumb = t.widget<GbThumbnail>(find.byType(GbThumbnail));
       expect(thumb.image, image);
-      expect((thumb.placeholder! as DottedGround).ground, dark.groundFor(ElementTone.ice));
       expect(t.getSize(find.byType(GbThumbnail)), const Size(56, 42));
+      // The image lies on the agent's ground, which shows wherever the image is missing or still loading.
+      final tile = find.ancestor(of: find.byType(GbThumbnail), matching: find.byType(CharacterGroundTile));
+      expect(t.getSize(tile), const Size(56, 42));
+      final under = find.descendant(of: tile, matching: find.byType(DottedGround));
+      expect(t.widget<DottedGround>(under).ground, dark.groundFor(ElementTone.ice));
+      expect(t.getSize(under), const Size(56, 42));
 
       final plain = find.descendant(
         of: find.ancestor(of: find.text('Plain'), matching: find.byType(Row)).last,

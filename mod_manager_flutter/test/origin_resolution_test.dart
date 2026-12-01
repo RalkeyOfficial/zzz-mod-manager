@@ -390,6 +390,26 @@ void main() {
       expect(origin.fileId, isNull);
     });
 
+    test('replaces a file on record: one answer per layer', () {
+      // Left in place, the file is what the update check reads, and the date would go unused.
+      final picked = bound(1, installedAt: DateTime.utc(2026, 3, 1)).withBase(
+        (download) => download.copyWith(
+          fileId: 99,
+          version: '1.2',
+          versionLabel: 'Main',
+          versionConfidence: OriginConfidence.user,
+          archiveMd5: 'abc',
+        ),
+      );
+      final origin = OriginResolution.assumeCurrent(picked)!;
+      expect(origin.versionConfidence, OriginConfidence.assumedLatest);
+      expect(origin.fileId, isNull);
+      expect(origin.version, isNull);
+      expect(origin.versionLabel, isNull);
+      expect(origin.base!.archiveMd5, 'abc',
+          reason: 'a fact about the archive, kept for duplicate detection; the update check skips it on a dated layer');
+    });
+
     test('clamps a proxy date that predates the mod itself', () {
       // A hand-copied library keeps the author's build timestamps, so the proxy
       // can read years before the mod was ever published. Unclamped, that flags

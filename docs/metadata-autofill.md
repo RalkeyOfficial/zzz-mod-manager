@@ -48,6 +48,8 @@ So "this field is already set" routinely means "the author wrote this", and thei
 text is better than the mod page's copy. Applied per field, so a folder with a
 description still gets a gallery.
 
+The tracking dialog's "Download the description, images and tags from GameBanana" runs this same fill, off by default, and its note says so: it fills in only what the mod is missing and replaces nothing it has. Replacing the description with the page's is Edit info's "Use GameBanana text".
+
 ## What each field is filled from
 
 | Field | Source | Notes |

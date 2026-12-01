@@ -44,7 +44,30 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 .file.on{border-color:color-mix(in srgb,var(--ac) 60%,#2A2D33);background:color-mix(in srgb,var(--ac) 7%,#101114)}
 .cb{width:18px;height:18px;border-radius:5px;border:1.5px solid #4A4E57;flex:none;display:grid;place-items:center;color:transparent}
 .file.on .cb,.cb.on{background:var(--ac);border-color:var(--ac);color:#0B0C0E}
+.rd{width:18px;height:18px;border-radius:50%;border:1.5px solid #4A4E57;flex:none;display:grid;place-items:center}
+.rd::after{content:"";width:8px;height:8px;border-radius:50%;background:transparent}
+.file.on .rd{border-color:var(--ac)}
+.file.on .rd::after{background:var(--ac)}
 .hint{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;font-size:11px;color:#C9CCD2;border:1px dashed #4A4E57}
+.b-on{background:color-mix(in srgb,var(--ac) 16%,#121316);color:#ECEDEE;border:1px solid color-mix(in srgb,var(--ac) 45%,#121316)}
+.lnk{display:inline-flex;align-items:center;gap:6px;background:none;border:0;padding:0;color:#C9CCD2;font-size:12px;text-decoration:underline;text-decoration-color:#3A3E46;text-underline-offset:3px;cursor:pointer}
+.lnk .i{width:14px;height:14px;color:var(--ac)}
+.lnk:hover{color:#ECEDEE}
+.cal{width:64px;flex:none;border-radius:10px;overflow:hidden;border:1px solid color-mix(in srgb,var(--ac) 45%,#2A2D33);text-align:center;background:#101114}
+.cal .m{display:block;background:color-mix(in srgb,var(--ac) 22%,#121316);font-size:10px;font-weight:700;letter-spacing:.12em;padding:3px 0}
+.cal .d{display:block;font-family:'Unbounded',sans-serif;font-size:24px;font-weight:700;padding:4px 0 0}
+.cal .y{display:block;font-size:10px;color:#80858F;padding:0 0 6px}
+.dated{display:flex;gap:16px;align-items:center;padding:14px 16px;border-radius:12px;border:1px solid color-mix(in srgb,var(--ac) 40%,#2A2D33);background:color-mix(in srgb,var(--ac) 5%,#101114)}
+.plist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.prow{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 6px;border-radius:10px;border:1px solid #2A2D33;background:#101114}
+.grip{width:22px;height:30px;flex:none;display:grid;place-items:center;padding:0;border:0;border-radius:6px;background:transparent;color:#5A5F69;cursor:grab}
+.grip:hover{color:#C9CCD2;background:#1A1C20}
+.grip:focus-visible{outline:2px solid var(--ac);outline-offset:1px;color:#ECEDEE}
+.pos{width:22px;height:22px;border-radius:6px;background:#1A1C20;border:1px solid #2F3239;display:grid;place-items:center;font-family:'Geist Mono',monospace;font-size:11px;color:#C9CCD2;flex:none}
+.prow.lift{border-color:color-mix(in srgb,var(--ac) 60%,#2A2D33);background:#16171B;box-shadow:0 12px 28px rgba(0,0,0,.55);transform:translateX(6px) rotate(-.6deg)}
+.prow.lift .grip{cursor:grabbing;color:var(--ac)}
+.drop{height:2px;margin:-1px 0;border-radius:2px;background:var(--ac);position:relative}
+.drop::before{content:"";position:absolute;left:-3px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--ac)}
 .seg{display:flex;flex-wrap:wrap;gap:6px}
 .seg button{height:30px;padding:0 12px;border-radius:7px;border:1px solid #2F3239;background:#101114;color:#C9CCD2;cursor:pointer;font-size:12px;font-weight:500}
 .seg button.on{background:color-mix(in srgb,var(--ac) 14%,#121316);border-color:color-mix(in srgb,var(--ac) 55%,#121316);color:#ECEDEE}
@@ -73,13 +96,13 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
   <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 24px 16px; border-bottom: 1px solid #1E2024">
     <div style="display: flex; flex-direction: column; gap: 6px">
       <h2 id="tr-title" class="disp" style="font-size: 20px; font-weight: 700">Update tracking</h2>
-      <span style="display: flex; align-items: center; gap: 8px; color: #A9ADB5">Beach Day · Ellen Joe <span class="badge b-off">Not tracked</span></span>
+      <span style="display: flex; align-items: center; gap: 8px; color: #A9ADB5">Beach Day · Ellen Joe <span class="{{hdrCls}}">{{hdr}}</span></span>
     </div>
     <a class="btn btn-ghost btn-sm ibtn" href="AllMods.dc.html" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"></path></svg></a>
   </div>
 
   <div style="flex: 1; min-height: 0; overflow: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 22px">
-    <p style="color: #A9ADB5">Tell the manager where this mod came from, so it can check for updates and update it like a mod installed from Browse.</p>
+    <sc-if value="{{fresh}}" hint-placeholder-val="{{true}}"><p style="color: #A9ADB5">Tell the manager where this mod came from, so it can check for updates and update it like a mod installed from Browse.</p></sc-if>
 
     <section class="step">
       <div class="h"><span class="n ok"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px; stroke-width: 3"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg></span><b>GameBanana page</b></div>
@@ -98,11 +121,15 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
     </section>
 
     <section class="step">
-      <div class="h"><span class="n">2</span><b>Which files from that page are in this folder?</b></div>
-      <div style="display: flex; flex-direction: column; gap: 6px">
+      <div class="h">
+        <span class="{{stepCls}}">2</span><b id="tr-file">Which file from that page is in this folder?</b>
+        <sc-if value="{{bLink}}" hint-placeholder-val="{{false}}"><span style="margin-left: auto"><button class="lnk" onClick="{{chooseDk}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"></rect><path d="M4 10h16M9 3v4M15 3v4"></path></svg>I don't know which file</button></span></sc-if>
+      </div>
+      <sc-if value="{{showList}}" hint-placeholder-val="{{true}}">
+      <div role="radiogroup" aria-labelledby="tr-file" style="display: flex; flex-direction: column; gap: 6px">
         <sc-for list="{{files}}" as="f" hint-placeholder-count="3">
-          <button class="{{f.cls}}" aria-pressed="{{f.pressed}}" onClick="{{f.toggle}}">
-            <span class="cb"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px; stroke-width: 3"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg></span>
+          <button class="{{f.cls}}" role="radio" aria-checked="{{f.pressed}}" onClick="{{f.toggle}}">
+            <span class="rd" aria-hidden="true"></span>
             <span style="flex: 1; display: flex; flex-direction: column; min-width: 0">
               <span class="mono" style="font-size: 12px">{{f.name}}</span>
               <span style="font-size: 12px; color: #80858F">{{f.desc}}</span>
@@ -112,23 +139,41 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
           </button>
         </sc-for>
       </div>
-      <span style="font-size: 12px; color: #80858F">Tick every file you unpacked into it, the main file first. Files uploaded after the main file you tick show up as updates. Hints are guesses; nothing is ticked for you.</span>
+      <span style="font-size: 12px; color: #80858F">Pick the file you unpacked into it. Files uploaded after it show up as updates.</span>
+      </sc-if>
+      <sc-if value="{{bCard}}" hint-placeholder-val="{{false}}">
+        <div class="dated">
+          <span class="cal" aria-hidden="true"><span class="m">{{calM}}</span><span class="d">{{calD}}</span><span class="y">{{calY}}</span></span>
+          <span style="flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0">
+            <b style="font-weight: 600; font-size: 14px">{{cardTitle}}</b>
+            <span style="font-size: 12px; color: #A9ADB5">{{cardBody}}</span>
+          </span>
+          <button class="btn btn-sm" onClick="{{undoDk}}">Pick a file instead</button>
+        </div>
+      </sc-if>
     </section>
 
     <section class="step">
       <div class="h"><span class="n">3</span><b>Patches in this folder</b><span style="font-size: 12px; color: #80858F">Optional</span></div>
-      <p style="font-size: 12px; color: #A9ADB5">Copied a patch from another GameBanana page into this folder by hand? Add it so its updates are found too. Patches sit on top of the main file, in this order.</p>
-      <sc-for list="{{patches}}" as="p" hint-placeholder-count="1">
-        <div class="file" style="cursor: default">
-          <span class="t-fire" style="width: 44px; height: 30px; border-radius: 6px; flex: none"></span>
-          <span style="flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0">
-            <span style="font-weight: 600">{{p.name}}</span>
-            <span style="font-size: 12px; color: #80858F"><span class="mono">{{p.file}}</span> · uploaded {{p.date}} · by {{p.author}}</span>
-          </span>
-          <span class="badge b-off">Patch</span>
-          <button class="btn btn-ghost btn-sm ibtn" aria-label="Remove {{p.name}} from tracking" onClick="{{p.remove}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"></path></svg></button>
-        </div>
-      </sc-for>
+      <p style="font-size: 12px; color: #A9ADB5">Copied a patch from another GameBanana page into this folder by hand? Add it so its updates are found too.</p>
+      <sc-if value="{{hasPatches}}" hint-placeholder-val="{{true}}">
+        <p style="font-size: 12px; color: #A9ADB5">They go on the main file in this order, so where two change the same thing, the later one wins. Drag a patch by its handle to change the order.</p>
+        <ol class="plist" aria-label="Patches, in the order they go on">
+          <sc-for list="{{rows}}" as="p" hint-placeholder-count="2">
+            <sc-if value="{{p.dropBefore}}" hint-placeholder-val="{{false}}"><li class="drop" aria-hidden="true"></li></sc-if>
+            <li class="{{p.cls}}">
+              <button class="grip" aria-label="Reorder {{p.name}}" title="Drag to reorder, or press ↑ ↓ while it has focus"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.5"></circle><circle cx="15" cy="6" r="1.5"></circle><circle cx="9" cy="12" r="1.5"></circle><circle cx="15" cy="12" r="1.5"></circle><circle cx="9" cy="18" r="1.5"></circle><circle cx="15" cy="18" r="1.5"></circle></svg></button>
+              <span class="pos">{{p.pos}}</span>
+              <span class="t-fire" style="width: 44px; height: 30px; border-radius: 6px; flex: none"></span>
+              <span style="flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0">
+                <span style="font-weight: 600">{{p.name}}</span>
+                <span style="font-size: 12px; color: #80858F"><span class="mono">{{p.file}}</span> · uploaded {{p.date}} · by {{p.author}}</span>
+              </span>
+              <button class="btn btn-ghost btn-sm ibtn" aria-label="Remove {{p.name}} from tracking" onClick="{{p.remove}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"></path></svg></button>
+            </li>
+          </sc-for>
+        </ol>
+      </sc-if>
       <sc-if value="{{canAdd}}" hint-placeholder-val="{{true}}">
         <button class="btn btn-sm" onClick="{{addPatch}}" style="align-self: flex-start"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add a patch from GameBanana</button>
       </sc-if>
@@ -148,21 +193,28 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
     <span style="font-size: 12px; color: #A9ADB5">{{status}}</span>
     <div style="display: flex; gap: 8px">
       <a class="btn btn-ghost" href="AllMods.dc.html">Cancel</a>
-      <sc-if value="{{ready}}" hint-placeholder-val="{{false}}"><a class="btn btn-pri" href="AllMods.dc.html">Start tracking</a></sc-if>
-      <sc-if value="{{notReady}}" hint-placeholder-val="{{true}}"><button class="btn btn-pri" disabled>Start tracking</button></sc-if>
+      <sc-if value="{{ready}}" hint-placeholder-val="{{false}}"><a class="btn btn-pri" href="AllMods.dc.html">{{cta}}</a></sc-if>
+      <sc-if value="{{notReady}}" hint-placeholder-val="{{true}}"><button class="btn btn-pri" disabled>{{cta}}</button></sc-if>
     </div>
   </div>
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#A98BFF","options":["#A98BFF","#F3EFEB","#C8F031","#5FE1D9"]},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"record":{"editor":"enum","default":"Not tracked yet","options":["Not tracked yet","Answered I don’t know","Dated, opened again later"]},"patchDrag":{"editor":"boolean","default":false},"accent":{"editor":"color","default":"#A98BFF","options":["#A98BFF","#F3EFEB","#C8F031","#5FE1D9"]},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   constructor(props) {
     super(props);
-    this.state = { picked: [], dl: true, patches: [0] };
+    this.state = { key: null, picked: [], dk: false, dl: true, patches: [0, 1], moved: false };
   }
   renderVals() {
-    const p = this.state.picked;
+    const record = this.props.record ?? 'Not tracked yet';
+    const later = record.startsWith('Dated');
+    // A tweak change starts the dialog over in that state; clicks after it change only the answer.
+    const key = record;
+    const s = this.state.key === key ? this.state : { picked: [], dk: record !== 'Not tracked yet' };
+    const set = (patch) => this.setState({ key, picked: s.picked, dk: s.dk, ...patch });
+    const p = s.picked;
+    const dkOn = s.dk;
     const files = [
       ['BeachDay_v1.2.zip', '“Beach day” · uploaded 3 weeks ago', '64 MB', 'Same size as this folder'],
       ['BeachDay_Sunhat.zip', '“sunhat addon (needs main)” · uploaded 3 weeks ago', '2 MB', null],
@@ -174,27 +226,58 @@ class Component extends DCLogic {
         hint: hint || '', hasHint: !!hint,
         cls: on ? 'file on' : 'file',
         pressed: on ? 'true' : 'false',
-        toggle: () => this.setState({ picked: on ? p.filter((x) => x !== i) : p.concat(i) })
+        // One file per mod: picking one replaces the last pick, and replaces "I don't know".
+        toggle: () => set({ picked: on ? [] : [i], dk: false })
       };
     });
     const pool = [
       ['Wet Look', 'WetLook_BeachDay.zip', '1 Oct 2026', 'hydro'],
-      ['Sunhat Recolor', 'Sunhat_Pastel.7z', '9 Oct 2026', 'sugarcube']
+      ['Sunhat Recolor', 'Sunhat_Pastel.7z', '9 Oct 2026', 'sugarcube'],
+      ['Tan Lines', 'TanLines_Ellen.zip', '20 Oct 2026', 'hydro']
     ];
     const pp = this.state.patches;
-    const patches = pp.map((idx) => ({
+    const dragging = !!this.props.patchDrag && pp.length > 1;
+    // While dragging, the first patch is shown lifted below the second, with the drop line where it lands.
+    const order = dragging ? [pp[1], pp[0]].concat(pp.slice(2)) : pp;
+    const rows = order.map((idx, i) => ({
       name: pool[idx][0], file: pool[idx][1], date: pool[idx][2], author: pool[idx][3],
-      remove: () => this.setState({ patches: pp.filter((x) => x !== idx) })
+      pos: String(i + 1),
+      cls: dragging && i === 1 ? 'prow lift' : 'prow',
+      dropBefore: dragging && i === 1,
+      remove: () => this.setState({ patches: pp.filter((x) => x !== idx), moved: true })
     }));
-    const nextPatch = [0, 1].find((x) => !pp.includes(x));
-    const ready = p.length > 0;
-    const status = ready ? 'Tracked mods are checked for updates with the rest of your library.' : 'Tick at least one file to continue';
+    const n = pp.length;
+    const nextPatch = [0, 1, 2].find((x) => !pp.includes(x));
+    // A fresh answer is dated today; one on record keeps the day it was given.
+    const day = later ? ['NOV', '14', '2026'] : ['DEC', '1', '2026'];
+    const changed = !later || !dkOn || p.length > 0 || !!this.state.moved;
+    const ready = (dkOn || p.length > 0) && changed;
+    let status;
+    if (dkOn) status = later ? 'Updates uploaded after 14 Nov 2026 are found with the rest of your library.' : 'Updates uploaded after today are found with the rest of your library.';
+    else if (p.length) status = 'Tracked mods are checked for updates with the rest of your library.';
+    else status = 'Pick a file, or say you don’t know which.';
     return {
       accent: this.props.accent ?? '#A98BFF',
       files, ready, notReady: !ready, status,
-      patches,
+      cta: later ? 'Save' : 'Start tracking',
+      fresh: !later,
+      hdr: later ? 'Tracked' : 'Not tracked',
+      hdrCls: later ? 'badge b-on' : 'badge b-off',
+      stepCls: dkOn || p.length ? 'n ok' : 'n',
+      showList: !dkOn,
+      bLink: !dkOn,
+      bCard: dkOn,
+      chooseDk: () => set({ dk: true, picked: [] }),
+      undoDk: () => set({ dk: false }),
+      calM: day[0], calD: day[1], calY: day[2],
+      cardTitle: later ? 'You have it since 14 Nov 2026' : 'You have it as of today',
+      cardBody: later
+        ? 'No file is recorded, only this date. Anything uploaded after it shows up as an update.'
+        : 'Anything uploaded to this page after today shows up as an update. What’s there now counts as what you have.',
+      rows,
+      hasPatches: n > 0,
       canAdd: nextPatch !== undefined,
-      addPatch: () => { if (nextPatch !== undefined) this.setState({ patches: pp.concat(nextPatch) }); },
+      addPatch: () => { if (nextPatch !== undefined) this.setState({ patches: pp.concat(nextPatch), moved: true }); },
       dlCls: this.state.dl ? 'cb on' : 'cb',
       dlChecked: this.state.dl ? 'true' : 'false',
       toggleDl: () => this.setState({ dl: !this.state.dl })

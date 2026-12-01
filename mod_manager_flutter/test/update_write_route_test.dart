@@ -4,6 +4,8 @@ import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
+import 'package:mod_manager_flutter/services/patch_record.dart';
+import 'package:mod_manager_flutter/services/patch_removal.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_write_route.dart';
 
 /// **Which write installs an update into a folder that holds two downloads.**
@@ -98,7 +100,13 @@ void main() {
         ingest: const ModIngest(patchFiles: ['Body.ini']),
         downloads: const [
           ModDownload(modId: 7100, fileId: 1, modIdConfidence: OriginConfidence.exact),
-          ModDownload(role: DownloadRole.patch, modId: 7100, fileId: 2, modIdConfidence: OriginConfidence.exact),
+          ModDownload(
+            role: DownloadRole.patch,
+            modId: 7100,
+            fileId: 2,
+            modIdConfidence: OriginConfidence.exact,
+            files: [InstalledFile(path: 'Body.ini')],
+          ),
         ],
       );
 
@@ -111,16 +119,68 @@ void main() {
       );
     });
 
-    test('the topmost layer is the one whose store is rebuilt', () {
-      // Three deep: one store, and it is the layer sitting on top of everything.
+    test('with two installed patches, the topmost one is the one whose store is rebuilt', () {
       final deep = mixed().withLayerOnTop(const ModDownload(
         modId: 9000,
         modIdConfidence: OriginConfidence.exact,
+        files: [InstalledFile(path: 'Textures/Face.dds')],
       ));
 
       expect(
         updateWriteRoute(origin: deep, subject: const DownloadKey.base(7100)).patchModId,
         9000,
+      );
+    });
+
+    test('a record-only patch on top leaves the store with the installed patch below it', () {
+      // What step 3's Add writes: a page and a file, and no list of its files.
+      // Taking it out is impossible, so its store would never be read,
+      // and rebuilding it would leave the installed patch's store holding the old base's files.
+      final installed = mixed().withDownload(
+        const DownloadKey.patch(5100),
+        (patch) => patch.copyWith(files: const [InstalledFile(path: 'Textures/Body.dds')]),
+      );
+      final recordOnTop = installed.withLayerOnTop(const ModDownload(
+        modId: 9000,
+        modIdConfidence: OriginConfidence.user,
+        fileId: 9001,
+        versionConfidence: OriginConfidence.user,
+      ));
+
+      expect(
+        updateWriteRoute(origin: recordOnTop, subject: const DownloadKey.base(7100)).patchModId,
+        5100,
+      );
+    });
+
+    test('an older record rebuilds the store of the patch the update gives the files to', () {
+      // Only the folder-wide list names the patch's files. The update puts them back and the single patch takes
+      // them all, which makes it removable, so its store has to be rebuilt with them.
+      final route = updateWriteRoute(origin: mixed(), subject: const DownloadKey.base(7100));
+      final after = withPlacedPatches(mixed(), {
+        'textures/body.dds': const InstalledFile(path: 'Textures/Body.dds', role: InstalledFileRole.replaced),
+      });
+
+      expect(route.patchModId, 5100);
+      expect(removablePatches(after).map((patch) => patch.modId), [route.patchModId]);
+    });
+
+    test('no patch the update gives files to means no store at all', () {
+      // Two patches with no lists of their own: the folder-wide list cannot say whose each file is,
+      // so the update gives none of them files and none becomes removable.
+      final twoRecordOnly = mixed().withLayerOnTop(const ModDownload(
+        modId: 9000,
+        modIdConfidence: OriginConfidence.user,
+      ));
+      final route = updateWriteRoute(origin: twoRecordOnly, subject: const DownloadKey.base(7100));
+
+      expect(route.patchModId, isNull);
+      expect(route.patchFiles, ['Textures/Body.dds'],
+          reason: 'the folder-wide list is still set aside and put back');
+      expect(
+        updateWriteRoute(origin: mixed(ingest: const ModIngest()), subject: const DownloadKey.base(7100)).patchModId,
+        isNull,
+        reason: 'with no folder-wide list either, nothing is put back',
       );
     });
   });

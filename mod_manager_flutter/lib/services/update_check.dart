@@ -70,6 +70,7 @@ import '../models/mod_download.dart';
 import '../models/mod_origin.dart';
 import '../models/origin_enums.dart';
 import 'installed_mods_index.dart';
+import 'origin_resolution.dart' show OriginResolution;
 
 /// Which files a mod's author published **together**, from its update feed.
 ///
@@ -758,7 +759,14 @@ UpdateCheck _judgeDownload({
   // file below belongs to a mod the user does not own.
   final identityConfirmed = _isConfirmed(download.modIdConfidence);
 
-  final installed = _findInstalledFile(download, all);
+  // "I don't know which file" is the user's answer for this layer,
+  // so a banked hash does not overrule it: the layer is judged against its date.
+  final dated = download.fileId == null &&
+      download.versionConfidence == OriginConfidence.assumedLatest &&
+      download.baselineRemoteDate != null;
+  final installed = dated
+      ? const _Installed(null, InstalledFileEvidence.none)
+      : _findInstalledFile(download, all);
   final heldElsewhere = _heldElsewhere(
     download: download,
     others: others,
@@ -1069,10 +1077,7 @@ UpdateCheck _judgeAgainstBaseline({
   required List<GbFile> current,
   required List<GbFile> published,
 }) {
-  final stored = download.baselineRemoteDate!;
-  final created = remote.dateAdded;
-  final baseline =
-      created != null && created.isAfter(stored) ? created : stored;
+  final baseline = OriginResolution.datedBaseline(download.baselineRemoteDate!, remote.dateAdded)!;
 
   final newer = [
     for (final f in current)

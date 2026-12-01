@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/palette.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/gamebanana/gamebanana.dart';
 import '../../../services/gamebanana/content_filter.dart';
 import '../../../utils/gamebanana_url.dart';
 import '../../../utils/state_providers.dart';
 import '../marketplace/gb_thumbnail.dart';
+import '../zenith_controls.dart';
 import 'resolve_fragments.dart';
 
 /// [name] as a first search term.
@@ -44,7 +46,7 @@ class IdentitySearchPanel extends ConsumerStatefulWidget {
     super.key,
     required this.seed,
     required this.onPicked,
-    this.heading,
+    this.refusedIds = const <int>{},
   });
 
   /// What the box starts with — the mod's name, normally. It is the best
@@ -53,11 +55,12 @@ class IdentitySearchPanel extends ConsumerStatefulWidget {
   /// search the same thing.
   final String seed;
 
-  /// A mod page the user chose, or pasted.
-  final ValueChanged<int> onPicked;
+  /// A mod page the user chose, with its search result when it came from one (a pasted link has none).
+  final void Function(int modId, GbMod? result) onPicked;
 
-  /// Localized heading above the box. Omitted when the caller draws its own.
-  final String? heading;
+  /// Pages that cannot be picked: a page already recorded as a patch in the folder, when another patch is added.
+  /// Their rows are greyed with "Already added", and a pasted link to one says so.
+  final Set<int> refusedIds;
 
   @override
   ConsumerState<IdentitySearchPanel> createState() =>
@@ -73,6 +76,9 @@ class _IdentitySearchPanelState extends ConsumerState<IdentitySearchPanel> {
 
   /// Set when a pasted url is a `/dl/` file link — which cannot name a mod.
   bool _pastedFileLink = false;
+
+  /// Set when a pasted url names one of [IdentitySearchPanel.refusedIds].
+  bool _pastedRefused = false;
 
   @override
   void initState() {
@@ -91,12 +97,20 @@ class _IdentitySearchPanelState extends ConsumerState<IdentitySearchPanel> {
     final query = _controller.text.trim();
     setState(() {
       _pastedFileLink = false;
+      _pastedRefused = false;
       _error = null;
     });
 
     // A pasted mod page resolves without searching at all.
     if (gameBananaModIdFromUrl(query) case final pastedId?) {
-      widget.onPicked(pastedId);
+      if (widget.refusedIds.contains(pastedId)) {
+        setState(() {
+          _pastedRefused = true;
+          _results = const <GbMod>[];
+        });
+        return;
+      }
+      widget.onPicked(pastedId, null);
       return;
     }
     if (gameBananaFileIdFromUrl(query) != null) {
@@ -128,63 +142,55 @@ class _IdentitySearchPanelState extends ConsumerState<IdentitySearchPanel> {
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
+    final palette = ZenithPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
+      spacing: 10,
       children: [
-        if (widget.heading case final heading?) ...[
-          Text(
-            heading,
-            style: Theme.of(context)
-                .textTheme
-                .titleSmall
-                ?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-        ],
-        TextField(
-          controller: _controller,
-          autofocus: true,
-          onSubmitted: (_) => _search(),
-          decoration: InputDecoration(
-            isDense: true,
-            hintText: loc.t('mods.resolve.search_hint'),
-            prefixIcon: const Icon(Icons.search, size: 18),
-            suffixIcon: IconButton(
-              icon: const Icon(Icons.arrow_forward, size: 18),
-              tooltip: loc.t('mods.resolve.search_button'),
-              onPressed: _search,
+        Row(
+          spacing: 8,
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                autofocus: true,
+                onSubmitted: (_) => _search(),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: palette.text),
+                decoration: InputDecoration(
+                  hintText: loc.t('mods.resolve.search_hint'),
+                  prefixIcon: const Icon(Icons.search_rounded, size: 16),
+                ),
+              ),
             ),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-          ),
+            OutlinedButton(onPressed: _search, child: Text(loc.t('mods.resolve.search_button'))),
+          ],
         ),
-        const SizedBox(height: 12),
         if (_pastedFileLink)
-          resolveNotice(
-              context, loc.t('mods.resolve.paste_is_file_link'), Icons.link_off)
+          resolveNotice(context, loc.t('mods.resolve.paste_is_file_link'), Icons.link_off)
+        else if (_pastedRefused)
+          resolveNotice(context, loc.t('mods.resolve.patch_already_pasted'), Icons.layers_outlined)
         else if (_searching)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Center(child: CircularProgressIndicator()),
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4))),
           )
         else if (_error != null)
-          resolveNotice(
-              context, loc.t('mods.resolve.load_failed'), Icons.cloud_off)
+          resolveNotice(context, loc.t('mods.resolve.load_failed'), Icons.cloud_off)
         else if (_results?.isEmpty ?? false)
-          resolveNotice(
-              context, loc.t('mods.resolve.no_results'), Icons.search_off)
-        else
+          resolveNotice(context, loc.t('mods.resolve.no_results'), Icons.search_off)
+        else if (_results case final results?)
           // Bounded for the same reason as the file list: search returns up to
           // fifteen, and whatever the caller puts underneath has to stay one
           // click away.
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 300),
-            child: ListView(
+            child: ListView.separated(
               shrinkWrap: true,
               padding: EdgeInsets.zero,
-              children: [
-                for (final result in _results ?? const <GbMod>[]) _row(result),
-              ],
+              itemCount: results.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 6),
+              itemBuilder: (context, i) => _row(results[i]),
             ),
           ),
       ],
@@ -192,59 +198,68 @@ class _IdentitySearchPanelState extends ConsumerState<IdentitySearchPanel> {
   }
 
   Widget _row(GbMod mod) {
+    final loc = context.loc;
+    final palette = ZenithPalette.of(context);
     final filter = ref.watch(contentFilterProvider);
     // Never omit here — see the class doc.
     final treatment = contentTreatment(
       mod.visibility ?? GbVisibility.warn,
       filter == ContentFilterMode.hide ? ContentFilterMode.blur : filter,
     );
+    final refused = widget.refusedIds.contains(mod.idRow);
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: palette.line));
+    final detail = [
+      if (mod.submitter?.name case final by? when by.isNotEmpty) by,
+      if (mod.subCategory?.name case final cat?) cat,
+    ].join(' · ');
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => widget.onPicked(mod.idRow),
-        child: Padding(
-          padding: const EdgeInsets.all(6),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: GbThumbnail(
-                  image: mod.images.isEmpty ? null : mod.images.first,
-                  treatment: treatment,
-                  width: 64,
-                  height: 40,
-                  minWidth: 220,
+    return Opacity(
+      opacity: refused ? .5 : 1,
+      child: Material(
+        color: palette.field,
+        shape: shape,
+        child: InkWell(
+          customBorder: shape,
+          hoverColor: palette.rowHover,
+          onTap: refused ? null : () => widget.onPicked(mod.idRow, mod),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              spacing: 12,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: GbThumbnail(
+                    image: mod.images.isEmpty ? null : mod.images.first,
+                    treatment: treatment,
+                    width: 64,
+                    height: 40,
+                    minWidth: 220,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      mod.name ?? '#${mod.idRow}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    Text(
-                      [
-                        if (mod.submitter?.name case final by? when by.isNotEmpty)
-                          by,
-                        if (mod.subCategory?.name case final cat?) cat,
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        mod.name ?? '#${mod.idRow}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: palette.text),
                       ),
-                    ),
-                  ],
+                      if (detail.isNotEmpty)
+                        Text(
+                          detail,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: palette.text3),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                if (refused) ZenithBadge(label: loc.t('mods.resolve.patch_already'), tone: palette.badgeNeutral, small: true),
+              ],
+            ),
           ),
         ),
       ),

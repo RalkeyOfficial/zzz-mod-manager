@@ -11,6 +11,8 @@ import 'package:mod_manager_flutter/models/installed_file.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
+import 'package:mod_manager_flutter/screens/components/character_tile.dart' show CharacterGroundTile;
+import 'package:mod_manager_flutter/screens/components/mod_detail_parts.dart' show LayerRow;
 import 'package:mod_manager_flutter/screens/components/mod_details_panel.dart';
 import 'package:mod_manager_flutter/screens/components/zenith_controls.dart';
 import 'package:mod_manager_flutter/screens/mod_page/mod_page.dart';
@@ -273,6 +275,16 @@ void main() {
     expect(find.text('Take out'), findsOneWidget);
     expect(find.textContaining('1 file added, 1 replaced'), findsOneWidget);
     expect(find.textContaining("Which files are its wasn't recorded"), findsOneWidget);
+    // Each row leads with the folder's ground, 44 by 30, as a card.
+    final palette = ZenithPalette.of(tester.element(find.text('Take out')));
+    final tiles = find.descendant(of: find.byType(LayerRow), matching: find.byType(CharacterGroundTile));
+    expect(tiles, findsNWidgets(2));
+    expect(tester.getSize(tiles.first), const Size(44, 30));
+    final ground = find.descendant(of: tiles.first, matching: find.byType(DottedGround));
+    expect(tester.widget<DottedGround>(ground).ground, palette.groundFor(ElementTone.neutral));
+    expect(tester.getSize(ground), const Size(44, 30));
+    final card = tester.widget<Container>(find.descendant(of: find.byType(LayerRow).first, matching: find.byType(Container)).first);
+    expect((card.decoration! as BoxDecoration).color, palette.card);
     await tester.tap(find.text('Take out'));
     expect(takenOut, [recorded]);
   });

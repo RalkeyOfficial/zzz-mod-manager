@@ -363,6 +363,21 @@ class ModDownload {
         files: files ?? this.files,
       );
 
+  /// "I don't know which file": `assumed_latest` with [baseline], and no file, version or label,
+  /// which [copyWith] cannot clear. A file left on record would be the answer the update check reads,
+  /// and the date would go unused.
+  ModDownload withDateOnly(DateTime baseline) => ModDownload(
+        role: role,
+        modId: modId,
+        modIdConfidence: modIdConfidence,
+        name: name,
+        versionConfidence: OriginConfidence.assumedLatest,
+        archiveMd5: archiveMd5,
+        baselineRemoteDate: baseline,
+        updatesDismissedUntil: updatesDismissedUntil,
+        files: files,
+      );
+
   /// Sets [versionConfidence] and [baselineRemoteDate] to exactly these, null included, which [copyWith] cannot
   /// express.
   ModDownload withVersionBaseline(OriginConfidence confidence, DateTime? baseline) => ModDownload(

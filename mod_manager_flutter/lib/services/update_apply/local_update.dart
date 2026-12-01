@@ -19,6 +19,7 @@ import '../../models/origin_enums.dart';
 import '../log/logger.dart';
 import '../origin_write.dart';
 import '../patch_record.dart';
+import '../patch_removal.dart' show patchStoreToRebuild;
 import 'update_applier.dart';
 import 'update_layout.dart';
 
@@ -59,7 +60,7 @@ Future<LocalUpdateResult> applyLocalUpdate({
     modFolder: Directory(path.join(modsPath, mod.id)),
     preview: preview,
     patchFiles: patchFiles,
-    patchModId: origin == null || origin.patches.isEmpty ? null : origin.patches.last.modId,
+    patchModId: patchStoreToRebuild(origin),
     previousVersion: origin?.base?.version,
     previousVersionLabel: origin?.base?.versionLabel,
   );

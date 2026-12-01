@@ -293,6 +293,23 @@ void main() {
       expect(check.isGuess, isTrue);
     });
 
+    test('"I don\'t know which file" wins over a banked archive hash', () {
+      // An app-installed mod keeps its archive's hash when the user answers by date.
+      // The hash names an archived file, so judged by it the mod would be outdated whatever date the user gave.
+      final archived = rabbitFx.archivedFiles!.firstWhere((f) => f.idRow == mainV74);
+      final check = checkForUpdate(
+        origin: origin(
+          versionConfidence: OriginConfidence.assumedLatest,
+          baseline: DateTime.utc(2027),
+          archiveMd5: archived.md5Checksum,
+        ),
+        remote: rabbitFx,
+      );
+      expect(check.evidence, InstalledFileEvidence.none);
+      expect(check.comparedAgainst, DateTime.utc(2027));
+      expect(check.outcome, UpdateOutcome.upToDate);
+    });
+
     test('the baseline is clamped to the mod\'s own creation date', () {
       // The bulk "assume current" action writes an **unclamped** baseline by
       // design — it makes no requests, so it cannot know the mod's creation

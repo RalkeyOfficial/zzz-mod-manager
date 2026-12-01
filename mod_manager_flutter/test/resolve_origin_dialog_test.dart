@@ -1,29 +1,46 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/core/palette.dart';
+import 'package:mod_manager_flutter/l10n/app_localizations.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
+import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
 import 'package:mod_manager_flutter/models/installed_file.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/services/origin_write.dart';
+import 'package:mod_manager_flutter/screens/components/character_tile.dart' show CharacterGroundTile;
+import 'package:mod_manager_flutter/screens/components/mod_detail_parts.dart' show LayerRow, LayerRowLook;
+import 'package:mod_manager_flutter/screens/components/question_parts.dart'
+    show ChoiceCheck, ChoiceGroup, ChoiceRadio, ChoiceRowFrame, DashedHint, NumberBox;
+import 'package:mod_manager_flutter/screens/components/resolve/file_choice_panel.dart';
+import 'package:mod_manager_flutter/screens/components/resolve/identity_search_panel.dart';
+import 'package:mod_manager_flutter/screens/components/zenith_controls.dart';
 import 'package:mod_manager_flutter/screens/dialogs/companion_resolve_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/resolve_origin_dialog.dart';
+import 'package:mod_manager_flutter/screens/dialogs/resolve_origin_view.dart';
 import 'package:mod_manager_flutter/services/bulk_update_check.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_endpoints.dart';
 import 'package:mod_manager_flutter/services/gamebanana/remote_mod_metadata.dart';
+import 'package:mod_manager_flutter/services/http/http_transport.dart';
+import 'package:mod_manager_flutter/services/patch_record.dart' show withPatchShape;
+import 'package:mod_manager_flutter/services/update_apply/update_write_route.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
+import 'package:mod_manager_flutter/utils/relative_age.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 
 import 'support/fake_http_transport.dart';
 import 'support/fixtures.dart';
 import 'support/localized_harness.dart';
 import 'support/origin_shorthand.dart';
-import 'support/temp_library.dart';
 
 /// Records what the dialog would have done locally, and touches nothing.
 ///
@@ -79,6 +96,54 @@ class _FakeGateway implements ResolveOriginGateway {
   }
 }
 
+/// A gateway whose writes wait for [release], so a test can look at the dialog while Save is running.
+class _HeldGateway extends _FakeGateway {
+  _HeldGateway({super.current});
+
+  final release = Completer<void>();
+
+  @override
+  Future<OriginWriteResult> writeOrigin(String modId, ModOrigin? Function(ModOrigin? current) update) async {
+    await release.future;
+    return super.writeOrigin(modId, update);
+  }
+}
+
+/// A transport whose answers wait for [release], so a test can look at the dialog while a page loads.
+class _HeldTransport implements HttpTransport {
+  _HeldTransport(this.inner);
+
+  final FakeHttpTransport inner;
+  final release = Completer<void>();
+
+  @override
+  Future<HttpResponse> get(Uri url, {Map<String, String> headers = const {}, Duration timeout = const Duration(seconds: 30)}) async {
+    await release.future;
+    return inner.get(url, headers: headers, timeout: timeout);
+  }
+
+  @override
+  void close() {}
+}
+
+/// A transport whose answer for [held] alone waits for [release], so a test can let a page arrive late.
+class _OneHeldTransport implements HttpTransport {
+  _OneHeldTransport(this.inner, this.held);
+
+  final FakeHttpTransport inner;
+  final Uri held;
+  final release = Completer<void>();
+
+  @override
+  Future<HttpResponse> get(Uri url, {Map<String, String> headers = const {}, Duration timeout = const Duration(seconds: 30)}) async {
+    if (url == held) await release.future;
+    return inner.get(url, headers: headers, timeout: timeout);
+  }
+
+  @override
+  void close() {}
+}
+
 /// Stands in for a `SocketException` without importing `dart:io` into a widget
 /// test — the client only cares that the transport threw.
 class _TransportFailure implements Exception {
@@ -99,10 +164,53 @@ void main() {
     '?_sModelName=Mod&_sSearchString=Ellen%20Swimsuit&_idGameRow=19567&_nPage=1',
   );
 
-  ModInfo mod({ModOrigin? origin, String name = 'RabbitFX'}) => ModInfo(
+  /// Scrolls [finder] into view, then taps it: the dialog's body scrolls,
+  /// and a tap on a widget below the fold lands on whatever is painted there.
+  Future<void> tapInView(WidgetTester tester, Finder finder) async {
+    // Centred rather than at the top edge, where a row inside the file list can sit under the dialog's header.
+    await Scrollable.ensureVisible(tester.element(finder), alignment: .5);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  /// The radio of a picked row.
+  final pickedRadio = find.byWidgetPredicate((w) => w is ChoiceRadio && w.selected);
+
+  /// A file list's own scroll view, bounded inside the dialog's.
+  final fileList = find.descendant(of: find.byType(FileChoicePanel), matching: find.byType(Scrollable));
+
+  /// Step 2's "I don't know which file", the link beside its heading.
+  final dontKnowLink = find.widgetWithText(ResolveLink, "I don't know which file");
+
+  /// Step 3's Add a patch from GameBanana.
+  ButtonStyleButton addPatchButton(WidgetTester tester) => tester.widget<ButtonStyleButton>(find.ancestor(
+        of: find.text('Add a patch from GameBanana'),
+        matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+      ));
+
+  /// Step 2's number box once answered, as the board draws it (`.n.ok`): the digit on the accent.
+  /// The tick is step 1's alone, so it is the only one.
+  void expectStepTwoAnswered(WidgetTester tester) {
+    final box = find.descendant(
+      of: find.byType(ResolveStep),
+      matching: find.byWidgetPredicate((w) => w is NumberBox && w.number == 2),
+    );
+    final palette = ZenithPalette.of(tester.element(box));
+    final fill = tester.widget<Container>(find.descendant(of: box, matching: find.byType(Container)));
+    expect((fill.decoration! as BoxDecoration).color, palette.accent);
+    expect(tester.widget<Text>(find.descendant(of: box, matching: find.text('2'))).style?.color, palette.onAccent);
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+  }
+
+  /// The download card's box.
+  final infoBox = find.byType(ChoiceCheck);
+  bool infoTicked(WidgetTester tester) => tester.widget<ChoiceCheck>(infoBox).ticked;
+
+  ModInfo mod({ModOrigin? origin, String name = 'RabbitFX', String characterId = 'unknown'}) => ModInfo(
         id: name,
         name: name,
-        characterId: 'unknown',
+        characterId: characterId,
         isActive: false,
         origin: origin,
       );
@@ -140,7 +248,7 @@ void main() {
   Future<_FakeGateway> pumpDialog(
     WidgetTester tester, {
     required ModInfo target,
-    FakeHttpTransport? transport,
+    HttpTransport? transport,
     _FakeGateway? gateway,
 
     /// Extra overrides, for the one action this dialog does not perform
@@ -199,9 +307,9 @@ void main() {
       // picker and the low-ranked ones are genuinely off-screen — that is what
       // the list scrolling inside itself is for. Worth asserting rather than
       // dropping: it is how "both kinds are listed" stays true.
-      await tester.drag(find.byType(ListView).last, const Offset(0, -260));
+      await tester.drag(fileList, const Offset(0, -260));
       await tester.pumpAndSettle();
-      expect(find.text('Glow demo'), findsOneWidget);
+      expect(find.textContaining('Glow demo'), findsOneWidget);
     });
 
     testWidgets('a banked hash settles it and says so', (tester) async {
@@ -290,18 +398,49 @@ void main() {
       expect(find.textContaining('may be read-only'), findsNothing);
     });
 
-    testWidgets('"I don\'t know which" needs no file and records a baseline',
+    testWidgets('"I don\'t know which" is staged like a file, and Save records a baseline and no file',
         (tester) async {
       final gateway = await pumpDialog(
         tester,
-        target: mod(origin: tracked(installedAt: DateTime.utc(2026, 3, 1))),
+        target: mod(origin: tracked(installedAt: DateTime.utc(2026, 3, 1), fileId: 1732269, versionConfidence: OriginConfidence.user)),
       );
-      await tester.tap(find.text("I don't know which file"));
-      await tester.pumpAndSettle();
+      await tapInView(tester, dontKnowLink);
 
+      // The file list goes, and the dated card says what the answer records, dated as the write will date it.
+      expect(gateway.writes, 0);
+      expect(find.byType(FileChoicePanel), findsNothing);
+      expect(find.text('You have it as of 2026-03-01'), findsOneWidget);
+      expect(find.text('Updates uploaded after 2026-03-01 are found with the rest of your library.'), findsOneWidget);
+      // Step 2's number box is answered, as for a picked file.
+      expectStepTwoAnswered(tester);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(gateway.writes, 1);
       expect(gateway.written!.versionConfidence, OriginConfidence.assumedLatest);
       expect(gateway.written!.baselineRemoteDate, DateTime.utc(2026, 3, 1));
-      expect(gateway.written!.fileId, isNull);
+      expect(gateway.written!.fileId, isNull, reason: 'one answer per layer: the date replaces the file on record');
+    });
+
+    testWidgets('"Pick a file instead" brings the list back with the recorded file picked', (tester) async {
+      await pumpDialog(
+        tester,
+        target: mod(origin: tracked(
+          modIdConfidence: OriginConfidence.user,
+          installedAt: DateTime.utc(2026, 3, 1),
+          fileId: 1492636,
+          versionLabel: 'Glow demo',
+          versionConfidence: OriginConfidence.user,
+        )),
+      );
+      await tapInView(tester, dontKnowLink);
+      final save = find.widgetWithText(FilledButton, 'Save');
+      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+
+      await tapInView(tester, find.text('Pick a file instead'));
+      expect(find.byType(FileChoicePanel), findsOneWidget);
+      expect(pickedRadio, findsOneWidget);
+      expect(tester.widget<FilledButton>(save).onPressed, isNull, reason: 'back to what is on record');
     });
 
     testWidgets('the assumed baseline is clamped to the mod\'s own age',
@@ -313,7 +452,10 @@ void main() {
         tester,
         target: mod(origin: tracked(installedAt: DateTime.utc(2019))),
       );
-      await tester.tap(find.text("I don't know which file"));
+      await tapInView(tester, dontKnowLink);
+      // The card quotes the clamped date, the one the write records.
+      expect(find.textContaining('You have it as of 2024-'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
       await tester.pumpAndSettle();
 
       expect(gateway.written!.baselineRemoteDate!.year, 2024);
@@ -378,7 +520,7 @@ void main() {
       expect(gateway.written!.tracking, OriginTracking.off);
     });
 
-    testWidgets('"Change" drops back to a search that has already run',
+    testWidgets('"Search instead" drops back to a search that has already run',
         (tester) async {
       // Not an empty box with the folder name already typed into it — that
       // reads as a control that did nothing.
@@ -397,10 +539,11 @@ void main() {
         transport: transport,
       );
 
-      await tester.tap(find.text('Change'));
+      await tester.tap(find.text('Search instead'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Which mod is this?'), findsOneWidget);
+      expect(find.byType(IdentitySearchPanel), findsOneWidget);
+      expect(find.text('Search instead'), findsNothing);
       expect(
         transport.requests.where((u) => u.path.contains('Search')),
         hasLength(1),
@@ -417,8 +560,8 @@ void main() {
         tester,
         target: mod(origin: tracked()),
       );
-      await tester.tap(find.byType(Checkbox));
-      await tester.pumpAndSettle();
+      await tapInView(tester, infoBox);
+      expect(infoTicked(tester), isTrue);
       await tester.ensureVisible(find.text("Not from GameBanana, or it's my own"));
       await tester.pumpAndSettle();
       await tester.tap(find.text("Not from GameBanana, or it's my own"));
@@ -483,8 +626,8 @@ void main() {
             mod(origin: tracked(archiveMd5: '18b741db96df8c640d7c897681c5e478')),
         transport: transport,
       );
-      await tester.tap(find.byType(Checkbox));
-      await tester.pumpAndSettle();
+      await tapInView(tester, infoBox);
+      expect(infoTicked(tester), isTrue);
       expect(transport.requests, isNot(contains(profileUrl)),
           reason: 'ticking the box is not yet an answer');
 
@@ -508,8 +651,8 @@ void main() {
             mod(origin: tracked(archiveMd5: '18b741db96df8c640d7c897681c5e478')),
         transport: transport,
       );
-      await tester.tap(find.byType(Checkbox));
-      await tester.pumpAndSettle();
+      await tapInView(tester, infoBox);
+      expect(infoTicked(tester), isTrue);
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
@@ -522,14 +665,10 @@ void main() {
   });
 
   group('what is already tracked', () {
-    // The reported gap: the dialog could not state its own subject's answer. It
-    // read `mod_id` to know what to fetch and `installed_at` to rank files, and
-    // never read `file_id`, `version_confidence` or `baseline_remote_date` at
-    // all — so a mod resolved months ago opened looking exactly like one never
-    // touched, and a library could only be told apart one dialog at a time.
+    // The dialog states its own subject's answer: the recorded file is marked and picked in step 2,
+    // and a date-only answer opens as the dated card. Step 1 adds no lines of its own under the Found card.
 
-    testWidgets('a date-only mod says so, and quotes the recorded baseline',
-        (tester) async {
+    testWidgets('a date-only mod opens on the dated card, quoting the recorded baseline', (tester) async {
       // Not the install date: `assumeCurrent` clamps the stored baseline to the
       // mod's creation date, so the two legitimately differ and quoting the
       // derived one would state a cutoff that is not in force.
@@ -537,19 +676,41 @@ void main() {
         tester,
         target: mod(
           origin: tracked(
+            modIdConfidence: OriginConfidence.user,
             installedAt: DateTime.utc(2024, 1, 1),
             baselineRemoteDate: DateTime.utc(2026, 6, 29),
             versionConfidence: OriginConfidence.assumedLatest,
           ),
         ),
       );
-      expect(find.textContaining('No file recorded'), findsOneWidget);
-      expect(find.textContaining('2026-06-29'), findsWidgets);
+      expect(find.text('You have it since 2026-06-29'), findsOneWidget);
+      expect(find.text('No file is recorded, only this date. Anything uploaded after it shows up as an update.'),
+          findsOneWidget);
+      expect(find.text('Updates uploaded after 2026-06-29 are found with the rest of your library.'), findsOneWidget);
       expect(find.textContaining('2024-01-01'), findsNothing);
+      expect(find.byType(FileChoicePanel), findsNothing);
+      expect(dontKnowLink, findsNothing, reason: 'it is the answer already');
+      // Nothing changed, so there is nothing to save; reopened, the button is Save and the intro is gone.
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save')).onPressed, isNull);
+      expect(find.textContaining('Tell Zenith where this mod came from'), findsNothing);
     });
 
-    testWidgets('a chosen file is named, marked on its row, and preselected',
+    testWidgets("a recorded baseline from before the page existed is quoted as the page's date, as the check reads it",
         (tester) async {
+      // "Mark as current" in bulk writes no clamp;
+      // the update check floors the baseline at the page's creation date (2024-07-29 for the fixture),
+      // so that is the date updates are found after.
+      await pumpDialog(
+        tester,
+        target: mod(
+          origin: tracked(baselineRemoteDate: DateTime.utc(2019, 1, 1), versionConfidence: OriginConfidence.assumedLatest),
+        ),
+      );
+      expect(find.textContaining('You have it since 2024-07-'), findsOneWidget);
+      expect(find.textContaining('2019-01-01'), findsNothing);
+    });
+
+    testWidgets('a chosen file is marked on its row and preselected, with nothing more under step 1', (tester) async {
       await pumpDialog(
         tester,
         target: mod(
@@ -560,35 +721,13 @@ void main() {
           ),
         ),
       );
-      // Stated at the top...
-      expect(find.textContaining('the file you chose'), findsOneWidget);
-      // ...marked on the row it refers to...
+      // Marked on the row it refers to...
       expect(find.text('on record'), findsOneWidget);
       // ...and selected, so the answer is visible rather than merely available.
-      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
-    });
-
-    testWidgets('the two routes to exact are worded differently',
-        (tester) async {
-      await pumpDialog(
-        tester,
-        target: mod(
-          origin: tracked(
-            fileId: 1492636,
-            versionConfidence: OriginConfidence.exact,
-            provenance: OriginProvenance.downloaded,
-          ),
-        ),
-      );
-      expect(find.textContaining('the file you downloaded'), findsOneWidget);
-      // A checksum match is a match, never verification — so it must not borrow
-      // the wording of having obtained the file.
-      expect(find.textContaining('byte-identical'), findsNothing);
-    });
-
-    testWidgets('an unconfirmed identity is labelled as one', (tester) async {
-      await pumpDialog(tester, target: mod(origin: tracked()));
-      expect(find.textContaining('not confirmed'), findsOneWidget);
+      expect(pickedRadio, findsOneWidget);
+      // Step 2's badge says which file is recorded, so step 1 does not repeat it.
+      expect(find.textContaining('the file you chose'), findsNothing);
+      expect(find.textContaining('not confirmed'), findsNothing);
     });
 
     testWidgets('Save is dead when the preselected row is what is recorded',
@@ -658,33 +797,26 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Glow demo'));
-      await tester.pumpAndSettle();
+      await tapInView(tester, find.textContaining('Glow demo · uploaded'));
       await tester.tap(find.widgetWithText(FilledButton, 'Save'));
       await tester.pumpAndSettle();
 
       expect(gateway.written?.versionConfidence, OriginConfidence.user);
     });
 
-    testWidgets('changing the mod stops describing the old one', (tester) async {
-      // After "Change" the card names a different mod, while the recorded file,
-      // version and baseline still belong to the previous one — showing them
-      // under the new name would attribute one mod's history to another.
+    testWidgets('changing the mod stops quoting the old one\'s date', (tester) async {
+      // After "Search instead" step 1 names no page, while the recorded baseline belongs to the previous one.
       await pumpDialog(
         tester,
         target: mod(
-          origin: tracked(
-            fileId: 1492636,
-            versionLabel: 'Glow demo',
-            versionConfidence: OriginConfidence.user,
-          ),
+          origin: tracked(baselineRemoteDate: DateTime.utc(2026, 6, 29), versionConfidence: OriginConfidence.assumedLatest),
         ),
       );
-      expect(find.textContaining('the file you chose'), findsOneWidget);
+      expect(find.textContaining('2026-06-29'), findsWidgets);
 
-      await tester.tap(find.text('Change'));
+      await tester.tap(find.text('Search instead'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('the file you chose'), findsNothing);
+      expect(find.textContaining('2026-06-29'), findsNothing);
     });
   });
 
@@ -703,11 +835,42 @@ void main() {
         gateway: gateway,
       );
 
-      expect(find.text('Which mod is this?'), findsOneWidget);
+      expect(find.byType(IdentitySearchPanel), findsOneWidget);
       expect(find.text('Ellen Swimsuit'), findsWidgets);
+      // A folder with no page yet starts tracking rather than saving, and it can't until a page is picked.
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Start tracking')).onPressed, isNull);
+      // Nothing to pick from until a page is: the footer says nothing while the search is up.
+      expect(find.text("Pick a file, or say you don't know which."), findsNothing);
       // The backfill only walks folders it can recover an identity for, so a mod
       // that never had a source_url has no install date until this probe.
       expect(gateway.probeCalls, 1);
+    });
+
+    testWidgets('Start tracking waits for a file or "I don\'t know which file", never a page alone', (tester) async {
+      final transport = FakeHttpTransport()
+        ..stub(searchUrl, body: loadGbFixture('search_ellen'))
+        ..stub(recordUrl, body: gbMultiRecordFixture(531649));
+      final gateway = _FakeGateway(probe: DateTime.utc(2025, 1, 1));
+      await pumpDialog(tester, target: mod(name: 'Ellen Swimsuit'), transport: transport, gateway: gateway);
+      await tester.enterText(find.byType(TextField), 'https://gamebanana.com/mods/531649');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      final start = find.widgetWithText(FilledButton, 'Start tracking');
+      expect(tester.widget<FilledButton>(start).onPressed, isNull, reason: 'a page alone gives the check nothing to compare');
+      expect(find.text("Pick a file, or say you don't know which."), findsOneWidget);
+
+      await tapInView(tester, dontKnowLink);
+      expect(tester.widget<FilledButton>(start).onPressed, isNotNull);
+      await tapInView(tester, find.text('Pick a file instead'));
+      expect(tester.widget<FilledButton>(start).onPressed, isNull);
+      await tapInView(tester, find.text('v77.zip'));
+      expect(tester.widget<FilledButton>(start).onPressed, isNotNull);
+
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(gateway.written!.base!.modId, 531649);
+      expect(gateway.written!.base!.fileId, 1732269);
     });
 
     testWidgets('a pasted file link says why it cannot work', (tester) async {
@@ -746,7 +909,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
 
-      expect(find.text('Which file do you have?'), findsOneWidget);
+      expect(find.text('Which file from that page is in this folder?'), findsOneWidget);
       // The url went to the mod's record, not into the search box's query —
       // searching for a url as if it were a mod name finds nothing.
       expect(
@@ -773,7 +936,11 @@ void main() {
         tester,
         target: mod(origin: tracked(tracking: OriginTracking.off)),
       );
-      expect(find.text('Which file do you have?'), findsNothing);
+      expect(find.text('Which file from that page is in this folder?'), findsNothing);
+      expect(find.text('Patches in this folder'), findsNothing);
+      expect(find.text('Search instead'), findsNothing);
+      expect(find.text("You marked this mod as your own, so it isn't checked for updates."), findsOneWidget);
+      expect(find.text('Local'), findsOneWidget, reason: 'the header says how the card reads it');
 
       await tester.tap(find.text('Track this mod again'));
       await tester.pumpAndSettle();
@@ -842,7 +1009,8 @@ void main() {
       await pumpDialog(tester, target: mod(origin: tracked(fileId: 1732269)));
       await tester.pumpAndSettle();
 
-      expect(find.text('This mod holds a patch'), findsNothing);
+      expect(find.text('Name the mod it patches'), findsNothing);
+      expect(find.byType(ResolveOpenCard), findsNothing);
     });
 
     /// A folder holding the mod with a patch written over it. Both of the
@@ -875,101 +1043,488 @@ void main() {
       ..stub(recordUrl, body: gbMultiRecordFixture(531649))
       ..stub(recordUrlOf(otherModId), body: gbMultiRecordFixture(otherModId));
 
-    testWidgets('a patch installed into this folder is a peer that can be '
-        'declared gone', (tester) async {
-      // **The mirror image.** The prompt below asks the one question the
-      // naming step can answer — *this folder is a patch; what does it patch?*
-      // A `patch` companion needs no answer to that: the app fetched those
-      // bytes and both axes are already `exact`. What it does need is the one
-      // thing no record can know on its own, which is whether the files are
-      // still there — so the row offers removal and not a rebind.
-      await pumpDialog(
+    final removeOther = find.byTooltip('Remove $otherModName from tracking');
+    const flattenNote = 'No patch here has a list of its files, so updating the mod under them takes their files out of '
+        'the folder. The copy saved before the update keeps them.';
+    final anyRemove = find.descendant(of: find.byType(ResolvePatchRow), matching: find.byIcon(Icons.close_rounded));
+    final stepTwoList = find.byType(FileChoicePanel);
+    Finder inStep(Finder finder) => find.descendant(of: find.byType(CompanionResolveDialog), matching: finder);
+
+    testWidgets('a patch Zenith installed is listed on top, and only its History tab takes it out', (tester) async {
+      // **Forgetting the record while the files stay is worse than doing nothing.**
+      // The record is what makes the next base update set the patch aside instead of writing over it,
+      // so a patch whose files the app knows has no ×;
+      // the History tab's Take out removes the files and the record together.
+      final gateway = await pumpDialog(
         tester,
         target: mod(origin: withPatchInside()),
         transport: namedPatch(),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('This folder holds two downloads'), findsOneWidget);
-      // Named, because this dialog is already talking to GameBanana and an id
-      // is not something a person can act on.
+      expect(find.text('Patches in this folder'), findsOneWidget);
+      // Named, because this dialog is already talking to GameBanana and an id is not something a person can act on.
       expect(find.text(otherModName), findsOneWidget);
-      // Both roles labelled, and the folder's own entry is the mod here — this
-      // folder holds the mod and had a patch put into it.
-      expect(find.text('Mod'), findsOneWidget);
-      expect(find.text('Patch'), findsOneWidget);
-      // Removal, never a rebind: re-aiming an exact record would attach a
-      // claim to bytes nobody moved.
-      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
-      expect(find.byIcon(Icons.edit_outlined), findsNothing);
-      // And *not* the prompt, which asks a question this folder never posed.
-      expect(find.text('This mod holds a patch'), findsNothing);
-      // The escape hatches stay reachable, as they must with anything added.
+      // The board's ordered rows carry their place in the order rather than a Patch badge.
+      expect(find.descendant(of: find.byType(ResolvePatchRow), matching: find.byType(ZenithBadge)), findsNothing);
+      expect(tester.widget<NumberBox>(find.descendant(of: find.byType(ResolvePatchRow), matching: find.byType(NumberBox))).number, 1);
+      expect(removeOther, findsNothing);
+      expect(find.text("Zenith installed this patch and knows its files. Take it out from the mod's History tab."),
+          findsOneWidget);
+      // The name is the link to the patch's page.
+      final link = find.widgetWithText(ZenithLink, otherModName);
+      expect(link, findsOneWidget);
+      expect(find.ancestor(of: link, matching: find.byTooltip("Open this mod's page")), findsOneWidget);
+      // Its files are listed, so an update sets it aside and puts it back: no flatten note.
+      expect(find.text(flattenNote), findsNothing);
+      // And *not* the naming card, which asks a question this folder never posed.
+      expect(find.byType(ResolveOpenCard), findsNothing);
       expect(find.text('Not from GameBanana, or it\'s my own'), findsOneWidget);
-    });
-
-    testWidgets('the patch row takes the patch out, files and all',
-        (tester) async {
-      // **Forgetting the record while the files stay is worse than doing
-      // nothing**, so this row does not offer it. The record is the one thing
-      // that makes the next base update set the patch aside instead of writing
-      // over it, so dropping it for a patch that is still in the folder takes
-      // the protection away and leaves the patch.
-      //
-      // So the row runs the same removal the mod's right-click menu does,
-      // against a real folder — which is what this asserts, rather than that a
-      // planner was called.
-      final origin = withPatchInside();
-      // Real async, so it goes inside `runAsync` — a `testWidgets` body never
-      // turns the real event loop on its own.
-      late TempLibrary library;
-      await tester.runAsync(() async {
-        library = await TempLibrary.create(prefix: 'zzz_resolve_remove_');
-        library.createMod('RabbitFX');
-        library.write('RabbitFX', 'Textures/Body.dds', 'the patch');
-        await library.writeOrigin('RabbitFX', origin);
-      });
-
-      final gateway = await pumpDialog(
-        tester,
-        target: mod(origin: origin),
-        transport: namedPatch(),
-        overrides: library.overrides,
-      );
-      await tester.pumpAndSettle();
-
-      // The row sits below the fold of a dialog this long, and a tap on a
-      // widget the viewport is not showing lands on whatever is painted there.
-      await tester.ensureVisible(find.byIcon(Icons.delete_outline));
-      await tester.pumpAndSettle();
-
-      await tapWithIo(tester, find.byIcon(Icons.delete_outline));
-      expect(find.text('Remove this patch?'), findsOneWidget,
-          reason: 'the files go, so it is asked before anything is touched');
-
-      await tapWithIo(tester, find.text('Remove patch'));
-
-      expect(library.has('RabbitFX', 'Textures/Body.dds'), isFalse);
-      expect(library.originOf('RabbitFX')!.patches, isEmpty);
-      // Not through this dialog's own write path: the removal owns the record
-      // change, because the files and the record have to move together.
       expect(gateway.writes, 0);
     });
 
-    testWidgets('a patch whose files are unknown still offers removal',
+    testWidgets('a patch with no file list is taken off the record on Save, and nothing else moves', (tester) async {
+      // A folder patched before the registry existed, or a patch added here: it is only a record,
+      // so its × forgets it, staged until Save. Never the removal flow, which deletes files.
+      final opened = withPatchInside(files: false);
+      final gateway = await pumpDialog(
+        tester,
+        target: mod(origin: opened),
+        transport: namedPatch(),
+      );
+      await tester.pumpAndSettle();
+      // Nothing lists its files, so updating the mod under it takes them out of the folder, and step 3 says so.
+      expect(find.text(flattenNote), findsOneWidget);
+
+      await tapInView(tester, removeOther);
+      expect(find.text(otherModName), findsNothing);
+      expect(gateway.writes, 0, reason: 'staged, not written');
+      expect(find.text(flattenNote), findsNothing, reason: 'no patch is left for an update to take out');
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(gateway.writes, 1);
+      expect(gateway.written!.downloads.map((d) => (d.modId, d.fileId)), [(531649, 1732269)]);
+      expect(gateway.written!.base!.versionConfidence, OriginConfidence.exact, reason: 'the base keeps its tier');
+      expect(gateway.written!.base!.files, opened.base!.files);
+    });
+
+    testWidgets('Cancel drops what step 3 staged', (tester) async {
+      final gateway = await pumpDialog(
+        tester,
+        target: mod(origin: withPatchInside(files: false)),
+        transport: bothPages(),
+      );
+      await tester.pumpAndSettle();
+      await tapInView(tester, removeOther);
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(gateway.writes, 0);
+      expect(find.byType(ResolveOriginDialog), findsNothing);
+    });
+
+    testWidgets('a patch added from GameBanana is written in the one Save, at user confidence and with no files',
         (tester) async {
-      // Whether it can be *taken out* is the removal flow's judgement — it
-      // needs the file registry — but the row is where the user says the patch
-      // is gone, and a folder patched before the registry existed is exactly
-      // the one that needs the record correcting.
-      await pumpDialog(
+      final gateway = await pumpDialog(tester, target: mod(origin: tracked(fileId: 1732269)), transport: bothPages());
+      await tester.pumpAndSettle();
+
+      await tapInView(tester, find.text('Add a patch from GameBanana'));
+      expect(find.text('Add a patch'), findsOneWidget);
+      expect(find.text('Which mod is the patch from?'), findsOneWidget);
+      expect(inStep(find.text('This is just one mod after all')), findsNothing, reason: 'nothing to undo on top');
+      await tester.tap(inStep(find.text(otherModName)));
+      await tester.pumpAndSettle();
+
+      // A layer must name its file or say it does not know: a page with neither reads "Which file?" for good.
+      final add = find.widgetWithText(FilledButton, 'Add');
+      expect(tester.widget<FilledButton>(add).onPressed, isNull);
+      await tapInView(tester, inStep(find.textContaining('v3.4')).first);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+
+      // Listed in step 3 and nothing written yet.
+      expect(find.byType(CompanionResolveDialog), findsNothing);
+      expect(find.text(otherModName), findsOneWidget);
+      expect(removeOther, findsOneWidget, reason: 'a patch added here has no files, so it can be taken off again');
+      expect(gateway.writes, 0);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(gateway.writes, 1);
+      final written = gateway.written!;
+      expect(written.base!.modId, 531649);
+      expect(written.base!.modIdConfidence, OriginConfidence.user, reason: 'Save confirmed the page in the same write');
+      final patch = written.patches.single;
+      expect(patch.modId, otherModId);
+      expect(patch.role, DownloadRole.patch);
+      expect(patch.fileId, 1462303);
+      expect(patch.modIdConfidence, OriginConfidence.user, reason: 'never exact: the app did not download it');
+      expect(patch.versionConfidence, OriginConfidence.user);
+      expect(patch.files, isEmpty);
+      expect(patch.archiveMd5, isNull);
+    });
+
+    testWidgets('a page already recorded as a patch is refused, not replaced', (tester) async {
+      // Adding a second patch of one page would replace the first, its file list and its exact record with it.
+      await pumpDialog(tester, target: mod(origin: withPatchInside()), transport: bothPages());
+      await tester.pumpAndSettle();
+
+      await tapInView(tester, find.text('Add a patch from GameBanana'));
+      final row = inStep(find.text(otherModName));
+      expect(inStep(find.text('Already added')), findsOneWidget);
+      expect(tester.widget<Opacity>(find.ancestor(of: row, matching: find.byType(Opacity)).first).opacity, .5);
+      await tester.tap(row, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(inStep(find.byType(IdentitySearchPanel)), findsOneWidget, reason: 'the press did nothing');
+
+      // A pasted link to it says why.
+      await tester.enterText(inStep(find.byType(TextField)), 'https://gamebanana.com/mods/$otherModId');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(inStep(find.text('That mod is already recorded as a patch in this folder.')), findsOneWidget);
+    });
+
+    testWidgets("a held file is refused both ways: the base's file in the patch picker, a patch's in the base's",
+        (tester) async {
+      final transport = FakeHttpTransport()
+        ..stub(recordUrl, body: gbMultiRecordFixture(531649))
+        ..stub(
+          companionSearchUrl,
+          body: '{"_aMetadata":{"_nRecordCount":1},"_aRecords":'
+              '[{"_idRow":531649,"_sName":"RabbitFX Ellen"}]}',
+        );
+      final gateway = await pumpDialog(
+        tester,
+        target: mod(origin: tracked(fileId: 1732269, versionConfidence: OriginConfidence.user)),
+        transport: transport,
+      );
+      await tester.pumpAndSettle();
+
+      // The base's own page is offered as a patch; the file the base records is not.
+      await tapInView(tester, find.text('Add a patch from GameBanana'));
+      await tester.tap(inStep(find.text('RabbitFX Ellen')));
+      await tester.pumpAndSettle();
+      final held = inStep(find.text('v77.zip'));
+      await tester.ensureVisible(held);
+      expect(tester.widget<Opacity>(find.ancestor(of: held, matching: find.byType(Opacity)).first).opacity, .5);
+      expect(inStep(find.text('Already in this folder')), findsOneWidget);
+      await tester.tap(held, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(inStep(pickedRadio), findsNothing, reason: 'a held file cannot be picked');
+
+      final fixer = inStep(find.text('rabbitfx_fixer_exe_version.zip'));
+      await tester.dragUntilVisible(fixer, inStep(fileList).first, const Offset(0, -100));
+      await tapInView(tester, fixer);
+      await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+      await tester.pumpAndSettle();
+
+      // Back in step 2, the file the staged patch names is greyed for the base.
+      final staged = find.text('rabbitfx_fixer_exe_version.zip');
+      await tester.ensureVisible(fileList.first);
+      await tester.pumpAndSettle();
+      await tester.dragUntilVisible(staged, fileList.first, const Offset(0, -100));
+      expect(tester.widget<Opacity>(find.ancestor(of: staged, matching: find.byType(Opacity)).first).opacity, .5);
+      expect(find.text('Already in this folder'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(gateway.written!.downloads.map((d) => (d.modId, d.fileId)), [(531649, 1732269), (531649, 1491924)],
+          reason: 'a patch from the base page is a second layer, never a second copy of the base');
+    });
+
+    testWidgets('a layer added since the dialog opened refuses the staged patches', (tester) async {
+      // A queued patch install can add a layer while the dialog is open;
+      // the staged list was made against the old stack.
+      final opened = withPatchInside(files: false);
+      final gateway = await pumpDialog(
+        tester,
+        target: mod(origin: opened),
+        transport: namedPatch(),
+        gateway: _FakeGateway(current: opened.withLayerOnTop(patchFixture(modId: thirdModId, fileId: 7))),
+      );
+      await tester.pumpAndSettle();
+      await tapInView(tester, removeOther);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(gateway.abandoned, isTrue);
+      expect(find.textContaining('changed while this dialog was open'), findsOneWidget);
+    });
+
+    testWidgets('a file a patch taken off held is free for step 2, and Save writes both at once', (tester) async {
+      // The removals run before the file pick: the other order has `pickFile` find the file still held and decline.
+      final own = tracked(modIdConfidence: OriginConfidence.user, fileId: 1732269, versionConfidence: OriginConfidence.user);
+      final opened = own.copyWith(downloads: [
+        own.base!,
+        patchFixture(modId: 531649, modIdConfidence: OriginConfidence.user, fileId: 1491924, versionConfidence: OriginConfidence.user),
+      ]);
+      final gateway = await pumpDialog(tester, target: mod(origin: opened));
+      await tester.pumpAndSettle();
+
+      final fixer = find.descendant(of: stepTwoList, matching: find.text('rabbitfx_fixer_exe_version.zip'));
+      double fixerOpacity() => tester.widget<Opacity>(find.ancestor(of: fixer, matching: find.byType(Opacity)).first).opacity;
+      await tester.dragUntilVisible(fixer, fileList.first, const Offset(0, -100));
+      expect(fixerOpacity(), .5, reason: 'the patch holds it');
+
+      await tapInView(tester, anyRemove);
+      await tester.dragUntilVisible(fixer, fileList.first, const Offset(0, -100));
+      expect(fixerOpacity(), 1);
+      await tapInView(tester, fixer);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(gateway.writes, 1);
+      expect(gateway.abandoned, isFalse);
+      expect(gateway.written!.downloads.map((d) => (d.modId, d.fileId)), [(531649, 1491924)]);
+    });
+
+    testWidgets('"I don\'t know which file" writes step 3\'s changes in the same write', (tester) async {
+      final gateway = await pumpDialog(
         tester,
         target: mod(origin: withPatchInside(files: false)),
         transport: namedPatch(),
       );
       await tester.pumpAndSettle();
+      await tapInView(tester, removeOther);
+      await tapInView(tester, dontKnowLink);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
 
-      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+      expect(gateway.writes, 1);
+      final written = gateway.written!;
+      expect(written.downloads.map((d) => d.modId), [531649], reason: 'the patch taken off goes in the same write');
+      expect(written.base!.versionConfidence, OriginConfidence.assumedLatest);
+      expect(written.base!.baselineRemoteDate, isNotNull);
+    });
+
+    testWidgets('a patch added here can be taken back off before Save', (tester) async {
+      final gateway = await pumpDialog(tester, target: mod(origin: tracked(fileId: 1732269)), transport: bothPages());
+      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Add a patch from GameBanana'));
+      await tester.tap(inStep(find.text(otherModName)));
+      await tester.pumpAndSettle();
+      await tapInView(tester, inStep(find.textContaining('v3.4')).first);
+      await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ResolvePatchRow), findsOneWidget);
+
+      await tapInView(tester, removeOther);
+      expect(find.byType(ResolvePatchRow), findsNothing);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(gateway.written!.patches, isEmpty);
+    });
+
+    testWidgets('"I don\'t know which file" for an added patch records the page\'s own date', (tester) async {
+      final gateway = await pumpDialog(tester, target: mod(origin: tracked(fileId: 1732269)), transport: bothPages());
+      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Add a patch from GameBanana'));
+      await tester.tap(inStep(find.text(otherModName)));
+      await tester.pumpAndSettle();
+      await tapInView(tester, inStep(find.text("I don't know which file")));
+      await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      final page = GbMod.fromJson((jsonDecode(gbMultiRecordFixture(otherModId)) as List).single as Map<String, dynamic>)!;
+      final patch = gateway.written!.patches.single;
+      expect(patch.modId, otherModId);
+      expect(patch.fileId, isNull);
+      expect(patch.versionConfidence, OriginConfidence.assumedLatest);
+      expect(patch.baselineRemoteDate, page.dateAdded);
+    });
+
+    testWidgets('a patch with its files listed and no page has no ×, and says it cannot be taken out anywhere',
+        (tester) async {
+      final own = tracked(modIdConfidence: OriginConfidence.exact, fileId: 1732269);
+      await pumpDialog(
+        tester,
+        target: mod(origin: own.copyWith(downloads: [
+          own.base!,
+          patchFixture(modId: null, files: const [InstalledFile(path: 'Textures/Body.dds')]),
+        ])),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ResolvePatchRow), findsOneWidget);
+      expect(anyRemove, findsNothing);
+      expect(
+        find.text("Zenith knows this patch's files, so it stays on record. It has no GameBanana page on record, so it "
+            "can't be taken out here or from the mod's History tab."),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Take it out from'), findsNothing, reason: 'the History tab cannot take it out either');
+      // No page, so the name is plain text rather than a link.
+      expect(find.descendant(of: find.byType(ResolvePatchRow), matching: find.byType(ZenithLink)), findsNothing);
+      expect(find.text('Patch from a local file'), findsOneWidget);
+    });
+
+    testWidgets('a patch whose files only the older list names keeps its record', (tester) async {
+      // Its files are in `ingest.patch_files`, from before each layer listed its own.
+      // Taking it off would leave that list naming files no layer records.
+      final opened = withPatchInside(files: false).copyWith(ingest: const ModIngest(patchFiles: ['Textures/Body.dds']));
+      await pumpDialog(tester, target: mod(origin: opened), transport: namedPatch());
+      await tester.pumpAndSettle();
+
+      expect(removeOther, findsNothing);
+      // Worded as the History tab words the same patch.
+      expect(find.textContaining("Which files are its wasn't recorded"), findsOneWidget);
+      expect(find.text(flattenNote), findsNothing, reason: 'the older list sets its files aside on an update');
+    });
+
+    testWidgets('the older list is never given to a patch added by hand', (tester) async {
+      // A record with an older `patch_files` and no patch layer of its own, and a patch the user named in step 3:
+      // that layer wrote no files, so it is only a record and keeps its ×.
+      final own = tracked(modIdConfidence: OriginConfidence.exact, fileId: 1732269);
+      final opened = own.copyWith(
+        downloads: [own.base!, patchFixture(modId: otherModId, modIdConfidence: OriginConfidence.user, fileId: 1462303)],
+        ingest: const ModIngest(patchFiles: ['Textures/Body.dds']),
+      );
+      await pumpDialog(tester, target: mod(origin: opened), transport: namedPatch());
+      await tester.pumpAndSettle();
+
+      expect(removeOther, findsOneWidget);
+      expect(find.textContaining("Which files are its wasn't recorded"), findsNothing);
+    });
+
+    testWidgets("the folder's own patch has no × under a named base", (tester) async {
+      // Taking it off would leave the base alone on record; "This is just one mod after all" undoes the naming.
+      await pumpDialog(
+        tester,
+        target: mod(
+          origin: patchShapedWithBase(const [ModDownload(modId: otherModId, modIdConfidence: OriginConfidence.user)]),
+        ),
+        transport: bothPages(),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ResolvePatchRow), findsOneWidget);
+      expect(anyRemove, findsNothing);
+      expect(find.text('This is just one mod after all'), findsOneWidget);
+    });
+
+    testWidgets('naming the base writes the file picked in step 2 on the folder\'s own layer, in the same write',
+        (tester) async {
+      final gateway = await pumpDialog(tester, target: mod(origin: patchShaped()), transport: bothPages());
+      await tester.pumpAndSettle();
+
+      final other = find.descendant(of: stepTwoList, matching: find.text('rabbitfx_fixer_exe_version.zip'));
+      await tester.dragUntilVisible(other, fileList.first, const Offset(0, -100));
+      await tapInView(tester, other);
+      expect(tester.widget<ResolveOpenCard>(find.byType(ResolveOpenCard)).onTap, isNotNull, reason: 'nothing waits');
+
+      await tapInView(tester, find.text('Name the mod it patches'));
+      await tester.tap(find.text(otherModName).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+
+      expect(gateway.writes, 1);
+      expect(gateway.written!.downloads.map((d) => (d.modId, d.fileId)), [(otherModId, null), (531649, 1491924)]);
+    });
+
+    testWidgets('naming the base waits for step 2 on a layer with nothing on record, then keeps both answers',
+        (tester) async {
+      const empty = ModOrigin(provenance: OriginProvenance.importedFolder, ingest: ModIngest(patchShaped: true));
+      final gateway = await pumpDialog(tester, target: mod(origin: empty), transport: bothPages());
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'https://gamebanana.com/mods/531649');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      // A page alone is not enough, as for Start tracking.
+      ResolveOpenCard card() => tester.widget<ResolveOpenCard>(find.byType(ResolveOpenCard));
+      const reason = "Pick a file, or say you don't know which, first.";
+      expect(card().onTap, isNull);
+      expect(find.text(reason), findsOneWidget);
+      await tapInView(tester, dontKnowLink);
+      expect(card().onTap, isNotNull);
+      expect(find.text(reason), findsNothing);
+      await tapInView(tester, find.text('Pick a file instead'));
+      expect(card().onTap, isNull, reason: 'step 2 is unanswered again');
+
+      final file = find.descendant(of: stepTwoList, matching: find.text('rabbitfx_fixer_exe_version.zip'));
+      await tester.dragUntilVisible(file, fileList.first, const Offset(0, -100));
+      await tapInView(tester, file);
+      expect(card().onTap, isNotNull);
+      await tapInView(tester, find.text('Name the mod it patches'));
+      await tester.tap(find.text(otherModName).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+
+      expect(gateway.writes, 1);
+      final written = gateway.written!;
+      expect(written.downloads.map((d) => (d.modId, d.fileId)), [(otherModId, null), (531649, 1491924)]);
+      expect(written.patches.single.modIdConfidence, OriginConfidence.user);
+    });
+
+    testWidgets('naming the base does not fill from the page, whatever the download card says', (tester) async {
+      final transport = bothPages()..stub(profileUrl, body: loadGbFixture('mod_profile_531649'));
+      final gateway = await pumpDialog(tester, target: mod(origin: patchShaped()), transport: transport);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ResolveOpenCard>(find.byType(ResolveOpenCard)).onTap, isNotNull);
+      await tapInView(tester, infoBox);
+      expect(infoTicked(tester), isTrue);
+
+      await tapInView(tester, find.text('Name the mod it patches'));
+      await tester.tap(find.text(otherModName).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+
+      expect(gateway.writes, 1);
+      expect(gateway.written!.base!.modId, otherModId);
+      expect(gateway.filled, isEmpty);
+      expect(transport.requests, isNot(contains(profileUrl)));
+    });
+
+    testWidgets("with the page unreachable, step 3's rows still show and a × still saves", (tester) async {
+      final opened = withPatchInside(files: false);
+      final transport = FakeHttpTransport()
+        ..enqueueError(recordUrl, const _TransportFailure())
+        ..stub(recordUrlOf(otherModId), body: gbMultiRecordFixture(otherModId));
+      final gateway = _HeldGateway(current: opened);
+      await pumpDialog(tester, target: mod(origin: opened), transport: transport, gateway: gateway);
+      await tester.pumpAndSettle();
+
+      expect(find.text("Couldn't reach GameBanana. Check your connection and try again."), findsOneWidget);
+      expect(find.text('Patches in this folder'), findsOneWidget);
+      expect(find.text(otherModName), findsOneWidget);
+      final save = find.widgetWithText(FilledButton, 'Save');
+      expect(tester.widget<FilledButton>(save).onPressed, isNull, reason: 'nothing to save yet');
+      // No page, no file to pick: the footer says nothing rather than asking for a file.
+      expect(find.text("Pick a file, or say you don't know which."), findsNothing);
+
+      await tapInView(tester, removeOther);
+      await tester.tap(save);
+      await tester.pump();
+      // While the save runs, Try again is dead too.
+      final retry = find.ancestor(of: find.text('Try again'), matching: find.byWidgetPredicate((w) => w is ButtonStyleButton));
+      expect(tester.widget<ButtonStyleButton>(retry).onPressed, isNull);
+
+      gateway.release.complete();
+      await tester.pumpAndSettle();
+      expect(gateway.writes, 1);
+      expect(gateway.written!.downloads.map((d) => (d.modId, d.fileId)), [(531649, 1732269)]);
+      expect(gateway.written!.base, opened.base, reason: 'with no page loaded, only step 3 is written');
+    });
+
+    testWidgets('a picked file row is drawn as the board draws a picked file', (tester) async {
+      await pumpDialog(tester, target: mod(origin: tracked()));
+      await tapInView(tester, find.text('v77.zip'));
+
+      final row = find.ancestor(of: find.text('v77.zip'), matching: find.byType(Material)).first;
+      final material = tester.widget<Material>(row);
+      final palette = ZenithPalette.of(tester.element(row));
+      expect(material.color, pickedRowFill(palette));
+      expect((material.shape! as RoundedRectangleBorder).side.color, pickedFileBorder(palette));
+      expect(tester.getSize(pickedRadio), const Size(18, 18));
+      // Step 2's number box takes the accent once a file is picked, keeping its digit where step 1's shows a tick.
+      expectStepTwoAnswered(tester);
     });
 
     testWidgets('a patch-shaped folder offers to name what it patches',
@@ -981,11 +1536,23 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('This mod holds a patch'), findsOneWidget);
       expect(find.text('Name the mod it patches'), findsOneWidget);
+      // Step 3 lists the folder's one layer, the patch, with no ×: it is the folder's only layer.
+      expect(find.text('Patches in this folder'), findsOneWidget);
+      final row = find.byType(ResolvePatchRow);
+      expect(row, findsOneWidget);
+      expect(find.descendant(of: row, matching: find.byIcon(Icons.close_rounded)), findsNothing);
+      expect(find.descendant(of: row, matching: find.byIcon(Icons.drag_indicator_rounded)), findsNothing,
+          reason: 'the only layer has nothing to be ordered against');
+      // A patch with no base named is not tracked as a mod yet, as the library card says.
+      expect(find.widgetWithText(ZenithBadge, 'Base unknown'), findsOneWidget);
+      // Nothing goes on top until the base is named: in the record the bottom layer is the base,
+      // so a layer added on top would make the stack read the patch as the base.
+      expect(addPatchButton(tester).onPressed, isNull);
+      expect(find.text('Name the mod this patches first.'), findsOneWidget);
       // The two escape hatches must still be reachable — the new row sits
       // above them, not in front of them.
-      expect(find.text('I don\'t know which file'), findsOneWidget);
+      expect(dontKnowLink, findsOneWidget);
       expect(find.text('Not from GameBanana, or it\'s my own'), findsOneWidget);
     });
 
@@ -998,8 +1565,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Name the mod it patches'));
-      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Name the mod it patches'));
 
       // The search is seeded with the folder name and has already run.
       await tester.tap(find.text(otherModName).first);
@@ -1033,8 +1599,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Name the mod it patches'));
-      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Name the mod it patches'));
       await tester.tap(find.text(otherModName).first);
       await tester.pumpAndSettle();
 
@@ -1062,8 +1627,7 @@ void main() {
         transport: bothPages(),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Name the mod it patches'));
-      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Name the mod it patches'));
       await tester.tap(find.text(otherModName).first);
       await tester.pumpAndSettle();
 
@@ -1090,15 +1654,13 @@ void main() {
         transport: bothPages(),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Name the mod it patches'));
-      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Name the mod it patches'));
       await tester.tap(find.text(otherModName).first);
       await tester.pumpAndSettle();
 
       // `.last`: the dialog underneath still has its own copy of this hatch,
       // mounted behind the barrier. The pushed one is the later of the two.
-      await tester.tap(find.text('I don\'t know which file').last);
-      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('I don\'t know which file').last);
       await tester.tap(find.text('Add'));
       await tester.pumpAndSettle();
 
@@ -1126,17 +1688,14 @@ void main() {
         transport: transport,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Name the mod it patches'));
-      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Name the mod it patches'));
 
       await tester.tap(find.text(thirdModName).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('I don\'t know which file').last);
-      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('I don\'t know which file').last);
 
-      // `.last` again: the dialog underneath has its own identity card.
-      await tester.tap(find.text('Change').last);
-      await tester.pumpAndSettle();
+      // `.last` again: the dialog underneath has its own page link.
+      await tapInView(tester, find.text('Search instead').last);
       await tester.tap(find.text(otherModName).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add'));
@@ -1183,8 +1742,7 @@ void main() {
         container: container,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Name the mod it patches'));
-      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Name the mod it patches'));
       await tester.tap(find.text(otherModName).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add'));
@@ -1214,34 +1772,284 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // **Named, so it is a row in the folder's list rather than a prompt.**
-      // The prompt below the list exists only while there is no entry to hang
-      // the change affordance on; once there is, a second row for the same
-      // download would rank it above the other one again.
-      expect(find.text('Name the mod it patches'), findsNothing);
-      expect(find.text('This mod holds a patch'), findsNothing);
-      expect(find.text('This folder holds two downloads'), findsOneWidget);
+      // Named, so there is no card: steps 1 and 2 are where the base changes.
+      expect(find.byType(ResolveOpenCard), findsNothing);
+      expect(find.widgetWithText(ResolveFoundCard, otherModName), findsOneWidget);
+      // A patch on a named base is an ordinary stack: step 3 lists the patch, and more can go on top.
+      expect(find.text('Patches in this folder'), findsOneWidget);
+      expect(find.byType(ResolvePatchRow), findsOneWidget);
+      expect(addPatchButton(tester).onPressed, isNotNull);
+      expect(find.text('Name the mod this patches first.'), findsNothing);
 
-      // Scrolled to first: the folder's list sits above the escape hatches in a
-      // dialog whose content already scrolls, so the row can be below the fold.
-      await tester.ensureVisible(find.byIcon(Icons.edit_outlined));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.edit_outlined));
-      await tester.pumpAndSettle();
-
-      await tester.ensureVisible(find.text('This is just one mod after all'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('This is just one mod after all'));
+      // "This is just one mod after all" is staged like a ×, and says what Save will do.
+      await tapInView(tester, find.text('This is just one mod after all'));
+      expect(gateway.writes, 0);
+      expect(find.text('Saving takes $otherModName off the record, and this folder is tracked as one mod.'), findsOneWidget);
+      await tapInView(tester, find.text('Keep it'));
+      expect(find.text('This is just one mod after all'), findsOneWidget);
+      await tapInView(tester, find.text('This is just one mod after all'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
       await tester.pumpAndSettle();
 
       // The base layer goes and the flag goes with it: what is left is one
       // download that patches nothing, which is an ordinary mod.
+      expect(gateway.writes, 1);
       expect(gateway.written!.downloads, hasLength(1));
       expect(gateway.written!.needsBase, isFalse,
           reason: 'a wrong answer has to be undoable, or naming one is a trap');
       expect(gateway.written!.ingest?.patchShaped ?? false, isFalse);
       expect(gateway.written!.downloads.single.role, DownloadRole.base,
           reason: 'the stored role follows the position, so the layer left is the base');
+    });
+
+    testWidgets('"This is just one mod after all" locks steps 1 and 2, and no list names the mod\'s own files as a patch',
+        (tester) async {
+      const own = ModDownload(
+        modId: 531649,
+        modIdConfidence: OriginConfidence.exact,
+        fileId: 1732269,
+        versionConfidence: OriginConfidence.exact,
+        files: [InstalledFile(path: 'Textures/Body.dds')],
+      );
+      final named = withPatchShape(
+        const ModOrigin(provenance: OriginProvenance.downloaded, source: 'gamebanana', downloads: [own]),
+        base: const ModDownload(modId: otherModId, modIdConfidence: OriginConfidence.user),
+      )!;
+      expect(named.ingest!.patchFiles, ['Textures/Body.dds'], reason: "the folder's own files, as the patch on the base");
+      final gateway = await pumpDialog(tester, target: mod(origin: named), transport: bothPages());
+      await tester.pumpAndSettle();
+      // Step 2 answered with a date, so the footer has an answer to name.
+      await tapInView(tester, dontKnowLink);
+      expect(find.textContaining('are found with the rest of your library'), findsOneWidget);
+
+      // Steps 1 and 2 answer for the base that comes off, and Save does not write them:
+      // they go back to the record and take nothing meanwhile.
+      await tapInView(tester, find.text('This is just one mod after all'));
+      expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Search instead')).onPressed, isNull);
+      expect(find.text('Pick a file instead'), findsNothing, reason: 'the date was chosen here, not on record');
+      expect(tester.widget<FileChoicePanel>(stepTwoList).onSelected, isNull);
+      expect(tester.widget<ResolveLink>(dontKnowLink).onPressed, isNull);
+      expect(find.textContaining('are found with the rest of your library'), findsNothing);
+      expect(find.text('Tracked mods are checked for updates with the rest of your library.'), findsOneWidget);
+      expect(tester.widget<ResolveCheckCard>(find.byType(ResolveCheckCard)).onChanged, isNull,
+          reason: 'the page it would fill from comes off with the base');
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      final written = gateway.written!;
+      expect(written.downloads.single.modId, 531649);
+      expect(written.ingest?.patchFiles ?? const <String>[], isEmpty, reason: "the folder's own files are no patch now");
+      expect(updateWriteRoute(origin: written, subject: written.keyAt(0)).patchFiles, isEmpty,
+          reason: 'the next update writes the mod whole rather than setting its own files aside');
+    });
+
+    testWidgets('staging "This is just one mod after all" puts steps 1 and 2 back to the record, and "Keep it" restores nothing',
+        (tester) async {
+      const recordedFile = 1462303;
+      await pumpDialog(
+        tester,
+        target: mod(
+          origin: patchShapedWithBase(const [
+            ModDownload(
+              modId: otherModId,
+              modIdConfidence: OriginConfidence.user,
+              fileId: recordedFile,
+              versionConfidence: OriginConfidence.user,
+            ),
+          ]),
+        ),
+        transport: bothPages()..stub(recordUrlOf(thirdModId), body: gbMultiRecordFixture(thirdModId)),
+      );
+      await tester.pumpAndSettle();
+      int? selected() => tester.widget<FileChoicePanel>(stepTwoList).selectedFileId;
+      final rows = find.descendant(of: stepTwoList, matching: find.byType(ChoiceRowFrame));
+      expect(selected(), recordedFile);
+
+      // Another file of the same page.
+      await tapInView(tester, rows.first);
+      if (selected() == recordedFile) await tapInView(tester, rows.at(1));
+      expect(selected(), isNot(recordedFile));
+      await tapInView(tester, find.text('This is just one mod after all'));
+      expect(selected(), recordedFile, reason: 'the file picked here is not written, so it is not shown picked');
+      await tapInView(tester, find.text('Keep it'));
+      expect(selected(), recordedFile);
+
+      // Another page, with a file of its own.
+      await tapInView(tester, find.text('Search instead'));
+      await tester.tap(find.text(thirdModName).first);
+      await tester.pumpAndSettle();
+      await tapInView(tester, rows.first);
+      expect(find.widgetWithText(ResolveFoundCard, thirdModName), findsOneWidget);
+      await tapInView(tester, find.text('This is just one mod after all'));
+      expect(find.widgetWithText(ResolveFoundCard, otherModName), findsOneWidget);
+      expect(find.widgetWithText(ResolveFoundCard, thirdModName), findsNothing);
+      expect(selected(), recordedFile);
+
+      await tapInView(tester, find.text('Keep it'));
+      expect(find.widgetWithText(ResolveFoundCard, otherModName), findsOneWidget,
+          reason: 'the page picked before staging is gone, and the user picks again');
+      expect(selected(), recordedFile);
+    });
+
+    testWidgets('"I don\'t know which file" for a named base records its page\'s date, never the install date',
+        (tester) async {
+      final created = GbMod.fromJson(
+        (jsonDecode(gbMultiRecordFixture(otherModId)) as List).single as Map<String, dynamic>,
+      )!.dateAdded!;
+      final gateway = await pumpDialog(
+        tester,
+        target: mod(
+          origin: patchShapedWithBase(const [ModDownload(modId: otherModId, modIdConfidence: OriginConfidence.user)])
+              .copyWith(installedAt: DateTime.utc(2026, 5, 8, 14)),
+        ),
+        transport: bothPages(),
+      );
+      await tester.pumpAndSettle();
+      await tapInView(tester, dontKnowLink);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      final base = gateway.written!.base!;
+      expect(base.modId, otherModId);
+      expect(base.versionConfidence, OriginConfidence.assumedLatest);
+      expect(base.baselineRemoteDate, created, reason: "the folder's install date is the patch's");
+      expect(base.fileId, isNull);
+      expect(gateway.written!.patches.single.fileId, 1732269, reason: 'the patch keeps its own answer');
+    });
+
+    testWidgets("naming the base waits while step 1's page failed to load and nothing is on record", (tester) async {
+      const unnamed = ModOrigin(provenance: OriginProvenance.importedFolder, ingest: ModIngest(patchShaped: true));
+      final transport = FakeHttpTransport()
+        ..enqueueError(recordUrl, const _TransportFailure())
+        ..stub(recordUrlOf(otherModId), body: gbMultiRecordFixture(otherModId))
+        ..stub(companionSearchUrl, body: gbSearchOfMultiRecords(const [otherModId, thirdModId]));
+      final gateway = await pumpDialog(tester, target: mod(origin: unnamed), transport: transport);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'https://gamebanana.com/mods/531649');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't reach GameBanana. Check your connection and try again."), findsOneWidget);
+
+      expect(tester.widget<ResolveOpenCard>(find.byType(ResolveOpenCard)).onTap, isNull);
+      expect(find.text("Pick a file, or say you don't know which, first."), findsOneWidget);
+      await tapInView(tester, find.text('Name the mod it patches'));
+      expect(find.byType(CompanionResolveDialog), findsNothing);
+      expect(gateway.writes, 0);
+    });
+
+    testWidgets('naming the base after "Search instead" waits for step 2 about the page picked since',
+        (tester) async {
+      final transport = bothPages()..enqueueError(recordUrlOf(thirdModId), const _TransportFailure());
+      await pumpDialog(tester, target: mod(origin: patchShaped()), transport: transport);
+      await tester.pumpAndSettle();
+      // The folder's own layer has a file on record for its page, so the card is live.
+      expect(tester.widget<ResolveOpenCard>(find.byType(ResolveOpenCard)).onTap, isNotNull);
+      expect(find.text("Pick a file, or say you don't know which, first."), findsNothing);
+
+      await tester.tap(find.text('Search instead'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(thirdModName).first);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<ResolveOpenCard>(find.byType(ResolveOpenCard)).onTap, isNull,
+          reason: "the file on record was the old page's");
+      expect(find.text("Pick a file, or say you don't know which, first."), findsOneWidget);
+    });
+
+    testWidgets('a page that answers after another was picked is ignored', (tester) async {
+      final third = GbMod.fromJson(
+        (jsonDecode(gbMultiRecordFixture(thirdModId)) as List).single as Map<String, dynamic>,
+      )!;
+      final transport = _OneHeldTransport(
+        bothPages()..stub(recordUrlOf(thirdModId), body: gbMultiRecordFixture(thirdModId)),
+        recordUrlOf(otherModId),
+      );
+      final gateway = await pumpDialog(tester, target: mod(), transport: transport);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(otherModName).first);
+      // The Found card's spinner runs while the page is held, so nothing settles until it is released.
+      await tester.pump();
+      await tester.tap(find.text('Search instead'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(thirdModName).first);
+      await tester.pumpAndSettle();
+      transport.release.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(ResolveFoundCard, thirdModName), findsOneWidget);
+      expect(find.textContaining('v3.4'), findsNothing, reason: "the late page's files");
+      await tapInView(tester, find.descendant(of: stepTwoList, matching: find.byType(ChoiceRowFrame)).first);
+      await tester.tap(find.widgetWithText(FilledButton, 'Start tracking'));
+      await tester.pumpAndSettle();
+      expect(gateway.written!.base!.modId, thirdModId);
+      expect(third.allFiles!.map((f) => f.idRow), contains(gateway.written!.base!.fileId));
+    });
+
+    testWidgets('in the patch picker too, a page that answers after another was picked is ignored', (tester) async {
+      final transport = _OneHeldTransport(
+        bothPages()..stub(recordUrlOf(thirdModId), body: gbMultiRecordFixture(thirdModId)),
+        recordUrlOf(otherModId),
+      );
+      await pumpDialog(tester, target: mod(origin: tracked(fileId: 1732269)), transport: transport);
+      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Add a patch from GameBanana'));
+      await tester.tap(inStep(find.text(otherModName)));
+      await tester.pump();
+      await tester.tap(inStep(find.text('Search instead')));
+      await tester.pumpAndSettle();
+      await tester.tap(inStep(find.text(thirdModName)));
+      await tester.pumpAndSettle();
+      transport.release.complete();
+      await tester.pumpAndSettle();
+
+      expect(inStep(find.widgetWithText(ResolveFoundCard, thirdModName)), findsOneWidget);
+      expect(inStep(find.textContaining('v3.4')), findsNothing, reason: "the late page's files");
+    });
+
+    testWidgets('the patch picker\'s "I don\'t know which file" is a row of the file group, reached by the arrow keys',
+        (tester) async {
+      await pumpDialog(tester, target: mod(origin: tracked(fileId: 1732269)), transport: bothPages());
+      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Add a patch from GameBanana'));
+      await tester.tap(inStep(find.text(otherModName)));
+      await tester.pumpAndSettle();
+
+      final dontKnowRow =
+          find.ancestor(of: inStep(find.text("I don't know which file")), matching: find.byType(ChoiceRowFrame));
+      expect(find.ancestor(of: dontKnowRow, matching: find.byType(ChoiceGroup)), findsOneWidget,
+          reason: 'one radio group to a screen reader');
+
+      final lastFile = find.descendant(of: inStep(fileList), matching: find.byType(ChoiceRowFrame)).last;
+      await tester.ensureVisible(lastFile);
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(find.descendant(of: lastFile, matching: find.byType(ChoiceRadio)))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<ChoiceRowFrame>(dontKnowRow).selected, isTrue);
+    });
+
+    testWidgets('a reopened mod saves a change of page alone', (tester) async {
+      final gateway = await pumpDialog(
+        tester,
+        target: mod(origin: tracked(fileId: 1732269, modIdConfidence: OriginConfidence.user, versionConfidence: OriginConfidence.user)),
+        transport: bothPages(),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Search instead'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(otherModName).first);
+      await tester.pumpAndSettle();
+
+      final save = find.widgetWithText(FilledButton, 'Save');
+      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(gateway.written!.base!.modId, otherModId);
+      expect(gateway.written!.base!.fileId, isNull, reason: "the file on record was the old page's");
     });
 
     testWidgets('a layer added to the folder since the dialog opened refuses the answer', (tester) async {
@@ -1254,8 +2062,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Name the mod it patches'));
-      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Name the mod it patches'));
       await tester.tap(find.text(otherModName).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add'));
@@ -1274,8 +2081,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Name the mod it patches'));
-      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Name the mod it patches'));
       await tester.tap(find.text('Cancel').last);
       await tester.pumpAndSettle();
 
@@ -1301,27 +2107,23 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Name the mod it patches'));
-      await tester.pumpAndSettle();
+      await tapInView(tester, find.text('Name the mod it patches'));
       await tester.tap(find.text('RabbitFX Ellen').first);
       await tester.pumpAndSettle();
 
       // The held file: greyed, with the reason under it, and not pickable.
-      Finder inStep(Finder finder) => find.descendant(of: find.byType(CompanionResolveDialog), matching: finder);
       final held = inStep(find.text('v77.zip'));
       await tester.ensureVisible(held);
-      final heldStyle = tester.widget<Text>(held).style;
-      final scheme = Theme.of(tester.element(held)).colorScheme;
-      expect(heldStyle?.color, scheme.onSurface.withValues(alpha: 0.38));
+      expect(tester.widget<Opacity>(find.ancestor(of: held, matching: find.byType(Opacity)).first).opacity, .5);
       expect(inStep(find.text('Already in this folder')), findsOneWidget);
-      await tester.tap(held);
+      await tester.tap(held, warnIfMissed: false);
       await tester.pumpAndSettle();
-      expect(inStep(find.byIcon(Icons.radio_button_checked)), findsNothing, reason: 'a held file cannot be picked');
+      expect(inStep(pickedRadio), findsNothing, reason: 'a held file cannot be picked');
       final add = find.widgetWithText(FilledButton, 'Add');
 
       // Another file of the same page is an ordinary answer.
       final other = inStep(find.text('rabbitfx_fixer_exe_version.zip'));
-      await tester.dragUntilVisible(other, inStep(find.byType(ListView)).first, const Offset(0, -100));
+      await tester.dragUntilVisible(other, inStep(fileList).first, const Offset(0, -100));
       await tester.ensureVisible(other);
       await tester.tap(other);
       await tester.pumpAndSettle();
@@ -1333,9 +2135,10 @@ void main() {
           reason: 'the base goes underneath the patch of the same page, and both layers stay');
     });
 
-    testWidgets("a base on file can be changed to the patch's own page",
+    testWidgets("a base on file can be changed to the patch's own page, in steps 1 and 2",
         (tester) async {
       // A base and a patch of one page are two layers, and a read keeps both.
+      // Step 2 ranks the base's files with nothing of the patch's: no folder-name or install-date hint.
       final transport = FakeHttpTransport()
         ..stub(recordUrl, body: gbMultiRecordFixture(531649))
         ..stub(recordUrlOf(otherModId), body: gbMultiRecordFixture(otherModId))
@@ -1352,32 +2155,449 @@ void main() {
               modId: otherModId,
               modIdConfidence: OriginConfidence.user,
             ),
-          ]),
+          ]).copyWith(installedAt: DateTime.utc(2026, 5, 8, 14)),
         ),
         transport: transport,
       );
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.byIcon(Icons.edit_outlined));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.edit_outlined));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Change').last);
+      await tester.tap(find.text('Search instead'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('RabbitFX Ellen').first);
       await tester.pumpAndSettle();
 
-      Finder inStep(Finder finder) => find.descendant(of: find.byType(CompanionResolveDialog), matching: finder);
-      expect(inStep(find.text('Already in this folder')), findsOneWidget, reason: "the patch's own file");
-      final other = inStep(find.text('rabbitfx_fixer_exe_version.zip'));
-      await tester.dragUntilVisible(other, inStep(find.byType(ListView)).first, const Offset(0, -100));
-      await tester.ensureVisible(other);
-      await tester.tap(other);
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+      expect(find.descendant(of: stepTwoList, matching: find.text('Already in this folder')), findsOneWidget,
+          reason: "the patch's own file");
+      expect(find.text('newest file that existed when you installed this'), findsNothing,
+          reason: "the install date is the patch's");
+      final other = find.descendant(of: stepTwoList, matching: find.text('rabbitfx_fixer_exe_version.zip'));
+      await tester.dragUntilVisible(other, fileList.first, const Offset(0, -100));
+      await tapInView(tester, other);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
       await tester.pumpAndSettle();
 
       expect(gateway.written!.downloads.map((d) => (d.modId, d.fileId)), [(531649, 1491924), (531649, 1732269)]);
+    });
+
+    /// A folder with two patches on its base, by hand unless [files] gives each a list of its files.
+    ModOrigin twoPatches({List<InstalledFile> lower = const [], List<InstalledFile> upper = const []}) {
+      final own = tracked(modIdConfidence: OriginConfidence.exact, fileId: 1732269, versionConfidence: OriginConfidence.exact);
+      return own.copyWith(downloads: [
+        own.base!,
+        patchFixture(modId: otherModId, modIdConfidence: OriginConfidence.user, fileId: 1462303, files: lower),
+        patchFixture(modId: thirdModId, modIdConfidence: OriginConfidence.user, fileId: 7, files: upper),
+      ]);
+    }
+
+    FakeHttpTransport threePages() => namedPatch()..stub(recordUrlOf(thirdModId), body: gbMultiRecordFixture(thirdModId));
+    final grips = find.byIcon(Icons.drag_indicator_rounded);
+
+    testWidgets('dragging a patch by its handle changes the order, written with Save', (tester) async {
+      final gateway = await pumpDialog(tester, target: mod(origin: twoPatches()), transport: threePages());
+      await tester.pumpAndSettle();
+      expect(find.text('They go on the main file in this order, so where two change the same thing, the later one wins. '
+          'Drag a patch by its handle to change the order.'), findsOneWidget);
+      expect(grips, findsNWidgets(2));
+      final save = find.widgetWithText(FilledButton, 'Save');
+
+      await tester.ensureVisible(grips.first);
+      await tester.pumpAndSettle();
+      await tester.drag(grips.first, const Offset(0, 150));
+      await tester.pumpAndSettle();
+      expect(gateway.writes, 0, reason: 'staged, as adds and removals are');
+      final names = [for (final row in tester.widgetList<ResolvePatchRow>(find.byType(ResolvePatchRow))) row.download.modId];
+      expect(names, [thirdModId, otherModId]);
+
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(gateway.written!.downloads.map((d) => d.modId), [531649, thirdModId, otherModId]);
+      expect(gateway.written!.downloads.map((d) => d.role), [DownloadRole.base, DownloadRole.patch, DownloadRole.patch]);
+    });
+
+    testWidgets('↑ and ↓ on a focused handle move its row', (tester) async {
+      final gateway = await pumpDialog(tester, target: mod(origin: twoPatches()), transport: threePages());
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(grips.last)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+
+      final names = [for (final row in tester.widgetList<ResolvePatchRow>(find.byType(ResolvePatchRow))) row.download.modId];
+      expect(names, [thirdModId, otherModId]);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(gateway.written!.downloads.map((d) => d.modId), [531649, thirdModId, otherModId]);
+    });
+
+    testWidgets('two patches whose files share a path keep the order they were put in, and the note says why',
+        (tester) async {
+      const shared = InstalledFile(path: 'Textures/Body.dds');
+      final gateway = await pumpDialog(
+        tester,
+        target: mod(origin: twoPatches(lower: const [shared], upper: const [shared, InstalledFile(path: 'Wet.ini')])),
+        transport: threePages(),
+      );
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(grips.last)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+
+      final names = [for (final row in tester.widgetList<ResolvePatchRow>(find.byType(ResolvePatchRow))) row.download.modId];
+      expect(names, [otherModId, thirdModId], reason: 'the move snapped back');
+      expect(find.text('$thirdModName and $otherModName change the same files, so they stay in the order Zenith put them in.'),
+          findsOneWidget);
+
+      // A save writes the stack in the order it was recorded.
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(gateway.written!.patches.map((d) => d.modId), [otherModId, thirdModId]);
+    });
+
+    testWidgets('patches with file lists that share no path may be reordered', (tester) async {
+      final gateway = await pumpDialog(
+        tester,
+        target: mod(origin: twoPatches(
+          lower: const [InstalledFile(path: 'Textures/Body.dds')],
+          upper: const [InstalledFile(path: 'Wet.ini')],
+        )),
+        transport: threePages(),
+      );
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(grips.last)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(gateway.written!.patches.map((d) => d.modId), [thirdModId, otherModId]);
+      expect(gateway.written!.patches.first.files.single.path, 'Wet.ini', reason: 'each layer keeps its own files');
+    });
+
+    testWidgets("a patch-shaped folder's own patch stays first: it has no handle and nothing goes under it",
+        (tester) async {
+      final named = patchShapedWithBase(const [ModDownload(modId: otherModId, modIdConfidence: OriginConfidence.user)]);
+      final opened = named.withLayerOnTop(patchFixture(modId: thirdModId, modIdConfidence: OriginConfidence.user, fileId: 7));
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages());
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ResolvePatchRow), findsNWidgets(2));
+      expect(grips, findsOneWidget, reason: 'only the patch added by hand has a handle');
+      Focus.of(tester.element(grips)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final ids = [for (final row in tester.widgetList<ResolvePatchRow>(find.byType(ResolvePatchRow))) row.download.modId];
+      expect(ids, [531649, thirdModId]);
+    });
+
+    testWidgets('a row held mid-drag is drawn lifted, with the drop line in the accent', (tester) async {
+      await pumpDialog(tester, target: mod(origin: twoPatches()), transport: threePages());
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(grips.first);
+      await tester.pumpAndSettle();
+      final palette = ZenithPalette.of(tester.element(grips.first));
+
+      final gesture = await tester.startGesture(tester.getCenter(grips.first));
+      await gesture.moveBy(const Offset(0, 30));
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, 40));
+      await tester.pump();
+
+      final lifted = find.byWidgetPredicate((w) => w is LayerRow && w.look == LayerRowLook.lifted);
+      expect(lifted, findsOneWidget);
+      final ground = tester.widget<Container>(find.descendant(of: lifted, matching: find.byType(Container)).first);
+      expect((ground.decoration! as BoxDecoration).color, palette.rowLifted);
+      expect((ground.decoration! as BoxDecoration).border!.top.color, pickedFileBorder(palette));
+      final line = find.byWidgetPredicate((w) => w is Container && w.constraints == const BoxConstraints.tightFor(height: 2));
+      expect(line, findsOneWidget);
+      expect((tester.widget<Container>(line).decoration! as BoxDecoration).color, palette.accent);
+      expect(tester.getSize(line).height, 2);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(lifted, findsNothing);
+    });
+
+    testWidgets('mid-drag the list keeps its height, the lifted row sits where it lands, and Add is not covered',
+        (tester) async {
+      await pumpDialog(tester, target: mod(origin: twoPatches()), transport: threePages());
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(grips.first);
+      await tester.pumpAndSettle();
+      final list = find.byType(PatchOrderList);
+      final add = find.ancestor(of: find.text('Add a patch from GameBanana'), matching: find.byType(OutlinedButton));
+      final listBefore = tester.getRect(list);
+      final addBefore = tester.getRect(add);
+
+      // Well past the end of the list, so a row that followed the pointer would sit on the button.
+      final gesture = await tester.startGesture(tester.getCenter(grips.first));
+      await gesture.moveBy(const Offset(0, 30));
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, 200));
+      await tester.pump();
+
+      expect(tester.getRect(list), listBefore);
+      expect(tester.getRect(add), addBefore);
+      final lifted = find.byWidgetPredicate((w) => w is LayerRow && w.look == LayerRowLook.lifted);
+      final place = find.descendant(
+        of: find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0),
+        matching: find.byType(LayerRow),
+      );
+      final slot = tester.getRect(place);
+      expect(slot.bottom, closeTo(listBefore.bottom, .5), reason: 'it lands last');
+      expect(tester.getCenter(lifted), offsetMoreOrLessEquals(slot.center + const Offset(6, 0), epsilon: .5));
+      // Turned −0.6° about its centre, its lowest corner drops by half its width times the sine.
+      final lowest = slot.center.dy + slot.height / 2 + slot.width / 2 * math.sin(.6 * math.pi / 180);
+      expect(lowest, lessThan(addBefore.top));
+      expect(tester.widget<ResolvePatchRow>(find.ancestor(of: lifted, matching: find.byType(ResolvePatchRow))).position, 2,
+          reason: 'numbered as it would be after the drop');
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a picked file replaces an "I don\'t know" answer on record', (tester) async {
+      final gateway = await pumpDialog(
+        tester,
+        target: mod(origin: tracked(
+          modIdConfidence: OriginConfidence.user,
+          baselineRemoteDate: DateTime.utc(2026, 6, 29),
+          versionConfidence: OriginConfidence.assumedLatest,
+        )),
+      );
+      final save = find.widgetWithText(FilledButton, 'Save');
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await tapInView(tester, find.text('Pick a file instead'));
+      expect(find.text("Pick a file, or say you don't know which."), findsOneWidget);
+      await tapInView(tester, find.text('v77.zip'));
+      expect(find.text('Tracked mods are checked for updates with the rest of your library.'), findsOneWidget);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(gateway.written!.base!.fileId, 1732269);
+      expect(gateway.written!.base!.versionConfidence, OriginConfidence.user);
+    });
+  });
+
+  group('how it is drawn', () {
+    testWidgets('the footer says nothing while the page loads', (tester) async {
+      final transport = _HeldTransport(FakeHttpTransport()..stub(recordUrl, body: gbMultiRecordFixture(531649)));
+      await pumpLocalized(
+        tester,
+        ResolveOriginDialog(mod: mod(origin: tracked()), gateway: _FakeGateway(current: tracked())),
+        overrides: [gameBananaClientProvider.overrideWithValue(GameBananaClient(transport: transport, maxRetries: 0))],
+        // The Found card's spinner never settles.
+        settle: false,
+      );
+      await tester.pump();
+      expect(find.byType(ResolveFoundCard), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text("Pick a file, or say you don't know which."), findsNothing);
+      expect(find.textContaining('Tracked mods are checked'), findsNothing);
+
+      transport.release.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(FileChoicePanel), findsOneWidget);
+    });
+
+    testWidgets('a file on record with nothing changed says tracked mods are checked', (tester) async {
+      await pumpDialog(
+        tester,
+        target: mod(
+          origin: tracked(
+            modIdConfidence: OriginConfidence.user,
+            fileId: 1492636,
+            versionLabel: 'Glow demo',
+            versionConfidence: OriginConfidence.user,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save')).onPressed, isNull);
+      expect(find.text("Pick a file, or say you don't know which."), findsNothing);
+      expect(find.text('Tracked mods are checked for updates with the rest of your library.'), findsOneWidget);
+      // The file on record answers step 2.
+      expectStepTwoAnswered(tester);
+    });
+
+    testWidgets('a page with a file still to pick says so', (tester) async {
+      await pumpDialog(
+        tester,
+        target: mod(origin: tracked(modIdConfidence: OriginConfidence.user, installedAt: DateTime.utc(2026, 3, 1))),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text("Pick a file, or say you don't know which."), findsOneWidget);
+    });
+
+    testWidgets("the Found line names the page's character from the search result, never the folder's",
+        (tester) async {
+      // The search result carries the page's category, Ellen's; the folder is filed under Anby.
+      // The captured result is pointed at the page whose record the fixtures hold.
+      final search = jsonDecode(loadGbFixture('search_ellen')) as Map<String, dynamic>;
+      final result = Map<String, dynamic>.from((search['_aRecords'] as List).first as Map)..['_idRow'] = 531649;
+      final transport = FakeHttpTransport()
+        ..stub(
+          Uri.parse('https://gamebanana.com/apiv13/Util/Search/Results'
+              '?_sModelName=Mod&_sSearchString=Ellen+Swimsuit&_idGameRow=19567&_nPage=1'),
+          body: jsonEncode({...search, '_aRecords': [result]}),
+        )
+        ..stub(recordUrl, body: gbMultiRecordFixture(531649));
+      await pumpDialog(tester, target: mod(name: 'Ellen Swimsuit', characterId: 'anby'), transport: transport);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ellen joe cheongsam').first);
+      await tester.pumpAndSettle();
+
+      final line = tester.widget<ResolveFoundCard>(find.byType(ResolveFoundCard)).line!;
+      expect(line, contains('Ellen Joe'));
+      expect(line, isNot(contains('Anby')));
+    });
+
+    testWidgets("the Found line counts and dates the page's current files, and names no character it does not hold",
+        (tester) async {
+      // The captured record, with an archived file dated after every current one.
+      final record = (jsonDecode(gbMultiRecordFixture(531649)) as List).single as Map<String, dynamic>;
+      for (final file in record['_aFiles'] as List) {
+        if ((file as Map)['_idRow'] == 1696517) file['_tsDateAdded'] = 1790000000;
+      }
+      await pumpDialog(
+        tester,
+        target: mod(origin: tracked(), characterId: 'ellen'),
+        transport: FakeHttpTransport()..stub(recordUrl, body: jsonEncode([record])),
+      );
+      await tester.pumpAndSettle();
+
+      final loc = tester.element(find.byType(ResolveFoundCard)).loc;
+      final newestCurrent = DateTime.fromMillisecondsSinceEpoch(1781872746 * 1000, isUtc: true);
+      final age = relativeAgeLabel(loc, newestCurrent, DateTime.now().toUtc());
+      // The record names no category, and the folder's character is not the page's.
+      expect(find.text('6 files · newest uploaded $age'), findsOneWidget);
+    });
+
+    testWidgets('a file row keeps its badges under the name and its hint on one line at the right', (tester) async {
+      await pumpDialog(tester, target: mod(origin: tracked(fileId: 1732269, installedAt: DateTime.utc(2026, 5, 8, 14))));
+      await tester.pumpAndSettle();
+
+      // "on record" sits under the filename, as Browse's file rows have their badges.
+      final name = tester.getRect(find.text('v77.zip'));
+      final onRecord = tester.getRect(find.widgetWithText(ZenithBadge, 'on record'));
+      expect(onRecord.top, greaterThan(name.bottom));
+      expect(onRecord.left, closeTo(name.left, 1));
+
+      // The hint, a long sentence, stays one 20px line beside the name rather than growing the row.
+      final hint = find.byType(DashedHint).first;
+      expect(tester.getSize(hint).height, 20);
+      final rowFinder = find.ancestor(of: hint, matching: find.byType(ChoiceRowFrame));
+      final row = tester.getRect(rowFinder);
+      final rowName = tester.getRect(find.descendant(of: rowFinder, matching: find.byType(Text)).first);
+      // In the right-hand slot: after the name, and before the 52px size column with its 12px gap and the padding.
+      expect(tester.getRect(hint).left, greaterThan(rowName.right));
+      expect(tester.getRect(hint).right, closeTo(row.right - 12 - 52 - 12, 1));
+      expect(tester.getSize(hint).width, lessThanOrEqualTo(row.width * .4));
+    });
+
+    testWidgets("a done step's tick is 12px, and the download card's box is the board's", (tester) async {
+      await pumpDialog(tester, target: mod(origin: tracked()));
+      await tester.pumpAndSettle();
+      final palette = ZenithPalette.of(tester.element(find.byType(ResolveFoundCard)));
+
+      expect(tester.getSize(find.byIcon(Icons.check_rounded).first), const Size(12, 12));
+      expect(tester.getSize(infoBox), const Size(18, 18));
+      await tapInView(tester, infoBox);
+      final box = tester.widget<Container>(find.descendant(of: infoBox, matching: find.byType(Container)));
+      expect((box.decoration! as BoxDecoration).color, palette.accent);
+    });
+
+    Color? badgeFill(WidgetTester tester, String label) {
+      final box = tester.widget<Container>(
+        find.descendant(of: find.widgetWithText(ZenithBadge, label), matching: find.byType(Container)).first,
+      );
+      return (box.decoration! as BoxDecoration).color;
+    }
+
+    testWidgets('the header badge is painted Tracked, the accent washed into the card', (tester) async {
+      await pumpDialog(tester, target: mod(origin: tracked()));
+      await tester.pumpAndSettle();
+      final palette = ZenithPalette.of(tester.element(find.byType(ResolveFoundCard)));
+      expect(badgeFill(tester, 'Tracked'), Color.lerp(palette.card, palette.accent, .16));
+      final label = tester.widget<Text>(find.descendant(of: find.widgetWithText(ZenithBadge, 'Tracked'), matching: find.byType(Text)));
+      expect(label.style?.color, palette.text);
+    });
+
+    testWidgets('a folder with no page is painted Not tracked', (tester) async {
+      await pumpDialog(
+        tester,
+        target: mod(name: 'Ellen Swimsuit'),
+        transport: FakeHttpTransport()..stub(searchUrl, body: loadGbFixture('search_ellen')),
+      );
+      final palette = ZenithPalette.of(tester.element(find.byType(IdentitySearchPanel)));
+      expect(badgeFill(tester, 'Not tracked'), palette.badgeNeutral.background);
+      // The intro is for a mod not tracked yet.
+      expect(find.textContaining('Tell Zenith where this mod came from'), findsOneWidget);
+    });
+
+    testWidgets('the dated card and its calendar tile are drawn as the board draws them', (tester) async {
+      await pumpDialog(
+        tester,
+        target: mod(origin: tracked(baselineRemoteDate: DateTime.utc(2026, 11, 14, 12), versionConfidence: OriginConfidence.assumedLatest)),
+      );
+      await tester.pumpAndSettle();
+      final card = find.byType(ResolveDatedCard);
+      final palette = ZenithPalette.of(tester.element(card));
+
+      final frame = tester.widget<Container>(find.descendant(of: card, matching: find.byType(Container)).first);
+      final decoration = frame.decoration! as BoxDecoration;
+      expect(decoration.color, Color.lerp(palette.field, palette.accent, .05));
+      expect(decoration.border!.top.color, Color.lerp(palette.line, palette.accent, .4));
+      final tile = find.descendant(of: card, matching: find.byType(ExcludeSemantics)).first;
+      expect(tester.getSize(tile).width, 64);
+      expect(find.descendant(of: tile, matching: find.text('NOV')), findsOneWidget);
+      expect(find.descendant(of: tile, matching: find.text('14')), findsOneWidget);
+      expect(find.descendant(of: tile, matching: find.text('2026')), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Pick a file instead'), findsOneWidget);
+    });
+
+    testWidgets('"I don\'t know which file" is a link beside step 2\'s title, its icon in the accent', (tester) async {
+      await pumpDialog(tester, target: mod(origin: tracked(installedAt: DateTime.utc(2026, 3, 1))));
+      await tester.pumpAndSettle();
+      final palette = ZenithPalette.of(tester.element(dontKnowLink));
+
+      final title = tester.getRect(find.text('Which file from that page is in this folder?'));
+      final link = tester.getRect(dontKnowLink);
+      expect(link.center.dy, closeTo(title.center.dy, 2));
+      expect(link.right, closeTo(tester.getRect(find.byType(FileChoicePanel)).right, 1), reason: 'at the right');
+      expect(tester.widget<Icon>(find.descendant(of: dontKnowLink, matching: find.byType(Icon))).color, palette.accent);
+      final label = tester.widget<Text>(find.descendant(of: dontKnowLink, matching: find.byType(Text)));
+      expect(label.style?.color, palette.textProse);
+      final underline = tester.widget<Container>(find.ancestor(of: find.byWidget(label), matching: find.byType(Container)).first);
+      expect((underline.decoration! as BoxDecoration).border!.bottom.color, palette.edge);
+    });
+
+    testWidgets('the tiles are the dotted ground of the folder\'s character, at the board\'s sizes', (tester) async {
+      final origin = tracked(fileId: 1732269);
+      await pumpDialog(
+        tester,
+        target: mod(
+          characterId: 'ellen',
+          origin: origin.copyWith(downloads: [
+            origin.base!,
+            patchFixture(modId: null, files: const [InstalledFile(path: 'a.dds')]),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final palette = ZenithPalette.of(tester.element(find.byType(ResolveFoundCard)));
+
+      Finder tileIn(Type parent) => find.descendant(of: find.byType(parent), matching: find.byType(CharacterGroundTile));
+      expect(tester.getSize(tileIn(ResolveFoundCard)), const Size(72, 48));
+      expect(tester.getSize(tileIn(ResolvePatchRow)), const Size(44, 30));
+      for (final parent in [ResolveFoundCard, ResolvePatchRow]) {
+        final ground = find.descendant(of: tileIn(parent), matching: find.byType(DottedGround));
+        expect(tester.widget<DottedGround>(ground).ground, palette.groundFor(ElementTone.ice));
+        expect(tester.getSize(ground), tester.getSize(tileIn(parent)));
+      }
     });
   });
 

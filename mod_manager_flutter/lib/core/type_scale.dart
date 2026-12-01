@@ -74,6 +74,7 @@ class ZenithType extends ThemeExtension<ZenithType> {
     required this.initials,
     required this.initialsSmall,
     required this.initialsLarge,
+    required this.calendar,
   });
 
   /// A section label such as LIBRARY or IN-GAME KEYS. The widget upper-cases the text; the style only tracks it out.
@@ -114,6 +115,9 @@ class ZenithType extends ThemeExtension<ZenithType> {
 
   /// The same on a 60px tile of the Browse character picker.
   final TextStyle initialsLarge;
+
+  /// The month and the year on a calendar tile, around the day in Unbounded.
+  final TextStyle calendar;
 
   static final ZenithType standard = ZenithType(
     caps: const TextStyle(
@@ -177,6 +181,7 @@ class ZenithType extends ThemeExtension<ZenithType> {
     initials: const TextStyle(fontFamily: kDisplayFont, fontSize: 11, fontWeight: FontWeight.w700, height: 1),
     initialsSmall: const TextStyle(fontFamily: kDisplayFont, fontSize: 8, fontWeight: FontWeight.w700, height: 1),
     initialsLarge: const TextStyle(fontFamily: kDisplayFont, fontSize: 14, fontWeight: FontWeight.w700, height: 1),
+    calendar: const TextStyle(fontFamily: kUiFont, fontSize: 10, fontWeight: FontWeight.w400, height: 1.45),
   );
 
   static ZenithType of(BuildContext context) => Theme.of(context).extension<ZenithType>() ?? standard;
@@ -196,6 +201,7 @@ class ZenithType extends ThemeExtension<ZenithType> {
     TextStyle? initials,
     TextStyle? initialsSmall,
     TextStyle? initialsLarge,
+    TextStyle? calendar,
   }) => ZenithType(
     caps: caps ?? this.caps,
     mono: mono ?? this.mono,
@@ -210,6 +216,7 @@ class ZenithType extends ThemeExtension<ZenithType> {
     initials: initials ?? this.initials,
     initialsSmall: initialsSmall ?? this.initialsSmall,
     initialsLarge: initialsLarge ?? this.initialsLarge,
+    calendar: calendar ?? this.calendar,
   );
 
   @override

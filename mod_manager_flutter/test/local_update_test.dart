@@ -11,6 +11,7 @@ import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/services/update_apply/local_update.dart';
 import 'package:mod_manager_flutter/services/update_apply/mod_activation_port.dart';
 import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
+import 'package:mod_manager_flutter/services/patch_store.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_layout.dart';
 import 'package:path/path.dart' as p;
@@ -203,6 +204,38 @@ void main() {
     expect(after.patches.single.modId, 701);
     expect(after.patches.single.fileId, 21, reason: 'the patch is still that file');
     expect(after.base!.fileId, isNull);
+  });
+
+  test('a record-only patch on top leaves the store rebuild with the installed patch under it', () async {
+    // The new version ships `Fix.dds` too, so the installed patch's copy displaces it as it goes back on,
+    // and that original belongs in the installed patch's store:
+    // Take out of that patch has to give the new version back.
+    final installedPatch = ModDownload(
+      role: DownloadRole.patch,
+      modId: 701,
+      modIdConfidence: OriginConfidence.exact,
+      fileId: 21,
+      versionConfidence: OriginConfidence.exact,
+      files: const [InstalledFile(path: 'Fix.dds', role: InstalledFileRole.replaced)],
+    );
+    // Added in the tracking dialog's step 3: a page and a file, no list of its files.
+    const recordOnly = ModDownload(
+      role: DownloadRole.patch,
+      modId: 702,
+      modIdConfidence: OriginConfidence.user,
+      fileId: 31,
+      versionConfidence: OriginConfidence.user,
+    );
+    final mod = await installedMod(tracked(patches: [installedPatch, recordOnly]));
+    temp.write('Ellen Maid', 'Fix.dds', 'patch bytes');
+    final source = dropped('Ellen Maid', {'ellen.ini': 'new ini', 'Fix.dds': 'new version fix'});
+
+    final result = await update(mod, source);
+
+    expect(result.success, isTrue);
+    final folder = Directory(p.join(temp.mods.path, 'Ellen Maid'));
+    expect(PatchStore.directoryFor(folder, 701).existsSync(), isTrue);
+    expect(PatchStore.directoryFor(folder, 702).existsSync(), isFalse);
   });
 
   test('a patch whose files are not recorded goes with the old version', () async {

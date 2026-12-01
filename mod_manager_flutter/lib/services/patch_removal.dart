@@ -147,3 +147,19 @@ List<ModDownload> removablePatches(ModOrigin? origin) => [
       for (final patch in (origin?.patches ?? const <ModDownload>[]).reversed)
         if (patch.hasFileRecord && patch.hasIdentity) patch,
     ];
+
+/// Whose store of displaced originals a base update rebuilds: the topmost patch that can be taken out.
+/// A patch recorded without its files has no store Take out could read,
+/// so one on top never steers the rebuild away from the installed patch below it.
+///
+/// With none removable, the one patch `withPlacedPatches` will give the put-back files to: a single patch with a page
+/// in a folder whose `ingest.patch_files` is not empty, the shape a record from before per-layer file lists has.
+/// The update makes that patch removable, so its store has to be there for it. Null otherwise.
+int? patchStoreToRebuild(ModOrigin? origin) {
+  final removable = removablePatches(origin).firstOrNull;
+  if (removable != null) return removable.modId;
+  final patches = origin?.patches ?? const <ModDownload>[];
+  final hasPatchFiles = origin?.ingest?.patchFiles.isNotEmpty ?? false;
+  if (patches.length == 1 && patches.single.hasIdentity && hasPatchFiles) return patches.single.modId;
+  return null;
+}

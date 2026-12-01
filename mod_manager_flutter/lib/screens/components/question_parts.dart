@@ -1,5 +1,6 @@
 /// The parts the question windows are built from, the patch window and the folders window (boards `PatchModal` and `FoldersModal`):
-/// the header's tile, a radio card with a body that opens under it, a row to pick, a checkbox, a dashed hint and the library search.
+/// the header's tile, a radio card with a body that opens under it, a row to pick, a checkbox, a dashed hint,
+/// the library search and a numbered step's box.
 library;
 
 import 'dart:ui' as ui;
@@ -7,25 +8,39 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../core/palette.dart';
+import '../../core/type_scale.dart';
 import '../../models/character_info.dart';
-import '../../utils/zzz_characters.dart';
 import 'character_tile.dart';
 import 'mod_thumb.dart';
 import 'zenith_controls.dart';
 
-/// How far a picked card or row leans toward the accent, as the boards mix it.
-const double _pickedBorder = .55;
-const double _pickedRowFill = .07;
-const double _pickedCardFill = .06;
+/// A 22px box holding a number in mono (the boards' `.n` and `.pos`).
+/// Once [done] it is filled with the accent (`.n.ok`), showing the number or, with [tick], a tick in its place.
+class NumberBox extends StatelessWidget {
+  const NumberBox({super.key, required this.number, this.done = false, this.tick = false});
 
-/// A picked row's ground: [ground] leaning toward the accent.
-Color pickedRowFill(ZenithPalette palette, Color ground) => Color.lerp(ground, palette.accent, _pickedRowFill)!;
+  final int number;
+  final bool done;
+  final bool tick;
 
-/// A picked compact card's ground: [ground] leaning toward the accent, a shade less than a row's.
-Color pickedCardFill(ZenithPalette palette, Color ground) => Color.lerp(ground, palette.accent, _pickedCardFill)!;
-
-/// A picked card's or row's border: [line] leaning toward the accent.
-Color pickedChoiceBorder(ZenithPalette palette, Color line) => Color.lerp(line, palette.accent, _pickedBorder)!;
+  @override
+  Widget build(BuildContext context) {
+    final palette = ZenithPalette.of(context);
+    return Container(
+      width: 22,
+      height: 22,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: done ? palette.accent : palette.raised,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: done ? palette.accent : palette.fieldBorder),
+      ),
+      child: done && tick
+          ? Icon(Icons.check_rounded, size: 12, color: palette.onAccent)
+          : Text('$number', style: ZenithType.of(context).monoSmall.copyWith(color: done ? palette.onAccent : palette.textProse)),
+    );
+  }
+}
 
 /// The tile at the head of a question window: the mod's own thumbnail when it is about [mod],
 /// and otherwise the ground of [characterId], the install's character.
@@ -37,19 +52,8 @@ class QuestionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = ZenithPalette.of(context);
     if (mod case final mod?) return ModThumb(mod: mod, width: 64, height: 44, radius: 8, spacing: 7, bordered: true);
-    return Container(
-      width: 64,
-      height: 44,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
-      foregroundDecoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: palette.outline),
-      ),
-      child: DottedGround(ground: palette.groundFor(elementToneOf(characterId ?? unknownCharacterId)), spacing: 7),
-    );
+    return CharacterGroundTile(characterId: characterId, width: 64, height: 44, radius: 8, bordered: true);
   }
 }
 
@@ -193,10 +197,86 @@ class ChoiceCard extends StatelessWidget {
   }
 }
 
+/// How a [ChoiceRowFrame] is drawn: on the dialog's ground, as the question windows' rows are (the boards' `.row`),
+/// or on the field, as a list of files is (the boards' `.file`).
+enum ChoiceRowLook { dialog, field }
+
+/// The frame of a row in a one-pick list: the radio, [child] beside it and [trailing] at the right,
+/// its ground and border leaning toward the accent while [selected]. A null [onTap] leaves it greyed and unpressable.
+/// With [semanticsLabel], a screen reader reads that label for the row instead of its children.
+class ChoiceRowFrame extends StatelessWidget {
+  const ChoiceRowFrame({
+    super.key,
+    required this.selected,
+    required this.onTap,
+    required this.child,
+    this.look = ChoiceRowLook.dialog,
+    this.trailing = const [],
+    this.semanticsLabel,
+  });
+
+  final bool selected;
+  final VoidCallback? onTap;
+  final Widget child;
+  final ChoiceRowLook look;
+  final List<Widget> trailing;
+  final String? semanticsLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = ZenithPalette.of(context);
+    final enabled = onTap != null;
+    final field = look == ChoiceRowLook.field;
+    final ground = field ? palette.field : palette.dialog;
+    final line = field ? palette.line : palette.outline;
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: selected,
+      enabled: enabled,
+      onTap: semanticsLabel == null ? null : onTap,
+      excludeSemantics: semanticsLabel != null,
+      label: semanticsLabel,
+      child: Opacity(
+        opacity: enabled ? 1 : .5,
+        child: Material(
+          color: selected ? pickedRowFill(palette, ground) : ground,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(
+              color: !selected
+                  ? line
+                  : field
+                      ? pickedFileBorder(palette)
+                      : pickedChoiceBorder(palette, line),
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            hoverColor: palette.rowHover,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: field ? 10 : 9),
+              child: Row(
+                spacing: 12,
+                children: [
+                  ChoiceRadio(selected: selected, enabled: enabled),
+                  Expanded(child: child),
+                  ...trailing,
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The width a [PickRow]'s name and hints need before the hints sit beside the name rather than under it.
 const double _hintsBesideFrom = 420;
 
-/// A row to pick from a list: a radio, a thumbnail, a name with a line under it, and hints at the right (the boards' `.row`), under the name on a narrow row.
+/// A row to pick from a list (the boards' `.row`): a radio, a thumbnail, a name with a line under it,
+/// and hints at the right, under the name on a narrow row.
 /// A null [onTap] leaves it greyed and unpressable.
 class PickRow extends StatelessWidget {
   const PickRow({
@@ -222,81 +302,52 @@ class PickRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = ZenithPalette.of(context);
     final text = Theme.of(context).textTheme;
-    final enabled = onTap != null;
-    return Semantics(
-      inMutuallyExclusiveGroup: true,
-      checked: selected,
-      enabled: enabled,
-      onTap: onTap,
-      excludeSemantics: true,
-      label: semanticsLabel ?? [title, ?subtitle].join(', '),
-      child: Opacity(
-        opacity: enabled ? 1 : .5,
-        child: Material(
-          color: selected ? pickedRowFill(palette, palette.dialog) : palette.dialog,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(color: selected ? pickedChoiceBorder(palette, palette.outline) : palette.outline),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            hoverColor: palette.rowHover,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              child: Row(
-                spacing: 12,
-                children: [
-                  ChoiceRadio(selected: selected, enabled: enabled),
-                  ?leading,
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        // On a narrow row the hints go under the name, and beside it they take at most half, so the name always keeps its room.
-                        final under = constraints.maxWidth < _hintsBesideFrom;
-                        final names = Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: palette.text),
-                            ),
-                            if (subtitle case final subtitle?)
-                              Text(
-                                subtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: text.bodySmall?.copyWith(color: palette.text3),
-                              ),
-                            if (under && hints.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Wrap(spacing: 6, runSpacing: 4, children: hints),
-                              ),
-                          ],
-                        );
-                        if (under || hints.isEmpty) return names;
-                        return Row(
-                          spacing: 12,
-                          children: [
-                            Expanded(child: names),
-                            ConstrainedBox(
-                              constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
-                              child: Wrap(alignment: WrapAlignment.end, spacing: 6, runSpacing: 4, children: hints),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
+    final names = LayoutBuilder(
+      builder: (context, constraints) {
+        // On a narrow row the hints go under the name, and beside it they take at most half,
+        // so the name always keeps its room.
+        final under = constraints.maxWidth < _hintsBesideFrom;
+        final names = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: palette.text),
             ),
-          ),
-        ),
-      ),
+            if (subtitle case final subtitle?)
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodySmall?.copyWith(color: palette.text3),
+              ),
+            if (under && hints.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Wrap(spacing: 6, runSpacing: 4, children: hints),
+              ),
+          ],
+        );
+        if (under || hints.isEmpty) return names;
+        return Row(
+          spacing: 12,
+          children: [
+            Expanded(child: names),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
+              child: Wrap(alignment: WrapAlignment.end, spacing: 6, runSpacing: 4, children: hints),
+            ),
+          ],
+        );
+      },
+    );
+    return ChoiceRowFrame(
+      selected: selected,
+      onTap: onTap,
+      semanticsLabel: semanticsLabel ?? [title, ?subtitle].join(', '),
+      child: leading == null ? names : Row(spacing: 12, children: [leading!, Expanded(child: names)]),
     );
   }
 }

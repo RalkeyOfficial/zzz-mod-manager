@@ -26,6 +26,7 @@ import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/url_utils.dart';
 import '../shell/keycap.dart';
+import 'character_tile.dart' show CharacterGroundTile;
 import 'folder_downloads_summary.dart' show LayerFile, downloadName, sharedPageFile;
 import 'resolve/resolve_fragments.dart' show formatResolveDate;
 import 'zenith_controls.dart';
@@ -531,6 +532,64 @@ class DownloadTitle extends StatelessWidget {
     return Tooltip(
       message: loc.t('mods.folder.open_page'),
       child: ZenithLink(name, onTap: () => launchExternalUrl(context, gameBananaModUrl(modId)), style: style),
+    );
+  }
+}
+
+/// How a [LayerRow] is drawn: History's card,
+/// or a row of the tracking dialog's ordered list of patches (the board's `.prow`),
+/// and that row while it is lifted to be dragged (`.prow.lift`).
+enum LayerRowLook { card, field, lifted }
+
+/// One download of a folder's stack as a row: [leading], the character's ground tile, [title], the [lines] under it,
+/// and [trailing] at the right.
+/// History's patch rows and the tracking dialog's step 3 are built on it.
+class LayerRow extends StatelessWidget {
+  const LayerRow({
+    super.key,
+    required this.characterId,
+    required this.title,
+    this.lines = const [],
+    this.leading = const [],
+    this.trailing = const [],
+    this.look = LayerRowLook.card,
+  });
+
+  final String characterId;
+  final Widget title;
+  final List<Widget> lines;
+  final List<Widget> leading;
+  final List<Widget> trailing;
+  final LayerRowLook look;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = ZenithPalette.of(context);
+    final field = look != LayerRowLook.card;
+    final lifted = look == LayerRowLook.lifted;
+    return Container(
+      padding: field ? const EdgeInsets.fromLTRB(6, 8, 8, 8) : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: lifted ? palette.rowLifted : (field ? palette.field : palette.card),
+        borderRadius: BorderRadius.circular(field ? 10 : 12),
+        border: Border.all(color: lifted ? pickedFileBorder(palette) : (field ? palette.line : palette.outline)),
+        boxShadow: lifted ? [BoxShadow(color: palette.dialogShadow, blurRadius: 28, offset: const Offset(0, 12))] : null,
+      ),
+      child: Row(
+        spacing: field ? 10 : 12,
+        children: [
+          ...leading,
+          CharacterGroundTile(characterId: characterId, width: 44, height: 30, radius: 6, spacing: field ? 8 : 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: field ? 1 : 2,
+              children: [title, ...lines],
+            ),
+          ),
+          ...trailing,
+        ],
+      ),
     );
   }
 }

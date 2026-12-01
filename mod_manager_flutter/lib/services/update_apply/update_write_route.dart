@@ -25,6 +25,7 @@ library;
 
 import '../../models/mod_download.dart';
 import '../../models/mod_origin.dart';
+import '../patch_removal.dart' show patchStoreToRebuild;
 
 enum UpdateWriteKind {
   /// The bottom layer. Written by layout, with everything above it set aside and
@@ -71,8 +72,8 @@ class UpdateWriteRoute {
   /// files, and taking the patch out afterwards must give back the mod that is
   /// in the folder now.
   ///
-  /// The **topmost** layer's id, and null when there is none or it has no id.
-  /// One store, because that is the layer whose files are on top of everything.
+  /// The id of the **topmost patch that can be taken out**, from `patchStoreToRebuild`,
+  /// which a dropped-folder update asks too. Null when no patch qualifies.
   final int? patchModId;
 
   /// **The patch in this folder cannot be put back**, because nothing records
@@ -115,14 +116,13 @@ UpdateWriteRoute updateWriteRoute({
   // The bottom layer. Everything above it comes off, the layout is replayed,
   // and they go back on — see `UpdateApplier.applyBaseThenPatch`.
   final patchFiles = origin.ingest?.patchFiles ?? const <String>[];
-  final top = origin.patches.isEmpty ? null : origin.patches.last;
   return UpdateWriteRoute(
     kind: UpdateWriteKind.base,
     patchFiles: patchFiles,
-    patchModId: top?.modId,
+    patchModId: patchStoreToRebuild(origin),
     // **A patch is recorded and its files are not.** The recorded list is what
     // the aside reads, so an empty one over a folder that holds a patch means
     // the write cannot put it back.
-    flattensPatch: patchFiles.isEmpty && top != null,
+    flattensPatch: patchFiles.isEmpty && origin.patches.isNotEmpty,
   );
 }

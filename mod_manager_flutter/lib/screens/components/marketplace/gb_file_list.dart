@@ -136,7 +136,7 @@ class GbFileRow extends StatelessWidget {
     final type = ZenithType.of(context);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(10),
-      side: BorderSide(color: picked ? pickedBorder(palette) : palette.line),
+      side: BorderSide(color: picked ? pickedFileBorder(palette) : palette.line),
     );
     final chips = [
       if (file.isArchived) ZenithBadge(label: loc.t('marketplace.badge_archived'), tone: palette.badgeNeutral, small: true),
@@ -149,7 +149,7 @@ class GbFileRow extends StatelessWidget {
     return Semantics(
       checked: picked,
       child: Material(
-        color: picked ? pickedGround(palette) : palette.field,
+        color: picked ? pickedRowFill(palette) : palette.field,
         shape: shape,
         child: InkWell(
           customBorder: shape,
@@ -234,12 +234,6 @@ class GbFileRow extends StatelessWidget {
     };
   }
 }
-
-/// The border of a picked row or card: the accent mixed 60% into the line, the design's `.file.on`.
-Color pickedBorder(ZenithPalette palette) => Color.lerp(palette.line, palette.accent, 0.6)!;
-
-/// The ground of a picked row or card: the accent washed 7% into the field.
-Color pickedGround(ZenithPalette palette) => Color.lerp(palette.field, palette.accent, 0.07)!;
 
 /// The design's `.rad`: an 18px square check, filled with the accent and ticked when on.
 class _PickBox extends StatelessWidget {

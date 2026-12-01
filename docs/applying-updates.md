@@ -953,6 +953,10 @@ has a predecessor. Nothing else can distinguish them afterwards.
   since the new layout often moves it. A patch records the files placed from its own paths, so one whose files were
   all missing records none. A folder with a single patch gives it every file placed, which also gives a record that
   predates the per-layer registries its first.
+- **One store is rebuilt as the files go back** (`patchStoreToRebuild`): that of the topmost patch with a page and a
+  list of its files, the one Take out offers first. With none, that of the single patch with a page in a folder whose
+  `ingest.patch_files` is not empty, since the write gives it every file placed and so makes it removable. Otherwise
+  none: a patch recorded without its files has no store Take out could read.
 - **It is re-written after every write that moves the patch**, which
   `applyBaseThenPatch` does by design. `ingestAfterUpdate` carries it — and
   `patch_shaped` — across an ordinary update for the same reason: rebuilt from
@@ -1007,11 +1011,9 @@ sitting on top.
 **And only a layer with a file registry.** A patch merged in by hand is recorded,
 may be checked for updates, and still cannot be removed, because nothing says which
 of the folder's files are its — so the menu entry is **absent** rather than present
-and refusing. Forgetting the record instead is *not* offered for that case, and
-that is a correction to an earlier design: the record is what makes the next base
-update set the patch aside and what makes an update stop and ask when it cannot, so
-dropping it while the files stayed took the patch's only protection away
-([`origin-tracking.md` §10](origin-tracking.md#taking-a-patch-out)).
+and refusing. Such a patch is only a record, and the tracking dialog's step 3 can take that record off, as a tracking change that moves no file ([`origin-tracking.md` §10](origin-tracking.md#adding-a-patch-by-hand)).
+The question a base update asks before it removes a patch's files is asked only when no patch in the folder has a file list, so taking the last such record off takes the question away; with another record-only patch left it stays, and beside a patch with a file list it is never asked.
+A patch installed before each layer listed its files is the exception: its files are in `ingest.patch_files`, so step 3 keeps it on record rather than leave that list naming files no layer records.
 
 **Three ways in, offering the same set.** The card's right-click menu names each
 removable patch, the History tab of the mod's page gives each one a Take out

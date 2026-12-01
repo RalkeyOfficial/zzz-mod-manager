@@ -532,14 +532,15 @@ class _BulkResolutionDialogState extends State<BulkResolutionDialog> {
     );
   }
 
-  /// A row turns done when the dialog bound the mod to a page or marked it not from GameBanana.
+  /// A row turns done when the dialog bound the mod to a page, naming what a patch applies to included,
+  /// or marked it not from GameBanana.
   /// A cancel, or any other answer, leaves it as it was.
   ///
   /// Nothing is fetched for it here: the check never looked this mod up,
   /// so the row says to check again rather than showing a verdict.
   ///
   /// The dialog opens on the mod as saved now, read fresh:
-  /// a step that saves without settling the row, such as naming what a patch applies to, leaves the copy this screen was built with out of date.
+  /// a save that does not settle the row leaves the copy this screen was built with out of date.
   Future<void> _resolve(ModInfo mod) async {
     if (_resolving) return;
     setState(() => _resolving = true);

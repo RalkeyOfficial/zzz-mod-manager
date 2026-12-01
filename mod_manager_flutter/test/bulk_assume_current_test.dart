@@ -237,6 +237,16 @@ void main() {
       expect(undone.installedAt, before.installedAt);
     });
 
+    test('puts back a file the marking cleared', () {
+      // A date replaces a file on record, so the undo restores the file too.
+      final before = origin().copyBase(fileId: 10, version: '1.0', versionLabel: 'Main');
+      final marked = mark(before);
+      expect(bulkAssumeCurrent(before)!.base!.fileId, isNull);
+      final undone = undoAssumeCurrent(bulkAssumeCurrent(before), marked)!;
+
+      expect(undone.base, before.base);
+    });
+
     test('leaves a mod answered another way since', () {
       final before = origin();
       final marked = mark(before);

@@ -861,27 +861,18 @@ class _Tile extends ConsumerWidget {
         child: Icon(icon, size: 16, color: palette.attentionTile.foreground),
       );
     }
-    final ground = DottedGround(ground: palette.groundFor(elementToneOf(characterId ?? unknownCharacterId)), spacing: 7);
     final image = job.mod?.coverImage;
-    Widget child = ground;
+    Widget? cover;
     if (image != null) {
       // The user asked for this download, so a mature preview is blurred rather than left out.
       final treatment = switch (contentTreatment(job.mod!.effectiveVisibility, ref.watch(contentFilterProvider))) {
         ContentTreatment.omit => ContentTreatment.blur,
         final other => other,
       };
-      child = Stack(
-        fit: StackFit.expand,
-        children: [
-          ground,
-          GbThumbnail(image: image, treatment: treatment, width: width, height: height, placeholder: ground),
-        ],
-      );
+      // An empty placeholder, so the tile's ground shows where the image is missing or still loading.
+      cover = GbThumbnail(image: image, treatment: treatment, width: width, height: height, placeholder: const SizedBox.expand());
     }
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(7),
-      child: SizedBox(width: width, height: height, child: child),
-    );
+    return CharacterGroundTile(characterId: characterId, width: width, height: height, radius: 7, child: cover);
   }
 }
 

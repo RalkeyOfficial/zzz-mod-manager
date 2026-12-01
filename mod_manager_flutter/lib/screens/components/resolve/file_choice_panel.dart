@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/palette.dart';
+import '../../../core/type_scale.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/gamebanana/gamebanana.dart';
 import '../../../services/gamebanana/file_selection.dart';
 import '../../../services/origin_resolution.dart';
+import '../../../utils/byte_format.dart';
+import '../question_parts.dart';
+import '../zenith_controls.dart';
 import 'resolve_fragments.dart';
 
-/// "Which file of it?" — the ranked candidate rows and what each chip claims.
+/// "Which file of it?": the ranked candidate rows, one picked at most, and what each hint claims.
 ///
 /// **Stateless, because the selection is the caller's.** Save reads it, and a
 /// panel that owned it would have to be asked back for it.
@@ -16,8 +21,8 @@ import 'resolve_fragments.dart';
 /// - **Every suggestion says why.** A ranking with no visible reason is
 ///   indistinguishable from a ranking with a wrong one, and the user is the
 ///   only one who can tell them apart.
-/// - **"On record" and "our best guess" are different claims**, so they carry
-///   different chips — the filled one wins the glance.
+/// - **"On record" and "our best guess" are different claims**,
+///   so "on record" is a filled badge and a guess a dashed hint.
 /// - **A banked hash *settles* the question rather than hiding it.** The rows
 ///   stay so the user can see what it resolved to and disagree; what changes is
 ///   that they no longer have to decide.
@@ -27,10 +32,12 @@ class FileChoicePanel extends StatelessWidget {
     required this.resolution,
     required this.selectedFileId,
     required this.onSelected,
+    required this.groupLabel,
     this.recordedFileId,
     this.heldFileIds = const <int>{},
     this.heading,
     this.maxHeight = 230,
+    this.extraChoice,
   });
 
   final FileResolution resolution;
@@ -46,72 +53,109 @@ class FileChoicePanel extends StatelessWidget {
 
   final int? selectedFileId;
 
-  /// The chosen file and whether that choice is `exact` — a banked-hash row, or
-  /// the row already recorded at `exact`.
-  final void Function(GbFile file, bool isExact) onSelected;
+  /// The chosen file and whether that choice is `exact`: a banked-hash row, or the row already recorded at `exact`.
+  /// Null greys every row and takes no pick.
+  final void Function(GbFile file, bool isExact)? onSelected;
+
+  /// What a screen reader calls the radio group.
+  final String groupLabel;
 
   final String? heading;
 
-  /// Bounded and separately scrollable so whatever sits beneath stays one click
-  /// away rather than sliding off the bottom. Not hypothetical: a captured
-  /// profile publishes six current files beside eight archived ones, and every
-  /// one of them is a row here.
+  /// Bounded and separately scrollable, so whatever sits beneath stays one click away rather than sliding off:
+  /// a captured profile publishes six current files beside eight archived ones, and every one of them is a row here.
   final double maxHeight;
+
+  /// One more choice under the files, outside their scrolling list and in the same radio group,
+  /// so the arrow keys and a screen reader reach it as one of the rows.
+  final Widget? extraChoice;
 
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
+    final palette = ZenithPalette.of(context);
     if (resolution.isEmpty) {
-      return resolveNotice(context, loc.t('mods.resolve.no_files'), Icons.block);
+      final notice = resolveNotice(context, loc.t('mods.resolve.no_files'), Icons.block);
+      return switch (extraChoice) {
+        final extra? => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [notice, ChoiceGroup(label: groupLabel, children: [extra])],
+          ),
+        null => notice,
+      };
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
       children: [
-        if (heading case final text?) ...[
-          Text(
-            text,
-            style: Theme.of(context)
-                .textTheme
-                .titleSmall
-                ?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 6),
-        ],
+        if (heading case final text?)
+          Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: palette.text)),
         if (resolution.isSettled)
           resolveNotice(
             context,
             loc.t('mods.resolve.settled'),
             Icons.check_circle_outline,
-            // Not the amber every other notice uses: this one is the answer,
-            // not a caveat. It is still only a *match*, though — md5 is a
-            // matching key and never verification, so no borrowed checkmark.
-            colour: Theme.of(context).colorScheme.primary,
+            // Not the amber of a caveat: this one is the answer.
+            // It is still only a match, since md5 is a matching key and never verification.
+            colour: palette.accent,
           ),
-        ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxHeight),
-          child: ListView(
-            shrinkWrap: true,
-            padding: EdgeInsets.zero,
-            children: [
-              for (final candidate in resolution.candidates)
-                _row(context, candidate),
-            ],
-          ),
+        ChoiceGroup(
+          label: groupLabel,
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxHeight),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 6,
+                  children: [
+                    for (final candidate in resolution.candidates)
+                      _FileRow(
+                        candidate: candidate,
+                        held: heldFileIds.contains(candidate.file.idRow),
+                        recorded: recordedFileId == candidate.file.idRow,
+                        selectedFileId: selectedFileId,
+                        onSelected: onSelected,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            ?extraChoice,
+          ],
         ),
       ],
     );
   }
+}
 
-  /// The colour of a row that cannot be picked: Material's disabled foreground.
-  static Color _greyed(ColorScheme scheme) =>
-      scheme.onSurface.withValues(alpha: 0.38);
+/// One published file: the filename in mono with its variant and upload date under it and its badges after that,
+/// the hint that says why it is ranked, and its size at the right.
+class _FileRow extends StatelessWidget {
+  const _FileRow({
+    required this.candidate,
+    required this.held,
+    required this.recorded,
+    required this.selectedFileId,
+    required this.onSelected,
+  });
 
-  Widget _row(BuildContext context, ResolveCandidate candidate) {
+  final ResolveCandidate candidate;
+  final bool held;
+  final bool recorded;
+  final int? selectedFileId;
+  final void Function(GbFile file, bool isExact)? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
     final loc = context.loc;
-    final scheme = Theme.of(context).colorScheme;
-    final held = heldFileIds.contains(candidate.file.idRow);
-    final selected = !held && selectedFileId == candidate.file.idRow;
+    final palette = ZenithPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    final type = ZenithType.of(context);
+    final file = candidate.file;
+    final selected = !held && selectedFileId == file.idRow;
     final reason = switch (candidate.reason) {
       FileMatchReason.archiveHash => loc.t('mods.resolve.reason_hash'),
       FileMatchReason.folderName => loc.t('mods.resolve.reason_folder'),
@@ -119,102 +163,69 @@ class FileChoicePanel extends StatelessWidget {
       FileMatchReason.onlyFile => loc.t('mods.resolve.reason_only'),
       FileMatchReason.none => null,
     };
+    final badges = <Widget>[
+      if (recorded) ZenithBadge(label: loc.t('mods.resolve.on_record'), tone: palette.badgeOn, small: true),
+      if (file.isArchived) ZenithBadge(label: loc.t('marketplace.badge_archived'), tone: palette.badgeNeutral, small: true),
+    ];
+    final detail = fileDisplayDetail(file);
+    final quiet = text.bodySmall?.copyWith(color: palette.text3);
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: held ? null : () => onSelected(candidate.file, candidate.isExact),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected
-                  ? scheme.primary.withValues(alpha: 0.7)
-                  : scheme.outlineVariant.withValues(alpha: 0.4),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // On a narrow row the hint goes under the name too, so the name keeps its room.
+        final under = constraints.maxWidth < 484;
+        final hint = reason == null ? null : DashedHint(reason);
+        return ChoiceRowFrame(
+          look: ChoiceRowLook.field,
+          selected: selected,
+          onTap: switch (onSelected) {
+            final pick? when !held => () => pick(file, candidate.isExact),
+            _ => null,
+          },
+          trailing: [
+            if (!under && hint != null)
+              ConstrainedBox(constraints: BoxConstraints(maxWidth: constraints.maxWidth * .4), child: hint),
+            SizedBox(
+              width: 52,
+              child: Text(
+                switch (file.filesize) {
+                  final bytes? => formatBytes(bytes),
+                  null => '',
+                },
+                textAlign: TextAlign.right,
+                style: type.monoSmall.copyWith(color: palette.text3),
+              ),
             ),
-            color: selected ? scheme.primary.withValues(alpha: 0.06) : null,
-          ),
-          child: Row(
+          ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                selected
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
-                size: 18,
-                color: selected
-                    ? scheme.primary
-                    : held
-                        ? _greyed(scheme)
-                        : scheme.onSurfaceVariant,
+              Text(fileDisplayName(file), style: type.mono.copyWith(color: palette.text)),
+              // The author's label sits under the filename rather than replacing it:
+              // it is free text and often a sentence, so leading with it would hide which file the row is.
+              Text.rich(
+                TextSpan(children: [
+                  if (detail != null)
+                    TextSpan(text: detail)
+                  else
+                    TextSpan(text: loc.t('library.history.no_variant'), style: const TextStyle(fontStyle: FontStyle.italic)),
+                  if (file.dateAdded case final date?)
+                    TextSpan(text: ' · ${loc.t('library.details.uploaded_on', params: {'date': formatResolveDate(date)})}'),
+                ]),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: quiet,
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // A Wrap, not a Row: the chips are three-word labels with
-                    // nothing to ellipsise, so in a Row the filename is the
-                    // only thing that can give way and the row overflows once
-                    // it has.
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 2,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          fileDisplayName(candidate.file),
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: held ? _greyed(scheme) : null,
-                          ),
-                        ),
-                        if (candidate.file.isArchived)
-                          resolveChip(loc.t('marketplace.badge_archived'),
-                              scheme.onSurfaceVariant),
-                        if (recordedFileId == candidate.file.idRow)
-                          resolveChip(
-                            loc.t('mods.resolve.on_record'),
-                            scheme.onPrimary,
-                            background: scheme.primary,
-                          ),
-                        if (reason != null) resolveChip(reason, scheme.primary),
-                      ],
-                    ),
-                    // The author's label sits *under* the filename rather than
-                    // replacing it. It is free text and often a sentence, so
-                    // leading with it hid which file the row actually is.
-                    if (fileDisplayDetail(candidate.file) case final detail?)
-                      Text(
-                        detail,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    if (candidate.file.dateAdded case final date?)
-                      Text(
-                        formatResolveDate(date),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    if (held)
-                      Text(
-                        loc.t('mods.resolve.file_in_folder'),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                  ],
+              if (held) Text(loc.t('mods.resolve.file_in_folder'), style: quiet),
+              if (badges.isNotEmpty || (under && hint != null))
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Wrap(spacing: 6, runSpacing: 4, children: [...badges, if (under) ?hint]),
                 ),
-              ),
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

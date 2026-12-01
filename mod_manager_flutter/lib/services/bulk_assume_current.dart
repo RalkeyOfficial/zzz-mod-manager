@@ -196,10 +196,11 @@ ModOrigin? bulkAssumeCurrentRecorded(
   return next;
 }
 
-/// The transform that takes [marked] back: the base's file confidence and baseline as they were before the marking.
+/// The transform that takes [marked] back,
+/// leaving the base's file, file confidence and baseline as they were before the marking.
 ///
-/// Declines (null) when the base no longer holds what the marking wrote, since the user has answered it another way
-/// since, and undoing the marking must not undo that.
+/// Declines (null) when the base no longer holds what the marking wrote,
+/// since the user has answered it another way since, and undoing the marking must not undo that.
 ModOrigin? undoAssumeCurrent(ModOrigin? current, MarkedAsCurrent marked) {
   final base = current?.base;
   if (base == null ||
@@ -208,7 +209,10 @@ ModOrigin? undoAssumeCurrent(ModOrigin? current, MarkedAsCurrent marked) {
       base.baselineRemoteDate != marked.baseline) {
     return null;
   }
+  final before = marked.before;
   return current!.withBase(
-    (download) => download.withVersionBaseline(marked.before.versionConfidence, marked.before.baselineRemoteDate),
+    (download) => download
+        .withVersionBaseline(before.versionConfidence, before.baselineRemoteDate)
+        .copyWith(fileId: before.fileId, version: before.version, versionLabel: before.versionLabel),
   );
 }

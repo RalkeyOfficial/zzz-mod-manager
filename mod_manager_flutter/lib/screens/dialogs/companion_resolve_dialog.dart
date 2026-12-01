@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/palette.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/gamebanana/gamebanana.dart';
 import '../../models/mod_download.dart';
@@ -8,9 +9,14 @@ import '../../models/origin_enums.dart';
 import '../../services/origin_resolution.dart';
 import '../../services/update_check_run.dart';
 import '../../utils/state_providers.dart';
+import '../../utils/zzz_characters.dart';
+import '../components/question_parts.dart' show ChoiceRowFrame, ChoiceRowLook;
 import '../components/resolve/file_choice_panel.dart';
 import '../components/resolve/identity_search_panel.dart';
 import '../components/resolve/resolve_fragments.dart';
+import '../components/zenith_controls.dart';
+import '../components/zenith_dialog.dart';
+import 'resolve_origin_view.dart';
 
 /// The answer this step returns: a companion to record, or an instruction to
 /// remove the one already there.
@@ -23,7 +29,7 @@ sealed class CompanionOutcome {
 }
 
 class CompanionNamed extends CompanionOutcome {
-  const CompanionNamed(this.companion, {this.modName, this.file});
+  const CompanionNamed(this.companion, {this.modName, this.file, this.author});
 
   final ModDownload companion;
 
@@ -43,20 +49,29 @@ class CompanionNamed extends CompanionOutcome {
   /// **Null means they answered "I don't know which file"**, and that is the
   /// answer: there is nothing to install, only something to record.
   final GbFile? file;
+
+  /// The page's submitter, when the page was picked from a search result, which carries one.
+  final String? author;
 }
 
 class CompanionRemoved extends CompanionOutcome {
   const CompanionRemoved();
 }
 
-/// Names the **other download in this folder**, and which file of it.
+/// Where the named download goes in the folder's stack.
+enum CompanionPlacement {
+  /// Under everything: the mod a patch-shaped folder patches. It may be undone ("one mod after all").
+  underneath,
+
+  /// On top: a patch copied into the folder by hand. A file or "I don't know which file" must be answered.
+  onTop,
+}
+
+/// Names **another download in this folder**, and which file of it.
 ///
-/// A pushed step rather than a section of the resolve dialog, and that is a
-/// constraint rather than a preference: that dialog is already at its height
-/// budget — the file picker came down from 280 to 230 to pay for the identity
-/// card's two lines — and its two escape hatches must stay one click from the
-/// bottom. A second identity card inline spends the budget again and pushes
-/// them below the fold.
+/// A pushed step rather than a section of the tracking dialog:
+/// that dialog's two escape hatches must stay one click from the bottom,
+/// and a second search and file list inline is what pushes them off it.
 ///
 /// What it may claim is narrower than what the primary step may:
 ///
@@ -64,15 +79,17 @@ class CompanionRemoved extends CompanionOutcome {
 ///   the user is telling us what they put in the folder. `user` is the honest
 ///   ceiling, and the one path that beats it is an install that writes the
 ///   files itself.
-/// - **A file already in the folder is refused** ([heldFileIds]), never a page.
-///   A patch from its base's own page is a patch like any other, so the
-///   patch's own page may be named as its base; what may not is the very file
-///   another layer records, which would be one download recorded twice.
+/// - **A file already in the folder is refused** ([heldFileIds]), never a page,
+///   except [refusedPageIds]: on top, a page already recorded as a patch,
+///   since one page has at most one patch in a folder.
 Future<CompanionOutcome?> showCompanionResolveDialog(
   BuildContext context, {
   required String modName,
   Set<int> heldFileIds = const <int>{},
   ModDownload? existing,
+  CompanionPlacement placement = CompanionPlacement.underneath,
+  Set<int> refusedPageIds = const <int>{},
+  String characterId = unknownCharacterId,
 }) {
   return showDialog<CompanionOutcome>(
     context: context,
@@ -80,76 +97,11 @@ Future<CompanionOutcome?> showCompanionResolveDialog(
       modName: modName,
       heldFileIds: heldFileIds,
       existing: existing,
+      placement: placement,
+      refusedPageIds: refusedPageIds,
+      characterId: characterId,
     ),
   );
-}
-
-/// Confirms dropping a **patch the app installed into this folder** from the
-/// record. True when the user said to.
-///
-/// A confirmation and not [showCompanionResolveDialog], because the two
-/// directions are not the same question. That step searches for a mod and picks
-/// a file, which is what naming a download nobody recorded requires. A patch
-/// written by the install prompt already has both at `exact` — the app fetched
-/// those bytes — so there is nothing to search for and nothing to choose, and
-/// offering either would let the user re-aim an exact record at a mod page it
-/// did not come from. What is left is the one thing the record cannot know on
-/// its own: whether those files are still in the folder.
-///
-/// **It says what does not happen.** Nothing is deleted from disk, which is the
-/// first thing a delete icon suggests. What stops is the watching.
-///
-/// [removable] means the app knows which files that patch put in the folder, so
-/// there is a real uninstall for it. This still only forgets the record — a row
-/// in a dialog about *tracking* must not quietly become a write that deletes and
-/// restores files — but it names the menu entry that does the other thing, since
-/// a user who came here to get rid of a patch would otherwise leave believing
-/// they had.
-Future<bool> showCompanionRemoveDialog(
-  BuildContext context, {
-  required String modName,
-  bool removable = false,
-}) async {
-  final loc = context.loc;
-  final answer = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: Text(loc.t('mods.resolve.companion_remove_patch_title')),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              loc.t('mods.resolve.companion_remove_patch_body',
-                  params: {'mod': modName}),
-            ),
-            if (removable) ...[
-              const SizedBox(height: 10),
-              Text(
-                loc.t('mods.resolve.companion_remove_patch_uninstall'),
-                style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(dialogContext).colorScheme.primary,
-                    ),
-              ),
-            ],
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: Text(loc.t('mods.resolve.cancel')),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: Text(loc.t('mods.resolve.companion_remove_patch_confirm')),
-        ),
-      ],
-    ),
-  );
-  return answer ?? false;
 }
 
 class CompanionResolveDialog extends ConsumerStatefulWidget {
@@ -158,6 +110,9 @@ class CompanionResolveDialog extends ConsumerStatefulWidget {
     required this.modName,
     this.heldFileIds = const <int>{},
     this.existing,
+    this.placement = CompanionPlacement.underneath,
+    this.refusedPageIds = const <int>{},
+    this.characterId = unknownCharacterId,
   });
 
   /// The folder's name — what the search is seeded with. A patch folder is
@@ -170,12 +125,17 @@ class CompanionResolveDialog extends ConsumerStatefulWidget {
   /// is the layer the answer replaces.
   final Set<int> heldFileIds;
 
-  /// **No role is asked for and none is stored here.** This step names the mod
-  /// that goes *underneath* — the folder is recorded as patch-shaped, so the
-  /// answer is always the bottom of the stack, and making the user classify
-  /// their own folder is a quiz whose answer the app already has. The write that
-  /// inserts the layer takes the role from the position it lands in.
+  /// **No role is asked for and none is stored here.**
+  /// The [placement] says where the answer goes, and the write that puts it there takes the role from that position.
   final ModDownload? existing;
+
+  final CompanionPlacement placement;
+
+  /// Pages that cannot be named, greyed in the search with "Already added".
+  final Set<int> refusedPageIds;
+
+  /// The folder's character, whose ground the page's tile is drawn on.
+  final String characterId;
 
   @override
   ConsumerState<CompanionResolveDialog> createState() =>
@@ -186,6 +146,9 @@ class _CompanionResolveDialogState
     extends ConsumerState<CompanionResolveDialog> {
   int? _modId;
   GbMod? _record;
+
+  /// The search result the page was picked from, which carries the submitter the record lacks.
+  GbMod? _picked;
   Object? _recordError;
   bool _loading = false;
 
@@ -199,6 +162,8 @@ class _CompanionResolveDialogState
   /// as the second's baseline. A baseline later than the mod it describes hides
   /// every file published before it, silently.
   bool _assumeLatest = false;
+
+  bool get _onTop => widget.placement == CompanionPlacement.onTop;
 
   @override
   void initState() {
@@ -225,18 +190,30 @@ class _CompanionResolveDialogState
       if (!mounted) return;
       // So the mod this names can show its file and author once installed.
       keepModPages(ref, {modId: record});
+      // A page picked since is the one on screen: this page's files must not be listed under it.
+      if (_modId != modId) return;
       setState(() {
         _record = record;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || _modId != modId) return;
       setState(() {
         _recordError = e;
         _loading = false;
       });
     }
   }
+
+  void _searchInstead() => setState(() {
+        _modId = null;
+        _record = null;
+        _picked = null;
+        _recordError = null;
+        _loading = false;
+        _selectedFile = null;
+        _assumeLatest = false;
+      });
 
   FileResolution get _resolution {
     final record = _record;
@@ -252,6 +229,14 @@ class _CompanionResolveDialogState
     );
   }
 
+  /// On top, a layer must name its file or say it does not know:
+  /// a page with no file and no date reads "Which file?" with nothing that ever asks again.
+  bool get _canAdd {
+    if (_modId == null || _loading) return false;
+    if (!_onTop) return true;
+    return _record != null && (_selectedFile != null || _assumeLatest);
+  }
+
   void _add() {
     final modId = _modId;
     if (modId == null) return;
@@ -260,11 +245,11 @@ class _CompanionResolveDialogState
     // the date of the mod being written.
     final baseline =
         file == null && _assumeLatest ? _record?.dateAdded : null;
+    final author = _picked?.submitter?.name;
     Navigator.of(context).pop(
       CompanionNamed(
         ModDownload(
-          // No role: this layer goes **underneath** the folder's patch, and the
-          // write that inserts it is what sets the role from the position.
+          // No role: the write that puts this layer in place sets the role from the position.
           modId: modId,
           // `user`, never `exact` — see the class doc.
           modIdConfidence: OriginConfidence.user,
@@ -281,151 +266,123 @@ class _CompanionResolveDialogState
         ),
         modName: _record?.name,
         file: file,
+        author: author == null || author.trim().isEmpty ? null : author,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(loc.t('mods.resolve.companion_title')),
-      content: SizedBox(
-        width: 560,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_modId == null)
-                IdentitySearchPanel(
-                  seed: widget.modName,
-                  heading: loc.t('mods.resolve.companion_heading'),
-                  onPicked: (id) {
-                    setState(() => _modId = id);
-                    _loadRecord(id);
-                  },
-                )
-              else
-                ..._bound(),
-              if (widget.existing != null) ...[
-                const Divider(),
-                _removeTile(),
-              ],
-            ],
-          ),
-        ),
-      ),
+    final palette = ZenithPalette.of(context);
+    return ZenithDialog.sectioned(
+      width: 640,
+      maxHeight: 760,
+      headerDivider: true,
+      title: loc.t(_onTop ? 'mods.resolve.patch_title' : 'mods.resolve.companion_title'),
+      subtitle: widget.modName,
+      bodyPadding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+      onSubmit: _canAdd ? _add : null,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(loc.t('mods.resolve.cancel')),
         ),
         FilledButton(
-          onPressed: _modId == null || _loading ? null : _add,
+          onPressed: _canAdd ? _add : null,
           child: Text(loc.t('mods.resolve.companion_add')),
         ),
       ],
-    );
-  }
-
-  List<Widget> _bound() {
-    final modId = _modId!;
-    return [
-      _identityCard(modId),
-      const SizedBox(height: 12),
-      if (_loading)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
-          child: Center(child: CircularProgressIndicator()),
-        )
-      else if (_recordError != null)
-        resolveNotice(
-            context, loc.t('mods.resolve.load_failed'), Icons.cloud_off)
-      else ...[
-        // Nothing records which variant is in the folder, and rows with no
-        // reasons on them would imply the app simply failed to rank rather
-        // than that it cannot.
-        resolveNotice(
-          context,
-          loc.t('mods.resolve.companion_file_unknown'),
-          Icons.help_outline,
-        ),
-        FileChoicePanel(
-          resolution: _resolution,
-          heading: loc.t('mods.resolve.file_heading'),
-          recordedFileId: widget.existing?.fileId,
-          heldFileIds: widget.heldFileIds,
-          selectedFileId: _selectedFile?.idRow,
-          // `isExact` is discarded: a banked-hash match is a fact about the
-          // archive *this folder's primary* was extracted from, and it says
-          // nothing about a download somebody dragged in beside it.
-          onSelected: (file, _) => setState(() {
-            _selectedFile = file;
-            _assumeLatest = false;
-          }),
-        ),
-        const SizedBox(height: 8),
-        _dontKnowTile(),
-      ],
-    ];
-  }
-
-  Widget _identityCard(int modId) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-      ),
-      child: Row(
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 14,
         children: [
-          Expanded(
-            child: Text(
-              _record?.name ?? '#$modId',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w700),
+          Text(
+            loc.t(_onTop ? 'mods.resolve.patch_heading' : 'mods.resolve.companion_heading'),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: palette.text),
+          ),
+          if (_modId == null)
+            IdentitySearchPanel(
+              seed: widget.modName,
+              refusedIds: widget.refusedPageIds,
+              onPicked: (id, result) {
+                setState(() {
+                  _modId = id;
+                  _picked = result;
+                });
+                _loadRecord(id);
+              },
+            )
+          else
+            ..._bound(),
+          if (!_onTop && widget.existing != null)
+            ResolveHatch(
+              icon: Icons.link_off_rounded,
+              label: loc.t('mods.resolve.companion_remove'),
+              hint: loc.t('mods.resolve.companion_remove_hint'),
+              onPressed: () => Navigator.of(context).pop(const CompanionRemoved()),
             ),
-          ),
-          TextButton(
-            onPressed: () => setState(() {
-              _modId = null;
-              _record = null;
-              _recordError = null;
-              _selectedFile = null;
-              _assumeLatest = false;
-            }),
-            child: Text(loc.t('mods.resolve.identity_change')),
-          ),
         ],
       ),
     );
   }
 
-  /// The same "I don't know which file" answer the primary step offers, applied
-  /// to this identity. Its baseline is the other mod's own creation date rather
-  /// than an install date: the folder has one install date and it belongs to
-  /// the download we performed, not to this one.
-  Widget _dontKnowTile() {
+  List<Widget> _bound() {
+    final modId = _modId!;
+    final record = _record;
+    return [
+      ResolvePageLink(modId: modId, onSearchInstead: _searchInstead),
+      if (_recordError != null) ...[
+        resolveNotice(context, loc.t('mods.resolve.load_failed'), Icons.cloud_off),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: OutlinedButton(
+            style: smallButtonStyle(context),
+            onPressed: () => _loadRecord(modId),
+            child: Text(loc.t('mods.resolve.retry')),
+          ),
+        ),
+      ] else ...[
+        ResolveFoundCard(
+          characterId: widget.characterId,
+          name: record?.name ?? _picked?.name ?? '#$modId',
+          line: record == null
+              ? null
+              : resolveFoundLine(loc, record, result: _picked),
+        ),
+        if (record != null) ...[
+          // Nothing records which variant is in the folder,
+          // and rows with no reasons on them would imply the app simply failed to rank rather than that it cannot.
+          resolveNotice(context, loc.t('mods.resolve.companion_file_unknown'), Icons.help_outline),
+          FileChoicePanel(
+            resolution: _resolution,
+            heading: loc.t('mods.resolve.file_heading'),
+            groupLabel: loc.t('mods.resolve.file_heading'),
+            recordedFileId: widget.existing?.fileId,
+            heldFileIds: widget.heldFileIds,
+            selectedFileId: _selectedFile?.idRow,
+            // `isExact` is discarded: a banked-hash match is a fact about the archive *this folder's primary* was
+            // extracted from, and it says nothing about a download somebody dragged in beside it.
+            onSelected: (file, _) => setState(() {
+              _selectedFile = file;
+              _assumeLatest = false;
+            }),
+            extraChoice: _dontKnowRow(),
+          ),
+        ],
+      ],
+    ];
+  }
+
+  /// The same "I don't know which file" answer the primary step offers, applied to this identity,
+  /// as one more choice beside the files.
+  /// Its baseline is the other mod's own creation date rather than an install date:
+  /// the folder has one install date and it belongs to the download we performed, not to this one.
+  Widget _dontKnowRow() {
+    final palette = ZenithPalette.of(context);
+    final text = Theme.of(context).textTheme;
     final baseline = _record?.dateAdded;
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      enabled: baseline != null,
-      titleTextStyle: Theme.of(context).textTheme.bodyMedium,
-      subtitleTextStyle: Theme.of(context).textTheme.bodySmall,
-      leading: const Icon(Icons.help_outline, size: 20),
-      title: Text(
-        loc.t('mods.resolve.dont_know'),
-      ),
-      subtitle: Text(
-        baseline == null
-            ? loc.t('mods.resolve.dont_know_unavailable')
-            : loc.t('mods.resolve.dont_know_hint',
-                params: {'date': formatResolveDate(baseline)}),
-      ),
+    return ChoiceRowFrame(
+      look: ChoiceRowLook.field,
       selected: _selectedFile == null && _assumeLatest,
       onTap: baseline == null
           ? null
@@ -433,21 +390,18 @@ class _CompanionResolveDialogState
                 _selectedFile = null;
                 _assumeLatest = true;
               }),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(loc.t('mods.resolve.dont_know'), style: text.bodyMedium?.copyWith(color: palette.text)),
+          Text(
+            baseline == null
+                ? loc.t('mods.resolve.dont_know_unavailable')
+                : loc.t('mods.resolve.dont_know_hint', params: {'date': formatResolveDate(baseline)}),
+            style: text.bodySmall?.copyWith(color: palette.text3),
+          ),
+        ],
+      ),
     );
   }
-
-  Widget _removeTile() => ListTile(
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-        titleTextStyle: Theme.of(context).textTheme.bodyMedium,
-        subtitleTextStyle: Theme.of(context).textTheme.bodySmall,
-        leading: const Icon(Icons.delete_outline, size: 20),
-        title: Text(
-          loc.t('mods.resolve.companion_remove'),
-        ),
-        subtitle: Text(
-          loc.t('mods.resolve.companion_remove_hint'),
-        ),
-        onTap: () => Navigator.of(context).pop(const CompanionRemoved()),
-      );
 }

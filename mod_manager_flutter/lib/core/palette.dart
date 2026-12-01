@@ -133,6 +133,8 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     required this.infoWash,
     required this.sectionSelected,
     required this.sectionHover,
+    required this.grip,
+    required this.rowLifted,
     required this.storageCategories,
   });
 
@@ -333,6 +335,12 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
   final Color sectionSelected;
   final Color sectionHover;
 
+  /// The dots of a drag handle at rest.
+  final Color grip;
+
+  /// The ground of a row lifted to be dragged.
+  final Color rowLifted;
+
   /// The six categories of Settings' Storage section, in the canvas's order: installed mods, saved versions,
   /// leftovers, downloads, covers & metadata, logs. The same in both themes, as the canvas draws them.
   final List<Color> storageCategories;
@@ -344,6 +352,9 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
   Color get rowPicked => Color.lerp(card, accent, 0.08)!;
 
   TonePair get badgeOn => TonePair(accent, onAccent);
+
+  /// A badge that is on without being filled (the boards' `.b-on`): the accent 16% into the card, ringed 45%.
+  TonePair get badgeTracked => TonePair(Color.lerp(card, accent, 0.16)!, text, Color.lerp(card, accent, 0.45));
 
   /// Accent text on the ink ground whatever the accent: the accent mixed 70% into white. The Paper accent's
   /// [selected] is ink on a paper fill, so its foreground cannot be used where there is no fill. Meant for the dark
@@ -481,6 +492,8 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       infoWash: const Color(0xFF0D1926),
       sectionSelected: const Color(0xFF16181C),
       sectionHover: const Color(0xFF141619),
+      grip: const Color(0xFF5A5F69),
+      rowLifted: const Color(0xFF16171B),
       storageCategories: _storageCategories,
     );
   }
@@ -607,6 +620,8 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       infoWash: const Color(0xFFE4EDF8),
       sectionSelected: const Color(0xFFF8F5F1),
       sectionHover: const Color(0xFFF2EDE7),
+      grip: const Color(0xFF8A847F),
+      rowLifted: const Color(0xFFFDFBF8),
       storageCategories: _storageCategories,
     );
   }
@@ -684,6 +699,8 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     infoWash: infoWash,
     sectionSelected: sectionSelected,
     sectionHover: sectionHover,
+    grip: grip,
+    rowLifted: rowLifted,
     storageCategories: storageCategories,
   );
 
@@ -769,6 +786,8 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       infoWash: c(infoWash, other.infoWash),
       sectionSelected: c(sectionSelected, other.sectionSelected),
       sectionHover: c(sectionHover, other.sectionHover),
+      grip: c(grip, other.grip),
+      rowLifted: c(rowLifted, other.rowLifted),
       storageCategories: [
         for (var i = 0; i < storageCategories.length; i++) c(storageCategories[i], other.storageCategories[i]),
       ],

@@ -17,6 +17,18 @@ ButtonStyle smallButtonStyle(BuildContext context, {bool iconOnly = false}) => B
   shape: pressShape(RoundedRectangleBorder(borderRadius: BorderRadius.circular(7))),
 );
 
+/// A picked row's ground: [ground], the field by default, with 7% of the accent (the boards' `.file.on` and `.row.on`).
+Color pickedRowFill(ZenithPalette palette, [Color? ground]) => Color.lerp(ground ?? palette.field, palette.accent, .07)!;
+
+/// A picked compact card's ground: [ground] with 6% of the accent, a shade less than a row's.
+Color pickedCardFill(ZenithPalette palette, Color ground) => Color.lerp(ground, palette.accent, .06)!;
+
+/// A picked choice card's or row's border in the question windows: [line] 55% of the way to the accent.
+Color pickedChoiceBorder(ZenithPalette palette, Color line) => Color.lerp(line, palette.accent, .55)!;
+
+/// A picked file row's border: the line 60% of the way to the accent (the boards' `.file.on`).
+Color pickedFileBorder(ZenithPalette palette) => Color.lerp(palette.line, palette.accent, .6)!;
+
 /// A destructive button's look over a `FilledButton`: [ZenithPalette.red] with its ink text. Hover and press come
 /// from the button feedback layer, so the overlay stays off.
 ButtonStyle dangerButtonStyle(BuildContext context) {
