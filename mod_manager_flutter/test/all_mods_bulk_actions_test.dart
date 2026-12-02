@@ -23,8 +23,23 @@ import 'support/temp_library.dart';
 /// The All mods table's bulk Enable, Disable and Delete over a real library in a temp directory, the rule that they
 /// reach only the ticked rows shown, and what the Delete confirmation says (`docs/library-screen.md` §16).
 void main() {
-  ModInfo mod(String name, {String characterId = 'ellen', bool active = false, bool favorite = false, String? uid}) =>
-      ModInfo(id: name, name: name, characterId: characterId, isActive: active, isFavorite: favorite, uid: uid);
+  ModInfo mod(
+    String name, {
+    String characterId = 'ellen',
+    String? member,
+    bool active = false,
+    bool favorite = false,
+    String? uid,
+  }) =>
+      ModInfo(
+        id: name,
+        name: name,
+        characterId: characterId,
+        characterMember: member,
+        isActive: active,
+        isFavorite: favorite,
+        uid: uid,
+      );
 
   List<(String, String)> notified(ProviderContainer container) =>
       [for (final n in container.read(notificationsProvider)) (n.title, n.body)];
@@ -311,6 +326,64 @@ void main() {
         expect(notifications.single.title, 'Some mods were left off');
         expect(notifications.single.body, contains('Ellen'));
         expect(container.read(libraryScansProvider), scans + 1);
+      });
+
+      testWidgets('a member mod while a mod for the whole agent is on is left off, with a second warning naming it',
+          (tester) async {
+        await installActive(tester, 'Gala Night');
+        installMod('Eldreda Maid');
+        installMod('Ellen Maid');
+        installMod('Ellen Beach');
+        final container = await pumpTable(tester, [
+          mod('Gala Night', characterId: 'sunbringer', active: true),
+          mod('Eldreda Maid', characterId: 'sunbringer', member: 'eldreda'),
+          mod('Ellen Maid'),
+          mod('Ellen Beach'),
+        ]);
+        await tick(tester, ['Eldreda Maid', 'Ellen Maid', 'Ellen Beach']);
+
+        await pressBulk(tester, container, barButton('Enable'));
+
+        expect(linked('Eldreda Maid'), isFalse);
+        expect(linked('Gala Night'), isTrue, reason: 'turning it off would need asking first');
+        final notifications = container.read(notificationsProvider);
+        expect([for (final n in notifications) n.kind], [NotificationKind.warning, NotificationKind.warning]);
+        expect(
+          notified(container),
+          containsAll([
+            (
+              'Some mods were left off',
+              'Eldreda Maid would also turn off mods the others wear. Turn each one on by itself to see what changes.',
+            ),
+            (
+              'Some mods were left off',
+              "One at a time is on for Ellen Joe, so mods that change the same thing can't be on together. "
+                  'Turn on the ones you want.',
+            ),
+          ]),
+        );
+      });
+
+      testWidgets('a member mod is left off while a mod for the whole agent is being written and reads off',
+          (tester) async {
+        installMod('Gala Night');
+        installMod('Eldreda Maid');
+        final container = await pumpTable(tester, [
+          mod('Gala Night', characterId: 'sunbringer'),
+          mod('Eldreda Maid', characterId: 'sunbringer', member: 'eldreda'),
+        ]);
+        writing(container, 'Gala Night');
+        await tick(tester, ['Eldreda Maid']);
+
+        await pressBulk(tester, container, barButton('Enable'));
+
+        expect(linked('Eldreda Maid'), isFalse);
+        expect(notified(container), [
+          (
+            'Some mods were left off',
+            'Eldreda Maid would also turn off mods the others wear. Turn each one on by itself to see what changes.',
+          ),
+        ]);
       });
 
       testWidgets('a mod the dry run refuses stays off, and the mod that was on stays on', (tester) async {

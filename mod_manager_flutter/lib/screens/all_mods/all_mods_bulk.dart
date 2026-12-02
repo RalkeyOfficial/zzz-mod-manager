@@ -12,6 +12,7 @@ import '../../services/platform_service.dart' show NetworkLinkRefused;
 import '../../services/shader_fixes/shader_fixes_service.dart';
 import '../../utils/byte_format.dart';
 import '../../utils/categories.dart';
+import '../../utils/member_clash.dart';
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
@@ -26,30 +27,46 @@ final Logger _log = Logger('mods');
 
 /// What a bulk Enable turns on, and what it leaves off.
 class BulkEnablePlan {
-  const BulkEnablePlan({required this.enable, required this.leftOff});
+  const BulkEnablePlan({required this.enable, required this.leftOff, this.asksFirst = const []});
 
   final List<ModInfo> enable;
 
-  /// The mods left off because two or more of them belong to one character with One at a time on, by group id.
+  /// The mods left off because they clash with another ticked mod under One at a time, by group id.
   /// Which one to keep is the user's choice, never the app's (`docs/library-screen.md` §10).
   final Map<String, List<ModInfo>> leftOff;
+
+  /// The mods left off because turning them on would switch off a mod that covers something else, which a press
+  /// asks about first (`docs/agent-members.md` §6.2).
+  final List<ModInfo> asksFirst;
 }
 
-/// Plans turning [selected] on. A mod already on is left as it is.
-BulkEnablePlan planBulkEnable(List<ModInfo> selected, Map<String, bool> oneAtATime, {required bool agentsDefault}) {
+/// Plans turning [selected] on against [library]. A mod already on is left as it is.
+BulkEnablePlan planBulkEnable(
+  List<ModInfo> selected,
+  List<ModInfo> library,
+  Map<String, bool> oneAtATime, {
+  required bool agentsDefault,
+}) {
   final off = selected.where((m) => !m.isActive).toList();
-  final byGroup = <String, List<ModInfo>>{};
+  bool clashesWithTicked(ModInfo mod) =>
+      isOneAtATime(oneAtATime, libraryGroupOf(mod.characterId), agentsDefault: agentsDefault) &&
+      off.any((other) => other.id != mod.id && modsClash(other, mod));
+  final leftOff = <String, List<ModInfo>>{};
+  final enable = <ModInfo>[];
+  final asksFirst = <ModInfo>[];
   for (final mod in off) {
-    (byGroup[libraryGroupOf(mod.characterId)] ??= []).add(mod);
+    if (clashesWithTicked(mod)) {
+      (leftOff[libraryGroupOf(mod.characterId)] ??= []).add(mod);
+    } else if (switchOffAsks(
+      mod,
+      modsByIds(library, modsToSwitchOff(library, mod, oneAtATime, agentsDefault: agentsDefault)),
+    )) {
+      asksFirst.add(mod);
+    } else {
+      enable.add(mod);
+    }
   }
-  final leftOff = {
-    for (final entry in byGroup.entries)
-      if (entry.value.length > 1 && isOneAtATime(oneAtATime, entry.key, agentsDefault: agentsDefault)) entry.key: entry.value,
-  };
-  return BulkEnablePlan(
-    enable: [for (final mod in off) if (!leftOff.containsKey(libraryGroupOf(mod.characterId))) mod],
-    leftOff: leftOff,
-  );
+  return BulkEnablePlan(enable: enable, leftOff: leftOff, asksFirst: asksFirst);
 }
 
 /// Whether an update, an install into it or a restore is writing [mod]'s folder right now. A bulk action leaves such
@@ -123,8 +140,11 @@ void _endBulk(
 Future<void> bulkEnable(BuildContext context, ProviderContainer container, List<ModInfo> selected) async {
   final loc = context.loc;
   final notify = context.notify;
+  // Kept up to date between enables, so the second mod of a category sees the first as on.
+  var library = container.read(modsProvider);
   final plan = planBulkEnable(
     selected,
+    library,
     container.read(oneAtATimeProvider),
     agentsDefault: container.read(oneAtATimeDefaultProvider),
   );
@@ -132,10 +152,10 @@ Future<void> bulkEnable(BuildContext context, ProviderContainer container, List<
     'mods': plan.enable.length,
     'left_off': plan.leftOff.values.fold<int>(0, (sum, mods) => sum + mods.length),
     'left_off_characters': plan.leftOff.length,
+    'asks_first': plan.asksFirst.length,
   });
 
-  // Kept up to date between enables, so the second mod of a category sees the first as on.
-  var library = container.read(modsProvider);
+  final asksFirst = [...plan.asksFirst];
   final failed = <ModInfo>[];
   final refused = <(ModInfo, ShaderPlacementRefused)>[];
   final onNetwork = <ModInfo>[];
@@ -156,6 +176,11 @@ Future<void> bulkEnable(BuildContext context, ProviderContainer container, List<
           beingWritten: container.read(modWritesInProgressProvider),
           agentsDefault: container.read(oneAtATimeDefaultProvider),
         );
+        // A mod being written counts here, which the plan could not see.
+        if (switchOffAsks(mod, modsByIds(library, switchOff))) {
+          asksFirst.add(mod);
+          continue;
+        }
         bool done;
         try {
           // A mod being written is turned off at once all the same, and its write leaves it off.
@@ -216,6 +241,13 @@ Future<void> bulkEnable(BuildContext context, ProviderContainer container, List<
         body: loc.t('library.all.enable_left_off_body', params: {
           'names': plan.leftOff.keys.map((id) => libraryGroupName(id, loc)).join(', '),
         }),
+      );
+    }
+    if (asksFirst.isNotEmpty) {
+      notify.warning(
+        loc.t('library.all.enable_left_off_title'),
+        body: loc.t('library.all.enable_left_off_others', params: {'mods': bulkSubjects(loc, asksFirst)}),
+        characterId: _soleCharacter(asksFirst),
       );
     }
     reportSkippedWhileWriting(loc, notify, writing);

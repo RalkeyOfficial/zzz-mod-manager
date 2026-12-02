@@ -39,6 +39,7 @@ import '../services/update_check_run.dart';
 import '../services/writes_in_flight.dart';
 import 'categories.dart';
 import 'directory_size.dart';
+import 'member_clash.dart';
 import 'mod_sorting.dart';
 import 'zzz_characters.dart';
 
@@ -658,10 +659,11 @@ bool isOneAtATime(Map<String, bool> choices, String groupId, {required bool agen
   return choices[groupId] ?? (!isBuiltInCategory(groupId) && agentsDefault);
 }
 
-/// The mods turning [mod] on turns off: with its group's One at a time on, every other mod of the group that is on.
+/// The mods turning [mod] on turns off: with its group's One at a time on, every other mod that is on and clashes
+/// with it ([modsClash]). For an agent without members that is every other mod of the group.
 /// Empty when [mod] is on already, since the press turns it off.
 ///
-/// A mod of the group in [beingWritten] is included even when the library reads it off: its write turned it off and
+/// A clashing mod in [beingWritten] is included even when the library reads it off: its write turned it off and
 /// would turn it back on when it ends, so it must be marked to stay off (`turnOffDuringWrite`).
 Set<String> modsToSwitchOff(
   List<ModInfo> library,
@@ -674,10 +676,7 @@ Set<String> modsToSwitchOff(
   if (mod.isActive || !isOneAtATime(oneAtATime, group, agentsDefault: agentsDefault)) return const {};
   return {
     for (final other in library)
-      if ((other.isActive || beingWritten.contains(other.id)) &&
-          other.id != mod.id &&
-          libraryGroupOf(other.characterId) == group)
-        other.id,
+      if ((other.isActive || beingWritten.contains(other.id)) && other.id != mod.id && modsClash(other, mod)) other.id,
   };
 }
 
