@@ -45,7 +45,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 .seg button{height:28px;padding:0 12px;border-radius:7px;border:0;background:transparent;color:#A9ADB5;cursor:pointer;font-weight:500;font-size:12px}
 .seg button.on{background:#24272C;color:#ECEDEE}
 .item{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:12px;border:1px solid #23262B;background:#121316}
-.av-fire{background:#3D1A10;color:#FFA27A}
+.av-gen{background:#42140C;color:#FF8566}
 .mseg{display:flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:9px;background:#0B0C0E;border:1px solid #23262B}
 .mseg.need{border-color:#6A4C14;background:#1F1708}
 .mseg button{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 11px 0 4px;border-radius:7px;border:0;background:transparent;color:#A9ADB5;cursor:pointer;font-weight:500;font-size:12px}
@@ -89,7 +89,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
     <div class="item">
       <span class="mono" style="font-size: 12px; color: #80858F; display: flex; align-items: center; gap: 8px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 14px; height: 14px"><rect x="3.5" y="4" width="17" height="5" rx="1"></rect><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"></path></svg>{{it.file}}</span>
       <div class="grid2">
-        <button class="pick" aria-label="Character: Sunbringer"><span class="av av-fire has"><img src="../../../mod_manager_flutter/assets/characters/sunbringer.png" alt=""></span><span style="flex: 1; text-align: left">Sunbringer</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: #80858F"><path d="m6 9 6 6 6-6"></path></svg></button>
+        <button class="pick" aria-label="Character: Sunbringer"><span class="av av-gen has"><img src="../../../mod_manager_flutter/assets/characters/sunbringer.png" alt=""></span><span style="flex: 1; text-align: left">Sunbringer</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: #80858F"><path d="m6 9 6 6 6-6"></path></svg></button>
         <input class="name" value="{{it.name}}" aria-label="Mod name">
       </div>
       <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
@@ -178,7 +178,7 @@ class Component extends DCLogic {
         hintStyle: who ? 'font-size: 12px; color: #80858F' : 'font-size: 12px; color: #FFC870',
         opts: members.map(([key, label, ini]) => ({
           label, ini: ini || '', img: ini ? '' : SUN, hasImg: !ini, noImg: !!ini,
-          avCls: 'av av-fire' + (ini ? '' : ' has'),
+          avCls: 'av av-gen' + (ini ? '' : ' has'),
           cls: key === who ? 'on' : '',
           checked: key === who ? 'true' : 'false',
           pick: () => this.setState({ who: picked.map((w, j) => (j === i ? key : w)) })

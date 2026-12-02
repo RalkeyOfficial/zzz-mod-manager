@@ -31,7 +31,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 .t-fire{background-color:#3D1A10}.t-ether{background-color:#331741}
 .av{position:relative;overflow:hidden;width:28px;height:28px;border-radius:7px;display:grid;place-items:center;font-family:'Unbounded',sans-serif;font-weight:700;font-size:9px;flex:none}
 .av::after{content:"";position:absolute;right:-4px;top:0;width:7px;height:100%;background:currentColor;opacity:.55;transform:skewX(-18deg)}
-.av-fire{background:#3D1A10;color:#FFA27A}
+.av-gen{background:#42140C;color:#FF8566}
 .row{display:grid;grid-template-columns:150px minmax(0,1fr) 20px minmax(0,1fr);align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid #17191C}
 .row:last-child{border-bottom:0}
 .dia{width:8px;height:8px;border-radius:2px;background:var(--ac);transform:rotate(45deg);flex:none}
@@ -81,7 +81,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
     </div>
     <sc-for list="{{rows}}" as="r" hint-placeholder-count="3">
       <div role="row" class="row">
-        <span role="cell" style="display: flex; align-items: center; gap: 10px; font-weight: 600"><span class="av av-fire">{{r.ini}}</span>{{r.name}}</span>
+        <span role="cell" style="display: flex; align-items: center; gap: 10px; font-weight: 600"><span class="av av-gen">{{r.ini}}</span>{{r.name}}</span>
         <span role="cell" style="{{r.nowStyle}}">{{r.now}}</span>
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: #4A4E57"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg>
         <span role="cell" style="display: flex; align-items: center; gap: 8px; min-width: 0">

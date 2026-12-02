@@ -83,7 +83,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 .cplbl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cpx{all:unset;width:22px;height:22px;margin-right:3px;border-radius:999px;display:grid;place-items:center;cursor:pointer;flex:none}
 .cpx:hover{background:color-mix(in srgb,var(--ac) 30%,#121316);color:#ECEDEE}
-.av-ice{background:#12303D;color:#9FE1FA}.av-fire{background:#3D1A10;color:#FFA27A}.av-elec{background:#14244A;color:#8DB8FF}.av-ether{background:#331741;color:#EBA0FF}.av-phys{background:#382F10;color:#F5D46A}
+.av-ice{background:#12303D;color:#9FE1FA}.av-fire{background:#3D1A10;color:#FFA27A}.av-gen{background:#42140C;color:#FF8566}.av-elec{background:#14244A;color:#8DB8FF}.av-ether{background:#331741;color:#EBA0FF}.av-phys{background:#382F10;color:#F5D46A}
 .pt{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:6px 4px 8px;border:0;border-radius:12px;background:transparent;cursor:pointer;color:#C9CCD2;min-width:0}
 .pt:hover{background:#1C1F24;color:#ECEDEE}
 .pt .face{position:relative;width:60px;height:60px;border-radius:14px;overflow:hidden;display:grid;place-items:center;font-family:'Unbounded',sans-serif;font-weight:700;font-size:14px;flex:none}
@@ -422,7 +422,7 @@ class Component extends DCLogic {
   // Members come from the roster: an agent made of several characters lists them, and the rest of the board reads only this.
   roster() {
     return {
-      'Sunbringer': { all: 'All three', el: 'fire', list: [['el', 'Eldreda'], ['li', 'Lindverne'], ['dr', 'Dracaene']] },
+      'Sunbringer': { all: 'All three', el: 'gen', list: [['el', 'Eldreda'], ['li', 'Lindverne'], ['dr', 'Dracaene']] },
       'Starling Quintet': { all: 'All five', el: 'ether', list: [['ar', 'Aria'], ['br', 'Brielle'], ['co', 'Coda'], ['du', 'Dulcie'], ['em', 'Ember']] }
     };
   }
@@ -472,7 +472,7 @@ class Component extends DCLogic {
       'Sunbringer': '../../../mod_manager_flutter/assets/characters/sunbringer.png'
     };
     const FACTIONS = [
-      ['Sunbringer', [['Sunbringer', 'fire']]],
+      ['Sunbringer', [['Sunbringer', 'gen']]],
       ['Cunning Hares', [['Anby Demara', 'elec'], ['Nicole Demara', 'ether'], ['Billy Kid', 'phys'], ['Nekomiya Mana', 'phys']]],
       ['Victoria Housekeeping', [['Ellen Joe', 'ice'], ['Von Lycaon', 'ice'], ['Alexandrina Sebastiane', 'elec'], ['Corin Wickes', 'phys']]],
       ['Belobog Heavy Industries', [['Koleda Belobog', 'fire'], ['Anton Ivanov', 'elec'], ['Ben Bigger', 'fire'], ['Grace Howard', 'elec']]],
@@ -487,7 +487,7 @@ class Component extends DCLogic {
     ];
     const { five, alt } = this.view();
     if (five) FACTIONS.push(['Starling Quintet', [['Starling Quintet', 'ether']]]);
-    const ELC = { ice: '#7FD4F0', fire: '#FF8A5C', elec: '#6FA2FF', ether: '#E08BFF', phys: '#EAC85A' };
+    const ELC = { ice: '#7FD4F0', fire: '#FF8A5C', gen: '#FF8566', elec: '#6FA2FF', ether: '#E08BFF', phys: '#EAC85A' };
     const ALL = FACTIONS.flatMap(([f, m]) => m.map(([name, el]) => ({ name, el, faction: f }))).sort((a, b) => a.name.localeCompare(b.name));
     const MINE = ['Ellen Joe', 'Hoshimi Miyabi', 'Jane Doe', 'Burnice White', 'Anby Demara', 'Tsukishiro Yanagi', 'Sunbringer'].concat(five ? ['Starling Quintet'] : []);
     const ini = (n) => n.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();

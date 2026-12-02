@@ -32,7 +32,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 .sk{background:#15171A;border-radius:8px}
 .av{position:relative;overflow:hidden;width:24px;height:24px;border-radius:6px;display:grid;place-items:center;font-family:'Unbounded',sans-serif;font-weight:700;font-size:9px;flex:none}
 .av::after{content:"";position:absolute;right:-4px;top:0;width:6px;height:100%;background:currentColor;opacity:.55;transform:skewX(-18deg)}
-.av-ice{background:#12303D;color:#9FE1FA}.av-fire{background:#3D1A10;color:#FFA27A}
+.av-ice{background:#12303D;color:#9FE1FA}.av-gen{background:#42140C;color:#FF8566}
 .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 25%}
 .av.has::after{left:0;right:0;top:auto;bottom:0;width:auto;height:2px;transform:none;opacity:1}
 .t-ice{background-color:#0E1D25;background-image:radial-gradient(#1F4556 1.1px,transparent 1.3px);background-size:8px 8px}
@@ -249,11 +249,11 @@ class Component extends DCLogic {
       author: sun ? 'ironleaf' : 'frostbyte',
       charName: sun ? 'Sunbringer' : 'Ellen Joe',
       charImg: sun ? SUN : '../../../mod_manager_flutter/assets/characters/ellen.png',
-      charAvCls: sun ? 'av av-fire has' : 'av av-ice has',
+      charAvCls: sun ? 'av av-gen has' : 'av av-ice has',
       hasMembers: sun,
       whoOpts: members.map(([key, label, ini]) => ({
         label, ini: ini || '', img: ini ? '' : SUN, hasImg: !ini, noImg: !!ini,
-        avCls: 'av av-fire' + (ini ? '' : ' has'),
+        avCls: 'av av-gen' + (ini ? '' : ' has'),
         cls: key === who ? 'on' : '',
         checked: key === who ? 'true' : 'false',
         pick: () => this.setState({ who: key })

@@ -62,9 +62,10 @@ a.sw{display:inline-block}
 .t-elec{background-color:#0F1730;background-image:radial-gradient(#243F73 1.1px,transparent 1.3px)}
 .t-ether{background-color:#21112A;background-image:radial-gradient(#4E275E 1.1px,transparent 1.3px)}
 .t-phys{background-color:#221E0D;background-image:radial-gradient(#4F4519 1.1px,transparent 1.3px)}
+.t-gen{background-color:#2A0E09;background-image:radial-gradient(#611F14 1.1px,transparent 1.3px)}
 .av{position:relative;overflow:hidden;width:36px;height:36px;border-radius:9px;display:grid;place-items:center;font-family:'Unbounded',sans-serif;font-weight:700;font-size:11px;flex:none}
 .av::after{content:"";position:absolute;right:-5px;top:0;width:9px;height:100%;background:currentColor;opacity:.55;transform:skewX(-18deg)}
-.av-ice{background:#12303D;color:#9FE1FA}.av-fire{background:#3D1A10;color:#FFA27A}.av-elec{background:#14244A;color:#8DB8FF}.av-ether{background:#331741;color:#EBA0FF}.av-phys{background:#382F10;color:#F5D46A}.av-misc{background:#1E2126;color:#A9ADB5}
+.av-ice{background:#12303D;color:#9FE1FA}.av-fire{background:#3D1A10;color:#FFA27A}.av-gen{background:#42140C;color:#FF8566}.av-elec{background:#14244A;color:#8DB8FF}.av-ether{background:#331741;color:#EBA0FF}.av-phys{background:#382F10;color:#F5D46A}.av-misc{background:#1E2126;color:#A9ADB5}
 .fav{width:30px;height:30px;border-radius:8px;border:0;background:rgba(11,12,14,.65);color:#C9CCD2;display:grid;place-items:center;cursor:pointer;padding:0}
 .fav:hover{color:#ECEDEE}.fav.on{color:var(--ac)}.fav.on .i{fill:currentColor}
 .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 25%}
@@ -202,14 +203,14 @@ a.sw{display:inline-block}
     </section>
 
     <section aria-label="Mods for Sunbringer" style="flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column">
-      <div class="t-fire" style="position: relative; overflow: hidden; padding: 26px 28px 22px; border-bottom: 1px solid #1E2024; background-size: 10px 10px">
-        <span class="disp" aria-hidden="true" style="position: absolute; right: -10px; top: -34px; font-size: 168px; font-weight: 800; line-height: 1; color: transparent; -webkit-text-stroke: 1px #6A3A24; transform: skewX(-8deg)">SB</span>
+      <div class="t-gen" style="position: relative; overflow: hidden; padding: 26px 28px 22px; border-bottom: 1px solid #1E2024; background-size: 10px 10px">
+        <span class="disp" aria-hidden="true" style="position: absolute; right: -10px; top: -34px; font-size: 168px; font-weight: 800; line-height: 1; color: transparent; -webkit-text-stroke: 1px #7D281A; transform: skewX(-8deg)">SB</span>
         <div style="position: relative; display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap">
           <div style="display: flex; align-items: flex-end; gap: 20px">
-            <span class="av av-fire has" style="width: 96px; height: 96px; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.4)"><img src="../../../mod_manager_flutter/assets/characters/sunbringer.png" alt="Sunbringer"></span>
+            <span class="av av-gen has" style="width: 96px; height: 96px; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.4)"><img src="../../../mod_manager_flutter/assets/characters/sunbringer.png" alt="Sunbringer"></span>
             <div style="display: flex; flex-direction: column; gap: 8px">
               <div style="display: flex; gap: 8px; align-items: center">
-                <span class="badge" style="background: #3D1A10; color: #FFA27A">Genesis Flare</span>
+                <span class="badge" style="background: #42140C; color: #FF8566">Genesis Flare</span>
                 <span style="color: #A9ADB5; font-size: 12px">Eldreda, Lindverne and Dracaene</span>
               </div>
               <h1 class="disp" style="font-size: 34px; font-weight: 800; line-height: 1.05; text-transform: uppercase">Sunbringer</h1>
@@ -261,7 +262,7 @@ a.sw{display:inline-block}
               <span class="lbl">Wearing now</span>
               <sc-for list="{{wearList}}" as="w" hint-placeholder-count="3">
                 <span class="wi">
-                  <span class="av av-fire">{{w.ini}}</span>
+                  <span class="av av-gen">{{w.ini}}</span>
                   <span>{{w.name}}</span>
                   <sc-if value="{{w.some}}" hint-placeholder-val="{{true}}"><span class="dia"></span><b>{{w.mod}}</b></sc-if>
                   <sc-if value="{{w.none}}" hint-placeholder-val="{{false}}"><span class="mute">Default look</span></sc-if>
@@ -604,7 +605,7 @@ class Component extends DCLogic {
         aria: w.key === 'all' ? 'Mods for all three' : 'Mods for ' + w.name,
         findFor: w.key === 'all' ? 'all three' : w.name,
         img: w.img || '', hasImg: !!w.img, noImg: !w.img, ini: w.ini || '',
-        avCls: 'av av-fire' + (w.img ? ' has' : ''),
+        avCls: 'av av-gen' + (w.img ? ' has' : ''),
         meta: w.key === 'all' ? count + ' · each one changes Eldreda, Lindverne and Dracaene' : count,
         cls: o.cls || 'sec',
         plainHead: !!o.plain,
@@ -661,7 +662,7 @@ class Component extends DCLogic {
         isEv: w.key === 'ev',
         hasImg: !!w.img, img: w.img || '',
         hasIni: !!w.ini, ini: w.ini || '',
-        avCls: w.key === 'ev' ? 'av av-misc' : 'av av-fire' + (w.img ? ' has' : ''),
+        avCls: w.key === 'ev' ? 'av av-misc' : 'av av-gen' + (w.img ? ' has' : ''),
         lineMod: kind === 'mod', linePlain: kind === 'plain', lineDrop: kind === 'drop', line,
         tip: w.key === 'all' && wear.length ? names(wear) + ', for all three' : (wear.length ? names(wear) + (ownOn(w.key).length ? '' : ', a mod for all three') : ''),
         aria: w.name + ', ' + n + ' mods, ' + what,
@@ -689,7 +690,7 @@ class Component extends DCLogic {
       ['Hoshimi Miyabi', 'HM', 'ice', 4, 1, true],
       ['Jane Doe', 'JD', 'phys', 2, 1, false],
       ['Nicole Demara', 'ND', 'ether', 1, 0, false],
-      ['Sunbringer', 'SB', 'fire', MODS.length, on.length, false],
+      ['Sunbringer', 'SB', 'gen', MODS.length, on.length, false],
       ['Tsukishiro Yanagi', 'TY', 'elec', 3, 1, false],
       ['Vivian Banshee', 'VB', 'ether', 1, 0, false],
       ['Zhu Yuan', 'ZY', 'ether', 2, 0, false]
