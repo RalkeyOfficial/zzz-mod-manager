@@ -48,6 +48,8 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 .nav .n.att{display:inline-flex;align-items:center;gap:4px;background:#3A2A0C;color:#FFC870;padding:1px 6px 1px 5px;border-radius:5px;font-weight:600}
 .nav .n.att .i{width:12px;height:12px;stroke-width:2.2}
 .t-ether{background-color:#21112A;background-image:radial-gradient(#4E275E 1.1px,transparent 1.3px);background-size:9px 9px}
+.t-fire{background-color:#25130D;background-image:radial-gradient(#552B19 1.1px,transparent 1.3px);background-size:9px 9px}
+.av-fire{background:#3D1A10;color:#FFA27A}
 .av{position:relative;overflow:hidden;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-family:'Unbounded',sans-serif;font-weight:700;font-size:10px;flex:none}
 .av::after{content:"";position:absolute;right:-5px;top:0;width:8px;height:100%;background:currentColor;opacity:.55;transform:skewX(-18deg)}
 .av-ice{background:#12303D;color:#9FE1FA}
@@ -115,17 +117,17 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
     <div style="flex: 1; overflow: auto; padding: 24px 32px 32px; display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start">
       <div style="flex: 3 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 22px">
         <div style="display: flex; flex-direction: column; gap: 8px">
-          <div class="t-ether" style="position: relative; aspect-ratio: 16 / 9; border-radius: 14px; border: 1px solid #23262B; overflow: hidden">
+          <div class="{{tCls}}" style="position: relative; aspect-ratio: 16 / 9; border-radius: 14px; border: 1px solid #23262B; overflow: hidden">
             <span class="disp" aria-hidden="true" style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) skewX(-8deg); font-size: 130px; font-weight: 800; color: transparent; -webkit-text-stroke: 1px rgba(255,255,255,.12)">{{ini}}</span>
             <span class="mono" style="position: absolute; right: 14px; bottom: 10px; font-size: 11px; color: rgba(255,255,255,.4)">[screenshot 1 / 6]</span>
           </div>
           <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px">
-            <div class="t-ether" style="aspect-ratio: 16 / 10; border-radius: 7px; outline: 2px solid var(--ac); outline-offset: -2px"></div>
-            <div class="t-ether" style="aspect-ratio: 16 / 10; border-radius: 7px; opacity: .55"></div>
-            <div class="t-ether" style="aspect-ratio: 16 / 10; border-radius: 7px; opacity: .55"></div>
-            <div class="t-ether" style="aspect-ratio: 16 / 10; border-radius: 7px; opacity: .55"></div>
-            <div class="t-ether" style="aspect-ratio: 16 / 10; border-radius: 7px; opacity: .55"></div>
-            <div class="t-ether" style="aspect-ratio: 16 / 10; border-radius: 7px; opacity: .55"></div>
+            <div class="{{tCls}}" style="aspect-ratio: 16 / 10; border-radius: 7px; outline: 2px solid var(--ac); outline-offset: -2px"></div>
+            <div class="{{tCls}}" style="aspect-ratio: 16 / 10; border-radius: 7px; opacity: .55"></div>
+            <div class="{{tCls}}" style="aspect-ratio: 16 / 10; border-radius: 7px; opacity: .55"></div>
+            <div class="{{tCls}}" style="aspect-ratio: 16 / 10; border-radius: 7px; opacity: .55"></div>
+            <div class="{{tCls}}" style="aspect-ratio: 16 / 10; border-radius: 7px; opacity: .55"></div>
+            <div class="{{tCls}}" style="aspect-ratio: 16 / 10; border-radius: 7px; opacity: .55"></div>
           </div>
         </div>
         <section class="prose" style="display: flex; flex-direction: column; gap: 4px">
@@ -173,7 +175,8 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 
         <sc-if value="{{notAddon}}" hint-placeholder-val="{{true}}">
         <div style="display: flex; flex-direction: column; gap: 8px">
-          <span class="lbl">Install for</span>
+          <span class="lbl" id="for-l">Install for</span>
+          <sc-if value="{{notSun}}" hint-placeholder-val="{{true}}">
           <button class="file on" style="align-items: center">
             <span class="av av-ice has"><img src="../../../mod_manager_flutter/assets/characters/ellen.png" alt=""></span>
             <span style="flex: 1; display: flex; flex-direction: column">
@@ -182,6 +185,17 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
             </span>
             <span style="color: #A9ADB5; font-size: 12px">Change</span>
           </button>
+          </sc-if>
+          <sc-if value="{{sun}}" hint-placeholder-val="{{false}}">
+          <button class="file on" style="align-items: center" aria-label="Install for Sunbringer · Eldreda. Change">
+            <span class="av av-fire has"><img src="../../../mod_manager_flutter/assets/characters/sunbringer.png" alt=""></span>
+            <span style="flex: 1; display: flex; flex-direction: column">
+              <span style="font-weight: 600">Sunbringer · Eldreda</span>
+              <span style="font-size: 12px; color: #80858F">Picked from the GameBanana category</span>
+            </span>
+            <span style="color: #A9ADB5; font-size: 12px">Change</span>
+          </button>
+          </sc-if>
         </div>
 
         <div style="display: flex; flex-direction: column; gap: 8px">
@@ -204,7 +218,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
         </div>
 
         <a class="btn btn-pri" href="Downloads.dc.html" style="height: 44px; font-size: 14px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"></path><path d="m7 10 5 5 5-5"></path><path d="M5 20h14"></path></svg>{{installLbl}}</a>
-        <p style="font-size: 12px; color: #80858F; text-align: center">Each file becomes its own mod under Ellen Joe.</p>
+        <p style="font-size: 12px; color: #80858F; text-align: center">{{installNote}}</p>
         </sc-if>
       </aside>
     </div>
@@ -219,14 +233,20 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"page":{"editor":"enum","default":"Ordinary mod","options":["Ordinary mod","Supported addon"]},"accent":{"editor":"color","default":"#A98BFF","options":["#A98BFF","#F3EFEB","#C8F031","#5FE1D9"]},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"page":{"editor":"enum","default":"Ordinary mod","options":["Ordinary mod","Supported addon","Sunbringer mod"]},"accent":{"editor":"color","default":"#A98BFF","options":["#A98BFF","#F3EFEB","#C8F031","#5FE1D9"]},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   constructor(props) {
     super(props);
     this.state = { picked: [0] };
   }
   renderVals() {
-    const data = [
+    // Sunbringer mod: filed on GameBanana under Eldreda, one of the three characters Sunbringer is made of.
+    // Install for reads "Sunbringer · Eldreda"; Change opens the character picker, which holds the member choice.
+    const sun = (this.props.page ?? 'Ordinary mod') === 'Sunbringer mod';
+    const data = sun ? [
+      ['BattleMaid_v2.zip', '“Full outfit” · uploaded 5 days ago', '96 MB'],
+      ['BattleMaid_NoCape.zip', '“no cape” · uploaded 2 weeks ago', '91 MB']
+    ] : [
       ['VictorianBallgown_v1.2.zip', '“Full dress” · uploaded 5 days ago', '214 MB'],
       ['Ballgown_Black.7z', '“black ver.” · uploaded 3 weeks ago', '198 MB'],
       ['Ballgown_NoTailRibbon.zip', 'no variant text · uploaded 3 weeks ago', '3 MB']
@@ -247,15 +267,20 @@ class Component extends DCLogic {
     return {
       accent: this.props.accent ?? '#A98BFF',
       addon, notAddon: !addon,
-      title: addon ? 'ZZMI RabbitFX - Glow FX + Censor Remover' : 'Victorian Ballgown',
-      crumbMid: addon ? 'Other/Misc' : 'Ellen Joe',
+      sun, notSun: !sun,
+      tCls: sun ? 't-fire' : 't-ether',
+      installNote: sun ? 'Each file becomes its own mod for Eldreda.' : 'Each file becomes its own mod under Ellen Joe.',
+      title: addon ? 'ZZMI RabbitFX - Glow FX + Censor Remover' : (sun ? 'Battle Maid' : 'Victorian Ballgown'),
+      crumbMid: addon ? 'Other/Misc' : (sun ? 'Sunbringer' : 'Ellen Joe'),
       cat: addon ? 'Other/Misc' : 'Character',
-      tag: addon ? 'Addon' : 'Ellen Joe',
-      author: addon ? 'caverabbit' : 'lacequeen',
-      ini: addon ? 'RFX' : 'VB',
+      tag: addon ? 'Addon' : (sun ? 'Eldreda' : 'Ellen Joe'),
+      author: addon ? 'caverabbit' : (sun ? 'ironleaf' : 'lacequeen'),
+      ini: addon ? 'RFX' : (sun ? 'BM' : 'VB'),
       about: addon
         ? 'RabbitFX lets other mods add glow and effects, and has its own censor remover. Only one RabbitFX may exist in your mods folder: two copies crash the game.'
-        : 'A full Victorian ballgown for Ellen with a layered skirt, lace gloves and a matching ribbon on the tail. Works in the overworld, combat and cutscenes.',
+        : (sun
+          ? 'Eldreda’s outfit from the battle trailer, with the short cape, gauntlets and both hair ribbons. Lindverne and Dracaene keep their own look.'
+          : 'A full Victorian ballgown for Ellen with a layered skirt, lace gloves and a matching ribbon on the tail. Works in the overworld, combat and cutscenes.'),
       files,
       installLbl: n === 0 ? 'Pick a file' : (n === 1 ? 'Install 1 file' : 'Install ' + n + ' files')
     };

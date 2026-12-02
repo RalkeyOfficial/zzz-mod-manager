@@ -201,9 +201,11 @@ The numbers name the phases; they are not the order of work. A session told to c
     - Two states, behind the artboard's scenario tweak: no Proton found (install links for the three, Check again, choose a folder; Continue disabled) and umu-run not installed (switch off and disabled, Proton started directly, Check again).
     - `welcome_screen.dart`, which this replaces, sets its own button shapes and foregrounds outside the press and ring rules (`app-architecture.md` §1), and holds 20 `Color(0x…)` literals and its own gradients.
 11. **Rename to Zenith:** the application id in its three places, the window title, and the app-data folder moved with a migration. This goes with the v3 release.
+12. **Agents with members** (artboards `Members`, `MemberClashModal`, and the Sunbringer states of `Browse`, `BrowseMod`, `EditModal`, `ImportModal`, `AllMods`): Sunbringer's Eldreda, Lindverne and Dracaene as members of one agent. The design note is [`agent-members.md`](agent-members.md).
 
 ## Open items
 
+- **Enhancement, low priority until a real mod needs it: archives inside an archive.** A download whose contents are only archives (`.zip`, `.7z`, `.rar`) and no `.ini` installs nothing usable today; the inner archives need unpacking too, each probably its own mod. It touches the space check before unpacking, archive passwords (an inner archive can have its own), the window for an archive with several folders, and patch detection, so it gets its own design note. No such mod is captured yet: none of the 15 Sunbringer mods sampled on 2026-12-02 ships one (Hamster's Sunbringer, 749447, is four separate downloads on one page). Capture a real one before designing.
 - Ask the user how the keyboard reaches the notification stack (for example F6 to move between the page and the stack, as desktop apps move between panes), or whether it doesn't.
 - A notification's shadow is clipped: the card's size transition and the stack's scroll view cut it at the card's edge, leaving a darker square outside each rounded bottom corner, clearest on paper. Fixing it means changing how the stack clips its cards (`notification_overlay.dart`).
 - The install links in `OnboardingLaunch`'s no-Proton state point at a placeholder; the user supplies the real Proton-GE, Proton-Cachy and DWProton pages. The Proton-Cachy folder name on the canvas is a guess.

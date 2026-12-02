@@ -45,6 +45,13 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 .seg button{height:28px;padding:0 12px;border-radius:7px;border:0;background:transparent;color:#A9ADB5;cursor:pointer;font-weight:500;font-size:12px}
 .seg button.on{background:#24272C;color:#ECEDEE}
 .item{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:12px;border:1px solid #23262B;background:#121316}
+.av-fire{background:#3D1A10;color:#FFA27A}
+.mseg{display:flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:9px;background:#0B0C0E;border:1px solid #23262B}
+.mseg.need{border-color:#6A4C14;background:#1F1708}
+.mseg button{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 11px 0 4px;border-radius:7px;border:0;background:transparent;color:#A9ADB5;cursor:pointer;font-weight:500;font-size:12px}
+.mseg button:hover{color:#ECEDEE}
+.mseg button.on{background:#24272C;color:#ECEDEE;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 55%,#2F3239)}
+.mseg .av{width:20px;height:20px;border-radius:5px;font-size:7px}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:10px}
 </style>
 </helmet>
@@ -70,13 +77,34 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 <div role="dialog" aria-modal="true" aria-labelledby="imp-title" style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 720px; max-width: calc(100% - 32px); display: flex; flex-direction: column; border-radius: 18px; background: #0F1012; border: 1px solid #2A2D33; box-shadow: 0 30px 80px rgba(0,0,0,.6)">
   <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 22px 24px 16px">
     <div style="display: flex; flex-direction: column; gap: 4px">
-      <h2 id="imp-title" class="disp" style="font-size: 20px; font-weight: 700">Import 3 mods</h2>
+      <h2 id="imp-title" class="disp" style="font-size: 20px; font-weight: 700">{{title}}</h2>
       <span style="color: #A9ADB5">Check where each one goes. Names, characters and types are guessed from the files.</span>
     </div>
     <a class="btn btn-ghost btn-sm ibtn" href="Main.dc.html" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"></path></svg></a>
   </div>
 
   <div style="padding: 0 24px 18px; display: flex; flex-direction: column; gap: 10px">
+    <sc-if value="{{sun}}" hint-placeholder-val="{{false}}">
+    <sc-for list="{{sunItems}}" as="it" hint-placeholder-count="2">
+    <div class="item">
+      <span class="mono" style="font-size: 12px; color: #80858F; display: flex; align-items: center; gap: 8px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 14px; height: 14px"><rect x="3.5" y="4" width="17" height="5" rx="1"></rect><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"></path></svg>{{it.file}}</span>
+      <div class="grid2">
+        <button class="pick" aria-label="Character: Sunbringer"><span class="av av-fire has"><img src="../../../mod_manager_flutter/assets/characters/sunbringer.png" alt=""></span><span style="flex: 1; text-align: left">Sunbringer</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: #80858F"><path d="m6 9 6 6 6-6"></path></svg></button>
+        <input class="name" value="{{it.name}}" aria-label="Mod name">
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+        <span id="{{it.lblId}}" style="font-size: 12px; font-weight: 600; color: #C9CCD2; width: 56px">Changes</span>
+        <div class="{{it.segCls}}" role="radiogroup" aria-labelledby="{{it.lblId}}">
+          <sc-for list="{{it.opts}}" as="o" hint-placeholder-count="4">
+            <button class="{{o.cls}}" role="radio" aria-checked="{{o.checked}}" onClick="{{o.pick}}"><span class="{{o.avCls}}"><sc-if value="{{o.hasImg}}" hint-placeholder-val="{{false}}"><img src="{{o.img}}" alt=""></sc-if><sc-if value="{{o.noImg}}" hint-placeholder-val="{{true}}">{{o.ini}}</sc-if></span>{{o.label}}</button>
+          </sc-for>
+        </div>
+      </div>
+      <span style="{{it.hintStyle}}">{{it.hint}}</span>
+    </div>
+    </sc-for>
+    </sc-if>
+    <sc-if value="{{notSun}}" hint-placeholder-val="{{true}}">
     <div class="item">
       <span class="mono" style="font-size: 12px; color: #80858F; display: flex; align-items: center; gap: 8px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 14px; height: 14px"><rect x="3.5" y="4" width="17" height="5" rx="1"></rect><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"></path></svg>EllenMaidWinter_v1_4.zip · 186 MB</span>
       <div class="grid2">
@@ -107,6 +135,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
         <input class="name" value="new_outfit_final" aria-label="Mod name">
       </div>
     </div>
+    </sc-if>
   </div>
 
   <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-top: 1px solid #1E2024; flex-wrap: wrap">
@@ -116,17 +145,57 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
     </div>
     <div style="display: flex; gap: 8px">
       <a class="btn btn-ghost" href="Main.dc.html">Cancel</a>
-      <button class="btn btn-pri" disabled="" style="opacity: .45; cursor: not-allowed">Import 3</button>
+      <sc-if value="{{blocked}}" hint-placeholder-val="{{true}}"><button class="btn btn-pri" disabled="" style="opacity: .45; cursor: not-allowed">{{importLbl}}</button></sc-if>
+      <sc-if value="{{ready}}" hint-placeholder-val="{{false}}"><a class="btn btn-pri" href="Members.dc.html">{{importLbl}}</a></sc-if>
     </div>
   </div>
-  <span style="position: absolute; right: 24px; bottom: -28px; font-size: 12px; color: #A9ADB5">Choose a character or type for new_outfit_final to continue</span>
+  <sc-if value="{{blocked}}" hint-placeholder-val="{{true}}"><span style="position: absolute; right: 24px; bottom: -28px; font-size: 12px; color: #A9ADB5">{{blockedHint}}</span></sc-if>
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#A98BFF","options":["#A98BFF","#F3EFEB","#C8F031","#5FE1D9"]},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"files":{"editor":"enum","default":"Ellen Joe mods","options":["Ellen Joe mods","Sunbringer mods"]},"accent":{"editor":"color","default":"#A98BFF","options":["#A98BFF","#F3EFEB","#C8F031","#5FE1D9"]},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { who: [null, null] };
+  }
   renderVals() {
-    return { accent: this.props.accent ?? '#A98BFF' };
+    const sun = (this.props.files ?? 'Ellen Joe mods') === 'Sunbringer mods';
+    const SUN = '../../../mod_manager_flutter/assets/characters/sunbringer.png';
+    const members = [['all', 'All three', null], ['el', 'Eldreda', 'EL'], ['li', 'Lindverne', 'LI'], ['dr', 'Dracaene', 'DR']];
+    // "Dracie" in the file name names Dracaene; "SunbringerGala" names the agent but none of the three.
+    const files = [
+      { file: 'Dracie_Hoodie_v2.zip · 64 MB', name: 'Dracie Hoodie', guess: 'dr', why: 'Guessed from “Dracie” in the name.' },
+      { file: 'SunbringerGala.7z · 210 MB', name: 'Sunbringer Gala', guess: null, why: 'The name doesn’t say which of them it changes. Pick one, or All three.' }
+    ];
+    const picked = this.state.who;
+    const sunItems = files.map((f, i) => {
+      const who = picked[i] ?? f.guess;
+      return {
+        file: f.file, name: f.name, lblId: 'who-' + i,
+        segCls: who ? 'mseg' : 'mseg need',
+        hint: who && !f.guess ? 'Picked by you.' : f.why,
+        hintStyle: who ? 'font-size: 12px; color: #80858F' : 'font-size: 12px; color: #FFC870',
+        opts: members.map(([key, label, ini]) => ({
+          label, ini: ini || '', img: ini ? '' : SUN, hasImg: !ini, noImg: !!ini,
+          avCls: 'av av-fire' + (ini ? '' : ' has'),
+          cls: key === who ? 'on' : '',
+          checked: key === who ? 'true' : 'false',
+          pick: () => this.setState({ who: picked.map((w, j) => (j === i ? key : w)) })
+        })),
+        open: !who
+      };
+    });
+    const sunBlocked = sunItems.some((it) => it.open);
+    const blocked = sun ? sunBlocked : true;
+    return {
+      accent: this.props.accent ?? '#A98BFF',
+      sun, notSun: !sun, sunItems,
+      title: sun ? 'Import 2 mods' : 'Import 3 mods',
+      importLbl: sun ? 'Import 2' : 'Import 3',
+      blocked, ready: !blocked,
+      blockedHint: sun ? 'Choose what Sunbringer Gala changes to continue' : 'Choose a character or type for new_outfit_final to continue'
+    };
   }
 }
 </script>

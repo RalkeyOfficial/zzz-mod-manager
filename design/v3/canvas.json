@@ -175,6 +175,23 @@
       "x": 6080,
       "y": 4800
     },
+    "MemberClashModal.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "Modal · turn on over another member's mods",
+      "w": 1440,
+      "x": 0,
+      "y": 4800
+    },
+    "Members.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Library · agent with members",
+      "w": 1440,
+      "x": 9120,
+      "y": 0
+    },
     "Palette.dc.html": {
       "h": 900,
       "title": "Overlay · command palette",
@@ -333,6 +350,7 @@
     "Updates.dc.html",
     "Loadouts.dc.html",
     "Addons.dc.html",
+    "Members.dc.html",
     "Browse.dc.html",
     "BrowseMod.dc.html",
     "BrowseCreator.dc.html",
@@ -356,7 +374,8 @@
     "TrackingModal.dc.html",
     "ReinstallModal.dc.html",
     "AssumeCurrentModal.dc.html",
-    "Notifications.dc.html"
+    "Notifications.dc.html",
+    "MemberClashModal.dc.html"
   ],
   "pages": [],
   "title": "Zenith v3 UI"

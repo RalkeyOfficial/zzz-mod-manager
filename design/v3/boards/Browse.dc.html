@@ -101,7 +101,27 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 .az button.on{background:var(--ac);color:#0B0C0E;font-weight:700}
 .az button.off{color:#3A3E46;cursor:default;background:transparent}
 .sub{font-size:12px;color:#80858F;font-weight:500}
-.hint{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#80858F}</style>
+.hint{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#80858F}
+.cpick.wide{width:auto;min-width:200px;max-width:300px}
+.mpanel{display:flex;flex-direction:column;gap:8px;margin:2px 14px 10px;padding:10px 12px 12px;border:1px solid color-mix(in srgb,var(--ac) 30%,#26292F);border-radius:12px;background:#111316}
+.mopts{display:flex;flex-wrap:wrap;gap:6px}
+.mopt{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px 0 5px;border-radius:999px;border:1px solid #2A2D33;background:#15171A;color:#C9CCD2;cursor:pointer;font-size:12px;font-weight:500;white-space:nowrap}
+.mopt:hover{border-color:#3A3E46;color:#ECEDEE}
+.mopt.on{background:color-mix(in srgb,var(--ac) 14%,#121316);border-color:color-mix(in srgb,var(--ac) 45%,#121316);color:color-mix(in srgb,var(--ac) 70%,#FFFFFF)}
+.mface{position:relative;overflow:hidden;width:22px;height:22px;border-radius:999px;display:grid;place-items:center;font-family:'Unbounded',sans-serif;font-size:7.5px;font-weight:700;flex:none}
+.mface img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 20%}
+.mface.any{background:#22252A;color:#A9ADB5}
+.mdrop{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 10px 0 4px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ac) 45%,#121316);background:color-mix(in srgb,var(--ac) 14%,#121316);color:color-mix(in srgb,var(--ac) 70%,#FFFFFF);cursor:pointer;font-size:12px;font-weight:500;white-space:nowrap;flex:none}
+.mdrop:hover{border-color:var(--ac)}
+.bmi .mface{width:20px;height:20px;font-size:7px}
+/* Member marker: a bubble at the end of a card's character badge, a member's initials or the group mark for all of them. */
+.b-off.hasmk{padding-right:2px}
+.mk{width:18px;height:18px;border-radius:999px;display:grid;place-items:center;font-family:'Unbounded',sans-serif;font-size:7.5px;font-weight:700;letter-spacing:0;flex:none;box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 35%,transparent)}
+.mk .i{width:12px;height:12px;fill:currentColor;stroke:none}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* Picking an agent with members moves keyboard focus from the name field to its member choice. */
+.mpanel.focus{border-color:var(--ac)}
+.mopt.kf{outline:2px solid var(--ac);outline-offset:2px}</style>
 </helmet>
 <div class="app" style="--ac: {{accent}}; position: relative; width: 100%; min-height: 900px; background: #0B0C0E; display: flex; flex-direction: column; overflow: hidden">
 
@@ -207,11 +227,60 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
           </button>
           <sc-if value="{{hasSel}}" hint-placeholder-val="{{true}}"><button class="cpx" aria-label="Clear character" onClick="{{clearSel}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px"><path d="M7 7l10 10M17 7 7 17"></path></svg></button></sc-if>
         </div>
-        <sc-if value="{{charsOpen}}" hint-placeholder-val="{{true}}"><div class="pop" role="dialog" aria-label="Pick a character" style="left: 32px; top: 50px; width: 720px; height: 440px">
+        <sc-if value="{{showMemDrop}}" hint-placeholder-val="{{false}}">
+          <div style="position: relative; display: flex">
+            <button class="mdrop" aria-haspopup="menu" aria-expanded="{{memExp}}" aria-label="Show {{selName}} mods for: {{memLbl}}" onClick="{{toggleMem}}">
+              <span class="{{memFaceCls}}">
+                <sc-if value="{{memIsAny}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px"><rect x="4" y="4" width="6.5" height="6.5" rx="1.3"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.3"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.3"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.3"></rect></svg></sc-if>
+                <sc-if value="{{memHasImg}}" hint-placeholder-val="{{false}}"><img src="{{memImg}}" alt=""></sc-if>
+                <sc-if value="{{memHasIni}}" hint-placeholder-val="{{true}}">{{memIni}}</sc-if>
+              </span>
+              {{memLbl}}
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px; color: #A9ADB5"><path d="m6 9 6 6 6-6"></path></svg>
+            </button>
+            <sc-if value="{{memMenuOpen}}" hint-placeholder-val="{{false}}">
+              <div class="bmenu" role="menu" aria-label="Show {{selName}} mods for" style="left: 0">
+                <span class="bmh">Show mods for</span>
+                <sc-for list="{{memOpts}}" as="o" hint-placeholder-count="5">
+                  <button class="bmi" role="menuitemradio" aria-checked="{{o.checked}}" onClick="{{o.pick}}">
+                    <span class="chk">{{o.mark}}</span>
+                    <span class="{{o.faceCls}}">
+                      <sc-if value="{{o.isAny}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 11px; height: 11px"><rect x="4" y="4" width="6.5" height="6.5" rx="1.3"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.3"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.3"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.3"></rect></svg></sc-if>
+                      <sc-if value="{{o.hasImg}}" hint-placeholder-val="{{false}}"><img src="{{o.img}}" alt=""></sc-if>
+                      <sc-if value="{{o.hasIni}}" hint-placeholder-val="{{true}}">{{o.ini}}</sc-if>
+                    </span>
+                    {{o.label}}
+                  </button>
+                </sc-for>
+              </div>
+            </sc-if>
+          </div>
+        </sc-if>
+        <sc-if value="{{charsOpen}}" hint-placeholder-val="{{true}}"><div class="pop" role="dialog" aria-label="Pick a character" style="left: 32px; top: 50px; width: 720px; height: {{popH}}">
         <div style="display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px">
-          <label class="field" style="flex: 1; height: 40px; border-color: var(--ac)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input value="{{q}}" onInput="{{onQ}}" placeholder="Type a name" aria-label="Find a character"></label>
-          <span class="hint"><span class="kbd">Enter</span> picks the first</span>
+          <label class="field" style="flex: 1; height: 40px; border-color: {{qBorder}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input value="{{q}}" onInput="{{onQ}}" onFocus="{{onQFocus}}" placeholder="Type a name" aria-label="Find a character"></label>
+          <sc-if value="{{qHint}}" hint-placeholder-val="{{true}}"><span class="hint"><span class="kbd">Enter</span> picks the first</span></sc-if>
         </div>
+        <sc-if value="{{showMemPanel}}" hint-placeholder-val="{{false}}">
+          <div class="{{mpCls}}">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+              <span class="sub">Show {{selName}} mods for</span>
+              <sc-if value="{{memFocus}}" hint-placeholder-val="{{false}}"><span class="hint"><span class="kbd" title="Left arrow"><svg class="i" viewBox="0 0 24 24" aria-label="Left arrow" role="img" style="width: 11px; height: 11px; vertical-align: -1px; stroke-width: 2.2"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></span><span class="kbd" title="Right arrow"><svg class="i" viewBox="0 0 24 24" aria-label="Right arrow" role="img" style="width: 11px; height: 11px; vertical-align: -1px; stroke-width: 2.2"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span> move <span class="kbd" style="margin-left: 4px">Enter</span> picks</span></sc-if>
+            </div>
+            <div class="mopts" role="radiogroup" aria-label="Show {{selName}} mods for">
+              <sc-for list="{{memOpts}}" as="o" hint-placeholder-count="5">
+                <button class="{{o.optCls}}" role="radio" aria-checked="{{o.checked}}" onClick="{{o.pick}}">
+                  <span class="{{o.faceCls}}">
+                    <sc-if value="{{o.isAny}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px"><rect x="4" y="4" width="6.5" height="6.5" rx="1.3"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.3"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.3"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.3"></rect></svg></sc-if>
+                    <sc-if value="{{o.hasImg}}" hint-placeholder-val="{{false}}"><img src="{{o.img}}" alt=""></sc-if>
+                    <sc-if value="{{o.hasIni}}" hint-placeholder-val="{{true}}">{{o.ini}}</sc-if>
+                  </span>
+                  {{o.label}}
+                </button>
+              </sc-for>
+            </div>
+          </div>
+        </sc-if>
         <div style="flex: 1; display: flex; min-height: 0">
           <div class="pscroll" style="flex: 1; padding: 4px 14px 14px; display: flex; flex-direction: column; gap: 14px">
             <sc-if value="{{showRecent}}" hint-placeholder-val="{{true}}">
@@ -291,7 +360,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
                 <sc-if value="{{c.installed}}" hint-placeholder-val="{{false}}"><span class="badge b-on">Installed</span></sc-if>
                 <sc-if value="{{c.update}}" hint-placeholder-val="{{false}}"><span class="badge b-up">Update ready</span></sc-if>
               </div>
-              <span class="badge b-off" style="position: absolute; right: 10px; top: 10px">{{c.char}}</span>
+              <span class="{{c.charCls}}" style="position: absolute; right: 10px; top: 10px">{{c.char}}<sc-if value="{{c.hasMk}}" hint-placeholder-val="{{false}}"><span class="sr">, {{c.mkName}}</span><span class="{{c.mkCls}}" title="{{c.mkName}}" aria-hidden="true"><sc-if value="{{c.mkAll}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="8" r="3.6"></circle><path d="M2 20.5a6.5 6.5 0 0 1 13 0z"></path><circle cx="16.6" cy="7.2" r="2.9"></circle><path d="M15 13.3a5.8 5.8 0 0 1 7 5.7v1.5h-5.1a8.4 8.4 0 0 0-1.9-7.2z"></path></svg></sc-if><sc-if value="{{c.mkOne}}" hint-placeholder-val="{{true}}">{{c.mkIni}}</sc-if></span></sc-if></span>
               <sc-if value="{{c.mature}}" hint-placeholder-val="{{false}}">
                 <span class="mature"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 20px; height: 20px"><path d="M3 3l18 18"></path><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6"></path><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"></path></svg>Mature content<span style="font-size: 11px; font-weight: 400; color: #A9ADB5">Blurred in Settings</span></span>
               </sc-if>
@@ -326,14 +395,40 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#A98BFF","options":["#A98BFF","#F3EFEB","#C8F031","#5FE1D9"]},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"character":{"editor":"enum","default":"Ellen Joe","options":["Ellen Joe","Any character","Sunbringer","Sunbringer, picker open","Five members, picker open","Alt: member dropdown","Alt: member dropdown, five members"]},"accent":{"editor":"color","default":"#A98BFF","options":["#A98BFF","#F3EFEB","#C8F031","#5FE1D9"]},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   constructor(props) {
     super(props);
-    this.state = { queued: [], slide: 0, menu: 'chars', mature: 'blur', sort: 'Newest', sel: 'Ellen Joe', q: '', letter: null };
+    // sel, menu, mem and memFocus start from the character tweak until the viewer changes them.
+    this.state = { queued: [], slide: 0, mature: 'blur', sort: 'Newest', q: '', letter: null };
+  }
+  view() {
+    const c = this.props.character ?? 'Ellen Joe';
+    // five: Starling Quintet, a made-up agent of five, to check the design holds for any number of members.
+    return { c, five: /five members/i.test(c), alt: /^Alt/.test(c), ellen: c === 'Ellen Joe', any: c === 'Any character' };
+  }
+  cur(key) {
+    const { c, five, alt, ellen, any } = this.view();
+    // "Sunbringer, picker open" is the moment right after the click: Everything is set and the member choice has focus.
+    const justPicked = c === 'Sunbringer, picker open';
+    const start = {
+      sel: any ? null : (ellen ? 'Ellen Joe' : (five ? 'Starling Quintet' : 'Sunbringer')),
+      menu: ellen || /picker open/.test(c) ? 'chars' : (alt ? 'members' : null),
+      mem: ellen || any || justPicked ? 'any' : (five ? 'co' : 'el'),
+      memFocus: justPicked
+    };
+    return this.state[key] === undefined ? start[key] : this.state[key];
+  }
+  // Members come from the roster: an agent made of several characters lists them, and the rest of the board reads only this.
+  roster() {
+    return {
+      'Sunbringer': { all: 'All three', el: 'fire', list: [['el', 'Eldreda'], ['li', 'Lindverne'], ['dr', 'Dracaene']] },
+      'Starling Quintet': { all: 'All five', el: 'ether', list: [['ar', 'Aria'], ['br', 'Brielle'], ['co', 'Coda'], ['du', 'Dulcie'], ['em', 'Ember']] }
+    };
   }
   menuVals() {
-    const { menu, mature, sort } = this.state;
+    const { mature, sort } = this.state;
+    const menu = this.cur('menu');
     const mat = [
       ['blur', 'Blur', 'Thumbnails blurred, still listed'],
       ['show', 'Show without blur', 'Listed like any other mod'],
@@ -373,9 +468,11 @@ class Component extends DCLogic {
       'Evelyn Chevalier': '../../../mod_manager_flutter/assets/characters/evelyn.png', 'Hoshimi Miyabi': '../../../mod_manager_flutter/assets/characters/miyabi.png',
       'Jane Doe': '../../../mod_manager_flutter/assets/characters/jane.png', 'Nicole Demara': '../../../mod_manager_flutter/assets/characters/nicole.png',
       'Qingyi': '../../../mod_manager_flutter/assets/characters/qingyi.png', 'Tsukishiro Yanagi': '../../../mod_manager_flutter/assets/characters/yanagi.png',
-      'Vivian Banshee': '../../../mod_manager_flutter/assets/characters/vivian.png', 'Zhu Yuan': '../../../mod_manager_flutter/assets/characters/zhuyuan.png'
+      'Vivian Banshee': '../../../mod_manager_flutter/assets/characters/vivian.png', 'Zhu Yuan': '../../../mod_manager_flutter/assets/characters/zhuyuan.png',
+      'Sunbringer': '../../../mod_manager_flutter/assets/characters/sunbringer.png'
     };
     const FACTIONS = [
+      ['Sunbringer', [['Sunbringer', 'fire']]],
       ['Cunning Hares', [['Anby Demara', 'elec'], ['Nicole Demara', 'ether'], ['Billy Kid', 'phys'], ['Nekomiya Mana', 'phys']]],
       ['Victoria Housekeeping', [['Ellen Joe', 'ice'], ['Von Lycaon', 'ice'], ['Alexandrina Sebastiane', 'elec'], ['Corin Wickes', 'phys']]],
       ['Belobog Heavy Industries', [['Koleda Belobog', 'fire'], ['Anton Ivanov', 'elec'], ['Ben Bigger', 'fire'], ['Grace Howard', 'elec']]],
@@ -388,16 +485,35 @@ class Component extends DCLogic {
       ['Yunkui Summit', [['Yixuan', 'ether'], ['Pan Yinhu', 'phys'], ['Ju Fufu', 'fire']]],
       ['Spook Shack', [['Ukinami Yuzuha', 'phys'], ['Alice Thymefield', 'phys']]]
     ];
+    const { five, alt } = this.view();
+    if (five) FACTIONS.push(['Starling Quintet', [['Starling Quintet', 'ether']]]);
     const ELC = { ice: '#7FD4F0', fire: '#FF8A5C', elec: '#6FA2FF', ether: '#E08BFF', phys: '#EAC85A' };
     const ALL = FACTIONS.flatMap(([f, m]) => m.map(([name, el]) => ({ name, el, faction: f }))).sort((a, b) => a.name.localeCompare(b.name));
-    const MINE = ['Ellen Joe', 'Hoshimi Miyabi', 'Jane Doe', 'Burnice White', 'Anby Demara', 'Tsukishiro Yanagi'];
+    const MINE = ['Ellen Joe', 'Hoshimi Miyabi', 'Jane Doe', 'Burnice White', 'Anby Demara', 'Tsukishiro Yanagi', 'Sunbringer'].concat(five ? ['Starling Quintet'] : []);
     const ini = (n) => n.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
-    const sel = this.state.sel;
+    const sel = this.cur('sel');
+    // An agent made of several characters gets a second choice: whose mods. It lives in the character picker,
+    // so the filter bar holds one control however many members the agent has.
+    const MEMBERS = this.roster();
+    const mem = this.cur('mem');
+    const memFocus = this.cur('memFocus');
+    const M = sel ? MEMBERS[sel] : null;
+    const memList = M ? [['any', 'Everything'], ['all', M.all]].concat(M.list) : [];
+    const memName = M && mem !== 'any' ? (memList.find((o) => o[0] === mem) || [])[1] : '';
+    const face = (key, label, size) => ({
+      isAny: key === 'any', hasImg: key === 'all' && !!P[sel], img: key === 'all' ? (P[sel] || '') : '',
+      hasIni: key !== 'any' && !(key === 'all' && P[sel]), ini: key === 'all' ? ini(sel || '') : label.slice(0, 2).toUpperCase(),
+      faceCls: 'mface ' + (key === 'any' ? 'any' : 'av-' + (M ? M.el : 'fire'))
+    });
     const tile = (c) => ({
       name: c.name, img: P[c.name] || '', hasImg: !!P[c.name], noImg: !P[c.name], ini: ini(c.name),
       faceCls: 'face av-' + c.el, elColor: ELC[c.el],
       cls: c.name === sel ? 'pt on' : 'pt', pressed: c.name === sel ? 'true' : 'false',
-      pick: () => this.setState({ sel: c.name === sel ? null : c.name, menu: null, q: '', letter: null })
+      // Picking an agent with members keeps the picker open on its member choice, which takes keyboard focus; Everything is already set.
+      pick: () => {
+        const keep = c.name !== sel && !!MEMBERS[c.name] && !alt;
+        this.setState({ sel: c.name === sel ? null : c.name, menu: keep ? 'chars' : null, q: '', letter: null, mem: 'any', memFocus: keep });
+      }
     });
 
     const { q, letter } = this.state;
@@ -406,8 +522,15 @@ class Component extends DCLogic {
     const list = ALL.filter(match).map(tile);
     const present = new Set(ALL.map((c) => c.name[0]));
     const selC = ALL.find((c) => c.name === sel);
+    const mf = face(mem, memName || 'Everything');
     return {
-      q, onQ: (e) => this.setState({ q: e && e.target ? e.target.value : '', letter: null }),
+      q, onQ: (e) => this.setState({ q: e && e.target ? e.target.value : '', letter: null, memFocus: false }),
+      onQFocus: () => { if (memFocus) this.setState({ memFocus: false }); },
+      // Focus sits in the name field until an agent with members is picked, then in its member choice.
+      memFocus: !!M && !alt && memFocus,
+      qBorder: M && !alt && memFocus ? '#2F3239' : 'var(--ac)',
+      qHint: !(M && !alt && memFocus),
+      mpCls: memFocus ? 'mpanel focus' : 'mpanel',
       list, none: list.length === 0,
       mine: ALL.filter((c) => MINE.includes(c.name)).map(tile),
       showRecent: !ql && !letter,
@@ -417,16 +540,36 @@ class Component extends DCLogic {
         pick: () => { if (present.has(ch)) this.setState({ letter: letter === ch ? null : ch, q: '' }); }
       })),
       hasSel: !!sel, selName: sel || '', selImg: selC ? (P[sel] || '') : '', selHasImg: !!(sel && P[sel]),
-      clearSel: () => this.setState({ sel: null }),
-      cpCls: sel ? 'cpick on' : 'cpick', noSel: !sel, chipLbl: sel || 'Any character',
+      clearSel: () => this.setState({ sel: null, mem: 'any' }),
+      // With the member in the picker, one pick reads "Sunbringer · Eldreda" in the bar.
+      cpCls: (sel ? 'cpick on' : 'cpick') + (memName && !alt ? ' wide' : ''),
+      noSel: !sel,
+      chipLbl: sel ? sel + (memName && !alt ? ' · ' + memName : '') : 'Any character',
       selNoImg: !!sel && !P[sel], selIni: sel ? ini(sel) : '', selFaceCls: selC ? 'cpface av-' + selC.el : 'cpface',
-      charsOpen: this.state.menu === 'chars', charsExp: this.state.menu === 'chars' ? 'true' : 'false',
-      charsChev: this.state.menu === 'chars' ? 'rotate(180deg)' : 'none',
-      toggleChars: () => this.setState({ menu: this.state.menu === 'chars' ? null : 'chars' })
+      charsOpen: this.cur('menu') === 'chars', charsExp: this.cur('menu') === 'chars' ? 'true' : 'false',
+      charsChev: this.cur('menu') === 'chars' ? 'rotate(180deg)' : 'none',
+      toggleChars: () => this.setState({ menu: this.cur('menu') === 'chars' ? null : 'chars', memFocus: false }),
+      showMemPanel: !!M && !alt,
+      popH: M && !alt ? '536px' : '440px',
+      // The alternative: a separate member dropdown next to the character, only for agents with members.
+      showMemDrop: !!M && alt,
+      memMenuOpen: this.cur('menu') === 'members',
+      memExp: this.cur('menu') === 'members' ? 'true' : 'false',
+      toggleMem: () => this.setState({ menu: this.cur('menu') === 'members' ? null : 'members' }),
+      memLbl: memName || 'Everything',
+      memIsAny: mf.isAny, memHasImg: mf.hasImg, memImg: mf.img, memHasIni: mf.hasIni, memIni: mf.ini, memFaceCls: mf.faceCls,
+      memOpts: memList.map(([key, label]) => ({
+        label, ...face(key, label),
+        optCls: (key === mem ? 'mopt on' : 'mopt') + (key === mem && memFocus ? ' kf' : ''),
+        mark: key === mem ? '✓' : '',
+        checked: key === mem ? 'true' : 'false',
+        pick: () => this.setState({ mem: key, menu: null, memFocus: false })
+      }))
     };
   }
   renderVals() {
-    const data = [
+    const sel = this.cur('sel');
+    const ellen = [
       ['Winter Maid Uniform', 'WM', 'frostbyte', 'ice', '3 days ago', '2.4k', '31k', 'installed'],
       ['Shark Hoodie Recolor', 'SH', 'tidewalker', 'elec', '1 day ago', '1.9k', '24k', 'update'],
       ['Victorian Ballgown', 'VB', 'lacequeen', 'ether', '5 days ago', '1.6k', '18k', null],
@@ -435,9 +578,55 @@ class Component extends DCLogic {
       ['Classic Long Skirt', 'CL', 'maple.ini', 'phys', '3 weeks ago', '870', '11k', 'installed'],
       ['Street Hoodie', 'SH', 'kurogane', 'misc', '3 weeks ago', '640', '8.2k', null],
       ['Idol Stage Outfit', 'IS', 'starlit', 'elec', '1 month ago', '590', '7.7k', null]
+    ].map((d) => d.concat('Ellen Joe'));
+    // Sunbringer's mods are filed on GameBanana under the agent itself (all three) or under one of the three.
+    const sunbringer = [
+      ['Gala Night', 'GN', 'lacequeen', 'ether', '2 days ago', '2.2k', '28k', 'installed', 'all'],
+      ['Battle Maid', 'BM', 'ironleaf', 'fire', '5 days ago', '1.6k', '18k', 'installed', 'el'],
+      ['Dracie Hoodie', 'DH', 'nyxie', 'ether', '6 days ago', '1.4k', '16k', 'installed', 'dr'],
+      ['Sunset Swimwear', 'SS', 'marin', 'phys', '1 week ago', '1.1k', '13k', null, 'all'],
+      ['Long Coat', 'LC', 'tailcoat', 'phys', '2 weeks ago', '930', '11k', null, 'li'],
+      ['Twin Tails', 'TT', 'nyxie', 'elec', '2 weeks ago', '810', '9.6k', 'installed', 'dr'],
+      ['Short Hair Edit', 'SE', 'inkwell', 'ice', '3 weeks ago', '700', '8.4k', null, 'el'],
+      ['Desert Cloaks', 'DC', 'kurogane', 'misc', '1 month ago', '560', '7.1k', null, 'all']
     ];
+    // Starling Quintet is made up: an agent of five, to check the member choice holds for any number of members.
+    const quintet = [
+      ['Concert Dress', 'CD', 'starlit', 'ether', '1 day ago', '980', '9.1k', null, 'co'],
+      ['Matching Hoodies', 'MH', 'kurogane', 'phys', '3 days ago', '1.2k', '14k', null, 'all'],
+      ['Headphones Off', 'HO', 'quietframe', 'elec', '4 days ago', '640', '6.3k', null, 'co'],
+      ['Ember Recolor', 'ER', 'velo', 'fire', '1 week ago', '520', '5.5k', null, 'em'],
+      ['Short Bob', 'SB', 'inkwell', 'ice', '2 weeks ago', '410', '4.8k', null, 'co'],
+      ['Tour Jacket', 'TJ', 'tailcoat', 'phys', '3 weeks ago', '380', '4.1k', 'installed', 'co'],
+      ['Aria Ponytail', 'AP', 'nyxie', 'ether', '3 weeks ago', '350', '3.9k', null, 'ar'],
+      ['Stage Lights', 'SL', 'starlit', 'elec', '1 month ago', '300', '3.2k', null, 'co']
+    ];
+    // No character picked: GameBanana's newest across every character, member mods among them.
+    const any = [
+      ['Shark Hoodie Recolor', 'SH', 'tidewalker', 'elec', '1 day ago', '1.9k', '24k', 'update', 'Ellen Joe'],
+      ['Battle Maid', 'BM', 'ironleaf', 'fire', '5 days ago', '1.6k', '18k', 'installed', 'Sunbringer', 'el'],
+      ['Dracie Hoodie', 'DH', 'nyxie', 'ether', '6 days ago', '1.4k', '16k', 'installed', 'Sunbringer', 'dr'],
+      ['Sunset Swimwear', 'SS', 'marin', 'phys', '1 week ago', '1.1k', '13k', null, 'Sunbringer', 'all'],
+      ['Shrine Maiden', 'SM', 'yukimura', 'ice', '1 week ago', '412', '3.1k', null, 'Hoshimi Miyabi'],
+      ['Long Coat', 'LC', 'tailcoat', 'phys', '2 weeks ago', '930', '11k', null, 'Sunbringer', 'li'],
+      ['Biker Jacket', 'BJ', 'velo', 'fire', '2 weeks ago', '251', '1.9k', null, 'Burnice White'],
+      ['Short Hair Edit', 'SE', 'inkwell', 'ice', '3 weeks ago', '700', '8.4k', null, 'Sunbringer', 'el']
+    ];
+    const mem = this.cur('mem');
+    const pick = (rows, agent) => rows.filter((d) => mem === 'any' || d[8] === mem).map((d) => d.slice(0, 8).concat(agent, d[8]));
+    const data = sel === 'Sunbringer' ? pick(sunbringer, sel) : (sel === 'Starling Quintet' ? pick(quintet, sel) : (sel ? ellen : any));
+    // A member's mod carries a bubble on its character badge: the member's initials, or the group mark for all of them.
+    // It belongs to the mod, so it shows whatever the filter, like the badge itself.
+    const R = this.roster();
+    const marker = (agent, who) => {
+      const M = R[agent];
+      if (!M || !who) return { hasMk: false, mkName: '', mkCls: 'mk', mkAll: false, mkOne: false, mkIni: '' };
+      const name = who === 'all' ? M.all : (M.list.find((m) => m[0] === who) || ['', ''])[1];
+      return { hasMk: true, mkName: name, mkCls: 'mk av-' + M.el, mkAll: who === 'all', mkOne: who !== 'all', mkIni: name.slice(0, 2).toUpperCase() };
+    };
     const q = this.state.queued;
-    const cards = data.map(([name, ini, author, t, updated, likes, dls, state], i) => {
+    const cards = data.map(([name, ini, author, t, updated, likes, dls, state, char, who], i) => {
+      const mk = marker(char, who);
       const queued = q.includes(i);
       let btnCls = 'btn btn-sm btn-pri', btnLbl = 'Install';
       if (state === 'installed') { btnCls = 'btn btn-sm btn-ghost'; btnLbl = 'In library'; }
@@ -447,7 +636,8 @@ class Component extends DCLogic {
         name, ini, author, updated, likes, dls,
         mature: name === 'Gothic Lolita' && this.state.mature === 'blur',
         hidden: name === 'Gothic Lolita' && this.state.mature === 'hide',
-        char: 'Ellen Joe',
+        char, ...mk,
+        charCls: mk.hasMk ? 'badge b-off hasmk' : 'badge b-off',
         thumbCls: 'dots t-' + t,
         installed: state === 'installed',
         update: state === 'update',

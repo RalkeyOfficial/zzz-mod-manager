@@ -157,7 +157,7 @@ a.badge{text-decoration:none}a.badge.b-up:hover{background:#4A360F;color:#FFD99A
                   </div>
                 </div>
               </td>
-              <td style="color: #C9CCD2">{{r.char}}</td>
+              <td style="color: #C9CCD2">{{r.char}}<sc-if value="{{r.hasMember}}" hint-placeholder-val="{{false}}"><span style="color: #80858F"> · {{r.member}}</span></sc-if></td>
               <td><span class="{{r.statusCls}}">{{r.status}}</span></td>
               <td>
                 <sc-if value="{{r.current}}" hint-placeholder-val="{{true}}"><span style="color: #80858F">Up to date</span></sc-if>
@@ -223,6 +223,8 @@ class Component extends DCLogic {
       ['Shark Hoodie Recolor', 'tidewalker', 'Ellen Joe', 'elec', 'off', 'ok', true, '142 MB', '30 Aug 2026', '12 Aug 2026', false],
       ['Crimson Kimono', 'yukimura', 'Hoshimi Miyabi', 'fire', 'on', 'ok', true, '233 MB', '21 Aug 2026', '21 Aug 2026', true],
       ['Lab Coat', 'pallet', 'Jane Doe', 'phys', 'on', 'which', false, '97 MB', '18 Aug 2026', '', false],
+      ['Battle Maid', 'ironleaf', 'Sunbringer', 'fire', 'on', 'ok', false, '96 MB', '14 Aug 2026', '10 Aug 2026', false, 'Eldreda'],
+      ['Gala Night', 'lacequeen', 'Sunbringer', 'ether', 'off', 'ok', false, '210 MB', '9 Aug 2026', '2 Aug 2026', true, 'all three'],
       ['Neon Rider Jacket', 'Imported from disk', 'Billy Kid', 'phys', 'miss', 'none', false, '—', '2 Aug 2026', '', false],
       ['Clean HUD', 'quietframe', 'UI', 'misc', 'on', 'ok', false, '4 MB', '28 Jul 2026', '11 Jun 2026', true],
       ['Pastel Burnice', 'sugarcube', 'Burnice White', 'fire', 'on', 'ok', true, '121 MB', '15 Jul 2026', '15 Jul 2026', false],
@@ -251,10 +253,12 @@ class Component extends DCLogic {
       miss: ['Folder missing', 'badge b-miss']
     };
     const sel = this.state.sel ?? (attention ? [] : [1, 2, 3]);
-    const rows = data.map(([name, author, char, t, st, trk, newer, size, added, uploaded, fav], i) => {
+    // A mod of an agent made of several characters also names which of them it changes.
+    const rows = data.map(([name, author, char, t, st, trk, newer, size, added, uploaded, fav, member], i) => {
       const picked = sel.includes(i);
       return {
         name, author, char, size, added, uploaded, fav,
+        member: member || '', hasMember: !!member,
         src: 'GameBanana',
         tracked: trk !== 'none',
         untracked: trk === 'none',
