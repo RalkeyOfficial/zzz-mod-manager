@@ -10,6 +10,13 @@ bool modsClash(ModInfo a, ModInfo b) {
   return ma == null || mb == null || ma == mb;
 }
 
+/// Whether [mod], one of the mods of [memberId]'s agent, changes that member: true when the mod is filed under
+/// [memberId] or under no member. A stored member the agent doesn't list reads as none.
+bool coversMember(ModInfo mod, String memberId) {
+  final member = storedMember(mod.characterId, mod.characterMember);
+  return member == null || member == memberId;
+}
+
 /// Whether turning [turningOn] on needs the popup: it switches off a mod that covers something else than it does.
 bool switchOffAsks(ModInfo turningOn, Iterable<ModInfo> switchedOff) =>
     switchedOff.any((other) => other.characterMember != turningOn.characterMember);
@@ -29,7 +36,6 @@ List<MemberLook> memberClashView(
   Set<String> switchOff, {
   ModInfo? movedFrom,
 }) {
-  bool covers(ModInfo mod, CharacterMember m) => mod.characterMember == null || mod.characterMember == m.id;
   final group = libraryGroupOf(turningOn.characterId);
   final on = [
     for (final mod in library)
@@ -40,10 +46,11 @@ List<MemberLook> memberClashView(
     for (final m in membersOf(turningOn.characterId))
       (
         member: m,
-        now: [for (final mod in on) if (covers(mod, m)) mod],
+        now: [for (final mod in on) if (coversMember(mod, m.id)) mod],
         after: [
-          for (final mod in on) if (covers(mod, m) && !switchOff.contains(mod.id) && mod.id != movedFrom?.id) mod,
-          if (covers(turningOn, m)) turningOn,
+          for (final mod in on)
+            if (coversMember(mod, m.id) && !switchOff.contains(mod.id) && mod.id != movedFrom?.id) mod,
+          if (coversMember(turningOn, m.id)) turningOn,
         ],
       ),
   ];

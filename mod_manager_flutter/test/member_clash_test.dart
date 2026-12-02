@@ -21,6 +21,14 @@ void main() {
   Set<String> switchOff(List<ModInfo> library, ModInfo turningOn, [Map<String, bool> choices = const {}]) =>
       modsToSwitchOff(library, turningOn, choices, agentsDefault: true);
 
+  test("coversMember: a member's own mods and the whole agent's, a member the agent doesn't list as the whole agent",
+      () {
+    expect(coversMember(battle, 'eldreda'), isTrue);
+    expect(coversMember(battle, 'lindverne'), isFalse);
+    expect(coversMember(gala, 'lindverne'), isTrue);
+    expect(coversMember(mod('stray', 'sunbringer', member: 'magus'), 'dracaene'), isTrue);
+  });
+
   group('modsClash', () {
     test('an Eldreda mod and a Lindverne mod do not clash', () => expect(modsClash(battle, lind), isFalse));
 

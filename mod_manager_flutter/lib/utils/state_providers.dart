@@ -40,6 +40,7 @@ import '../services/writes_in_flight.dart';
 import 'categories.dart';
 import 'directory_size.dart';
 import 'member_clash.dart';
+import 'member_tabs.dart';
 import 'mod_sorting.dart';
 import 'zzz_characters.dart';
 
@@ -321,7 +322,8 @@ enum ShowModResult {
   unreadable,
 }
 
-/// Opens the Library's Characters view on [modId]: its character's row, with its details panel open.
+/// Opens the Library's Characters view on [modId]: its character's row, with its details panel open. For an agent
+/// with members, the tab on screen stays when it shows the mod, and the mod's own tab opens when it doesn't.
 ///
 /// Decided on a finished read: while a scan runs, such as the one an install starts, the list in hand predates the
 /// mod, so this waits for the scan rather than calling the mod gone. A failed scan keeps the list from before it as
@@ -344,7 +346,11 @@ Future<ShowModResult> showModInCharacters(ProviderContainer container, String mo
   final mod = library.requireValue.where((m) => m.id == modId).firstOrNull;
   if (mod == null) return ShowModResult.notInLibrary;
   container.read(openModPageProvider.notifier).state = null;
-  container.read(selectedCharacterIdProvider.notifier).state = libraryGroupOf(mod.characterId);
+  final group = libraryGroupOf(mod.characterId);
+  container.read(selectedCharacterIdProvider.notifier).state = group;
+  if (container.read(currentMemberTabProvider) case final tab? when !tab.shows(mod)) {
+    pickMemberTab(container, group, MemberTab.of(mod));
+  }
   container.read(selectedModIdProvider.notifier).state = modId;
   container.read(destinationProvider.notifier).state = AppDestination.characters;
   return ShowModResult.shown;
@@ -422,6 +428,59 @@ final currentCharacterSkinsProvider = Provider<List<ModInfo>>((ref) {
     for (final mod in ref.watch(modsProvider))
       if (libraryGroupOf(mod.characterId) == current) mod,
   ];
+});
+
+/// The tab picked last on each agent with members, by agent id, for the session (`docs/agent-members.md` §7).
+final memberTabsProvider = StateProvider<Map<String, MemberTab>>((ref) => const {});
+
+/// The tab on screen for the character list row on screen: the one picked last for that agent, or Everything the
+/// first time and for a remembered member the roster no longer lists. Null for a row without members.
+final currentMemberTabProvider = Provider<MemberTab?>((ref) {
+  final group = ref.watch(currentCharacterIdProvider);
+  final members = membersOf(group);
+  if (members.isEmpty) return null;
+  final picked = ref.watch(memberTabsProvider)[group];
+  if (picked == null) return const MemberTab.everything();
+  if (picked.kind == MemberTabKind.member && memberOf(group, picked.member) == null) {
+    return const MemberTab.everything();
+  }
+  return picked;
+});
+
+/// Remembers [tab] as the one on screen for [characterId]'s agent.
+void pickMemberTab(ProviderContainer container, String characterId, MemberTab tab) {
+  final tabs = container.read(memberTabsProvider.notifier);
+  tabs.state = {...tabs.state, libraryGroupOf(characterId): tab};
+}
+
+/// The mods of the row on screen that its tab shows: [currentCharacterSkinsProvider], narrowed by the tab of an
+/// agent with members. The grid's chips count and filter inside it.
+final currentTabModsProvider = Provider<List<ModInfo>>((ref) {
+  final skins = ref.watch(currentCharacterSkinsProvider);
+  final tab = ref.watch(currentMemberTabProvider);
+  if (tab == null || tab.kind == MemberTabKind.everything) return skins;
+  return [for (final mod in skins) if (tab.shows(mod)) mod];
+});
+
+/// The tiles of the agent on screen: Everything, the whole agent, then each member in roster order. Empty for a row
+/// without members.
+final memberTilesProvider = Provider<List<MemberTile>>((ref) {
+  return memberTiles(
+    ref.watch(currentCharacterSkinsProvider),
+    membersOf(ref.watch(currentCharacterIdProvider)),
+    ref.watch(modUpdateChecksProvider),
+  );
+});
+
+/// The ids of the off mods of the agent on screen whose turn-on would ask first ([switchOffAsks]), with One at a
+/// time, its default and the writes running as a press would read them.
+final asksFirstProvider = Provider<Set<String>>((ref) {
+  if (membersOf(ref.watch(currentCharacterIdProvider)).isEmpty) return const {};
+  final library = ref.watch(modsProvider);
+  return {
+    for (final mod in ref.watch(currentCharacterSkinsProvider))
+      if (!mod.isActive && switchOffAsks(mod, modsByIds(library, _switchOff(ref.watch, library, mod)))) mod.id,
+  };
 });
 
 /// How much a mod's own files take, its sidecar left out as the Storage section leaves it out of Mods
@@ -684,13 +743,19 @@ Set<String> modsToSwitchOff(
 
 /// [modsToSwitchOff] for [mod] in [library], with One at a time, its default and the writes running read from
 /// [container]: what a press, Turn on after installing or bulk Enable turns off.
-Set<String> switchOffFor(ProviderContainer container, List<ModInfo> library, ModInfo mod) => modsToSwitchOff(
-  library,
-  mod,
-  container.read(oneAtATimeProvider),
-  beingWritten: container.read(modWritesInProgressProvider),
-  agentsDefault: container.read(oneAtATimeDefaultProvider),
-);
+Set<String> switchOffFor(ProviderContainer container, List<ModInfo> library, ModInfo mod) =>
+    _switchOff(container.read, library, mod);
+
+/// [switchOffFor] with its inputs read through [read]: a container's `read`, or a provider's `ref.watch` so the
+/// provider rebuilds when one changes.
+Set<String> _switchOff(T Function<T>(ProviderListenable<T>) read, List<ModInfo> library, ModInfo mod) =>
+    modsToSwitchOff(
+      library,
+      mod,
+      read(oneAtATimeProvider),
+      beingWritten: read(modWritesInProgressProvider),
+      agentsDefault: read(oneAtATimeDefaultProvider),
+    );
 
 /// The user's theme choice: light, dark, or whatever the desktop is set to.
 ///
@@ -904,7 +969,7 @@ final modSortProvider = StateProvider<ModSort>((ref) => ModSort.added);
 /// from, so it can't claim mods the view doesn't contain.
 final modsNeedingAttentionCountProvider = Provider<int>((ref) {
   return ref
-      .watch(currentCharacterSkinsProvider)
+      .watch(currentTabModsProvider)
       .where(modInfoNeedsAttention)
       .length;
 });
@@ -913,7 +978,7 @@ final modsNeedingAttentionCountProvider = Provider<int>((ref) {
 final visibleModsProvider = Provider<List<ModInfo>>((ref) {
   final sort = ref.watch(modSortProvider);
 
-  Iterable<ModInfo> result = ref.watch(currentCharacterSkinsProvider);
+  Iterable<ModInfo> result = ref.watch(currentTabModsProvider);
 
   switch (ref.watch(modGridFilterProvider)) {
     case ModGridFilter.all:
@@ -1217,7 +1282,7 @@ final modsWithUpdatesCountProvider = Provider<int>((ref) {
   final checks = ref.watch(modUpdateChecksProvider);
   if (checks.isEmpty) return 0;
   return ref
-      .watch(currentCharacterSkinsProvider)
+      .watch(currentTabModsProvider)
       .where((mod) => checks[mod.id]?.hasUpdate ?? false)
       .length;
 });

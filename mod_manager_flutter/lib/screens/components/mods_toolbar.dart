@@ -31,7 +31,7 @@ class _ModsToolbarState extends ConsumerState<ModsToolbar> {
   Widget build(BuildContext context) {
     final palette = ZenithPalette.of(context);
     final filter = ref.watch(modGridFilterProvider);
-    final mods = ref.watch(currentCharacterSkinsProvider);
+    final mods = ref.watch(currentTabModsProvider);
     final updates = ref.watch(modsWithUpdatesCountProvider);
     final checked = ref.watch(modUpdateChecksProvider).isNotEmpty;
     final needsAttention = ref.watch(modsNeedingAttentionCountProvider);
