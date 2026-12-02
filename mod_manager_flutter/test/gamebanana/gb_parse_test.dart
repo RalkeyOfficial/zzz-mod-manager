@@ -258,7 +258,7 @@ void main() {
     test('the character subtree parses as nodes with counts', () {
       final children =
           parseBareList(loadGbFixture('categories_30305'), GbCategoryNode.fromJson);
-      expect(children, hasLength(60));
+      expect(children, hasLength(67));
       expect(children.every((c) => c.idRow > 0), isTrue);
       expect(children.first.itemCount, isPositive);
     });

@@ -1349,18 +1349,22 @@ Future<(T, int?)> whileWritingModCounted<T>(ProviderContainer container, String 
     });
 
 /// Files [modId] under the character or category [characterId] (empty for none) in its sidecar, mirrored to `config.json`,
-/// as dropping its card on a row of the character list does. Marked as a write of the folder, since the sidecar is in it.
-Future<bool> retagMod(ProviderContainer container, String modId, String characterId) => whileWritingMod(
+/// as dropping its card on a row of the character list does, and under [member] when its agent lists it (the whole agent
+/// without). Marked as a write of the folder, since the sidecar is in it.
+Future<bool> retagMod(ProviderContainer container, String modId, String characterId, {String? member}) =>
+    whileWritingMod(
       container,
       modId,
-      () async => (await container.read(modManagerServiceProvider.future)).setModCharacter(modId, characterId),
+      () async =>
+          (await container.read(modManagerServiceProvider.future)).setModCharacter(modId, characterId, member: member),
     );
 
 /// Settings' Automatic tagging: tags every untagged mod whose folder name names a character, each folder's write marked as [retagMod] marks it.
 /// Answers `folder name → character id` for each one it tagged.
 Future<Map<String, String>> autoTagLibrary(ProviderContainer container) async =>
-    (await container.read(modManagerServiceProvider.future))
-        .autoTagAllMods(tag: (modId, characterId) => retagMod(container, modId, characterId));
+    (await container.read(modManagerServiceProvider.future)).autoTagAllMods(
+      tag: (modId, characterId, member) => retagMod(container, modId, characterId, member: member),
+    );
 
 /// The mods One at a time turned off while their folders were being written. The write leaves such a mod off when it
 /// ends rather than turning it back on, which would also place its shader files again (`docs/applying-updates.md`).

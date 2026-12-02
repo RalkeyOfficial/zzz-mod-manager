@@ -34,6 +34,7 @@ import 'package:mod_manager_flutter/services/http/http_transport.dart';
 import 'package:mod_manager_flutter/services/patch_record.dart' show withPatchShape;
 import 'package:mod_manager_flutter/services/update_apply/update_write_route.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
+import 'package:mod_manager_flutter/utils/marketplace_providers.dart' show categoryChildrenProvider;
 import 'package:mod_manager_flutter/utils/relative_age.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 
@@ -273,6 +274,8 @@ void main() {
         gameBananaClientProvider.overrideWithValue(
           GameBananaClient(transport: http, maxRetries: 0),
         ),
+        // The Character Skins tree the fill files a mod by, as captured.
+        categoryChildrenProvider.overrideWith((ref, id) async => capturedCategoryChildren(id)),
         ...overrides,
       ],
     );
@@ -637,6 +640,24 @@ void main() {
       expect(transport.requests.where((u) => u == profileUrl), hasLength(1));
       // Only the profile carries a description; the `Mod/Multi` record has none.
       expect(gateway.fills.single.description, isNotNull);
+    });
+
+    testWidgets("the fill files a member's mod under its member", (tester) async {
+      // 749518 is filed under "Eldreda Sunbringer", whose parent is Sunbringer rather than Character Skins.
+      final transport = FakeHttpTransport()
+        ..stub(recordUrlOf(749518), body: gbMultiRecordFixture(749518, batch: 'mod_multi_sunbringer_15'))
+        ..stub(endpoints.modProfile(749518), body: loadGbFixture('mod_profile_749518'));
+      final gateway = await pumpDialog(
+        tester,
+        target: mod(origin: tracked(modId: 749518, archiveMd5: '27d91dc728788a1999bd5f008c69b309')),
+        transport: transport,
+      );
+      await tapInView(tester, infoBox);
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final fill = gateway.fills.single;
+      expect((fill.characterId, fill.characterMember), ('sunbringer', 'eldreda'));
     });
 
     testWidgets('a mod page that will not load still saves the origin',

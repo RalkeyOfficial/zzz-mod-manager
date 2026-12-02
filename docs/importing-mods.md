@@ -45,6 +45,8 @@ Where the filesystem tells `Foo` and `foo` apart and the library holds both, a r
 
 The guess is drawn as a plain answer the user can change, never locked in. Dropping on a character the user picked is the user saying where, and it replaces the guess.
 
+The guess is `detectCharacter` (`utils/zzz_characters.dart`), tried on the mod's name and then on the archive's. It matches whole words before substrings, and within each an agent's own names and aliases before any member's, longest first. So "Beefier Eldreda" and "Dracie" find Sunbringer through a member's name, while "Dracaene Roxy 2.5" is Roxy's. The review guesses the agent only, and a dropped mod is filed under the whole agent. Automatic tagging stores the member the name names ([`agent-members.md`](agent-members.md) §5).
+
 ## 3. A mod the user already has
 
 A row whose name matches a folder in the library says so, with the character it is filed under and the date it was installed, and offers two answers: **Update it** and **Keep both**. Update it is selected.

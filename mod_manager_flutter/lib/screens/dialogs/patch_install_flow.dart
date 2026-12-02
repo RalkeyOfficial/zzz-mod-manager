@@ -648,6 +648,7 @@ Future<bool> installNamedBase(
   required ModDownload base,
   required GbFile file,
   String? characterId,
+  String? characterMember,
 }) async {
   final folder = Directory(path.join(modsPath, modName));
   final contents = await readFolderContents(folder);
@@ -666,6 +667,7 @@ Future<bool> installNamedBase(
       id: modName,
       name: modName,
       characterId: characterId ?? unknownCharacterId,
+      characterMember: characterMember,
       isActive: false,
     ),
     // Non-null by construction: this runs only for a base the user named off a

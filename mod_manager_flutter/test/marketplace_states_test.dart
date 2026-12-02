@@ -121,7 +121,7 @@ void main() {
         GbDetailView(
           modId: 999999999,
           onBack: () {},
-          onQueue: (_, __, {characterId, required intent}) {},
+          onQueue: (_, __, {characterId, characterMember, required intent}) {},
           onOpenInBrowser: (_) {},
         ),
         overrides: [

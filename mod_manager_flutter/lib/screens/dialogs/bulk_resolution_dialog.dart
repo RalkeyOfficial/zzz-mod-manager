@@ -566,6 +566,7 @@ class _BulkResolutionDialogState extends State<BulkResolutionDialog> {
         id: mod.id,
         name: mod.name,
         characterId: mod.characterId,
+        characterMember: mod.characterMember,
         isActive: mod.isActive,
         imagePath: mod.imagePath,
         description: mod.description,

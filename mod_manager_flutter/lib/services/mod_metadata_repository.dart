@@ -360,6 +360,7 @@ class ModMetadataRepository {
           author: orNull(mod.author),
           tags: mod.tags,
           characterId: mod.characterId, // normalised by replaceUserFields
+          characterMember: mod.characterMember,
           images: relImages,
         );
         return await _service.write(modFolder, metadata);
@@ -653,6 +654,7 @@ class ModMetadataRepository {
       author: plan.author ?? fresh.author,
       tags: plan.tags ?? fresh.tags,
       characterId: plan.characterId ?? fresh.characterId,
+      characterMember: plan.characterId != null ? plan.characterMember : fresh.characterMember,
       images: galleryImages,
     );
     final written = await _service.write(folder, metadata);
@@ -672,7 +674,10 @@ class ModMetadataRepository {
 
   /// Sets a mod's character assignment in the in-folder sidecar (rename-safe),
   /// and mirrors it into config.json for backward compatibility.
-  Future<bool> setCharacter(String modName, String characterId) async {
+  ///
+  /// [member] is stored only when [characterId]'s agent lists it; leaving it out files the mod under the whole agent,
+  /// so a retag never keeps a member from before. The config.json mirror holds the character only.
+  Future<bool> setCharacter(String modName, String characterId, {String? member}) async {
     try {
       // "No character" is absence, never the placeholder — the edit dialog
       // hands us that verbatim for untagged mods. replaceUserFields normalises
@@ -700,6 +705,7 @@ class ModMetadataRepository {
             author: existing.author,
             tags: existing.tags,
             characterId: canonical,
+            characterMember: member,
             images: existing.images,
           ),
         );

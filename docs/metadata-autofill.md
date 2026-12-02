@@ -56,7 +56,8 @@ The tracking dialog's "Download the description, images and tags from GameBanana
 |---|---|---|
 | `description` | `_sText`, converted | HTML upstream, markdown here, through `utils/html_to_markdown.dart` — shared with the editors' paste-as-markdown so the two conversions can't drift. |
 | `author` | `_aSubmitter._sName` | Filled when the sidecar has none, so a mod shows who made it before any check has fetched its page. The user's own edit in Edit info replaces it and is never overwritten. |
-| `character_id` | the **category** name | Not the mod name, not the tags. Under Character Skins the category is the character's full in-world name, picked from a list; `detectCharacterId()` resolves it. On a marketplace install it is passed *into* the import and replaces folder-name detection — see below — and the user's pick under the mod page's Install for replaces the category ([`marketplace.md`](marketplace.md) §5). |
+| `character_id` | the **category** name | Not the mod name, not the tags. Under Character Skins the category is the character's full in-world name, picked from a list; `detectCharacterId()` resolves it, and a member's category gives its agent. On a marketplace install it is passed *into* the import and replaces folder-name detection — see below — and the user's pick under the mod page's Install for replaces the category ([`marketplace.md`](marketplace.md) §5). |
+| `character_member` | the **member's category**, when the mod is filed under one ("Eldreda Sunbringer" under "Sunbringer") | Filled only together with `character_id`, never on its own: a mod that already has its character keeps its member, or the whole agent, as it is ([`agent-members.md`](agent-members.md) §4). |
 | `tags` | `_aTags`, flattened | All-or-nothing: a non-empty local list is a curation, and merging into it would produce a set nobody chose. |
 | `images` | `_aPreviewContent`, fetched | The only field that needs the network, because our `images` are paths inside the mod folder. Comes from the mod's **profile**, which is what carries the full gallery — a listing record holds only the cover. |
 
@@ -73,23 +74,18 @@ Five decisions inside that are load-bearing rather than arbitrary:
   again.
 
 - **The character comes from the category because that mapping is exact, and
-  measured.** All **60** children of Character Skins resolve to a roster id, and
+  measured.** All **67** children of Character Skins resolve to a roster id, and
   **none** of the 4 root categories or the 22 Bangboo categories falsely matches one.
-  A test pins the 60/0 result as a canary: if GameBanana adds a character our roster
+  A test pins the 67/0 result as a canary: if GameBanana adds a character our roster
   doesn't know, it fails and names it.
+  The category is found by its id in the Character Skins tree, two levels deep, so a mod filed under a member's category ("Eldreda Sunbringer") gets the agent and that member, and one filed under the agent's own category gets the whole agent ([`gamebanana-api.md`](gamebanana-api.md) §9).
+  Without the tree, when it can't be fetched, only a mod whose parent is Character Skins maps, by its category's name and with no member: a listing record still finds the agent, and a profile of a member's mod finds none.
 
-  **On a marketplace install it beats the folder name, and it is handed to the
-  import rather than filled in afterwards.** The category is the author's own
-  filing; a folder name is a guess made by substring matching, and the two
-  disagree in the case that matters — a Zhao skin published as `Zhao Nicole`
-  reads as Nicole, because the longest matching term wins. Filling it after the
-  fact could not fix that: the rule above is *fill absence*, and detection has
-  already filled the slot. So `importMods` / `importCombinedMod` take the
-  character as a parameter (`knownCharacters` / `knownCharacter`) and skip
-  detection for the folders it covers. Everything else about the fill is
-  unchanged, and the fill still assigns the character on the paths that were
-  never told one — notably the resolve dialog, which runs against a mod that was
-  installed long ago.
+  **On a marketplace install it beats the folder name, and it is handed to the import rather than filled in afterwards.**
+  The category is the author's own filing; a folder name is a guess made by substring matching, and the two disagree in the case that matters — a Zhao skin published as `Zhao Nicole` reads as Nicole, because the longest matching term wins.
+  Filling it after the fact could not fix that: the rule above is *fill absence*, and detection has already filled the slot.
+  So `importMods` / `importCombinedMod` take the character as a parameter (`knownCharacters` / `knownCharacter`), with its member beside it (`knownMembers` / `knownMember`), and skip detection for the folders it covers.
+  Everything else about the fill is unchanged, and the fill still assigns the character on the paths that were never told one — notably the resolve dialog, which runs against a mod that was installed long ago.
 
   Two consequences worth stating. **Unassigned is told too**, for a page whose category names no character, such as one filed under `Other/Misc`: the mod is filed under Unassigned, stored as absence, and its folder name is never read. Only an import given no character, a drag-and-drop or a paste with none picked, reads the name.
   And the told character is one fact for the whole archive, so an archive that became several mods files them all under the page's character — which is what a mod page filed under one character is asserting.

@@ -175,6 +175,16 @@ void main() {
       expect(anyRow(unknownCharacterId), findsNothing);
     });
 
+    testWidgets('the filter finds Sunbringer by Eldreda', (tester) async {
+      await pumpList(tester, [mod('a', 'ellen')]);
+
+      await tester.enterText(find.byType(TextField), 'Eldreda');
+      await tester.pumpAndSettle();
+
+      expect(anyRow('sunbringer'), findsOneWidget);
+      expect(anyRow('ellen'), findsNothing);
+    });
+
     testWidgets('says so when nothing matches', (tester) async {
       await pumpList(tester, [mod('a', 'ellen')]);
 

@@ -6,6 +6,10 @@ class ModInfo {
   final String id;
   final String name;
   final String characterId;
+
+  /// The member of [characterId]'s agent this mod is filed under, or null for the whole agent. The scan reads the
+  /// sidecar's value through `storedMember`, so a scanned mod's member is one its agent lists.
+  final String? characterMember;
   final bool isActive;
 
   /// Cover image (absolute path). Equals the first entry of [images] when set.
@@ -55,6 +59,7 @@ class ModInfo {
     required this.id,
     required this.name,
     required this.characterId,
+    this.characterMember,
     required this.isActive,
     this.imagePath,
     this.description,
@@ -71,6 +76,8 @@ class ModInfo {
     String? id,
     String? name,
     String? characterId,
+    String? characterMember,
+    bool clearCharacterMember = false,
     bool? isActive,
     String? imagePath,
     String? description,
@@ -86,6 +93,7 @@ class ModInfo {
       id: id ?? this.id,
       name: name ?? this.name,
       characterId: characterId ?? this.characterId,
+      characterMember: clearCharacterMember ? null : (characterMember ?? this.characterMember),
       isActive: isActive ?? this.isActive,
       imagePath: imagePath ?? this.imagePath,
       description: description ?? this.description,
@@ -122,6 +130,7 @@ class ModInfo {
           other.id == id &&
           other.name == name &&
           other.characterId == characterId &&
+          other.characterMember == characterMember &&
           other.isActive == isActive &&
           other.imagePath == imagePath &&
           other.description == description &&
@@ -138,6 +147,7 @@ class ModInfo {
         id,
         name,
         characterId,
+        characterMember,
         isActive,
         imagePath,
         description,

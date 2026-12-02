@@ -33,7 +33,8 @@ const _fullyPopulatedJson = <String, dynamic>{
   'author': 'a',
   'source_url': 'u',
   'tags': ['t'],
-  'character_id': 'ellen',
+  'character_id': 'sunbringer',
+  'character_member': 'eldreda',
   'images': ['i'],
   'origin': {
     'source': 'gamebanana',
@@ -208,6 +209,7 @@ void main() {
         author: null,
         tags: const [],
         characterId: null,
+        characterMember: null,
         images: const [],
       );
       final json = saved.toJson();
@@ -239,6 +241,7 @@ void main() {
           author: null,
           tags: const [],
           characterId: placeholder,
+          characterMember: null,
           images: const [],
         ).toJson();
         expect(json.containsKey('character_id'), isFalse, reason: 'for "$placeholder"');
@@ -264,6 +267,7 @@ void main() {
           author: null,
           tags: const [],
           characterId: null,
+          characterMember: null,
           images: const [],
         );
         expect(saved.schemaVersion, 1);

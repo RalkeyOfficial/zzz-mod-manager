@@ -202,6 +202,7 @@ class _StubQueue extends DownloadQueue {
     required DownloadIntent intent,
     GbMod? mod,
     String? characterId,
+    String? characterMember,
     bool turnOn = false,
   }) =>
       _running(file, subject, intent);

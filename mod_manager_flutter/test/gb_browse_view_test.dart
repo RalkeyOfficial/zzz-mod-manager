@@ -89,7 +89,9 @@ void main() {
       overrides: [
         marketplacePageFetcherProvider.overrideWithValue(listing.fetch),
         rootCategoriesProvider.overrideWith((ref) async => rootNodes ?? roots),
-        categoryChildrenProvider.overrideWith((ref, id) async => roster),
+        categoryChildrenProvider.overrideWith(
+          (ref, id) async => id == kCharacterSkinsCategoryId ? roster : <GbCategoryNode>[],
+        ),
         topSubsProvider.overrideWith((ref) async => topSubs),
         modEnrichmentProvider.overrideWith((ref, key) async => const {}),
         contentFilterProvider.overrideWith((ref) => filter),
@@ -779,7 +781,9 @@ void main() {
         overrides: [
           gameBananaClientProvider.overrideWithValue(client),
           rootCategoriesProvider.overrideWith((ref) async => roots),
-          categoryChildrenProvider.overrideWith((ref, id) async => roster),
+          categoryChildrenProvider.overrideWith(
+            (ref, id) async => id == kCharacterSkinsCategoryId ? roster : <GbCategoryNode>[],
+          ),
           topSubsProvider.overrideWith((ref) async => topSubs),
           modEnrichmentProvider.overrideWith((ref, key) async => const {}),
           contentFilterProvider.overrideWith((ref) => ContentFilterMode.show),

@@ -210,6 +210,7 @@ class DownloadJob {
     required this.file,
     this.mod,
     this.characterId,
+    this.characterMember,
     this.turnOn = false,
     this.state = DownloadJobState.queued,
     this.progress,
@@ -263,6 +264,10 @@ class DownloadJob {
   /// names none, which the import honours rather than reading the folder names. Null would leave the import to read
   /// them, and no Browse install carries null. Also whose portrait leads the panel row and any notification.
   final String? characterId;
+
+  /// The member of [characterId]'s agent the install files every new mod under, fixed at the press like the character:
+  /// the GameBanana category's, or null for the whole agent and for a character the user picked.
+  final String? characterMember;
 
   /// Whether an install turns its new mods on once they are in the library, the mod page's Turn on after installing.
   final bool turnOn;
@@ -483,9 +488,17 @@ class DownloadJob {
     required String subject,
     required GbMod? mod,
     required String? characterId,
+    required String? characterMember,
     required bool turnOn,
   }) =>
-      _rebuild(intent: intent, subject: subject, mod: mod, characterId: characterId, turnOn: turnOn);
+      _rebuild(
+        intent: intent,
+        subject: subject,
+        mod: mod,
+        characterId: characterId,
+        characterMember: characterMember,
+        turnOn: turnOn,
+      );
 
   /// Clears the transfer's outcome so the job can be tried again from scratch.
   ///
@@ -504,6 +517,7 @@ class DownloadJob {
         file: file,
         mod: mod,
         characterId: characterId,
+        characterMember: characterMember,
         turnOn: turnOn,
         update: update,
         halt: halt,
@@ -517,6 +531,7 @@ class DownloadJob {
     String? subject,
     Object? mod = _keep,
     Object? characterId = _keep,
+    Object? characterMember = _keep,
     bool? turnOn,
     DownloadJobState? state,
     DownloadProgress? progress,
@@ -552,6 +567,7 @@ class DownloadJob {
         file: file,
         mod: identical(mod, _keep) ? this.mod : mod as GbMod?,
         characterId: identical(characterId, _keep) ? this.characterId : characterId as String?,
+        characterMember: identical(characterMember, _keep) ? this.characterMember : characterMember as String?,
         turnOn: turnOn ?? this.turnOn,
         state: state ?? this.state,
         progress: progress ?? this.progress,

@@ -123,6 +123,7 @@ dependency at all: see `test/origin_backfill_test.dart` and
 | `source_url` | `string?` | **read-only legacy** | The mod's page URL as older builds wrote it. Nothing produces it now; it is the offline backfill's only input, and it is written back only while the `origin` block names no mod — see [§4.1](#41-a-key-that-is-only-read). |
 | `tags` | `string[]` | **always** (even `[]`) | Arbitrary user tags. Shown as badges on the Library's details panel and edited in *Edit info*; the metadata autofill fills them from the mod page when empty. Nothing filters on them. |
 | `character_id` | `string?` | non-null only | Canonical character/category id. Normalised through `canonicalCharacterId()` (`utils/zzz_characters.dart`) on read. |
+| `character_member` | `string?` | non-null only | The member of `character_id`'s agent the mod changes, such as `eldreda` for Sunbringer; absent means the whole agent ([`agent-members.md`](agent-members.md) §4). Written only when set. Set only to a member the agent lists (`storedMember()`). A stored member the agent doesn't list (a roster change, a hand edit) is read as none. Additive, so `schema_version` stays 2. Not mirrored to `config.json`'s `mod_character_tags`. |
 | `images` | `string[]` | **always** (even `[]`) | Gallery, **relative to the mod folder root**. First entry is the cover. |
 | `origin` | `object?` | non-null only | Where the mod came from. **Machine-owned** — see below. |
 
@@ -418,6 +419,7 @@ rather than reinterpreting this field.
   instead of copying it into a new sidecar. The placeholder is a **runtime**
   convention — `_buildModInfo()` substitutes it for the UI — and it must not
   round-trip back to disk from there.
+- **`character_member` goes with `character_id`.** `replaceUserFields()` keeps it only when the character's agent lists it, and `setCharacter()` takes it as an optional `member`, so a retag that names none files the mod under the whole agent and a member never survives a move to another agent.
 - **A missing cover doesn't mean no image.** When `images` yields nothing,
   `_buildModInfo()` falls back to scanning the folder for
   `AppConstants.imageFileNames` (`Preview.png`, `preview.png`, `thumbnail.png`,
@@ -441,7 +443,7 @@ from `ModInfo`:
 
 | Class | Examples | Save behaviour |
 |---|---|---|
-| **User-editable** | `description`, `author`, `tags`, `character_id`, `images` | Replaced wholesale from `ModInfo` — clearing must work |
+| **User-editable** | `description`, `author`, `tags`, `character_id`, `character_member`, `images` | Replaced wholesale from `ModInfo` — clearing must work |
 | **Machine-owned** | `schema_version`, `origin`, `source_url` | Carried over from the file on disk, never sourced from `ModInfo` |
 | **Unknown / future** | any key this build doesn't recognise | Passed through verbatim via `ModMetadata.extra` |
 
@@ -455,7 +457,7 @@ what `ModMetadataRepository.save()` calls on the copy read from disk:
 ```dart
 final existing = await _metadataService.read(modFolder);
 final metadata = (existing ?? const ModMetadata()).replaceUserFields(
-  description: …, author: …, tags: …, characterId: …, images: …,
+  description: …, author: …, tags: …, characterId: …, characterMember: …, images: …,
 );
 ```
 

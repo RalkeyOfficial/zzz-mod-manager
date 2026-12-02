@@ -14,6 +14,7 @@ class MetadataAutofillPlan {
     this.author,
     this.tags,
     this.characterId,
+    this.characterMember,
     this.imageUrls = const [],
     this.shippedPreview,
   });
@@ -23,6 +24,10 @@ class MetadataAutofillPlan {
 
   final List<String>? tags;
   final String? characterId;
+
+  /// The member to file the mod under, set only together with [characterId]: a mod that has its character keeps
+  /// its member too.
+  final String? characterMember;
 
   /// Remote gallery images to fetch and store, in order. Empty when the mod
   /// already has a gallery.
@@ -138,6 +143,7 @@ MetadataAutofillPlan planMetadataAutofill({
     author: author,
     tags: tags,
     characterId: characterId,
+    characterMember: characterId == null ? null : remote.characterMember,
     imageUrls: wantsImages ? List<Uri>.unmodifiable(remote.imageUrls) : const [],
     shippedPreview: wantsImages ? shippedPreview : null,
   );

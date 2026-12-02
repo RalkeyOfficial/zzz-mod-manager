@@ -20,7 +20,8 @@ import 'support/temp_library.dart';
 
 /// The character a Browse install files its mod under is the one the job carries, the mod page's pick, and the
 /// import is told it: not the GameBanana category's, which the user may have changed, and not the folder name's.
-/// A page that names no character carries Unassigned, which the import honours too.
+/// A page that names no character carries Unassigned, which the import honours too. The member the job carries goes
+/// in beside its character.
 ///
 /// The whole install over a real zip and a library in a temp directory, since the part worth trusting is the sidecar
 /// the import writes.
@@ -76,6 +77,7 @@ void main() {
     GbFile file = const GbFile(idRow: 900002, file: 'Zhao Nicole.zip'),
     String folder = 'Zhao Nicole',
     required String? characterId,
+    String? characterMember,
   }) async {
     InstallResult? result;
     await tester.runAsync(() async {
@@ -88,6 +90,7 @@ void main() {
         file: file,
         mod: mod,
         characterId: characterId,
+        characterMember: characterMember,
         state: DownloadJobState.installing,
         result: DownloadResult(file: zip, totalBytes: zip.lengthSync()),
       );
@@ -100,10 +103,92 @@ void main() {
     return result;
   }
 
-  String? characterOf(String mod) {
-    final sidecar = temp.read(mod, '.zzz-mod-manager/metadata.json');
-    return sidecar == null ? null : (jsonDecode(sidecar) as Map<String, dynamic>)['character_id'] as String?;
-  }
+  Map<String, dynamic>? sidecarOf(String mod) => switch (temp.read(mod, '.zzz-mod-manager/metadata.json')) {
+    final sidecar? => jsonDecode(sidecar) as Map<String, dynamic>,
+    null => null,
+  };
+
+  String? characterOf(String mod) => sidecarOf(mod)?['character_id'] as String?;
+
+  // Filed under Eldreda upstream, so a member the sidecar holds can only have come from the job.
+  const eldredaPage = GbMod(
+    idRow: 749518,
+    name: 'Beefier Eldreda',
+    category: GbCategoryRef(idRow: 52085, name: 'Eldreda Sunbringer'),
+    superCategory: GbCategoryRef(idRow: 52084, name: 'Sunbringer'),
+  );
+  const eldredaFile = GbFile(idRow: 1914876, file: 'beefier_eldreda.zip');
+
+  group('the member', () {
+    testWidgets('a job for Eldreda installs the mod under Sunbringer · Eldreda', (tester) async {
+      await mount(tester);
+      final result = await run(
+        tester,
+        mod: eldredaPage,
+        file: eldredaFile,
+        folder: 'Beefier Eldreda',
+        characterId: 'sunbringer',
+        characterMember: 'eldreda',
+      );
+      expect(result?.mods, ['Beefier Eldreda']);
+      expect(
+        sidecarOf('Beefier Eldreda'),
+        allOf(containsPair('character_id', 'sunbringer'), containsPair('character_member', 'eldreda')),
+      );
+    });
+
+    testWidgets('a job for the whole agent writes no member', (tester) async {
+      await mount(tester);
+      await run(tester, mod: eldredaPage, file: eldredaFile, folder: 'Beefier Eldreda', characterId: 'sunbringer');
+      final sidecar = sidecarOf('Beefier Eldreda');
+      expect(sidecar, containsPair('character_id', 'sunbringer'));
+      expect(sidecar, isNot(contains('character_member')), reason: "the job's answer, not the page's Eldreda");
+    });
+
+    testWidgets("a member the job's agent doesn't list is not written", (tester) async {
+      await mount(tester);
+      await run(
+        tester,
+        mod: eldredaPage,
+        file: eldredaFile,
+        folder: 'Beefier Eldreda',
+        characterId: 'ellen',
+        characterMember: 'eldreda',
+      );
+      final sidecar = sidecarOf('Beefier Eldreda');
+      expect(sidecar, containsPair('character_id', 'ellen'));
+      expect(sidecar, isNot(contains('character_member')));
+    });
+
+    test('copyWith keeps the member, and so do a retry and a wait', () {
+      final job = DownloadJob(
+        seq: 1,
+        request: DownloadRequest(url: Uri.parse('https://gamebanana.com/dl/1914876')),
+        intent: DownloadIntent.install,
+        subject: 'Beefier Eldreda',
+        file: eldredaFile,
+        characterId: 'sunbringer',
+        characterMember: 'eldreda',
+      );
+      expect(job.copyWith(state: DownloadJobState.running).characterMember, 'eldreda');
+      expect(job.restarted().characterMember, 'eldreda');
+      expect(job.withWait(null).characterMember, 'eldreda');
+      expect(
+        job
+            .pressedAgain(
+              intent: DownloadIntent.install,
+              subject: 'Beefier Eldreda',
+              mod: eldredaPage,
+              characterId: 'sunbringer',
+              characterMember: null,
+              turnOn: false,
+            )
+            .characterMember,
+        isNull,
+        reason: 'a new press takes over the filing, the whole agent included',
+      );
+    });
+  });
 
   testWidgets("the import files the mod under the job's character, over the category and the folder name", (
     tester,

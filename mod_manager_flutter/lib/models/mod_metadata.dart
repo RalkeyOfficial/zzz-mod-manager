@@ -28,6 +28,7 @@ class ModMetadata {
     'source_url',
     'tags',
     'character_id',
+    'character_member',
     'images',
     'origin',
   };
@@ -94,6 +95,10 @@ class ModMetadata {
   /// Character this mod is assigned to (moved here from config.json).
   final String? characterId;
 
+  /// The member of [characterId]'s agent this mod changes, or null for the whole agent (`docs/agent-members.md` §4).
+  /// Kept as read: a member the agent doesn't list is read as none where the mod is filed, through [storedMember].
+  final String? characterMember;
+
   /// Image paths **relative to the mod folder root** (e.g.
   /// `.zzz-mod-manager/images/01.png`, or a shipped `Preview.png`). The first
   /// entry is treated as the cover.
@@ -159,6 +164,7 @@ class ModMetadata {
     this.sourceUrl,
     this.tags = const [],
     this.characterId,
+    this.characterMember,
     this.images = const [],
     this.extra = const {},
     this.origin,
@@ -196,6 +202,8 @@ class ModMetadata {
       sourceUrl: json['source_url'] as String?,
       tags: (json['tags'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       characterId: json['character_id'] as String?,
+      // A hand edit of the wrong type reads as the whole agent rather than failing the read.
+      characterMember: json['character_member'] is String ? json['character_member'] as String : null,
       images: (json['images'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       origin: ModOrigin.fromJson(json['origin']),
       extra: Map.unmodifiable(extra),
@@ -217,6 +225,7 @@ class ModMetadata {
         'source_url': sourceUrl,
       'tags': tags,
       if (characterId != null) 'character_id': characterId,
+      if (characterMember != null) 'character_member': characterMember,
       'images': images,
       if (origin != null) 'origin': origin!.toJson(),
       // Unknown keys last, so existing files keep their familiar ordering.
@@ -250,11 +259,13 @@ class ModMetadata {
   /// hand over the runtime `"unknown"` placeholder without it reaching disk.
   /// Keeping that here rather than at each call site means a future save path
   /// (the marketplace install) can't reintroduce the placeholder by omission.
+  /// [characterMember] is stored only when that agent lists it, through [storedMember].
   ModMetadata replaceUserFields({
     required String? description,
     required String? author,
     required List<String> tags,
     required String? characterId,
+    required String? characterMember,
     required List<String> images,
   }) {
     return ModMetadata(
@@ -267,6 +278,7 @@ class ModMetadata {
       author: author,
       tags: tags,
       characterId: storedCharacterId(characterId),
+      characterMember: storedMember(characterId, characterMember),
       images: images,
     );
   }
@@ -278,6 +290,7 @@ class ModMetadata {
     String? author,
     List<String>? tags,
     String? characterId,
+    String? characterMember,
     List<String>? images,
     Map<String, dynamic>? extra,
     ModOrigin? origin,
@@ -290,6 +303,7 @@ class ModMetadata {
       sourceUrl: sourceUrl, // no parameter: nothing in this build sets one
       tags: tags ?? this.tags,
       characterId: characterId ?? this.characterId,
+      characterMember: characterMember ?? this.characterMember,
       images: images ?? this.images,
       origin: origin ?? this.origin,
       extra: extra != null ? Map.unmodifiable(extra) : this.extra,
@@ -321,6 +335,7 @@ class ModMetadata {
         sourceUrl: sourceUrl,
         tags: tags,
         characterId: characterId,
+        characterMember: characterMember,
         images: images,
         origin: origin,
         extra: extra,

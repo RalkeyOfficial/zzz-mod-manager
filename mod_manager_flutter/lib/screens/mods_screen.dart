@@ -281,6 +281,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       id: updated.id,
       name: updated.name,
       characterId: charId,
+      characterMember: updated.characterMember,
       isActive: existing.isActive,
       imagePath: updated.images.isNotEmpty ? updated.images.first : null,
       description: updated.description,

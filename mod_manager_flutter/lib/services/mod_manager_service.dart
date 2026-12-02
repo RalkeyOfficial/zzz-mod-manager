@@ -339,6 +339,7 @@ class ModManagerService {
       id: modName,
       name: modName,
       characterId: characterId,
+      characterMember: storedMember(characterId, metadata.characterMember),
       isActive: isActive,
       imagePath: images.isNotEmpty ? images.first : null,
       description: metadata.description,
@@ -363,8 +364,9 @@ class ModManagerService {
 
   /// Sets a mod's character assignment in the in-folder sidecar (rename-safe),
   /// and mirrors it into config.json for backward compatibility.
-  Future<bool> setModCharacter(String modName, String characterId) =>
-      _metadata.setCharacter(modName, characterId);
+  /// Without [member] the mod is filed under the whole agent.
+  Future<bool> setModCharacter(String modName, String characterId, {String? member}) =>
+      _metadata.setCharacter(modName, characterId, member: member);
 
   /// Fills the blanks in freshly-installed mods' metadata from the mod page they
   /// came from. Rules and I/O both live in [ModMetadataRepository]; this is the
@@ -1079,6 +1081,9 @@ class ModManagerService {
   /// because the longest matching term wins). Same map shape as the two above,
   /// for the same reason. An unassigned value is told too: the folder is filed
   /// under Unassigned, and only a folder with no entry has its name read.
+  /// [knownMembers] maps a source folder path to the member it was told, and is read only for a folder in
+  /// [knownCharacters]: a folder in [knownCharacters] with no entry in [knownMembers] is filed under the whole agent.
+  /// A folder whose name is read gets the member the name names.
   /// [targetNames] maps a source folder path to the mod folder name to install it as, in place of the source folder's own name.
   /// Counted in [WritesInFlight.shared] while it runs, so closing the app waits for the copy.
   Future<ImportResult> importMods(
@@ -1086,6 +1091,7 @@ class ModManagerService {
     Map<String, String>? detectionHints,
     Map<String, ModOriginSeed>? originSeeds,
     Map<String, String>? knownCharacters,
+    Map<String, String?>? knownMembers,
     Map<String, String>? targetNames,
   }) =>
       WritesInFlight.shared.track(() => _importMods(
@@ -1093,6 +1099,7 @@ class ModManagerService {
             detectionHints: detectionHints,
             originSeeds: originSeeds,
             knownCharacters: knownCharacters,
+            knownMembers: knownMembers,
             targetNames: targetNames,
           ));
 
@@ -1101,6 +1108,7 @@ class ModManagerService {
     Map<String, String>? detectionHints,
     Map<String, ModOriginSeed>? originSeeds,
     Map<String, String>? knownCharacters,
+    Map<String, String?>? knownMembers,
     Map<String, String>? targetNames,
   }) async {
     try {
@@ -1166,18 +1174,13 @@ class ModManagerService {
         // sidecar (+ config mirror), щоб завантажені моди отримали постійну
         // категорію, яка переживає перейменування — а не лише косметичне
         // визначення під час відображення.
-        final hint = detectionHints?[folderPath];
-        final known = knownCharacters?[folderPath];
-        final detectedChar = known == null
-            ? _detectCharacterFromName(
-                modName,
-                extraNames: [if (hint != null && hint.isNotEmpty) hint],
-              )
-            : storedCharacterId(known);
-        if (detectedChar != null) {
-          await setModCharacter(modName, detectedChar);
-          autoTags[modName] = detectedChar;
-        }
+        await _fileImported(
+          modName,
+          autoTags,
+          hint: detectionHints?[folderPath],
+          knownCharacter: knownCharacters?[folderPath],
+          knownMember: knownMembers?[folderPath],
+        );
       }
 
       // After the copy loop, deliberately: duplicates are skipped above, so
@@ -1293,6 +1296,7 @@ class ModManagerService {
   ///
   /// [origin] describes where the merged folders came from. Scalar rather than a map because this produces exactly one mod — and for the same reason it never carries a sibling group.
   /// [knownCharacter] is the same fact `importMods` takes per folder: a character the caller was told rather than one to guess at, Unassigned included, replacing name detection when it is set.
+  /// [knownMember] goes with it, as `importMods`' `knownMembers` does, and is read only when [knownCharacter] is set.
   /// Counted in [WritesInFlight.shared], as [importMods] is.
   Future<ImportResult> importCombinedMod(
     List<String> folderPaths,
@@ -1300,6 +1304,7 @@ class ModManagerService {
     String? detectionHint,
     ModOriginSeed? origin,
     String? knownCharacter,
+    String? knownMember,
   }) =>
       WritesInFlight.shared.track(() => _importCombinedMod(
             folderPaths,
@@ -1307,6 +1312,7 @@ class ModManagerService {
             detectionHint: detectionHint,
             origin: origin,
             knownCharacter: knownCharacter,
+            knownMember: knownMember,
           ));
 
   Future<ImportResult> _importCombinedMod(
@@ -1315,6 +1321,7 @@ class ModManagerService {
     String? detectionHint,
     ModOriginSeed? origin,
     String? knownCharacter,
+    String? knownMember,
   }) async {
     try {
       final (valid, _) = await validatePaths();
@@ -1383,19 +1390,13 @@ class ModManagerService {
       }
 
       final autoTags = <String, String>{};
-      final detectedChar = knownCharacter == null
-          ? _detectCharacterFromName(
-              modName,
-              extraNames: [
-                if (detectionHint != null && detectionHint.isNotEmpty)
-                  detectionHint,
-              ],
-            )
-          : storedCharacterId(knownCharacter);
-      if (detectedChar != null) {
-        await setModCharacter(modName, detectedChar);
-        autoTags[modName] = detectedChar;
-      }
+      await _fileImported(
+        modName,
+        autoTags,
+        hint: detectionHint,
+        knownCharacter: knownCharacter,
+        knownMember: knownMember,
+      );
 
       return ImportResult(imported: [modName], autoTags: autoTags);
     } catch (e) {
@@ -1404,11 +1405,36 @@ class ModManagerService {
     }
   }
 
+  /// Files a freshly imported [modName] and records its character in [autoTags]. A [knownCharacter], Unassigned
+  /// included, is filed with [knownMember] and replaces detection; without one, the character and member come from
+  /// the mod's name, then from [hint].
+  Future<void> _fileImported(
+    String modName,
+    Map<String, String> autoTags, {
+    String? hint,
+    String? knownCharacter,
+    String? knownMember,
+  }) async {
+    final String? characterId;
+    final String? member;
+    if (knownCharacter != null) {
+      characterId = storedCharacterId(knownCharacter);
+      member = knownMember;
+    } else {
+      final detected = _detectCharacterFromName(modName, extraNames: [if (hint != null && hint.isNotEmpty) hint]);
+      characterId = detected?.characterId;
+      member = detected?.member;
+    }
+    if (characterId == null) return;
+    await setModCharacter(modName, characterId, member: member);
+    autoTags[modName] = characterId;
+  }
+
   /// The character the app would file a mod under from its name, and from [hint] (the archive's name) when the name
   /// holds none. A guess for the import review to show, never a fact: the user confirms or changes it before anything
   /// is written.
   String? guessCharacter(String name, {String? hint}) =>
-      _detectCharacterFromName(name, extraNames: [if (hint != null && hint.isNotEmpty) hint]);
+      _detectCharacterFromName(name, extraNames: [if (hint != null && hint.isNotEmpty) hint])?.characterId;
 
   /// Визначає персонажа за назвами моду — спершу за назвою папки, далі за
   /// [extraNames] (зазвичай ім'я архіву). Раніше метод також сканував вміст
@@ -1416,9 +1442,10 @@ class ModManagerService {
   /// (випадкові коментарі, назви клавіш тощо), тож це давало хибні збіги —
   /// зокрема підрядок "norma" у "NormalMap" чіпляв Норму. Назви файлів/папок —
   /// найнадійніший сигнал, тому визначаємо лише за ними.
-  String? _detectCharacterFromName(String modName, {List<String> extraNames = const []}) {
+  /// The first name that finds a character gives the member too.
+  CharacterDetection? _detectCharacterFromName(String modName, {List<String> extraNames = const []}) {
     for (final name in [modName, ...extraNames]) {
-      final detected = detectCharacterId(name);
+      final detected = detectCharacter(name);
       if (detected != null) return detected;
     }
     // Debug, not info: this fires for every untagged mod on every scan, and a
@@ -1430,8 +1457,11 @@ class ModManagerService {
   /// Автоматично визначає та встановлює теги для всіх модів
   /// Повертає кількість модів з визначеними тегами
   ///
+  /// A name naming a member files the mod under that member, and one naming only the agent under the whole agent.
   /// [tag] writes each folder's tag in place of [setModCharacter], so a caller can mark the write.
-  Future<Map<String, String>> autoTagAllMods({Future<bool> Function(String modName, String characterId)? tag}) async {
+  Future<Map<String, String>> autoTagAllMods({
+    Future<bool> Function(String modName, String characterId, String? member)? tag,
+  }) async {
     try {
       final modNames = await scanMods();
       final autoTags = <String, String>{};
@@ -1449,11 +1479,15 @@ class ModManagerService {
         }
 
         // Автоматично визначаємо тег з назви
-        final detectedChar = _detectCharacterFromName(modName);
-        if (detectedChar != null) {
+        final detected = _detectCharacterFromName(modName);
+        if (detected != null) {
           // Writes the in-folder sidecar and mirrors to config.json.
-          await (tag ?? setModCharacter)(modName, detectedChar);
-          autoTags[modName] = detectedChar;
+          if (tag != null) {
+            await tag(modName, detected.characterId, detected.member);
+          } else {
+            await setModCharacter(modName, detected.characterId, member: detected.member);
+          }
+          autoTags[modName] = detected.characterId;
         }
       }
 

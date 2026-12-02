@@ -14,6 +14,7 @@ import '../../../models/character_info.dart';
 import '../../../models/edit_image.dart';
 import '../../../models/origin_enums.dart';
 import '../../../services/api_service.dart';
+import '../../../services/gamebanana/character_skins_tree.dart';
 import '../../../services/gamebanana/remote_mod_metadata.dart';
 import '../../../services/installed_record.dart';
 import '../../../services/ini_key_editor.dart';
@@ -24,6 +25,7 @@ import '../../../utils/markdown_editor.dart';
 import '../../../utils/notification_actions.dart';
 import '../../../utils/notifications.dart';
 import '../../../utils/state_providers.dart';
+import '../../../utils/zzz_characters.dart' show storedMember;
 import '../../components/character_pick.dart';
 import '../../components/character_tile.dart' show libraryGroupName;
 import '../../components/tags_field.dart';
@@ -156,7 +158,7 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
         if (!mounted) return;
         keepModPages(ref, {id: page});
       }
-      final text = RemoteModMetadata.fromMod(page!).description?.trim();
+      final text = RemoteModMetadata.fromMod(page!, tree: CharacterSkinsTree.empty).description?.trim();
       if (mounted && text != null && text.isNotEmpty) setState(() => _pageText = text);
     } catch (e) {
       // Offline, or the page is gone: the marker and the button are simply absent.
@@ -347,6 +349,7 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
       id: _mod.id,
       name: _mod.name,
       characterId: _characterId,
+      characterMember: storedMember(_characterId, _mod.characterMember),
       isActive: _mod.isActive,
       imagePath: images.isEmpty ? null : images.first,
       description: description,

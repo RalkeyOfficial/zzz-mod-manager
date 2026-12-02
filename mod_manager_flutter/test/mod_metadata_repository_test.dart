@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
+import 'package:mod_manager_flutter/models/mod_metadata.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/services/origin_write.dart';
@@ -1458,6 +1459,113 @@ void main() {
           reason: 'the ghost-folder guard');
       expect(images.totalCalls, 0,
           reason: 'a whole gallery downloaded for a folder that is gone');
+    });
+
+    test('writes the member together with the character', () async {
+      makeMod('Beefier Eldreda');
+
+      await repo.applyRemoteMetadata(
+        ['Beefier Eldreda'],
+        const RemoteModMetadata(characterId: 'sunbringer', characterMember: 'eldreda'),
+      );
+
+      final sidecar = sidecarOf('Beefier Eldreda')!;
+      expect(sidecar['character_id'], 'sunbringer');
+      expect(sidecar['character_member'], 'eldreda');
+      expect(config.tags['Beefier Eldreda'], 'sunbringer');
+    });
+
+    test('leaves the member of a mod that already has its character alone', () async {
+      final dir = makeMod('Sunbringer Gala');
+      File(path.join(dir.path, '.zzz-mod-manager', 'metadata.json'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+            jsonEncode({'schema_version': 2, 'character_id': 'sunbringer', 'character_member': 'lindverne'}));
+
+      await repo.applyRemoteMetadata(
+        ['Sunbringer Gala'],
+        const RemoteModMetadata(description: 'Gala', characterId: 'sunbringer', characterMember: 'eldreda'),
+      );
+
+      final sidecar = sidecarOf('Sunbringer Gala')!;
+      expect(sidecar['description'], 'Gala');
+      expect(sidecar['character_member'], 'lindverne');
+    });
+  });
+
+  group('character_member', () {
+    test('character_member round-trips and is written only when set', () {
+      final meta = ModMetadata.fromJson({'schema_version': 2, 'character_id': 'sunbringer', 'character_member': 'eldreda'});
+      expect(meta.characterMember, 'eldreda');
+      expect(meta.toJson()['character_member'], 'eldreda');
+      expect(meta.toJson().containsKey('character_member'), isTrue);
+      expect(meta.extra.containsKey('character_member'), isFalse);
+      expect(ModMetadata.fromJson({'schema_version': 2, 'character_id': 'ellen'}).toJson().containsKey('character_member'), isFalse);
+      expect(ModMetadata.knownKeys, contains('character_member'));
+      expect(ModMetadata.currentSchemaVersion, 2);
+    });
+
+    test('a character_member that is not a string reads as none, and the rest of the file still reads', () {
+      final meta = ModMetadata.fromJson({'schema_version': 2, 'character_id': 'sunbringer', 'character_member': 7, 'description': 'd'});
+      expect(meta.characterMember, isNull);
+      expect(meta.characterId, 'sunbringer');
+      expect(meta.description, 'd');
+    });
+
+    test('replaceUserFields stores only a member the agent lists', () {
+      ModMetadata replaced(String? characterId, String? member) => const ModMetadata().replaceUserFields(
+            description: null,
+            author: null,
+            tags: const [],
+            characterId: characterId,
+            characterMember: member,
+            images: const [],
+          );
+
+      expect(replaced('sunbringer', 'eldreda').characterMember, 'eldreda');
+      expect(replaced('sunbringer', 'magus').characterMember, isNull);
+      expect(replaced('ellen', 'eldreda').characterMember, isNull);
+      expect(replaced('unknown', 'eldreda').characterMember, isNull);
+      expect(replaced('sunbringer', null).characterMember, isNull);
+    });
+
+    test('withOrigin and copyWith keep the member', () {
+      const meta = ModMetadata(characterId: 'sunbringer', characterMember: 'eldreda');
+      final origin = ModOrigin.fromJson({'provenance': 'downloaded', 'mod_id': 749518});
+
+      expect(meta.withOrigin(origin).characterMember, 'eldreda');
+      expect(meta.withOrigin(null).characterMember, 'eldreda');
+      expect(meta.copyWith(uid: 'abc').characterMember, 'eldreda');
+      expect(meta.copyWith(characterMember: 'lindverne').characterMember, 'lindverne');
+    });
+
+    test('setCharacter writes a member and a retag without one removes it', () async {
+      makeMod('Gala');
+
+      expect(await repo.setCharacter('Gala', 'sunbringer', member: 'eldreda'), isTrue);
+      expect(sidecarOf('Gala')!['character_member'], 'eldreda');
+      expect(config.tags['Gala'], 'sunbringer');
+
+      expect(await repo.setCharacter('Gala', 'sunbringer'), isTrue);
+      expect(sidecarOf('Gala')!.containsKey('character_member'), isFalse);
+    });
+
+    test('a save keeps the member ModInfo carries', () async {
+      makeMod('Gala');
+      await repo.setCharacter('Gala', 'sunbringer', member: 'eldreda');
+
+      await repo.save(ModInfo(
+        id: 'Gala',
+        name: 'Gala',
+        characterId: 'sunbringer',
+        characterMember: 'eldreda',
+        isActive: false,
+        description: 'edited',
+      ));
+
+      final sidecar = sidecarOf('Gala')!;
+      expect(sidecar['description'], 'edited');
+      expect(sidecar['character_member'], 'eldreda');
     });
   });
 }

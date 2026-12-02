@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
+import 'package:mod_manager_flutter/services/gamebanana/character_skins_tree.dart';
 import 'package:mod_manager_flutter/services/gamebanana/remote_mod_metadata.dart';
 import 'package:mod_manager_flutter/utils/creator_cast.dart';
 
@@ -28,13 +29,13 @@ void main() {
     expect(skins, hasLength(22));
     for (final mod in skins) {
       expect(creatorGroupOf(mod).characterId, isNotNull, reason: mod.subCategory?.name);
-      expect(RemoteModMetadata.characterIdForMod(mod), creatorGroupOf(mod).characterId, reason: mod.subCategory?.name);
+      expect(RemoteModMetadata.characterIdForMod(mod, tree: CharacterSkinsTree.empty), creatorGroupOf(mod).characterId, reason: mod.subCategory?.name);
     }
     // And the other half: a mod of another type maps to no agent, whatever its category is called.
     final others = mods.where((m) => m.rootCategory?.idRow != 30305);
     expect(others, hasLength(2));
     for (final mod in others) {
-      expect(RemoteModMetadata.characterIdForMod(mod), isNull, reason: mod.subCategory?.name);
+      expect(RemoteModMetadata.characterIdForMod(mod, tree: CharacterSkinsTree.empty), isNull, reason: mod.subCategory?.name);
     }
   });
 
@@ -93,15 +94,15 @@ void main() {
       expect(creatorGroupOf(mod).characterId, isNull, reason: 'mod ${mod.idRow}');
       expect(creatorGroupOf(mod).key, 'type:${mod.typeCategoryId}', reason: 'mod ${mod.idRow}');
       // The mod page and the install read the same.
-      expect(RemoteModMetadata.characterIdForMod(mod), isNull, reason: 'mod ${mod.idRow}');
-      expect(RemoteModMetadata.fromMod(mod).characterId, isNull, reason: 'mod ${mod.idRow}');
+      expect(RemoteModMetadata.characterIdForMod(mod, tree: CharacterSkinsTree.empty), isNull, reason: 'mod ${mod.idRow}');
+      expect(RemoteModMetadata.fromMod(mod, tree: CharacterSkinsTree.empty).characterId, isNull, reason: 'mod ${mod.idRow}');
     }
   });
 
   test('a record that names no type maps to no agent, whatever its category is called', () {
     const typeless = GbMod(idRow: 1, category: GbCategoryRef(idRow: 30306, name: 'Ellen Joe'));
     expect(typeless.typeCategoryId, isNull);
-    expect(RemoteModMetadata.characterIdForMod(typeless), isNull);
+    expect(RemoteModMetadata.characterIdForMod(typeless, tree: CharacterSkinsTree.empty), isNull);
     expect(creatorGroupOf(typeless).characterId, isNull);
   });
 
@@ -113,7 +114,7 @@ void main() {
       superCategory: GbCategoryRef(idRow: kUiCategoryId, name: 'UI'),
     );
     expect(mod.typeCategoryId, kUiCategoryId);
-    expect(RemoteModMetadata.characterIdForMod(mod), isNull);
+    expect(RemoteModMetadata.characterIdForMod(mod, tree: CharacterSkinsTree.empty), isNull);
   });
 
   test("a category's character is worked out once, however many mods and builds ask", () {

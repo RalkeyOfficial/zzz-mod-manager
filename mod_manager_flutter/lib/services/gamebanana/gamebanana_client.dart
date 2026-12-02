@@ -183,7 +183,7 @@ class GameBananaClient {
   /// The category tree via `Mod/Categories` — roots when [categoryId] is null,
   /// otherwise that category's children. Returns a **bare array**, not a page.
   ///
-  /// The 60 children of Character Skins are effectively the live ZZZ character
+  /// The children of Character Skins are effectively the live ZZZ character
   /// roster, which is what the browse screen's character filter is built from.
   Future<List<GbCategoryNode>> categories({
     int? categoryId,

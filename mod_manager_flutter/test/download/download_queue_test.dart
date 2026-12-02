@@ -483,14 +483,16 @@ void main() {
         file: fileFor(1),
         subject: 'Mod One',
         intent: DownloadIntent.install,
-        characterId: 'anby',
+        characterId: 'sunbringer',
+        characterMember: 'eldreda',
         turnOn: true,
       );
 
       final job = jobOf(1);
       expect(jobs(), hasLength(1));
       expect(job.intent, DownloadIntent.install);
-      expect(job.characterId, 'anby');
+      expect(job.characterId, 'sunbringer');
+      expect(job.characterMember, 'eldreda');
       expect(job.turnOn, isTrue);
       expect(job.subject, 'Mod One');
       await waitUntil(() => jobOf(1).state == DownloadJobState.running, 'the resume');
@@ -592,23 +594,24 @@ void main() {
   });
 
   group('what a job carries', () {
-    test('the character and Turn on after installing travel with it, through a retry', () async {
+    test('the character, its member and Turn on after installing travel with it, through a retry', () async {
       transport.enqueueError(urlFor(1), const SocketException('no route'));
       queue().enqueue(
         file: fileFor(1),
         subject: 'mod 1',
         intent: DownloadIntent.install,
-        characterId: 'anby',
+        characterId: 'sunbringer',
+        characterMember: 'eldreda',
         turnOn: true,
       );
-      expect(jobOf(1).characterId, 'anby');
+      expect((jobOf(1).characterId, jobOf(1).characterMember), ('sunbringer', 'eldreda'));
       expect(jobOf(1).turnOn, isTrue);
       await waitUntil(() => jobOf(1).state == DownloadJobState.failed, 'the transfer to fail');
 
       transport.enqueue(urlFor(1), body: body);
       queue().retry(1);
       await waitUntil(() => jobOf(1).state == DownloadJobState.downloaded, 'the retry to finish');
-      expect(jobOf(1).characterId, 'anby');
+      expect((jobOf(1).characterId, jobOf(1).characterMember), ('sunbringer', 'eldreda'));
       expect(jobOf(1).turnOn, isTrue);
     });
 

@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
+import 'package:mod_manager_flutter/services/gamebanana/character_skins_tree.dart';
+
 /// Loads a checked-in API response from `test/fixtures/`.
 ///
 /// These are **real captured responses**, not hand-written mocks. GameBanana's
@@ -19,6 +22,14 @@ import 'dart:io';
 /// `_aFilters[Generic_Submitter]`, `_sSort=Generic_Newest&_nPerpage=50&_nPage=1`: `mod_index_submitter_2307694`
 /// (Exce, 24 mods across 20 characters and two Bangboo skins) and `mod_index_submitter_3549585` (summersby, UI and
 /// Other/Misc mods filed directly under the root).
+/// The Character Skins tree on 2026-12-02, both `Mod/Categories` with `_sSort=a_to_z`: `categories_30305` (its 67
+/// children, Sunbringer the only one with children of its own) and `categories_52084` (Sunbringer's three member
+/// categories). Sunbringer's mods the same day: the profiles `mod_profile_749518` (filed under Eldreda Sunbringer) and
+/// `mod_profile_749447` (filed under Sunbringer itself), the `Mod/Index` listings of `Generic_Category` 52084 and 52085
+/// at `_nPerpage=50` (`mod_index_cat_52084`, `mod_index_cat_52085`), and the two mods' `Mod/Multi` records asking
+/// `_aCategory` beside `_aRootCategory` (`mod_multi_rootcat_749518_749447`) or `_aSuperCategory`
+/// (`mod_multi_supercat_749518_749447`). `mod_multi_sunbringer_15` is the same day's `Mod/Multi` for the 15 mods listed
+/// under 52084, asking `_idRow,_sName,_tsDateAdded,_aCategory,_aFiles`.
 ///
 /// Two things to know before re-capturing:
 ///
@@ -45,6 +56,20 @@ String loadFixture(String relativePath) {
 /// Shorthand for the GameBanana fixture directory.
 String loadGbFixture(String name) => loadFixture('gamebanana/$name.json');
 
+/// The Character Skins tree as captured: `categories_30305`, with Sunbringer's `categories_52084` under 52084.
+CharacterSkinsTree capturedCharacterSkinsTree() => CharacterSkinsTree(
+  agents: capturedCategoryChildren(kCharacterSkinsCategoryId),
+  membersOf: {52084: capturedCategoryChildren(52084)},
+);
+
+/// The children of category [id] as captured, for `categoryChildrenProvider`: Character Skins' and Sunbringer's, and
+/// none for any other category.
+List<GbCategoryNode> capturedCategoryChildren(int id) => switch (id) {
+  kCharacterSkinsCategoryId => parseBareList(loadGbFixture('categories_30305'), GbCategoryNode.fromJson),
+  52084 => parseBareList(loadGbFixture('categories_52084'), GbCategoryNode.fromJson),
+  _ => const <GbCategoryNode>[],
+};
+
 /// One mod's record out of the captured `Mod/Multi` batch, as the bare array a
 /// single-id request answers with.
 ///
@@ -56,15 +81,17 @@ String loadGbFixture(String name) => loadFixture('gamebanana/$name.json');
 /// This is the shape a per-mod check sees (`fetchModRecord`), and it differs from
 /// a profile in the one way that matters: `_aFiles` is the union of current and
 /// archived, flagged by `_bIsArchived`.
-String gbMultiRecordFixture(int modId) {
-  final decoded = jsonDecode(loadGbFixture('mod_multi_files'));
+///
+/// [batch] names another captured `Mod/Multi` batch, such as `mod_multi_sunbringer_15`.
+String gbMultiRecordFixture(int modId, {String batch = 'mod_multi_files'}) {
+  final decoded = jsonDecode(loadGbFixture(batch));
   if (decoded is! List) {
-    throw StateError('mod_multi_files is not a bare array');
+    throw StateError('$batch is not a bare array');
   }
   final record = decoded.firstWhere(
     (r) => r is Map && r['_idRow'] == modId,
     orElse: () => throw StateError(
-      'mod_multi_files holds no record for mod $modId — '
+      '$batch holds no record for mod $modId — '
       'capture it into that batch rather than writing one by hand',
     ),
   );

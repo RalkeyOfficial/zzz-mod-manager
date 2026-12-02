@@ -1,6 +1,7 @@
 import '../../models/gamebanana/gamebanana.dart';
 import '../../utils/html_to_markdown.dart';
 import '../../utils/zzz_characters.dart';
+import 'character_skins_tree.dart';
 
 /// What a mod page can contribute to a freshly-installed mod's sidecar.
 ///
@@ -20,6 +21,7 @@ class RemoteModMetadata {
     this.author,
     this.tags = const [],
     this.characterId,
+    this.characterMember,
     this.imageUrls = const [],
   });
 
@@ -36,6 +38,9 @@ class RemoteModMetadata {
 
   /// The character this mod is filed under upstream, as a roster id.
   final String? characterId;
+
+  /// The member of [characterId]'s agent the mod is filed under upstream, or null for the whole agent.
+  final String? characterMember;
 
   /// Gallery images to import, cover first, capped at [maxImages].
   final List<Uri> imageUrls;
@@ -78,28 +83,40 @@ class RemoteModMetadata {
   /// The roster id a GameBanana category name stands for, or null.
   ///
   /// The category, not the mod's name or tags. Upstream this is where the author
-  /// actually files the mod, picked from a list, and it maps cleanly: all 60
+  /// actually files the mod, picked from a list, and it maps cleanly: all 67
   /// children of Character Skins resolve to a roster id, while none of the 4 root
   /// categories and none of the 22 Bangboo categories falsely match one.
   ///
-  /// Only for a name known to be a Character Skins child: a mod's agent goes through [characterIdForMod].
+  /// Only for a name known to be a Character Skins child or a member category under one: a mod's agent goes through
+  /// [filingForMod].
   static String? characterIdForCategory(String? name) => storedCharacterId(detectCharacterId(name ?? ''));
 
-  /// The roster id of the agent [mod] is filed under, or null.
+  /// The agent and member [mod] is filed under, or null.
   ///
-  /// The type first: only a Character Skins mod is an agent's. A Bangboo, UI or Other/Misc child category whose name
-  /// holds an agent's term is that type, never the agent, so it maps to nothing and installs under Unassigned, and so
-  /// does a record that names no type.
-  static String? characterIdForMod(GbMod mod) {
+  /// The mod's own category is looked up in [tree], which knows every agent's category and every member's. Without
+  /// it, the type decides: only a Character Skins mod is an agent's, mapped from its category's name, with no member.
+  /// A Bangboo, UI or Other/Misc child category whose name holds an agent's term is that type, never the agent, so it
+  /// maps to nothing and installs under Unassigned, and so does a record that names no type.
+  static ModFiling? filingForMod(GbMod mod, {required CharacterSkinsTree tree}) {
+    if (tree.filingOf(mod.displayCategory?.idRow) case final filing?) return filing;
     if (mod.typeCategoryId != kCharacterSkinsCategoryId) return null;
-    return characterIdForCategory(mod.displayCategory?.name);
+    return switch (characterIdForCategory(mod.displayCategory?.name)) {
+      final characterId? => (characterId: characterId, member: null),
+      null => null,
+    };
   }
+
+  /// The roster id of the agent [mod] is filed under, or null ([filingForMod]).
+  static String? characterIdForMod(GbMod mod, {required CharacterSkinsTree tree}) =>
+      filingForMod(mod, tree: tree)?.characterId;
 
   /// Reads everything useful out of a mod profile.
   ///
   /// Deliberately tolerant: every field is optional upstream, so an absent one
-  /// simply contributes nothing rather than blocking the rest.
-  factory RemoteModMetadata.fromMod(GbMod mod) {
+  /// simply contributes nothing rather than blocking the rest. The character and member come from [tree]
+  /// ([filingForMod]).
+  factory RemoteModMetadata.fromMod(GbMod mod, {required CharacterSkinsTree tree}) {
+    final filing = filingForMod(mod, tree: tree);
     final html = mod.text;
     final markdown = html == null ? null : htmlToMarkdown(html);
 
@@ -111,7 +128,8 @@ class RemoteModMetadata {
         for (final tag in mod.tags)
           if (!_isCreditTag(tag)) tag,
       ],
-      characterId: characterIdForMod(mod),
+      characterId: filing?.characterId,
+      characterMember: filing?.member,
       imageUrls: [
         for (final image in mod.images.take(maxImages))
           // Full size rather than a ladder rung. Measured: 112 of 132 captured

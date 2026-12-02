@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -75,8 +76,8 @@ void main() {
     images: [for (var i = 0; i < imageCount; i++) image('img$i')],
   );
 
-  /// Every queue press, as the files, the character and the intent.
-  late List<(List<int>, String?, DownloadIntent)> queued;
+  /// Every queue press, as the files, the character, the intent and the member.
+  late List<(List<int>, String?, DownloadIntent, String?)> queued;
 
   setUp(() => queued = []);
 
@@ -90,6 +91,7 @@ void main() {
     TurnOnAfterInstallWriter? turnOnWriter,
     VoidCallback? onBack,
     List<Override> extra = const [],
+    Future<void> Function(ProviderContainer container)? beforeMount,
   }) async {
     final container = ProviderContainer(overrides: [
       modProfileProvider(700727).overrideWith((ref) async => profile ?? mod()),
@@ -101,13 +103,14 @@ void main() {
       ...extra,
     ]);
     addTearDown(container.dispose);
+    await beforeMount?.call(container);
     await pumpLocalized(
       tester,
       GbDetailView(
         modId: 700727,
         onBack: onBack ?? () {},
-        onQueue: (mod, files, {required characterId, required intent}) =>
-            queued.add(([for (final f in files) f.idRow], characterId, intent)),
+        onQueue: (mod, files, {required characterId, required characterMember, required intent}) =>
+            queued.add(([for (final f in files) f.idRow], characterId, intent, characterMember)),
         onOpenInBrowser: (_) {},
         pickCharacter: pickCharacter ?? (context, {required currentId}) async => null,
         turnOnWriter: turnOnWriter ?? (_) async {},
@@ -564,6 +567,120 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('TYPES'), findsOneWidget);
       expect(find.text('Unassigned'), findsNothing);
+    });
+
+    group('a mod filed under a member', () {
+      // Filed under "Eldreda Sunbringer", with two current files.
+      final eldreda = GbMod.fromJson(parseObject(loadGbFixture('mod_profile_749518')))!;
+      const firstFile = ValueKey('file_1914876');
+      final noUpdates = modUpdatesProvider(749518).overrideWith((ref) async => const <GbUpdate>[]);
+      final capturedTree = characterSkinsTreeProvider.overrideWith((ref) async => capturedCharacterSkinsTree());
+      Finder onCard(String text) =>
+          find.descendant(of: find.byKey(const ValueKey('install_for')), matching: find.text(text));
+
+      testWidgets("a member mod's page queues its member", (tester) async {
+        await pumpDetail(tester, profile: eldreda, extra: [noUpdates, capturedTree]);
+        expect(onCard('Sunbringer'), findsOneWidget);
+        expect(onCard('Picked from the GameBanana category'), findsOneWidget);
+
+        await tester.tap(find.byKey(firstFile));
+        await tester.pump();
+        await tester.tap(find.text('Install 1 file'));
+        expect(queued.single.$2, 'sunbringer');
+        expect(queued.single.$4, 'eldreda');
+      });
+
+      testWidgets('a pick through Change sends no member', (tester) async {
+        await pumpDetail(
+          tester,
+          profile: eldreda,
+          extra: [noUpdates, capturedTree],
+          pickCharacter: (context, {required currentId}) async => 'anby',
+        );
+        await tester.tap(find.byKey(const ValueKey('install_for')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(firstFile));
+        await tester.pump();
+        await tester.tap(find.text('Install 1 file'));
+        expect(queued.single.$2, 'anby');
+        expect(queued.single.$4, isNull);
+      });
+
+      testWidgets('Install for and Install wait for the category tree', (tester) async {
+        final tree = Completer<CharacterSkinsTree>();
+        var asked = 0;
+        await pumpDetail(
+          tester,
+          profile: eldreda,
+          extra: [noUpdates, characterSkinsTreeProvider.overrideWith((ref) => tree.future)],
+          pickCharacter: (context, {required currentId}) async {
+            asked++;
+            return 'anby';
+          },
+        );
+        await tester.tap(find.byKey(firstFile));
+        await tester.pump();
+        expect(onCard('Loading…'), findsOneWidget);
+        expect(onCard('Unassigned'), findsNothing, reason: 'a filing not yet known is not shown as Unassigned');
+        expect(onCard('Change'), findsNothing);
+        await tester.tap(find.text('Install 1 file'));
+        await tester.tap(find.byKey(const ValueKey('install_for')));
+        await tester.pumpAndSettle();
+        expect(asked, 0, reason: 'no Change while the filing is worked out');
+        expect(queued, isEmpty, reason: 'Install waits until the filing is known');
+
+        await tester.tap(find.text('Download without installing'));
+        expect(queued.single.$3, DownloadIntent.keepArchive, reason: 'an archive files nothing, so it never waits');
+        queued.clear();
+
+        tree.complete(capturedCharacterSkinsTree());
+        await tester.pumpAndSettle();
+        expect(onCard('Sunbringer'), findsOneWidget);
+        await tester.tap(find.text('Install 1 file'));
+        expect(queued.single.$2, 'sunbringer');
+        expect(queued.single.$4, 'eldreda');
+      });
+
+      testWidgets("an ordinary agent's mod installs at once while the tree loads", (tester) async {
+        await pumpDetail(
+          tester,
+          profile: mod(files: const [GbFile(idRow: 11, file: 'only.zip')]),
+          extra: [characterSkinsTreeProvider.overrideWith((ref) => Completer<CharacterSkinsTree>().future)],
+        );
+        expect(onCard('Ellen Joe'), findsOneWidget);
+        expect(onCard('Loading…'), findsNothing);
+        await tester.tap(find.text('Install 1 file'));
+        expect(queued.single.$2, 'ellen');
+        expect(queued.single.$4, isNull);
+      });
+
+      testWidgets('a tree that failed earlier is asked again, and files the mod by it', (tester) async {
+        var offline = true;
+        await pumpDetail(
+          tester,
+          profile: eldreda,
+          extra: [
+            noUpdates,
+            categoryChildrenProvider.overrideWith((ref, id) async {
+              if (offline) throw StateError('offline');
+              return capturedCategoryChildren(id);
+            }),
+          ],
+          // Browse opened offline: the tree holds its failure before the page opens.
+          beforeMount: (container) async {
+            await expectLater(container.read(characterSkinsTreeProvider.future), throwsA(anything));
+            offline = false;
+          },
+        );
+        await tester.pumpAndSettle();
+
+        expect(onCard('Sunbringer'), findsOneWidget);
+        await tester.tap(find.byKey(firstFile));
+        await tester.pump();
+        await tester.tap(find.text('Install 1 file'));
+        expect(queued.single.$2, 'sunbringer');
+        expect(queued.single.$4, 'eldreda');
+      });
     });
   });
 

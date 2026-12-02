@@ -19,6 +19,7 @@ import 'package:mod_manager_flutter/utils/marketplace_providers.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 
+import 'support/fixtures.dart';
 import 'support/localized_harness.dart';
 
 /// The marketplace *screen* — the shell that owns which of the two views is
@@ -290,7 +291,7 @@ void main() {
       );
       tester
           .widget<GbDetailView>(find.byType(GbDetailView))
-          .onQueue(mod, [file], characterId: null, intent: DownloadIntent.install);
+          .onQueue(mod, [file], characterId: null, characterMember: null, intent: DownloadIntent.install);
       await tester.pumpAndSettle();
       final container = ProviderScope.containerOf(tester.element(find.byType(MarketplaceScreen)));
       return (container.read(notificationsProvider).single, container);
@@ -433,6 +434,39 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(queue.carried.single, (characterId: 'ellen', turnOn: true));
+    });
+
+    testWidgets("carries the member of the GameBanana category's agent, from the category tree", (tester) async {
+      // 749518's profile, filed under "Eldreda Sunbringer", narrowed to its first file so the card offers Install.
+      final json = parseObject(loadGbFixture('mod_profile_749518'));
+      json['_aFiles'] = [(json['_aFiles'] as List).first];
+      final profile = GbMod.fromJson(json)!;
+      final file = profile.files!.single;
+      final queue = _StubQueue();
+      await pumpLocalized(
+        tester,
+        const MarketplaceScreen(),
+        overrides: [
+          ...overrides(
+            results: GbPage<GbMod>(
+              records: [GbMod(idRow: 749518, name: profile.name, visibility: GbVisibility.show)],
+              recordCount: 1,
+              perPage: 30,
+            ),
+            enrichment: {749518: GbMod(idRow: 749518, downloadCount: 0, files: [file])},
+          ),
+          modProfileProvider.overrideWith((ref, id) async => profile),
+          categoryChildrenProvider.overrideWith((ref, id) async => capturedCategoryChildren(id)),
+          downloadQueueProvider.overrideWith(() => queue),
+        ],
+      );
+
+      await tester.tap(find.text('Install'));
+      await tester.pumpAndSettle();
+
+      expect(queue.calls.single.$1.idRow, file.idRow);
+      expect(queue.carried.single.characterId, 'sunbringer');
+      expect(queue.members.single, 'eldreda');
     });
 
     testWidgets('opens the mod page when its page cannot be fetched', (tester) async {
@@ -611,6 +645,9 @@ class _StubQueue extends DownloadQueue {
   /// What each enqueue in [calls] carried for the install: its character and whether it turns the mod on.
   final List<({String? characterId, bool turnOn})> carried = [];
 
+  /// The member each enqueue in [calls] carried beside its character.
+  final List<String?> members = [];
+
   @override
   List<DownloadJob> build() {
     super.build();
@@ -624,10 +661,12 @@ class _StubQueue extends DownloadQueue {
     required DownloadIntent intent,
     GbMod? mod,
     String? characterId,
+    String? characterMember,
     bool turnOn = false,
   }) {
     calls.add((file, mod, intent));
     carried.add((characterId: characterId, turnOn: turnOn));
+    members.add(characterMember);
     return _job(file, enqueued);
   }
 }

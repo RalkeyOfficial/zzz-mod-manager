@@ -23,6 +23,7 @@ import '../../services/origin_summary.dart';
 import '../../services/patch_record.dart';
 import '../../services/patch_removal.dart' show removablePatches;
 import '../../services/update_check_run.dart';
+import '../../utils/marketplace_providers.dart' show characterSkinsTreeOrEmpty;
 import '../../utils/state_providers.dart';
 import '../components/character_tile.dart' show libraryGroupName;
 import '../components/folder_downloads_summary.dart';
@@ -704,7 +705,7 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
             .modProfile(_record!.idRow);
         await _gateway.fillMetadata(
           widget.mod.id,
-          RemoteModMetadata.fromMod(profile),
+          RemoteModMetadata.fromMod(profile, tree: await characterSkinsTreeOrEmpty(container)),
         );
       } catch (e) {
         Logger('metadata').warning('could not fill from the mod page',

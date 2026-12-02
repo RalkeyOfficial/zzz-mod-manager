@@ -14,6 +14,7 @@ import '../../services/api_service.dart';
 import '../../services/archive_service.dart';
 import '../../services/download/download_job.dart';
 import '../../services/download/download_queue.dart';
+import '../../services/gamebanana/character_skins_tree.dart';
 import '../../services/gamebanana/remote_mod_metadata.dart';
 import '../../services/import_result.dart';
 import '../../services/log/confirmations.dart';
@@ -457,13 +458,17 @@ Future<InstallResult> _finish(BuildContext context, WidgetRef ref, DownloadJob j
     // that matters: a Zhao skin named "Zhao Nicole" reads as Nicole, since the longest matching term wins. Unassigned
     // is told too, for a page that names no character, so the mod is filed there rather than under a guess.
     final character = job.characterId;
-    final page = RemoteModMetadata.fromMod(mod);
+    // The member goes in beside it, and only for an agent that lists it.
+    final member = storedMember(character, job.characterMember);
+    // No tree: the job's character and member override the page's.
+    final page = RemoteModMetadata.fromMod(mod, tree: CharacterSkinsTree.empty);
     final remote = RemoteModMetadata(
       description: page.description,
       author: page.author,
       tags: page.tags,
       // Unassigned is stored as absence, so the autofill never writes the placeholder.
       characterId: storedCharacterId(character),
+      characterMember: member,
       imageUrls: page.imageUrls,
     );
 
@@ -500,6 +505,7 @@ Future<InstallResult> _finish(BuildContext context, WidgetRef ref, DownloadJob j
                 detectionHint: archiveBaseName,
                 origin: effectiveSeed,
                 knownCharacter: character,
+                knownMember: member,
               )
             : await modManager.importMods(
                 directoriesToImport,
@@ -512,6 +518,10 @@ Future<InstallResult> _finish(BuildContext context, WidgetRef ref, DownloadJob j
                 knownCharacters: {
                   for (final dir in directoriesToImport)
                     if (character != null) dir: character,
+                },
+                knownMembers: {
+                  for (final dir in directoriesToImport)
+                    if (member != null) dir: member,
                 },
                 targetNames: targetNames,
               );
@@ -574,6 +584,7 @@ Future<InstallResult> _finish(BuildContext context, WidgetRef ref, DownloadJob j
         base: base,
         file: baseFile,
         characterId: remote.characterId,
+        characterMember: remote.characterMember,
       ),
       // This download came off a mod page, so the patch has an identity to record against the mod it went into.
       patch: PatchIdentity(

@@ -30,10 +30,16 @@ import 'gb_mod_card.dart';
 import 'gb_state_view.dart';
 import 'gb_thumbnail.dart';
 
-/// Queues [files] of [mod], one job each in the order given, filed under [characterId], to be installed or kept as
-/// archives as [intent] says.
+/// Queues [files] of [mod], one job each in the order given, filed under [characterId] and [characterMember] (null
+/// for the whole agent), to be installed or kept as archives as [intent] says.
 typedef GbQueueFiles =
-    void Function(GbMod mod, List<GbFile> files, {required String? characterId, required DownloadIntent intent});
+    void Function(
+      GbMod mod,
+      List<GbFile> files, {
+      required String? characterId,
+      required String? characterMember,
+      required DownloadIntent intent,
+    });
 
 /// Asks which character or built-in category to install for, or Unassigned; null keeps the current one.
 typedef CharacterPicker = Future<String?> Function(BuildContext context, {required String currentId});
@@ -119,6 +125,15 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
   String? _pickedCharacter;
 
   @override
+  void initState() {
+    super.initState();
+    // A tree that failed earlier in the session is asked again, so the page files the mod by it once it loads.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) retryFailedCharacterSkinsTree(ProviderScope.containerOf(context, listen: false));
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final loc = context.loc;
     final palette = ZenithPalette.of(context);
@@ -188,10 +203,19 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
   Widget _body(BuildContext context, GbMod mod) {
     final treatment = contentTreatment(mod.effectiveVisibility, ref.watch(contentFilterProvider));
     final installed = ref.watch(installedModsIndexProvider).valueOrNull ?? InstalledModsIndex.empty;
-    final category = RemoteModMetadata.characterIdForMod(mod);
+    final tree = ref.watch(characterSkinsTreeProvider);
+    final filing = RemoteModMetadata.filingForMod(mod, tree: tree.valueOrNull ?? CharacterSkinsTree.empty);
+    // Without the tree a member's mod maps to no agent, or to its agent with no member, so Install for and Install
+    // wait while it loads, the retry of a failure included, for a mod the tree could file otherwise. An ordinary
+    // agent's mod files the same either way.
+    final filingPending =
+        tree.isLoading && !tree.hasValue && (filing == null || membersOf(filing.characterId).isNotEmpty);
+    final category = filing?.characterId;
     // A category that maps to no character installs under Unassigned, said explicitly on the job, so the import
     // never falls back to guessing from the folder's name.
     final target = _pickedCharacter ?? category ?? unknownCharacterId;
+    // A pick through Change names a character alone, so it files under the whole agent.
+    final member = _pickedCharacter == null ? filing?.member : null;
     final picked = _picked ?? defaultPickedFiles(mod.files);
 
     final main = Column(
@@ -209,6 +233,7 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
       installedAs: installed.installsOfMod(mod.idRow),
       matchInstalled: (file) => installed.matchFile(fileId: file.idRow, md5: file.md5Checksum),
       characterId: target,
+      filingPending: filingPending,
       pickedByUser: _pickedCharacter != null,
       categoryHasCharacter: category != null,
       onChangeCharacter: () => _changeCharacter(target, category ?? unknownCharacterId),
@@ -228,6 +253,7 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
             if (picked.contains(file.idRow)) file,
         ],
         characterId: target,
+        characterMember: member,
         intent: intent,
       ),
       turnOnWriter: widget.turnOnWriter ?? ApiService.setMarketplaceTurnOnAfterInstall,
@@ -451,6 +477,7 @@ class _GbInstallPanel extends ConsumerWidget {
     required this.installedAs,
     required this.matchInstalled,
     required this.characterId,
+    required this.filingPending,
     required this.pickedByUser,
     required this.categoryHasCharacter,
     required this.onChangeCharacter,
@@ -468,6 +495,10 @@ class _GbInstallPanel extends ConsumerWidget {
   final InstalledFileMatch Function(GbFile file) matchInstalled;
   /// A roster id, a built-in category id, or [unknownCharacterId].
   final String characterId;
+
+  /// Whether the category's filing is still being worked out: Install for reads Loading…, and neither it nor Install
+  /// can be pressed. Download without installing files nothing, so it never waits.
+  final bool filingPending;
   final bool pickedByUser;
   final bool categoryHasCharacter;
   final VoidCallback onChangeCharacter;
@@ -507,18 +538,21 @@ class _GbInstallPanel extends ConsumerWidget {
             spacing: 8,
             children: [
               SectionHeading(loc.t('marketplace.install_for')),
-              _InstallForCard(
-                characterId: characterId,
-                name: group,
-                detail: loc.t(
-                  pickedByUser
-                      ? 'marketplace.picked_by_you'
-                      : categoryHasCharacter
-                      ? 'marketplace.picked_from_category'
-                      : 'marketplace.no_category_character',
+              if (filingPending)
+                _InstallForCard(characterId: null, name: loc.t('marketplace.loading'), detail: null, onTap: null)
+              else
+                _InstallForCard(
+                  characterId: characterId,
+                  name: group,
+                  detail: loc.t(
+                    pickedByUser
+                        ? 'marketplace.picked_by_you'
+                        : categoryHasCharacter
+                        ? 'marketplace.picked_from_category'
+                        : 'marketplace.no_category_character',
+                  ),
+                  onTap: onChangeCharacter,
                 ),
-                onTap: onChangeCharacter,
-              ),
             ],
           ),
           GbFileList(
@@ -556,7 +590,7 @@ class _GbInstallPanel extends ConsumerWidget {
             child: FilledButton.icon(
               key: const ValueKey('install_button'),
               style: ButtonStyle(textStyle: WidgetStatePropertyAll(text.titleSmall)),
-              onPressed: count == 0 ? null : () => onQueue(DownloadIntent.install),
+              onPressed: count == 0 || filingPending ? null : () => onQueue(DownloadIntent.install),
               icon: const Icon(Icons.download_rounded, size: 16),
               label: Text(
                 count == 0
@@ -569,14 +603,15 @@ class _GbInstallPanel extends ConsumerWidget {
             Column(
               spacing: 8,
               children: [
-                Text(
-                  loc.t(
-                    count == 1 ? 'marketplace.becomes_mod_under' : 'marketplace.each_becomes_mod_under',
-                    params: {'character': group},
+                if (!filingPending)
+                  Text(
+                    loc.t(
+                      count == 1 ? 'marketplace.becomes_mod_under' : 'marketplace.each_becomes_mod_under',
+                      params: {'character': group},
+                    ),
+                    textAlign: TextAlign.center,
+                    style: text.bodySmall?.copyWith(color: palette.text3),
                   ),
-                  textAlign: TextAlign.center,
-                  style: text.bodySmall?.copyWith(color: palette.text3),
-                ),
                 TextButton(
                   style: smallButtonStyle(context),
                   onPressed: () => onQueue(DownloadIntent.keepArchive),
@@ -744,10 +779,13 @@ class _InLibraryLine extends ConsumerWidget {
 class _InstallForCard extends StatelessWidget {
   const _InstallForCard({required this.characterId, required this.name, required this.detail, required this.onTap});
 
-  final String characterId;
+  /// Null while the filing is worked out, drawn as a plain ground tile.
+  final String? characterId;
   final String name;
-  final String detail;
-  final VoidCallback onTap;
+  final String? detail;
+
+  /// Null while the filing is worked out, when the card says Loading… and has no Change.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -771,17 +809,21 @@ class _InstallForCard extends StatelessWidget {
           child: Row(
             spacing: 12,
             children: [
-              CharacterTile(groupId: characterId, size: 30, radius: 8),
+              if (characterId case final id?)
+                CharacterTile(groupId: id, size: 30, radius: 8)
+              else
+                const CharacterGroundTile(characterId: null, width: 30, height: 30, radius: 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(name, style: text.bodyMedium?.copyWith(color: palette.text, fontWeight: FontWeight.w600)),
-                    Text(detail, style: text.bodySmall?.copyWith(color: palette.text3)),
+                    if (detail case final detail?) Text(detail, style: text.bodySmall?.copyWith(color: palette.text3)),
                   ],
                 ),
               ),
-              Text(loc.t('marketplace.change'), style: text.bodySmall?.copyWith(color: palette.text2)),
+              if (onTap != null)
+                Text(loc.t('marketplace.change'), style: text.bodySmall?.copyWith(color: palette.text2)),
             ],
           ),
         ),

@@ -82,6 +82,7 @@ void main() {
         author: null,
         tags: const ['x'],
         characterId: 'ellen',
+        characterMember: null,
         images: const [],
       ),
     );

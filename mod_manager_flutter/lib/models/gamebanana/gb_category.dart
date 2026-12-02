@@ -75,7 +75,7 @@ class GbCategoryRef {
 /// hide a real guarantee — here they are always present.
 ///
 /// For ZZZ the roots are Character Skins (`30305`), Bangboo Skins (`30702`),
-/// Other/Misc (`29874`) and UI (`30395`); the 60 children of Character Skins
+/// Other/Misc (`29874`) and UI (`30395`); the children of Character Skins
 /// are effectively the live character roster, which is what the browse screen's
 /// character filter is built from.
 class GbCategoryNode {

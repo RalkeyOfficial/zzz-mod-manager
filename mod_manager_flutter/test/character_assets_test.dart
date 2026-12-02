@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/screens/components/character_avatar.dart';
 import 'package:mod_manager_flutter/utils/zzz_characters.dart';
 
 /// Keeps the roster and the bundled artwork honest against each other.
@@ -43,10 +44,37 @@ void main() {
         reason: 'in the roster, no file in assets/characters/');
   });
 
-  test('every portrait is claimed by a character', () {
-    final claimed = {for (final c in zzzCharactersData) c.assetName};
+  test('a member with hasPortrait has a PNG, and every PNG is claimed by an agent or a member', () {
+    final members = [
+      for (final c in zzzCharactersData)
+        for (final m in c.members) (agent: c.id, member: m),
+    ];
+    expect(members, isNotEmpty, reason: 'no member in the roster, so the member half checks nothing');
+
+    for (final (:agent, :member) in members) {
+      final path = CharacterAvatar.memberAssetPathFor(agent, member.id);
+      if (member.hasPortrait) {
+        expect(filesOnDisk, contains(member.id), reason: '$agent/${member.id} says it has a portrait');
+        expect(path, 'assets/characters/${member.id}.png');
+      } else {
+        // An initials tile shows instead, so the path must not be built.
+        expect(path, isNull, reason: '$agent/${member.id} has no portrait');
+      }
+    }
+
+    final claimed = {
+      for (final c in zzzCharactersData) c.assetName,
+      for (final m in members)
+        if (m.member.hasPortrait) m.member.id,
+    };
     final orphans = filesOnDisk.difference(claimed).toList()..sort();
     expect(orphans, isEmpty,
-        reason: 'file in assets/characters/, nothing in the roster uses it');
+        reason: 'file in assets/characters/, nothing in the roster uses it '
+            '(a member PNG needs hasPortrait: true)');
+  });
+
+  test('memberAssetPathFor answers null for an id the agent does not list', () {
+    expect(CharacterAvatar.memberAssetPathFor('sunbringer', 'magus'), isNull);
+    expect(CharacterAvatar.memberAssetPathFor('ellen', 'eldreda'), isNull);
   });
 }

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show immutable;
+
 /// An agent's attribute, which colours the tile their portrait sits on.
 ///
 /// Sub-attributes (Miyabi's Frost, Ye Shunguang's Honed Edge, Yixuan's Auric Ink) are recorded as the attribute they
@@ -47,6 +49,9 @@ class CharacterData {
   /// translated.
   final String? faction;
 
+  /// The characters the game models separately inside this agent, in the game's order. Empty for an ordinary agent.
+  final List<CharacterMember> members;
+
   const CharacterData({
     required this.id,
     this.realName,
@@ -57,6 +62,7 @@ class CharacterData {
     this.attribute,
     this.specialty,
     this.faction,
+    this.members = const [],
   });
 
   /// Name shown in the UI (brief name preferred).
@@ -75,12 +81,51 @@ class CharacterData {
   /// PNG basename in `assets/characters/` (defaults to [id]).
   String get assetName => asset ?? id;
 
-  /// Distinct lowercase terms used to detect this character in text.
-  List<String> get detectionTerms => <String>{
+  /// Distinct lowercase terms of the agent's own names: brief name, real name and aliases.
+  List<String> get nameTerms => <String>{
     if (briefName != null) briefName!.toLowerCase(),
     if (realName != null) realName!.toLowerCase(),
     ...aliases.map((a) => a.toLowerCase()),
   }.toList();
+
+  /// Distinct lowercase terms that find this character in text: [nameTerms], then every member's terms.
+  List<String> get detectionTerms => <String>{
+    ...nameTerms,
+    for (final member in members) ...member.detectionTerms,
+  }.toList();
+}
+
+/// A character inside an agent that the game models separately, with its own model and its own mods.
+/// Members come from the game, never from the user (`docs/agent-members.md` §3).
+@immutable
+class CharacterMember {
+  const CharacterMember({
+    required this.id,
+    required this.name,
+    this.aliases = const [],
+    String? shortLabel,
+    this.hasPortrait = false,
+  }) : _shortLabel = shortLabel;
+
+  /// Stored in a mod's sidecar as `character_member`, so it never changes once shipped.
+  /// Unique across the roster, and never an agent's id. Also the portrait's basename in `assets/characters/`.
+  final String id;
+
+  final String name;
+
+  /// Extra terms (besides [name]) that find this member in a folder or file name, like `dracie` for Dracaene.
+  final List<String> aliases;
+
+  /// Whether `assets/characters/<id>.png` exists. Without one, the member shows an initials tile.
+  final bool hasPortrait;
+
+  final String? _shortLabel;
+
+  /// The marker bubble's text: the hand-set short label, else the first two letters of [name] upper-cased ("EL").
+  String get label => _shortLabel ?? _firstTwoLettersUpper(name);
+
+  /// Distinct lowercase terms used to detect this member in text.
+  List<String> get detectionTerms => <String>{name.toLowerCase(), ...aliases.map((a) => a.toLowerCase())}.toList();
 }
 
 const _calydon = 'Sons of Calydon';
@@ -559,6 +604,11 @@ const List<CharacterData> zzzCharactersData = [
     attribute: AgentAttribute.genesisFlare,
     specialty: AgentSpecialty.armorer,
     faction: 'Roscaelifer',
+    members: [
+      CharacterMember(id: 'eldreda', name: 'Eldreda'),
+      CharacterMember(id: 'lindverne', name: 'Lindverne'),
+      CharacterMember(id: 'dracaene', name: 'Dracaene', aliases: ['dracie']),
+    ],
   ),
   CharacterData(
     id: 'trigger',
@@ -694,40 +744,124 @@ String? getCharacterRealName(String id) => characterById(id)?.realName;
 String nameInitials(String name) {
   final words = name.split(RegExp(r'[\s\-–&]+')).where((w) => w.isNotEmpty).toList();
   if (words.isEmpty) return '?';
-  if (words.length == 1) {
-    final word = words.single;
-    return word.substring(0, word.length < 2 ? word.length : 2).toUpperCase();
-  }
+  if (words.length == 1) return _firstTwoLettersUpper(words.single);
   return '${words[0][0]}${words[1][0]}'.toUpperCase();
 }
 
-/// Detects a character id from arbitrary text (a folder name, `.ini` contents,
-/// a sub-folder name), or null if nothing matches.
-///
-/// The most specific (longest) term is tried first so that, e.g.,
-/// "Soldier 0 - Anby" resolves to Soldier 0 rather than Anby, and "Lucia" to
-/// Lucia rather than Lucy. A whole-word pass runs before a looser substring
-/// pass for precision.
-String? detectCharacterId(String text) {
-  final lower = text.toLowerCase();
+/// The first two letters of [word] upper-cased, or the whole of a shorter word.
+String _firstTwoLettersUpper(String word) => word.substring(0, word.length < 2 ? word.length : 2).toUpperCase();
 
-  final terms = <MapEntry<String, String>>[]; // term -> character id
-  for (final c in zzzCharactersData) {
-    for (final term in c.detectionTerms) {
-      if (term.isNotEmpty) terms.add(MapEntry(term, c.id));
-    }
-  }
-  terms.sort((a, b) => b.key.length.compareTo(a.key.length));
+/// The members of the agent with this id, in roster order.
+/// Empty for an ordinary agent, a built-in category, an unknown id and null.
+List<CharacterMember> membersOf(String? characterId) {
+  if (isUnassignedCharacterId(characterId)) return const [];
+  return characterById(characterId!)?.members ?? const [];
+}
 
-  for (final t in terms) {
-    final pattern = RegExp(
-      '\\b${RegExp.escape(t.key)}\\b',
-      caseSensitive: false,
-    );
-    if (pattern.hasMatch(lower)) return t.value;
-  }
-  for (final t in terms) {
-    if (lower.contains(t.key)) return t.value;
+/// The member [memberId] of the agent [characterId], or null when the agent doesn't list it.
+CharacterMember? memberOf(String? characterId, String? memberId) {
+  if (memberId == null) return null;
+  for (final member in membersOf(characterId)) {
+    if (member.id == memberId) return member;
   }
   return null;
 }
+
+/// The member to file a mod under: [memberId] when [characterId]'s agent lists it, else null, the whole agent.
+/// A member left over from a roster change, a hand edit or a move to another agent reads as the whole agent.
+String? storedMember(String? characterId, String? memberId) => memberOf(characterId, memberId)?.id;
+
+/// The member of [characterId] that a GameBanana category name (`<member> <agent>`) names whole-word,
+/// or null when it names none of them or more than one.
+String? memberForCategoryName(String characterId, String? categoryName) {
+  if (categoryName == null) return null;
+  final named = _membersIn(membersOf(characterId), categoryName, wholeWord: true);
+  return named.length == 1 ? named.single.member.id : null;
+}
+
+/// What [detectCharacter] found: the agent, the one member the text names (null for none or for more than one),
+/// and that member's term as spelled in the text.
+typedef CharacterDetection = ({String characterId, String? member, String? memberTerm});
+
+/// One detection term and the character it finds, with its patterns compiled once.
+typedef _Term = ({String term, String characterId, RegExp wholeWord, RegExp anywhere});
+
+_Term _term(String term, String characterId) => (
+  term: term,
+  characterId: characterId,
+  wholeWord: RegExp('\\b${RegExp.escape(term)}\\b', caseSensitive: false),
+  anywhere: RegExp(RegExp.escape(term), caseSensitive: false),
+);
+
+/// [terms] longest first, so "Soldier 0 - Anby" finds Soldier 0 rather than Anby, and "Lucia" Lucia rather than Lucy.
+List<_Term> _longestFirst(Iterable<_Term> terms) =>
+    terms.toList()..sort((a, b) => b.term.length.compareTo(a.term.length));
+
+final List<_Term> _agentTerms = _longestFirst([
+  for (final c in zzzCharactersData)
+    for (final term in c.nameTerms)
+      if (term.isNotEmpty) _term(term, c.id),
+]);
+
+/// Each roster member's terms, in the member's own order (name, then aliases), keyed by member id.
+final Map<String, List<_Term>> _termsByMember = {
+  for (final c in zzzCharactersData)
+    for (final member in c.members)
+      member.id: [
+        for (final term in member.detectionTerms)
+          if (term.isNotEmpty) _term(term, c.id),
+      ],
+};
+
+final List<_Term> _memberTerms = _longestFirst(_termsByMember.values.expand((terms) => terms));
+
+/// The roster members of [members] that [text] names, each with the first of its terms found, as spelled in [text].
+List<({CharacterMember member, String term})> _membersIn(
+  List<CharacterMember> members,
+  String text, {
+  required bool wholeWord,
+}) => [
+  for (final member in members)
+    if (_firstMatch(_termsByMember[member.id] ?? const [], text, wholeWord: wholeWord) case final term?)
+      (member: member, term: term),
+];
+
+String? _firstMatch(List<_Term> terms, String text, {required bool wholeWord}) {
+  for (final t in terms) {
+    final match = (wholeWord ? t.wholeWord : t.anywhere).firstMatch(text);
+    if (match != null) return match.group(0);
+  }
+  return null;
+}
+
+/// Detects a character, and the member it names, from a folder or file name, or null if nothing matches.
+///
+/// Four passes, the first hit wins: the agents' own names whole-word, the members' names and aliases whole-word,
+/// then the same two as substrings. Within a pass the longest term across the roster is tried first.
+/// An agent's own names come before any member's, so "Dracaene Roxy 2.5" is Roxy's.
+/// The member is then the one member of the found agent that the text names, whole-word, else as a substring;
+/// none or more than one leaves it null, the whole agent.
+CharacterDetection? detectCharacter(String text) {
+  String? characterId;
+  search:
+  for (final wholeWord in [true, false]) {
+    for (final terms in [_agentTerms, _memberTerms]) {
+      for (final t in terms) {
+        if ((wholeWord ? t.wholeWord : t.anywhere).hasMatch(text)) {
+          characterId = t.characterId;
+          break search;
+        }
+      }
+    }
+  }
+  if (characterId == null) return null;
+
+  final members = membersOf(characterId);
+  var named = _membersIn(members, text, wholeWord: true);
+  if (named.isEmpty) named = _membersIn(members, text, wholeWord: false);
+  final one = named.length == 1 ? named.single : null;
+  return (characterId: characterId, member: one?.member.id, memberTerm: one?.term);
+}
+
+/// The agent [detectCharacter] finds in [text], or null.
+String? detectCharacterId(String text) => detectCharacter(text)?.characterId;

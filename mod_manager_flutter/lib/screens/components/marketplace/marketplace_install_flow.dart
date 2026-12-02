@@ -18,8 +18,8 @@ import '../../../utils/zzz_characters.dart';
 final Logger _log = Logger('install');
 
 /// A card's or the carousel's Install, for a mod whose enrichment names one current file: fetches the mod page, then
-/// queues [file] as an install, for the GameBanana category's character, Unassigned when it maps to none, and with
-/// the Turn on after installing setting.
+/// queues [file] as an install, for the GameBanana category's character and member, Unassigned when it maps to none,
+/// and with the Turn on after installing setting.
 ///
 /// The mod page is what the install fills the description and the gallery from, and a listing record carries
 /// neither. The card shows Queued meanwhile ([marketplacePendingInstallsProvider]).
@@ -41,8 +41,10 @@ Future<void> installSoleFile(
   pending.state = {...pending.state, modId};
   final pagesAtPress = container.read(marketplaceRoutesProvider);
   GbMod? mod;
+  var tree = CharacterSkinsTree.empty;
   try {
     mod = await container.read(modProfileProvider(modId).future);
+    tree = await characterSkinsTreeOrEmpty(container);
   } on GbException {
     // The client has logged the request that failed.
   } on Object catch (error) {
@@ -60,6 +62,7 @@ Future<void> installSoleFile(
     }
     return;
   }
+  final filing = RemoteModMetadata.filingForMod(mod, tree: tree);
   enqueueMarketplaceFile(
     container,
     loc,
@@ -67,7 +70,8 @@ Future<void> installSoleFile(
     current,
     DownloadIntent.install,
     // Unassigned for a category that maps to no character, as the mod page would show it.
-    characterId: RemoteModMetadata.fromMod(mod).characterId ?? unknownCharacterId,
+    characterId: filing?.characterId ?? unknownCharacterId,
+    characterMember: filing?.member,
     turnOn: container.read(marketplaceTurnOnAfterInstallProvider),
   );
 }
@@ -79,8 +83,8 @@ Future<void> installSoleFile(
 /// checksum match earns. See `docs/origin-tracking.md` §2.
 ///
 /// [characterId] is the character the install files the new mods under, as the mod page shows it, Unassigned
-/// included, and [turnOn] whether it turns them on; both travel with the job, fixed at the press, or taken over by
-/// the press that resumes a paused one.
+/// included, [characterMember] the member of its agent or null for the whole agent, and [turnOn] whether it turns
+/// them on; all travel with the job, fixed at the press, or taken over by the press that resumes a paused one.
 ///
 /// It does not wait, and it does not own what happens next: the install that follows belongs to
 /// `DownloadQueueHost`, mounted above the pages. The mod page travels with the job.
@@ -91,6 +95,7 @@ void enqueueMarketplaceFile(
   GbFile file,
   DownloadIntent intent, {
   required String? characterId,
+  String? characterMember,
   bool turnOn = false,
 }) {
   final subject = mod.name ?? file.file ?? loc.t('marketplace.unknown_file');
@@ -108,6 +113,7 @@ void enqueueMarketplaceFile(
         file: file,
         subject: subject,
         characterId: characterId,
+        characterMember: characterMember,
         mod: mod,
         intent: intent,
         turnOn: intent == DownloadIntent.install && turnOn,

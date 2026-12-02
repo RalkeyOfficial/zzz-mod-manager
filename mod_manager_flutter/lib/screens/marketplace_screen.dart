@@ -196,8 +196,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
   }
 
   /// The mod page's Install and Download without installing: hands each picked file to the queue as its own job, in
-  /// the list's order ([enqueueMarketplaceFile]), with the character the page shows and, for an install, the Turn on
-  /// after installing setting.
+  /// the list's order ([enqueueMarketplaceFile]), with the character and member the page files the mod under and,
+  /// for an install, the Turn on after installing setting.
   ///
   /// **It does not wait, and it does not own what happens next.** The transfer
   /// runs in the background so the user can keep browsing: archives reach
@@ -213,12 +213,22 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     GbMod mod,
     List<GbFile> files, {
     required String? characterId,
+    required String? characterMember,
     required DownloadIntent intent,
   }) {
     final container = ProviderScope.containerOf(context, listen: false);
     final turnOn = ref.read(marketplaceTurnOnAfterInstallProvider);
     for (final file in files) {
-      enqueueMarketplaceFile(container, loc, mod, file, intent, characterId: characterId, turnOn: turnOn);
+      enqueueMarketplaceFile(
+        container,
+        loc,
+        mod,
+        file,
+        intent,
+        characterId: characterId,
+        characterMember: characterMember,
+        turnOn: turnOn,
+      );
     }
   }
 

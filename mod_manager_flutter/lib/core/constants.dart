@@ -29,7 +29,7 @@ class AppConstants {
 
   /// GameBanana's "Character Skins" root category for ZZZ.
   ///
-  /// Its ~60 children are effectively the live character roster, which is what
+  /// Its children are effectively the live character roster, which is what
   /// the marketplace's character filter is built from — fetched at runtime
   /// rather than hardcoded, because new characters arrive with every game patch.
   /// Note the local roster in `utils/zzz_characters.dart` carries **no**

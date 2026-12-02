@@ -12,11 +12,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/gamebanana/gamebanana.dart';
+import '../services/gamebanana/character_skins_tree.dart';
 import '../services/gamebanana/gamebanana_client.dart';
+import '../services/log/logger.dart';
 import 'gamebanana_url.dart';
 import 'state_providers.dart';
 
 export '../models/gamebanana/gb_category.dart' show kCharacterSkinsCategoryId;
+export '../services/gamebanana/character_skins_tree.dart' show CharacterSkinsTree, ModFiling;
+
+final Logger _log = Logger('install');
 
 /// The type chips' short labels, by root category id, in the chips' order. A root this map doesn't know shows its live name, after these.
 const Map<int, String> kTypeChipLabelKeys = {
@@ -386,6 +391,57 @@ final rootCategoriesProvider = FutureProvider<List<GbCategoryNode>>((ref) {
 final categoryChildrenProvider = FutureProvider.family<List<GbCategoryNode>, int>((ref, categoryId) {
   return ref.watch(gameBananaClientProvider).categories(categoryId: categoryId);
 });
+
+/// Character Skins' children, and the children of each that has its own: the tree a mod is filed by. Two levels are
+/// all GameBanana has under Character Skins.
+///
+/// A flow reads [characterSkinsTreeOrEmpty]. A widget build that files a mod holds while the tree loads with no value
+/// and the tree could change the filing, as the mod page's Install for does. `valueOrNull ?? CharacterSkinsTree.empty`
+/// fits only a build where a missing tree costs nothing.
+final characterSkinsTreeProvider = FutureProvider<CharacterSkinsTree>((ref) async {
+  final agents = await ref.watch(categoryChildrenProvider(kCharacterSkinsCategoryId).future);
+  final nested = [for (final agent in agents) if (agent.hasChildren) agent.idRow];
+  final children = await Future.wait([for (final id in nested) ref.watch(categoryChildrenProvider(id).future)]);
+  return CharacterSkinsTree(agents: agents, membersOf: {for (var i = 0; i < nested.length; i++) nested[i]: children[i]});
+});
+
+/// The Character Skins tree, or [CharacterSkinsTree.empty] when it can't be fetched, so a mod is filed by the rule
+/// without the tree rather than not at all. Never throws.
+///
+/// A failure kept from an earlier read is asked again first ([retryFailedCharacterSkinsTree]); a fresh one answers
+/// empty.
+Future<CharacterSkinsTree> characterSkinsTreeOrEmpty(ProviderContainer container) async {
+  retryFailedCharacterSkinsTree(container);
+  try {
+    return await container.read(characterSkinsTreeProvider.future);
+  } on Object catch (error) {
+    _log.warning('character skins tree not loaded', error: error);
+    return CharacterSkinsTree.empty;
+  }
+}
+
+/// Invalidates the tree, and each category it reads, that holds a failure, so the next read fetches it again.
+/// A FutureProvider otherwise keeps its error for the session. Categories that loaded are left as they are.
+void retryFailedCharacterSkinsTree(ProviderContainer container) {
+  bool failed(ProviderBase<AsyncValue<Object?>> provider) =>
+      container.exists(provider) && container.read(provider) is AsyncError;
+
+  var retry = failed(characterSkinsTreeProvider);
+  final root = categoryChildrenProvider(kCharacterSkinsCategoryId);
+  if (failed(root)) {
+    container.invalidate(root);
+    retry = true;
+  } else if (container.exists(root)) {
+    for (final agent in container.read(root).valueOrNull ?? const <GbCategoryNode>[]) {
+      final members = categoryChildrenProvider(agent.idRow);
+      if (agent.hasChildren && failed(members)) {
+        container.invalidate(members);
+        retry = true;
+      }
+    }
+  }
+  if (retry) container.invalidate(characterSkinsTreeProvider);
+}
 
 /// The game's "best of period" submissions, behind the featured carousel.
 ///

@@ -42,7 +42,9 @@ void main() {
         ),
       ),
       overrides: [
-        categoryChildrenProvider.overrideWith((ref, id) async => roster),
+        categoryChildrenProvider.overrideWith(
+          (ref, id) async => id == kCharacterSkinsCategoryId ? roster : <GbCategoryNode>[],
+        ),
         libraryGroupCountsProvider.overrideWithValue(counts),
       ],
       surfaceSize: size,

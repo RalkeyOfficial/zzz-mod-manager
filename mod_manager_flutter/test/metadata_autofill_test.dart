@@ -135,4 +135,20 @@ void main() {
     );
     expect(plan.isEmpty, isTrue);
   });
+
+  test('autofill fills the member only together with the character', () {
+    const sunbringerEldreda = RemoteModMetadata(characterId: 'sunbringer', characterMember: 'eldreda');
+
+    final unassigned = planMetadataAutofill(existing: const ModMetadata(), remote: sunbringerEldreda);
+    expect(unassigned.characterId, 'sunbringer');
+    expect(unassigned.characterMember, 'eldreda');
+
+    final wholeAgent = planMetadataAutofill(
+      existing: const ModMetadata(characterId: 'sunbringer'),
+      remote: sunbringerEldreda,
+    );
+    expect(wholeAgent.characterId, isNull);
+    expect(wholeAgent.characterMember, isNull);
+    expect(wholeAgent.isEmpty, isTrue);
+  });
 }

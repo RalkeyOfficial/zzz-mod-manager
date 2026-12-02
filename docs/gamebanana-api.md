@@ -454,7 +454,7 @@ Seven things to know, all measured rather than assumed:
   This is how Browse shows a download count and decides whether a card's Install has exactly one file to queue. A day-old mod answers `_nDownloadCount: 0`, a real zero.
 - **`_csvProperties` accepts a narrower set than a profile carries.** `_aFiles`,
   `_sVersion`, the `_ts…` dates, `_bIsObsolete` / `_bIsPrivate` / `_bIsTrashed` /
-  `_bIsWithheld`, `_sProfileUrl` and `_aPreviewContent` all work. `_aArchivedFiles`
+  `_bIsWithheld`, `_sProfileUrl` and `_aPreviewContent` all work, and so do `_aRootCategory` and `_aSuperCategory` (2026-12-02). `_aArchivedFiles`
   and `_bHasFiles` are rejected outright as `UNKNOWN_PROPERTY` — **as is
   `_aPreviewMedia` on v13 and `_aPreviewContent` on v11**, so this parameter is a
   place the version difference surfaces as a hard `400` rather than a missing field.
@@ -646,6 +646,16 @@ means parsing that url — which matters because the id is the only thing the
 `Generic_Category` filter accepts. Code that wants "the most useful category label"
 should try specific-then-parent rather than picking one key.
 
+**A member's category is one level below its agent's, and the responses disagree on what the parent is.** Measured on 2026-12-02 with mod `749518`, filed under "Eldreda Sunbringer" (`52085`), and `749447`, filed under "Sunbringer" (`52084`):
+
+| Response | `749518` | `749447` |
+|---|---|---|
+| Profile | `_aCategory` 52085, `_aSuperCategory` 52084 | `_aCategory` 52084, `_aSuperCategory` 30305 |
+| Listing | `_aSubCategory` "Eldreda Sunbringer", `_aRootCategory` "Character Skins" | `_aSubCategory` "Sunbringer", `_aRootCategory` "Character Skins" |
+| `Mod/Multi` | `_aCategory` 52085, with `_aRootCategory` 30305 or `_aSuperCategory` 52084 | `_aCategory` 52084, with `_aRootCategory` 30305 or `_aSuperCategory` 30305 |
+
+So a profile's parent is the agent, not Character Skins, while a listing's root is always the top level. Every response names the mod's own category, and a listing's `_aSubCategory` id comes from its `_sProfileUrl` as above, so the own category's id is what a mod is filed by.
+
 **Under Character Skins, the category name is the character's full in-world name** —
 "Ellen Joe", "Anby Demara", "Von Lycaon", "Soldier 0 Anby" — not a short name and not
 an id. That makes it the most reliable statement of *which character a mod is for*
@@ -653,6 +663,7 @@ that the API offers: the author picked it from a list, where `_sName` and `_aTag
 free text. The names it is **not** are just as important, because they must not be
 read as characters: the four roots ("Character Skins", "Bangboo Skins", "Other/Misc",
 "UI") and the 22 children of Bangboo Skins ("Avocaboo", "Eous", "Sharkboo", …).
+A member's category is named `<member> <agent>` ("Eldreda Sunbringer"), so its name holds both, and the member is read from it only against that agent's members ([§9](#9-sections-and-categories-how-to-build-a-filter-tree)).
 
 ### `_aTags` has two shapes
 
@@ -1027,7 +1038,7 @@ but this is how you'd discover the rest.
 
 | Id | Name | Items | Subcategories |
 |---|---|---|---|
-| `30305` | Character Skins | 4589 | 60 |
+| `30305` | Character Skins | 4589 | 67 on 2026-12-02 |
 | `30702` | Bangboo Skins | 46 | 22 |
 | `29874` | Other/Misc | 259 | 1 |
 | `30395` | UI | 253 | 1 |
@@ -1041,12 +1052,18 @@ curl 'https://gamebanana.com/apiv13/Mod/Categories?_idCategoryRow=30305&_sSort=a
 This returns a **bare array** (no `_aMetadata`) of `_idRow`, `_sName`, `_nItemCount`,
 `_nCategoryCount`, `_sUrl`, `_sIconUrl`, `_bIsObsolete`.
 
-For ZZZ, the 60 children of *Character Skins* **are the character roster** — "Ellen
+For ZZZ, the children of *Character Skins* **are the character roster** — "Ellen
 Joe" (`30341`), "Hoshimi Miyabi" (`30579`), "Anby Demara" (`30336`) and so on, each
 with a live mod count. That makes it the natural backing for a character filter, and
 a cross-check against our hardcoded roster in `utils/zzz_characters.dart`. Fetch it at
 runtime and cache it — new characters appear with every game patch, and a hardcoded
-copy is exactly what goes stale. (Confirmed live: still exactly 60 children.)
+copy is exactly what goes stale. Measured on 2026-12-02: 67 children.
+
+`_nPerpage` is ignored here: the 67 children come back whole at `_nPerpage=50` and at `_nPerpage=5` alike (measured 2026-12-02), so the list needs no paging.
+
+**Character Skins is two levels deep for an agent with members.** One child has children of its own, Sunbringer (`52084`, `_nCategoryCount` 3), with one category per member: "Eldreda Sunbringer" (`52085`), "Lindverne Sunbringer" (`52086`) and "Dracaene Sunbringer" (`52087`), each `<member> <agent>`.
+So a mod's agent is not always the child of Character Skins that its category is: a mod filed under "Eldreda Sunbringer" has Sunbringer as its parent. The app fetches Character Skins' children, then the children of each that has `_nCategoryCount` above zero, and looks a mod's own category id up in that tree (`characterSkinsTreeProvider`, `services/gamebanana/character_skins_tree.dart`; [`agent-members.md`](agent-members.md) §5).
+How each response names a member mod's category is under [Three spellings of "category"](#three-spellings-of-category).
 
 > **A local list of character *names* cannot drive this filter.** `Generic_Category`
 > accepts a category id and nothing else — `Generic_Name` filters the mod's *title*,

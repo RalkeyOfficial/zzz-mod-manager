@@ -15,9 +15,11 @@ import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
 import 'package:mod_manager_flutter/models/keybind_info.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
+import 'package:mod_manager_flutter/screens/components/character_pick.dart';
 import 'package:mod_manager_flutter/screens/components/tags_field.dart';
 import 'package:mod_manager_flutter/screens/components/zenith_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/edit_mod/edit_mod_dialog.dart';
+import 'package:mod_manager_flutter/services/gamebanana/character_skins_tree.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
 import 'package:mod_manager_flutter/services/gamebanana/remote_mod_metadata.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
@@ -63,6 +65,7 @@ void main() {
   ModInfo mod(
     String id, {
     String characterId = 'ellen',
+    String? characterMember,
     String? description,
     String? author,
     List<String> tags = const [],
@@ -74,6 +77,7 @@ void main() {
     id: id,
     name: id,
     characterId: characterId,
+    characterMember: characterMember,
     isActive: isActive,
     description: description,
     author: author,
@@ -220,6 +224,40 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.text('Edit mod info'), findsOneWidget);
+    });
+  });
+
+  group('Character', () {
+    Future<ModInfo> eldredaMod(WidgetTester tester) async {
+      temp.createMod('Battle Maid');
+      await tester.runAsync(() => temp.service.setModCharacter('Battle Maid', 'sunbringer', member: 'eldreda'));
+      return mod('Battle Maid', characterId: 'sunbringer', characterMember: 'eldreda');
+    }
+
+    testEdit('an edit that keeps the agent keeps the member', (tester) async {
+      await openEdit(tester, await eldredaMod(tester));
+
+      await tester.enterText(descriptionField(), 'Frills.');
+      await tester.pump();
+      await pressSave(tester);
+
+      expect(sidecar('Battle Maid')['description'], 'Frills.');
+      expect(sidecar('Battle Maid')['character_member'], 'eldreda');
+      expect(result!.updated.characterMember, 'eldreda');
+    });
+
+    testEdit('a change of agent drops the member', (tester) async {
+      await openEdit(tester, await eldredaMod(tester));
+
+      await tester.tap(find.byType(CharacterPick));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Texture').last);
+      await tester.pumpAndSettle();
+      await pressSave(tester);
+
+      expect(sidecar('Battle Maid')['character_id'], 'cat_texture');
+      expect(sidecar('Battle Maid').containsKey('character_member'), isFalse);
+      expect(result!.updated.characterMember, isNull);
     });
   });
 
@@ -483,6 +521,7 @@ void main() {
     final profileUrl = Uri.parse('https://gamebanana.com/apiv13/Mod/$modId/ProfilePage');
     final pageText = RemoteModMetadata.fromMod(
       GbMod.fromJson(parseObject(loadGbFixture('mod_profile_531649')))!,
+      tree: CharacterSkinsTree.empty,
     ).description!;
     late FakeHttpTransport http;
 

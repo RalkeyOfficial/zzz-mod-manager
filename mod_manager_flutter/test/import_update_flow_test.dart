@@ -219,6 +219,7 @@ class _RefusingImports extends RecordingService {
     Map<String, String>? detectionHints,
     Map<String, ModOriginSeed>? originSeeds,
     Map<String, String>? knownCharacters,
+    Map<String, String?>? knownMembers,
     Map<String, String>? targetNames,
   }) async => const ImportResult.failed(ImportFailure.copyFailed);
 }

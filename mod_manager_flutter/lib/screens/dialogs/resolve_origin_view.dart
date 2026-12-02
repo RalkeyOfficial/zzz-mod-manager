@@ -14,6 +14,7 @@ import '../../core/type_scale.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/gamebanana/gamebanana.dart';
 import '../../models/mod_download.dart';
+import '../../services/gamebanana/character_skins_tree.dart';
 import '../../services/gamebanana/remote_mod_metadata.dart';
 import '../../utils/gamebanana_url.dart';
 import '../../utils/relative_age.dart';
@@ -157,7 +158,9 @@ String resolveFoundLine(AppLocalizations loc, GbMod record, {GbMod? result, Date
 }
 
 /// The agent [page] is filed under, by name: never a category, and nothing for a page of another type.
-String? resolveFoundCharacter(GbMod page) => switch (RemoteModMetadata.characterIdForMod(page)) {
+/// [page] is a search result, which names its root, so the agent is found without the Character Skins tree.
+String? resolveFoundCharacter(GbMod page) =>
+    switch (RemoteModMetadata.characterIdForMod(page, tree: CharacterSkinsTree.empty)) {
       final id? => characterById(id)?.fullName,
       null => null,
     };

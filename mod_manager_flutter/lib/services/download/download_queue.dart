@@ -152,13 +152,14 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
   /// row means. Only non-terminal jobs count: pressing Download again after a
   /// failure is a request to retry, not a duplicate. A paused job for the file is
   /// resumed, since the press asks for the file, and from then on does what this
-  /// press asks: its intent, its character and its Turn on.
+  /// press asks: its intent, its character and member, and its Turn on.
   DownloadJob enqueue({
     required GbFile file,
     required String subject,
     required DownloadIntent intent,
     GbMod? mod,
     String? characterId,
+    String? characterMember,
     bool turnOn = false,
   }) {
     final existing = activeJobForFile(state, file.idRow);
@@ -171,6 +172,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
             subject: subject,
             mod: mod,
             characterId: characterId,
+            characterMember: characterMember,
             turnOn: turnOn,
           ),
         );
@@ -179,7 +181,15 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
       }
       return existing;
     }
-    return _add(file: file, subject: subject, intent: intent, mod: mod, characterId: characterId, turnOn: turnOn);
+    return _add(
+      file: file,
+      subject: subject,
+      intent: intent,
+      mod: mod,
+      characterId: characterId,
+      characterMember: characterMember,
+      turnOn: turnOn,
+    );
   }
 
   /// Adds an update job for each file of one press, each writing the mods of its task (`docs/update-runs.md` §1),
@@ -249,6 +259,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     required DownloadIntent intent,
     GbMod? mod,
     String? characterId,
+    String? characterMember,
     bool turnOn = false,
     UpdateTask? update,
     UpdateHalt? halt,
@@ -275,6 +286,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
         file: file,
         mod: mod,
         characterId: characterId,
+        characterMember: characterMember,
         turnOn: turnOn,
         state: DownloadJobState.failed,
         error: DownloadNetworkException('Unusable download url: $raw'),
@@ -303,6 +315,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
       file: file,
       mod: mod,
       characterId: characterId,
+      characterMember: characterMember,
       turnOn: turnOn,
       update: update,
       halt: halt,

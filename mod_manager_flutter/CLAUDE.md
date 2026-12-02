@@ -84,8 +84,8 @@ Sidecars — full reasoning in [`metadata-schema.md`](../docs/metadata-schema.md
 - Every read-then-write of a sidecar runs inside `lockSidecar`, and a locked section never takes the lock again: it is not re-entrant, so a nested call hangs with no error.
 
 Characters
-- The `characterAliases` map is duplicated in `_detectCharacterFromName` and `_findCharacterInText` (`mod_manager_service.dart`) — update both copies when adding a character. The canonical roster is `utils/zzz_characters.dart`.
-- `assets/characters/<name>.png` is spelled in exactly one place, `CharacterAvatar.assetPathFor`. It returns null when there is no portrait, and that check must run before an `Image` is built.
+- Name detection is `detectCharacter` in `utils/zzz_characters.dart`: names are matched whole-word before substring, and within each pass an agent's own names and aliases before any member's, longest first. Adding a character is a roster entry there and a portrait in `assets/characters/`. Adding a member is a roster entry, plus its portrait in `assets/characters/` only when it has one (a member with a portrait also sets `hasPortrait`). Nothing else holds names.
+- `assets/characters/<name>.png` is spelled in exactly two places, `CharacterAvatar.assetPathFor` for an agent and `CharacterAvatar.memberAssetPathFor` for a member. Each returns null when there is no portrait, and that check must run before an `Image` is built.
 - Never derive a character from `detectCharacterId(name)` as a fallback — it is a substring guess, and "Zhao Nicole" resolves to Nicole.
 
 Claims the UI may make

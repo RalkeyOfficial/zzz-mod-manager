@@ -200,7 +200,8 @@ void main() {
     ModInfo full({
       String id = 'A',
       String name = 'A',
-      String characterId = 'ellen',
+      String characterId = 'sunbringer',
+      String? characterMember = 'eldreda',
       bool isActive = false,
       String? imagePath = '/img/a.png',
       String? description = 'notes',
@@ -216,6 +217,7 @@ void main() {
           id: id,
           name: name,
           characterId: characterId,
+          characterMember: characterMember,
           isActive: isActive,
           imagePath: imagePath,
           description: description,
@@ -238,6 +240,7 @@ void main() {
         'id': full(id: 'B'),
         'name': full(name: 'B'),
         'characterId': full(characterId: 'miyabi'),
+        'characterMember': full(characterMember: 'lindverne'),
         'isActive': full(isActive: true),
         'imagePath': full(imagePath: '/img/b.png'),
         'description': full(description: 'other'),
@@ -270,7 +273,7 @@ void main() {
       // second hand-written one: adding a field to `ModInfo` without adding a
       // case above fails here.
       const compared = {
-        'id', 'name', 'characterId', 'isActive', 'imagePath', 'description',
+        'id', 'name', 'characterId', 'characterMember', 'isActive', 'imagePath', 'description',
         'author', 'tags', 'images', 'isFavorite', 'keybinds', 'origin', 'uid',
       };
       final source = File('lib/models/character_info.dart').readAsStringSync();

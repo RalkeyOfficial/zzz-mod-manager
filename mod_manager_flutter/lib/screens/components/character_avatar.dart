@@ -14,10 +14,10 @@ enum CharacterAvatarShape {
 
 /// A character's portrait, at a size, in a shape.
 ///
-/// **The one place `assets/characters/<name>.png` is spelled.** The path is
-/// otherwise built by hand at each call site, and every one of those can miss
-/// the roster's `asset:` override on its own — `billy` lives in
-/// `billy_herinkton.png`.
+/// **The only place `assets/characters/<name>.png` is spelled:** [assetPathFor] for an agent,
+/// [memberAssetPathFor] for a member.
+/// Otherwise the path would be built by hand at each call site,
+/// and every one of those can miss the roster's `asset:` override on its own: `billy` lives in `billy_herinkton.png`.
 ///
 /// [assetPathFor] is the other half of that, and the more important half: it
 /// answers **"is there a portrait for this id at all"**, which has to be asked
@@ -72,6 +72,14 @@ class CharacterAvatar extends StatelessWidget {
     final character = characterById(id!);
     if (character == null) return null;
     return '${AppConstants.assetsCharactersPath}${character.assetName}.png';
+  }
+
+  /// The bundled portrait of member [memberId] of agent [characterId],
+  /// or null when the agent doesn't list that member or the member has no portrait yet (an initials tile shows instead).
+  static String? memberAssetPathFor(String characterId, String memberId) {
+    final member = memberOf(characterId, memberId);
+    if (member == null || !member.hasPortrait) return null;
+    return '${AppConstants.assetsCharactersPath}${member.id}.png';
   }
 
   @override

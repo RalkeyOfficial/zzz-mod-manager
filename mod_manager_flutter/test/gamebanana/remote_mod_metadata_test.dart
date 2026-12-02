@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
+import 'package:mod_manager_flutter/services/gamebanana/character_skins_tree.dart';
 import 'package:mod_manager_flutter/services/gamebanana/remote_mod_metadata.dart';
 import 'package:mod_manager_flutter/utils/zzz_characters.dart';
 
@@ -14,10 +15,14 @@ import '../support/fixtures.dart';
 /// small variant.
 void main() {
   GbMod profile(String name) => GbMod.fromJson(parseObject(loadGbFixture(name)))!;
+  List<GbMod> listing(String name) => parseEnvelope(loadGbFixture(name), GbMod.fromJson).records;
+  List<GbMod> multi(String name) => parseBareList(loadGbFixture(name), GbMod.fromJson);
+  GbMod withId(List<GbMod> mods, int id) => mods.singleWhere((m) => m.idRow == id);
+  final tree = capturedCharacterSkinsTree();
 
   group('description', () {
     test('is converted out of HTML into the markdown we store', () {
-      final remote = RemoteModMetadata.fromMod(profile('mod_profile_tagged'));
+      final remote = RemoteModMetadata.fromMod(profile('mod_profile_tagged'), tree: tree);
 
       expect(remote.description, isNotNull);
       // The source really is HTML — pinning that keeps this test honest if the
@@ -28,7 +33,7 @@ void main() {
     });
 
     test('is null rather than empty when the page has no text', () {
-      final remote = RemoteModMetadata.fromMod(const GbMod(idRow: 1));
+      final remote = RemoteModMetadata.fromMod(const GbMod(idRow: 1), tree: tree);
       expect(remote.description, isNull);
       expect(remote.tags, isEmpty);
       expect(remote.characterId, isNull);
@@ -46,11 +51,11 @@ void main() {
       final mod = profile('mod_profile_tagged');
 
       expect(mod.submitter?.name, isNotNull, reason: 'the fixture names its submitter');
-      expect(RemoteModMetadata.fromMod(mod).author, mod.submitter!.name!.trim());
+      expect(RemoteModMetadata.fromMod(mod, tree: tree).author, mod.submitter!.name!.trim());
     });
 
     test('is null when the page names no one', () {
-      expect(RemoteModMetadata.fromMod(const GbMod(idRow: 1)).author, isNull);
+      expect(RemoteModMetadata.fromMod(const GbMod(idRow: 1), tree: tree).author, isNull);
     });
   });
 
@@ -65,7 +70,7 @@ void main() {
         ],
       })!;
 
-      expect(RemoteModMetadata.fromMod(mod).tags,
+      expect(RemoteModMetadata.fromMod(mod, tree: tree).tags,
           ['Ellen: Chained school uniforms']);
     });
 
@@ -77,7 +82,7 @@ void main() {
       expect(mod.tags, hasLength(3));
       expect(mod.tags.first, startsWith('Software Used'));
 
-      expect(RemoteModMetadata.fromMod(mod).tags, isEmpty);
+      expect(RemoteModMetadata.fromMod(mod, tree: tree).tags, isEmpty);
     });
 
     test('drops a credit tag that arrived with no value', () {
@@ -92,7 +97,7 @@ void main() {
       })!;
       expect(mod.tags, ['Software Used']);
 
-      expect(RemoteModMetadata.fromMod(mod).tags, isEmpty);
+      expect(RemoteModMetadata.fromMod(mod, tree: tree).tags, isEmpty);
     });
 
     test('a colon inside a kept tag is not mistaken for the credit prefix', () {
@@ -102,21 +107,21 @@ void main() {
       })!;
 
       // Case-insensitive on the *title* only, so "ratio 16:9" survives.
-      expect(RemoteModMetadata.fromMod(mod).tags, ['ratio 16:9']);
+      expect(RemoteModMetadata.fromMod(mod, tree: tree).tags, ['ratio 16:9']);
     });
   });
 
   group('character', () {
     test('comes from the category, which is where the author filed it', () {
-      expect(RemoteModMetadata.fromMod(profile('mod_profile_rated')).characterId,
+      expect(RemoteModMetadata.fromMod(profile('mod_profile_rated'), tree: tree).characterId,
           'ellen');
-      expect(RemoteModMetadata.fromMod(profile('mod_profile_tagged')).characterId,
+      expect(RemoteModMetadata.fromMod(profile('mod_profile_tagged'), tree: tree).characterId,
           'jane');
     });
 
     test('is null for a mod filed under a non-character category', () {
       // "Other/Misc" — a real profile, and the case that must not guess.
-      expect(RemoteModMetadata.fromMod(profile('mod_profile_531649')).characterId,
+      expect(RemoteModMetadata.fromMod(profile('mod_profile_531649'), tree: tree).characterId,
           isNull);
     });
 
@@ -126,7 +131,7 @@ void main() {
       // better than silently tagging nothing.
       final categories = parseBareList(
           loadGbFixture('categories_30305'), GbCategoryNode.fromJson);
-      expect(categories, hasLength(60));
+      expect(categories, hasLength(67));
 
       final unmapped = <String>[];
       for (final category in categories) {
@@ -136,6 +141,60 @@ void main() {
         }
       }
       expect(unmapped, isEmpty);
+    });
+
+    test('749518 files under Eldreda from a profile, a listing and Mod/Multi', () {
+      // The same mod as each response spells it: a profile names 52085 under 52084, a listing names "Eldreda
+      // Sunbringer" under Character Skins with its id only in the url, and Multi either parent.
+      final records = [
+        profile('mod_profile_749518'),
+        withId(listing('mod_index_cat_52085'), 749518),
+        withId(multi('mod_multi_rootcat_749518_749447'), 749518),
+        withId(multi('mod_multi_supercat_749518_749447'), 749518),
+      ];
+      for (final mod in records) {
+        expect(RemoteModMetadata.filingForMod(mod, tree: tree), (characterId: 'sunbringer', member: 'eldreda'));
+        expect(RemoteModMetadata.characterIdForMod(mod, tree: tree), 'sunbringer');
+      }
+    });
+
+    test('749447 files under the whole agent from all three', () {
+      final records = [
+        profile('mod_profile_749447'),
+        withId(listing('mod_index_cat_52084'), 749447),
+        withId(multi('mod_multi_rootcat_749518_749447'), 749447),
+        withId(multi('mod_multi_supercat_749518_749447'), 749447),
+      ];
+      for (final mod in records) {
+        expect(RemoteModMetadata.filingForMod(mod, tree: tree), (characterId: 'sunbringer', member: null));
+      }
+    });
+
+    test('Bangboo and UI mods stay unfiled', () {
+      final others = [
+        ...listing('mod_index_submitter_2307694').where((m) => m.typeCategoryId == kBangbooSkinsCategoryId),
+        ...listing('mod_index_submitter_3549585').where((m) => m.typeCategoryId == kUiCategoryId),
+        profile('mod_profile_531649'),
+      ];
+      expect(others, hasLength(5));
+      for (final mod in others) {
+        expect(RemoteModMetadata.filingForMod(mod, tree: tree), isNull, reason: 'mod ${mod.idRow}');
+        expect(RemoteModMetadata.filingForMod(mod, tree: CharacterSkinsTree.empty), isNull, reason: 'mod ${mod.idRow}');
+      }
+    });
+
+    test('without the tree a listing record still finds the agent', () {
+      final listing749518 = withId(listing('mod_index_cat_52085'), 749518);
+      expect(
+        RemoteModMetadata.filingForMod(listing749518, tree: CharacterSkinsTree.empty),
+        (characterId: 'sunbringer', member: null),
+      );
+    });
+
+    test('fromMod carries the member', () {
+      expect(RemoteModMetadata.fromMod(profile('mod_profile_749518'), tree: tree).characterMember, 'eldreda');
+      final whole = RemoteModMetadata.fromMod(profile('mod_profile_749447'), tree: tree);
+      expect((whole.characterId, whole.characterMember), ('sunbringer', null));
     });
 
     test('no root category is mistaken for a character', () {
@@ -155,7 +214,7 @@ void main() {
       final mod = profile('mod_profile_rated');
       expect(mod.images.length, greaterThan(RemoteModMetadata.maxImages));
 
-      final urls = RemoteModMetadata.fromMod(mod).imageUrls;
+      final urls = RemoteModMetadata.fromMod(mod, tree: tree).imageUrls;
       expect(urls, hasLength(RemoteModMetadata.maxImages));
       expect(urls.first.toString(), mod.images.first.fullUrl);
       // Full size, not a ladder rung: measured, 112 of 132 captured gallery
@@ -165,7 +224,7 @@ void main() {
     });
 
     test('every url is absolute http(s)', () {
-      for (final url in RemoteModMetadata.fromMod(profile('mod_profile_tagged'))
+      for (final url in RemoteModMetadata.fromMod(profile('mod_profile_tagged'), tree: tree)
           .imageUrls) {
         expect(url.isAbsolute, isTrue);
         expect(url.scheme, anyOf('http', 'https'));
@@ -185,7 +244,7 @@ void main() {
         },
       })!;
 
-      expect(RemoteModMetadata.fromMod(mod).imageUrls.map((u) => '$u'),
+      expect(RemoteModMetadata.fromMod(mod, tree: tree).imageUrls.map((u) => '$u'),
           ['https://images.gamebanana.com/x/ok.jpg']);
     });
   });

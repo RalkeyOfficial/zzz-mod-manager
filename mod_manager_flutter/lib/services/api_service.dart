@@ -544,11 +544,11 @@ class ApiService {
   }
 
   /// Sets a mod's character assignment (writes the in-folder sidecar and
-  /// mirrors to config.json for backward compatibility).
-  static Future<bool> setModCharacter(String modId, String characterId) async {
+  /// mirrors to config.json for backward compatibility). Without [member] the mod is filed under the whole agent.
+  static Future<bool> setModCharacter(String modId, String characterId, {String? member}) async {
     try {
       await initialize();
-      return await _modManager!.setModCharacter(modId, characterId);
+      return await _modManager!.setModCharacter(modId, characterId, member: member);
     } catch (e) {
       throw Exception('Помилка оновлення персонажа моду: $e');
     }
