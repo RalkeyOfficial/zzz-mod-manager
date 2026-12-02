@@ -257,7 +257,8 @@
       "electric": "Електрика",
       "ether": "Ефір",
       "wind": "Вітер",
-      "lumiflux": "Люміфлюкс"
+      "lumiflux": "Люміфлюкс",
+      "genesisFlare": "Спалах Генезису"
     },
     "specialty": {
       "attack": "Атака",

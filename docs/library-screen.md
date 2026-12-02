@@ -36,14 +36,14 @@ A pasted archive is deleted once its mod is installed, as a dropped one is: the 
 
 ## 2. The character list
 
-**Every agent is listed, with or without mods**, under the four built-in categories and **Unassigned**. The five other types come first because they are few: a short block above the long roster stays in reach, where at its end it would be 64 rows down.
+**Every agent is listed, with or without mods**, under the four built-in categories and **Unassigned**. The five other types come first because they are few: a short block above the long roster stays in reach, where at its end it would be 69 rows down.
 The list is the roster rather than a summary of the library: a character is found where they always are, and every row is a place to drop a mod onto.
 Every row with no mods is dimmed and says "No mods yet", the categories and Unassigned as much as the agents, unless it is the row on screen or a card is being dragged over it. The sidebar's Characters count follows the list: the roster, or the agents with a mod while Hide empty is on.
 
 - **A row** is the portrait on the agent's element tile (`CharacterTile`; initials when `CharacterAvatar.assetPathFor` has no portrait), the name, the mod and active counts, an amber dot when the last check found an update, and an accent diamond when a mod is on.
 - **The name** is the real name where it is the short name made longer ("Ellen Joe", "Hoshimi Miyabi"), the short name otherwise: "Flora" is what Seed is called in the story, not what players call her (`CharacterData.fullName`).
 - **Element, faction and role** are on the roster, `utils/zzz_characters.dart`. Sub-attributes (Frost, Honed Edge, Auric Ink) are recorded as the attribute they belong to. Belle and Wise don't fight, so they have a faction (Phaethon) but no attribute and no role, and sit on the neutral tile.
-Being a Proxy is its own flag, `isProxy`, never read off a missing attribute: an agent whose attribute is not announced yet (Sunbringer) also has none, sits on the neutral tile too, and shows no badge rather than "Proxy".
+Being a Proxy is its own flag, `isProxy`, never read off a missing attribute: an agent whose attribute is not announced yet also has none, sits on the neutral tile too, and shows no badge rather than "Proxy".
 - **Unassigned** holds the mods with no character and the ones whose id neither the roster nor the categories know (`libraryGroupOf`), such as an id left behind by a roster rename.
   A mod is filed by the character stored for it, never by a guess from its name: "Zhao Nicole" reads as Nicole, and a mod the user dropped on Unassigned must stay there. An import works a character out from the name once and saves it, where the user sees the result.
   It is not called "Unknown", as on the design canvas: the row holds mods not assigned to anyone, which "Unknown" would misdescribe.

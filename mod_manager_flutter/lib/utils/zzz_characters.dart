@@ -2,7 +2,7 @@
 ///
 /// Sub-attributes (Miyabi's Frost, Ye Shunguang's Honed Edge, Yixuan's Auric Ink) are recorded as the attribute they
 /// belong to.
-enum AgentAttribute { physical, fire, ice, electric, ether, wind, lumiflux }
+enum AgentAttribute { physical, fire, ice, electric, ether, wind, lumiflux, genesisFlare }
 
 /// An agent's combat role.
 enum AgentSpecialty { attack, stun, anomaly, support, defense, rupture, armorer }
@@ -187,6 +187,15 @@ const List<CharacterData> zzzCharactersData = [
     faction: _calydon,
   ),
   CharacterData(
+    id: 'cecilia',
+    realName: 'Cecilia Lorei',
+    briefName: 'Cecilia',
+    aliases: ['lady cersea', 'ladycersea', 'cece'],
+    attribute: AgentAttribute.wind,
+    specialty: AgentSpecialty.support,
+    faction: _angels,
+  ),
+  CharacterData(
     id: 'cissia',
     briefName: 'Cissia',
     attribute: AgentAttribute.electric,
@@ -247,6 +256,14 @@ const List<CharacterData> zzzCharactersData = [
     attribute: AgentAttribute.electric,
     specialty: AgentSpecialty.attack,
     faction: _section6,
+  ),
+  CharacterData(
+    id: 'hugie',
+    realName: 'Hugie Hermond',
+    briefName: 'Hugie',
+    attribute: AgentAttribute.ice,
+    specialty: AgentSpecialty.rupture,
+    faction: 'Ridu Times',
   ),
   CharacterData(
     id: 'hugo',
@@ -539,6 +556,7 @@ const List<CharacterData> zzzCharactersData = [
   CharacterData(
     id: 'sunbringer',
     briefName: 'Sunbringer',
+    attribute: AgentAttribute.genesisFlare,
     specialty: AgentSpecialty.armorer,
     faction: 'Roscaelifer',
   ),

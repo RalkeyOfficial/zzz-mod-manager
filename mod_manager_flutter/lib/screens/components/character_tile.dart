@@ -20,6 +20,7 @@ ElementTone elementToneOf(String groupId) => switch (characterById(groupId)?.att
   AgentAttribute.ether => ElementTone.ether,
   AgentAttribute.wind => ElementTone.wind,
   AgentAttribute.lumiflux => ElementTone.lumiflux,
+  AgentAttribute.genesisFlare => ElementTone.genesisFlare,
   null => ElementTone.neutral,
 };
 

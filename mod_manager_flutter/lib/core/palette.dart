@@ -18,7 +18,7 @@ enum AccentChoice {
 /// A character's element, which colours the tile its portrait sits on.
 ///
 /// [neutral] is the tile for anything that isn't an agent: the built-in categories and `unknown`.
-enum ElementTone { ice, fire, electric, ether, physical, wind, lumiflux, neutral }
+enum ElementTone { ice, fire, electric, ether, physical, wind, lumiflux, genesisFlare, neutral }
 
 /// The dotted ground behind a character's header and behind a mod with no cover, in its character's element:
 /// [background] with [dot]s on a grid, and [stroke] for the outlined initials drawn over it.
@@ -459,6 +459,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
         ElementTone.physical: TonePair(Color(0xFF382F10), Color(0xFFF5D46A)),
         ElementTone.wind: TonePair(Color(0xFF0F2F24), Color(0xFF8EEBBF)),
         ElementTone.lumiflux: TonePair(Color(0xFF3A1626), Color(0xFFFFA3C7)),
+        ElementTone.genesisFlare: TonePair(Color(0xFF42140C), Color(0xFFFF8566)),
         ElementTone.neutral: TonePair(Color(0xFF1E2126), Color(0xFFA9ADB5)),
       },
       grounds: const {
@@ -469,6 +470,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
         ElementTone.physical: ElementGround(Color(0xFF221E0D), Color(0xFF4F4519), Color(0xFF665A22)),
         ElementTone.wind: ElementGround(Color(0xFF0C1F18), Color(0xFF1D4A38), Color(0xFF27604A)),
         ElementTone.lumiflux: ElementGround(Color(0xFF24101A), Color(0xFF55253D), Color(0xFF6E304F)),
+        ElementTone.genesisFlare: ElementGround(Color(0xFF2A0E09), Color(0xFF611F14), Color(0xFF7D281A)),
         ElementTone.neutral: ElementGround(Color(0xFF14161A), Color(0xFF2C3038), Color(0xFF3A3E46)),
       },
       panel: const Color(0xFF0D0E10),
@@ -587,6 +589,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
         ElementTone.physical: TonePair(Color(0xFFEFE3BC), Color(0xFF6E5600)),
         ElementTone.wind: TonePair(Color(0xFFD3ECDF), Color(0xFF1C6644)),
         ElementTone.lumiflux: TonePair(Color(0xFFF4D6E2), Color(0xFF8C2353)),
+        ElementTone.genesisFlare: TonePair(Color(0xFFF8D0C5), Color(0xFFA32A12)),
         ElementTone.neutral: TonePair(Color(0xFFE4DED7), Color(0xFF55525A)),
       },
       grounds: const {
@@ -597,6 +600,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
         ElementTone.physical: ElementGround(Color(0xFFEEE6CC), Color(0xFFDACB98), Color(0xFFC9B676)),
         ElementTone.wind: ElementGround(Color(0xFFD9EEE3), Color(0xFFB2DBC5), Color(0xFF91CBAB)),
         ElementTone.lumiflux: ElementGround(Color(0xFFF4DCE5), Color(0xFFE5B6C8), Color(0xFFD697B0)),
+        ElementTone.genesisFlare: ElementGround(Color(0xFFF6D8CF), Color(0xFFEBB2A2), Color(0xFFDF9580)),
         ElementTone.neutral: ElementGround(Color(0xFFE6E0D9), Color(0xFFD0C8BF), Color(0xFFBDB4AA)),
       },
       panel: const Color(0xFFECE6E0),

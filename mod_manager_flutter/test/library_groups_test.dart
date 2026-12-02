@@ -213,7 +213,7 @@ void main() {
   group('roster', () {
     test('every agent but the two Proxies has an attribute, a specialty and a faction', () {
       // Fill in the attribute and drop the id from here once it is announced.
-      const unannounced = {'sunbringer'};
+      const unannounced = <String>{};
       expect(zzzCharactersData.where((c) => c.isProxy).map((c) => c.id), ['belle', 'wise']);
       for (final c in zzzCharactersData) {
         expect(c.faction, isNotNull, reason: '${c.id} has no faction');

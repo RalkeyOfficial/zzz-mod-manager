@@ -58,7 +58,7 @@ Each finished phase is written up in the docs it names; what stays here is what 
   - Not yet reported back on: the title bar's drag, double-click and right-click window menu, the window buttons, Super+arrow tiling, and Launch game with Proton started directly. The screen locks are measured on Plasma through umu-run with the button's commands started by hand, not yet through the button itself.
 - **Phase 3, Library character view and details panel:** done (`3a163d3`; "Made of N mods" `36b59bc`; Hide empty the commit after `476710a`). Written up in `library-screen.md`.
   - Known limit (`library-screen.md` §10): One at a time can't swap two mods with a shader file at the same path and different contents.
-  - Wind and Lumiflux tiles are colours designed in the canvas's style (Wind green, Lumiflux rose); the canvas has only the five original elements.
+  - Wind, Lumiflux and Genesis Flare tiles are colours designed in the canvas's style (Wind green, Lumiflux rose, Genesis Flare reddish orange); the canvas has only the five original elements.
   - For the user to verify: the roster's attributes, factions and roles (Phoenix and Severian are unreleased; Belle and Wise are set to Phaethon with no attribute).
   - Not changed, and for the user to decide: a patch installed as its own folder takes that folder's description and pictures from the patch's page.
 - **Phase 4, Mod page** (artboard `ModPage`): done (the commit after `ab3fc69`). Written up in `library-screen.md` §15. Not yet compared with the canvas on screen: KDE asks before xdotool may drive the window.

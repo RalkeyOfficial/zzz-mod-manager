@@ -218,7 +218,8 @@
       "electric": "Electric",
       "ether": "Ether",
       "wind": "Wind",
-      "lumiflux": "Lumiflux"
+      "lumiflux": "Lumiflux",
+      "genesisFlare": "Genesis Flare"
     },
     "specialty": {
       "attack": "Attack",
