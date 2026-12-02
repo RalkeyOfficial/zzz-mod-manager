@@ -97,7 +97,8 @@ class AppConstants {
   static const double modCardImageHeight = 280;
 
   // Drag and Drop
-  static const Duration dragDelay = Duration(milliseconds: 500);
+  /// How far a pressed card moves before it is picked up; less, and the press is a click.
+  static const double dragStartDistance = 8;
   static const double dragFeedbackOpacity = 0.35;
 
   // Colors

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -235,8 +236,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final gesture = await tester.startGesture(tester.getCenter(cardOf('ellen1')));
-      await tester.pump(const Duration(milliseconds: 600));
+      final gesture = await tester.startGesture(tester.getCenter(cardOf('ellen1')), kind: PointerDeviceKind.mouse);
       await gesture.moveTo(tester.getCenter(row));
       await tester.pump();
       // In the real zone, so the retag the menu runs completes its reads and writes.

@@ -191,6 +191,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The ALL tab is All mods in the sidebar, a table of every mod, with a search.
 - The sidebar is laid out in Library and GameBanana sections. Characters shows how many agents there are, All mods how many mods, and Updates opens the Updates page.
 - Pressing a mod card selects it and opens its details; the switch on the card turns it on and off.
+- Dragging a mod card in the Library starts as soon as the card moves, rather than after holding it for half a second.
 - A mod's details are a panel beside the mods instead of a dialog, showing its pictures, description, tags, in-game keys, where it came from, when it was added, its size and its folder, with Open folder, Check for updates and Delete.
 - The Single/Multi switch is **One at a time**, a switch per character: with it on, turning a mod on turns that character's other mods off. It starts on for agents and off for the UI, Texture, Audio and Misc categories, and is remembered.
 - The favourites filter is a Favorites chip beside the other filters above a character's mods, and one filter applies at a time.

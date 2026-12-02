@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
@@ -139,18 +140,26 @@ void main() {
       return ((box.decoration as BoxDecoration).border! as Border).bottom.color;
     }
 
+    // With the wheel: a press on a card would pick the card up rather than scroll.
+    Future<void> wheel(double dy) async {
+      final pointer = TestPointer(1, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(pointer.hover(tester.getCenter(pageScrollable())));
+      await tester.sendEventToBinding(pointer.scroll(Offset(0, dy)));
+      await tester.pumpAndSettle();
+    }
+
     expect(lineUnderBar(), Colors.transparent, reason: 'nothing is under the bar yet');
 
-    await tester.drag(pageScrollable(), const Offset(0, -3000));
-    await tester.pumpAndSettle();
+    await wheel(3000);
     final pinned = tester.getTopLeft(everything).dy;
     expect(pinned, lessThan(before), reason: 'the header scrolled away above it');
     expect(everything.hitTestable(), findsOneWidget);
     final palette = ZenithPalette.of(tester.element(find.byType(MemberTabsBar)));
     expect(lineUnderBar(), palette.divider, reason: 'the cards slide under a line');
 
-    await tester.drag(pageScrollable(), const Offset(0, -1000));
-    await tester.pumpAndSettle();
+    final scrolled = pagePosition(tester).pixels;
+    await wheel(1000);
+    expect(pagePosition(tester).pixels, greaterThan(scrolled));
     expect(tester.getTopLeft(everything).dy, pinned);
     expect(everything.hitTestable(), findsOneWidget);
     await tester.tap(tile(const MemberTab.member('eldreda')));
@@ -337,10 +346,9 @@ void main() {
       }
     }
 
-    /// Long-presses [id]'s card and holds it over [target], the pointer still down.
+    /// Presses [id]'s card with the mouse and moves it over [target], the button still down.
     Future<TestGesture> holdOver(WidgetTester tester, String id, Finder target) async {
-      final gesture = await tester.startGesture(tester.getCenter(cardOf(id)));
-      await tester.pump(const Duration(milliseconds: 600));
+      final gesture = await tester.startGesture(tester.getCenter(cardOf(id)), kind: PointerDeviceKind.mouse);
       await gesture.moveTo(tester.getCenter(target));
       await tester.pump();
       return gesture;

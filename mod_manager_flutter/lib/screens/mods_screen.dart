@@ -51,6 +51,7 @@ import 'components/mod_thumb.dart';
 import 'components/mods_toolbar.dart';
 import 'components/network_link_notice.dart';
 import 'components/shader_fixes_notices.dart';
+import 'components/threshold_draggable.dart';
 import 'components/zenith_controls.dart';
 import 'all_mods/all_mods_view.dart';
 import 'dialogs/archive_password_dialog.dart';
@@ -1033,11 +1034,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
   Widget _buildModCard(ModInfo mod, {required bool selected, bool asksFirst = false}) {
     final dragged = ref.read(draggedModProvider.notifier);
-    return LongPressDraggable<ModInfo>(
+    return ThresholdDraggable<ModInfo>(
       key: ValueKey('mod_${mod.id}'),
       data: mod,
-      delay: AppConstants.dragDelay,
-      hapticFeedbackOnStart: true,
       // A slip with the mod on it, for dropping on a row of the character list or a member tile.
       feedback: _DragSlip(mod: mod),
       // Hangs just under the pointer, as the board draws it, so it never covers the tile the card is over.

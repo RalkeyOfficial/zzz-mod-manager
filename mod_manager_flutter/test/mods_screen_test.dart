@@ -859,8 +859,7 @@ void main() {
     // Listed, but not on disk: there is no sidecar to write the character into.
     final container = await pumpModsScreen(tester, temp, [mod('Ghost')], selected: 'ellen');
 
-    final gesture = await tester.startGesture(tester.getCenter(cardOf('Ghost')));
-    await tester.pump(const Duration(milliseconds: 600));
+    final gesture = await tester.startGesture(tester.getCenter(cardOf('Ghost')), kind: PointerDeviceKind.mouse);
     await gesture.moveTo(tester.getCenter(find.byKey(const ValueKey('character_cat_ui'))));
     await tester.pump();
     final ids = <int>{};
@@ -886,8 +885,7 @@ void main() {
     final container = await pumpModsScreen(tester, temp, [mod('Ellen')], selected: 'ellen');
     expect(container.read(modWritesStartedProvider)['Ellen'], isNull);
 
-    final gesture = await tester.startGesture(tester.getCenter(cardOf('Ellen')));
-    await tester.pump(const Duration(milliseconds: 600));
+    final gesture = await tester.startGesture(tester.getCenter(cardOf('Ellen')), kind: PointerDeviceKind.mouse);
     await gesture.moveTo(tester.getCenter(find.byKey(const ValueKey('character_cat_ui'))));
     await tester.pump();
     await tester.runAsync(() async {
@@ -900,6 +898,41 @@ void main() {
 
     expect(container.read(modWritesStartedProvider)['Ellen'], 1);
     expect(container.read(notificationsProvider), isEmpty, reason: 'the move worked, so its Working card went');
+  });
+
+  testWidgets('a card pressed with the mouse is clicked under 8px of movement and picked up past it, with no wait',
+      (tester) async {
+    final container = await pumpModsScreen(tester, temp, [mod('Ellen'), mod('Battle')], selected: 'ellen');
+    expect(container.read(selectedModIdProvider), isNull);
+
+    final click = await tester.startGesture(tester.getCenter(cardOf('Ellen')), kind: PointerDeviceKind.mouse);
+    await click.moveBy(const Offset(5, 5));
+    await tester.pump();
+    expect(container.read(draggedModProvider), isNull, reason: 'a sloppy click is not a drag');
+    await click.up();
+    await tester.pumpAndSettle();
+    expect(container.read(selectedModIdProvider), 'Ellen', reason: 'it is still a click');
+
+    final drag = await tester.startGesture(tester.getCenter(cardOf('Battle')), kind: PointerDeviceKind.mouse);
+    await drag.moveBy(const Offset(9, 0));
+    await tester.pump();
+    expect(container.read(draggedModProvider)?.id, 'Battle', reason: 'past 8px the card is picked up at once');
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(container.read(draggedModProvider), isNull);
+    expect(container.read(selectedModIdProvider), 'Ellen', reason: 'a drag is not a click');
+  });
+
+  testWidgets('a finger that wobbles 12px on a card taps it rather than picking it up', (tester) async {
+    final container = await pumpModsScreen(tester, temp, [mod('Ellen')], selected: 'ellen');
+
+    final tap = await tester.startGesture(tester.getCenter(cardOf('Ellen')));
+    await tap.moveBy(const Offset(12, 0));
+    await tester.pump();
+    expect(container.read(draggedModProvider), isNull, reason: "within a finger's slop, so not a drag");
+    await tap.up();
+    await tester.pumpAndSettle();
+    expect(container.read(selectedModIdProvider), 'Ellen');
   });
 
   group('a toggle that fails says so', () {
