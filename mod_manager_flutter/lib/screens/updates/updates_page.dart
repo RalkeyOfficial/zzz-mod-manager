@@ -24,6 +24,7 @@ import '../../services/update_apply/update_undo.dart';
 import '../../services/update_apply/update_write.dart' show UpdateReport, UpdateReportOf;
 import '../../services/update_check.dart';
 import '../../utils/categories.dart';
+import '../../utils/member_names.dart' show modCharacterName;
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
 import '../all_mods/all_mods_bulk.dart';
@@ -693,7 +694,7 @@ class _NewerFileRow extends ConsumerWidget {
     final offerUpdate = run == null || ((run.job.isTerminal || run.result != null) && hasUpdate);
     final ignorable = check.subjectModId != null && check.dismissableUpTo != null;
     final author = modAuthor(mod, installedRecord(mod, ref.watch(knownModPagesProvider)).page);
-    final character = libraryGroupName(libraryGroupOf(mod.characterId), loc);
+    final character = modCharacterName(mod, loc);
 
     final name = Row(
       spacing: 12,

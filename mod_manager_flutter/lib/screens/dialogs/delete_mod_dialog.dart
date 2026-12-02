@@ -11,11 +11,11 @@ import '../../services/mod_manager_service.dart';
 import '../../services/platform_service.dart' show TrashResult;
 import '../../utils/byte_format.dart';
 import '../../utils/categories.dart';
+import '../../utils/member_names.dart' show libraryGroupName, memberNames, modCharacterName;
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
-import '../components/character_tile.dart' show libraryGroupName;
 import '../components/mod_thumb.dart';
 import '../components/zenith_controls.dart';
 import '../components/zenith_dialog.dart';
@@ -167,16 +167,19 @@ class _DeleteModDialogState extends ConsumerState<DeleteModDialog> {
     final text = Theme.of(context).textTheme;
     final mod = widget.mod;
     final group = libraryGroupOf(mod.characterId);
-    final character = libraryGroupName(group, loc);
+    final character = modCharacterName(mod, loc);
     final size = ref.watch(modSizeProvider(mod.id)).valueOrNull?.bytes;
-    final isAgent = characterById(group) != null;
-    final body = [
-      loc.t('mods.delete.body'),
-      if (mod.isActive)
-        isAgent
-            ? loc.t('mods.delete.active_agent', params: {'character': character})
-            : loc.t('mods.delete.active_other'),
-    ].join(' ');
+    final agent = characterById(group);
+    final member = memberOf(group, mod.characterMember);
+    // Who goes back to the default look: the member a mod changes, or every member for a mod for the whole agent.
+    final active = switch (agent) {
+      null => loc.t('mods.delete.active_other'),
+      _ when member != null => loc.t('mods.delete.active_agent', params: {'character': member.name}),
+      CharacterData(members: [_, ...]) =>
+        loc.t('mods.delete.active_whole', params: {'names': memberNames(loc, agent)}),
+      _ => loc.t('mods.delete.active_agent', params: {'character': libraryGroupName(group, loc)}),
+    };
+    final body = [loc.t('mods.delete.body'), if (mod.isActive) active].join(' ');
     return ZenithDialog.compact(
       alert: true,
       width: 480,

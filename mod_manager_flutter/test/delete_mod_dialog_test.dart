@@ -13,8 +13,8 @@ import 'support/temp_library.dart';
 
 /// The question before a delete, and what the flow does with the trash's answer.
 void main() {
-  ModInfo mod({String name = 'Winter Maid', String characterId = 'ellen', bool active = false}) =>
-      ModInfo(id: name, name: name, characterId: characterId, isActive: active);
+  ModInfo mod({String name = 'Winter Maid', String characterId = 'ellen', String? member, bool active = false}) =>
+      ModInfo(id: name, name: name, characterId: characterId, characterMember: member, isActive: active);
 
   Future<void> openDialog(WidgetTester tester, ModInfo mod, {int saved = 0, int bytes = 0}) async {
     await pumpLocalized(
@@ -44,6 +44,28 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Ellen Joe'), findsOneWidget, reason: 'the size is shown once it is measured');
+    });
+
+    testWidgets("for a member's mod that is on names the member, and the byline names the agent and the member", (
+      tester,
+    ) async {
+      await openDialog(tester, mod(name: 'Battle Maid', characterId: 'sunbringer', member: 'eldreda', active: true));
+
+      expect(
+        find.text("The mod folder goes to your system trash. It's active right now, so Eldreda goes back to the default look until you turn another mod on."),
+        findsOneWidget,
+      );
+      expect(find.text('Sunbringer · Eldreda'), findsOneWidget);
+    });
+
+    testWidgets('for a mod for the whole agent that is on names every member', (tester) async {
+      await openDialog(tester, mod(name: 'Gala Night', characterId: 'sunbringer', active: true));
+
+      expect(
+        find.text("The mod folder goes to your system trash. It's active right now, so Eldreda, Lindverne and Dracaene go back to the default look until you turn another mod on."),
+        findsOneWidget,
+      );
+      expect(find.text('Sunbringer · all three'), findsOneWidget);
     });
 
     testWidgets('for a type that is on says the game stops using it, with no "her"', (tester) async {

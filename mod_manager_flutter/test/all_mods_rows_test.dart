@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/core/palette.dart';
 import 'package:mod_manager_flutter/l10n/app_localizations.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_mod.dart';
@@ -13,6 +14,7 @@ import 'package:mod_manager_flutter/services/update_check.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:mod_manager_flutter/utils/zzz_characters.dart';
 
+import 'support/all_mods_harness.dart';
 import 'support/origin_shorthand.dart';
 
 /// The All mods table's pure half: what each chip counts, what the search and the filters keep, what the Updates
@@ -30,6 +32,7 @@ void main() {
   ModInfo mod(
     String name, {
     String characterId = 'ellen',
+    String? member,
     bool active = false,
     bool favorite = false,
     int? modId,
@@ -38,6 +41,7 @@ void main() {
         id: name,
         name: name,
         characterId: characterId,
+        characterMember: member,
         isActive: active,
         isFavorite: favorite,
         origin: modId == null
@@ -139,6 +143,31 @@ void main() {
     test('matches a missing folder by its name only', () {
       expect(names(visible(mods: library, dead: missing, search: 'gone')), ['Gone']);
       expect(names(visible(mods: library, dead: missing, search: 'drive')), isEmpty);
+    });
+
+    testWidgets('the character cell shows the member muted, and search finds it', (tester) async {
+      await pumpAllModsTable(tester, [
+        mod('Battle Maid', characterId: 'sunbringer', member: 'eldreda'),
+        mod('Gala Night', characterId: 'sunbringer'),
+        mod('Kimono', characterId: 'miyabi'),
+      ]);
+
+      final cell = find.text('Sunbringer · Eldreda');
+      expect(cell, findsOneWidget);
+      expect(find.text('Sunbringer · all three'), findsOneWidget);
+      final palette = ZenithPalette.of(tester.element(cell));
+      final text = tester.widget<Text>(cell);
+      final spans = (text.textSpan! as TextSpan).children!.cast<TextSpan>();
+      expect([for (final span in spans) span.text], ['Sunbringer', ' · Eldreda']);
+      expect(text.style?.color, palette.textProse, reason: "the cell's own colour");
+      expect(spans.first.style?.color, isNull, reason: "the agent takes the cell's colour");
+      expect(spans.last.style?.color, palette.text3, reason: 'the member is muted');
+
+      await tester.enterText(find.byType(TextField), 'Sunbringer · Eldreda');
+      await tester.pumpAndSettle();
+      expect(rowBox('Battle Maid'), findsOneWidget);
+      expect(rowBox('Gala Night'), findsNothing);
+      expect(rowBox('Kimono'), findsNothing);
     });
   });
 

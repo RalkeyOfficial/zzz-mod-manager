@@ -17,9 +17,8 @@ import '../../models/character_info.dart';
 import '../../services/origin_summary.dart';
 import '../../services/patch_destination_ranking.dart';
 import '../../utils/byte_format.dart';
-import '../../utils/categories.dart';
+import '../../utils/member_names.dart' show modCharacterName;
 import '../../utils/zzz_characters.dart';
-import '../components/character_tile.dart';
 import '../components/mod_thumb.dart';
 import '../components/question_parts.dart';
 import '../components/resolve/resolve_fragments.dart';
@@ -555,8 +554,7 @@ class _LibraryPicker extends StatelessWidget {
     final hints = held ? const <String>[] : _hints(loc, mod, rank);
     final sub = held
         ? loc.t('mods.resolve.file_in_folder')
-        : [libraryGroupName(libraryGroupOf(mod.characterId), loc), ?mod.author, ?mod.origin?.base?.versionLabel]
-            .join(' · ');
+        : [modCharacterName(mod, loc), ?mod.author, ?mod.origin?.base?.versionLabel].join(' · ');
     return PickRow(
       selected: !held && mod.id == picked,
       onTap: held ? null : () => onPick(mod),
@@ -573,7 +571,7 @@ class _LibraryPicker extends StatelessWidget {
         mod.name,
         ?mod.author,
         ?mod.origin?.base?.versionLabel,
-        libraryGroupName(libraryGroupOf(mod.characterId), loc),
+        modCharacterName(mod, loc),
       ];
 
   /// The patch's character and author, which a row may share.

@@ -140,7 +140,10 @@ void main() {
 
     final tagged = await temp.service.autoTagAllMods();
 
-    expect(tagged, {'Beefier Eldreda': 'sunbringer', 'Sunbringer Gala': 'sunbringer'});
+    expect(tagged, {
+      'Beefier Eldreda': (characterId: 'sunbringer', member: 'eldreda'),
+      'Sunbringer Gala': (characterId: 'sunbringer', member: null),
+    });
     expect(sidecarOf('Beefier Eldreda')['character_member'], 'eldreda');
     expect(sidecarOf('Sunbringer Gala')['character_id'], 'sunbringer');
     expect(sidecarOf('Sunbringer Gala').containsKey('character_member'), isFalse);

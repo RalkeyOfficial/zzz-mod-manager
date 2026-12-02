@@ -15,9 +15,9 @@ import '../../../services/storage/storage_providers.dart';
 import '../../../services/storage/storage_usage.dart';
 import '../../../utils/byte_format.dart';
 import '../../../utils/categories.dart';
+import '../../../utils/member_names.dart' show modCharacterName;
 import '../../../utils/notifications.dart';
 import '../../../utils/state_providers.dart';
-import '../character_tile.dart';
 import '../storage/largest_mods.dart';
 import '../storage/reclaim_actions.dart';
 import '../storage/saved_versions_detail.dart';
@@ -525,7 +525,7 @@ class _StorageSectionState extends ConsumerState<StorageSection> {
           () {
             final mod = modsByFolder[entry.item.id];
             final detail = [
-              if (mod != null) libraryGroupName(libraryGroupOf(mod.characterId), loc),
+              if (mod != null) modCharacterName(mod, loc),
               if (savedKnown)
                 entry.savedCount == 0
                     ? loc.t('storage.largest.no_versions')

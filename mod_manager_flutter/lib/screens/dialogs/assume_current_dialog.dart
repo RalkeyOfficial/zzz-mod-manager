@@ -9,11 +9,10 @@ import '../../services/bulk_assume_current.dart';
 import '../../services/installed_record.dart';
 import '../../services/log/logger.dart';
 import '../../services/origin_write.dart';
-import '../../utils/categories.dart';
+import '../../utils/member_names.dart' show modCharacterName;
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
 import '../all_mods/all_mods_bulk.dart' show bulkSubjects;
-import '../components/character_tile.dart';
 import '../components/mod_thumb.dart';
 import '../components/resolve/resolve_fragments.dart';
 import '../components/zenith_controls.dart';
@@ -474,7 +473,7 @@ class _ModList extends ConsumerWidget {
                 final on = !off.contains(mod.id);
                 final author = modAuthor(mod, installedRecord(mod, pages).page);
                 final added = mod.origin?.installedAt;
-                final byline = [libraryGroupName(libraryGroupOf(mod.characterId), loc), ?author].join(' · ');
+                final byline = [modCharacterName(mod, loc), ?author].join(' · ');
                 return Opacity(
                   opacity: on ? 1 : 0.55,
                   child: Container(

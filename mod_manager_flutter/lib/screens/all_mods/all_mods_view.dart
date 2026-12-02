@@ -1098,8 +1098,14 @@ class _ModTableRowState extends ConsumerState<_ModTableRow> {
             ],
           );
         case _Column.character:
-          return Text(
-            session.characterOf(mod),
+          final (:character, :member) = session.characterPartsOf(mod);
+          return Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: character),
+                if (member.isNotEmpty) TextSpan(text: member, style: TextStyle(color: palette.text3)),
+              ],
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: text.bodyMedium?.copyWith(color: palette.textProse),

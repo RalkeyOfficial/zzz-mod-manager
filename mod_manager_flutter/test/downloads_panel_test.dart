@@ -29,6 +29,7 @@ import 'package:mod_manager_flutter/utils/state_providers.dart';
 
 import 'support/library_override.dart';
 import 'support/localized_harness.dart';
+import 'support/update_jobs.dart';
 
 /// The Downloads panel and the sidebar row that opens it (`docs/downloads.md` §13 and §14).
 void main() {
@@ -47,6 +48,7 @@ void main() {
     Object? error,
     GbMod? mod,
     String? characterId,
+    String? characterMember,
     InstallWait? wait,
     InstallStage? installStage,
     UpdateStep? updateStep,
@@ -71,6 +73,7 @@ void main() {
       file: GbFile(idRow: seq, filesize: size, dateAdded: fileDate, file: fileName, description: variant),
       mod: mod,
       characterId: characterId,
+      characterMember: characterMember,
       state: state,
       progress: progress,
       error: error,
@@ -237,6 +240,86 @@ void main() {
       await t.tap(find.byTooltip('Pause'));
       await t.tap(find.byTooltip('Cancel'));
       expect(calls(container), ['pause 1', 'cancel 1']);
+    });
+
+    testWidgets("names a Sunbringer mod's member: the install's own, else the mod's", (t) async {
+      final maid = ModInfo(
+        id: 'Battle Maid',
+        name: 'Battle Maid',
+        characterId: 'sunbringer',
+        characterMember: 'eldreda',
+        isActive: false,
+      );
+      final container = seeded([
+        job(
+          subject: 'Gala Night',
+          characterId: 'sunbringer',
+          characterMember: 'lindverne',
+          progress: const DownloadProgress(state: DownloadState.downloading, received: 1 * mib, total: 2 * mib),
+        ),
+        job(
+          subject: 'Battle Maid',
+          state: DownloadJobState.done,
+          outcome: JobOutcome.installed,
+          installed: const ['Battle Maid'],
+          filedUnder: 'sunbringer',
+          finishedAt: now.subtract(const Duration(minutes: 9)),
+        ),
+      ], library: [maid]);
+      await pumpPanel(t, container);
+
+      expect(find.textContaining(RegExp(r' · for Sunbringer · Lindverne$')), findsOneWidget);
+      expect(find.text('Installed · Sunbringer · Eldreda · 9 minutes ago'), findsOneWidget);
+    });
+
+    testWidgets("names an updated Sunbringer mod's own member, which the update job doesn't carry", (t) async {
+      final maid = ModInfo(
+        id: 'Battle Maid',
+        name: 'Battle Maid',
+        characterId: 'sunbringer',
+        characterMember: 'eldreda',
+        isActive: false,
+      );
+      final container = seeded([
+        updateJob(
+          1,
+          state: DownloadJobState.done,
+          characterId: 'sunbringer',
+          mods: [baseOf('Battle Maid', 1)],
+        ).copyWith(
+          outcome: JobOutcome.updated,
+          installed: const ['Battle Maid'],
+          filedUnder: 'sunbringer',
+          finishedAt: now.subtract(const Duration(minutes: 2)),
+        ),
+      ], library: [maid]);
+      await pumpPanel(t, container);
+
+      expect(find.textContaining('Sunbringer · Eldreda · 2 minutes ago'), findsOneWidget);
+      expect(find.textContaining('all three'), findsNothing);
+    });
+
+    testWidgets("names a skipped update's mod's own member, though it wrote nothing", (t) async {
+      final maid = ModInfo(
+        id: 'Battle Maid',
+        name: 'Battle Maid',
+        characterId: 'sunbringer',
+        characterMember: 'eldreda',
+        isActive: false,
+      );
+      // As the queue ends a skipped update: no folder written and nothing filed.
+      final container = seeded([
+        updateJob(
+          1,
+          state: DownloadJobState.done,
+          characterId: 'sunbringer',
+          mods: [baseOf('Battle Maid', 1)],
+        ).copyWith(outcome: JobOutcome.skipped, finishedAt: now.subtract(const Duration(minutes: 2))),
+      ], library: [maid]);
+      await pumpPanel(t, container);
+
+      expect(find.textContaining('Sunbringer · Eldreda · 2 minutes ago'), findsOneWidget);
+      expect(find.textContaining('all three'), findsNothing);
     });
 
     testWidgets("leads with the mod page's image on the agent's element tile, else the misc tile", (t) async {

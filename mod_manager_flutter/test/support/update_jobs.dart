@@ -14,9 +14,11 @@ const int mb = 1024 * 1024;
 /// It writes [mods], by default the base of the folder `mod<seq>`.
 /// Its file is listed at [size] bytes.
 /// A job past its download carries [archive], by default a file that does not exist.
+/// [characterId] is the character the press named, as `DownloadQueue.enqueueUpdates` sets it.
 DownloadJob updateJob(
   int seq, {
   DownloadJobState state = DownloadJobState.queued,
+  String? characterId,
   UpdateStep? step,
   int size = 10,
   List<UpdateMod>? mods,
@@ -34,6 +36,7 @@ DownloadJob updateJob(
     intent: DownloadIntent.update,
     subject: 'mod $seq',
     file: GbFile(idRow: seq, file: 'mod$seq.zip', filesize: size, downloadUrl: 'https://gamebanana.com/dl/$seq'),
+    characterId: characterId,
     state: state,
     updateStep: step,
     result: landed

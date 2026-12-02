@@ -12,7 +12,7 @@ import '../../models/origin_enums.dart';
 import '../../services/installed_record.dart';
 import '../../services/mod_manager_service.dart';
 import '../../services/origin_write.dart';
-import '../../utils/categories.dart' show libraryGroupOf;
+import '../../utils/member_names.dart' show modCharacterName;
 import '../../utils/notifications.dart';
 import '../../services/gamebanana/file_selection.dart';
 import '../../services/gamebanana/remote_mod_metadata.dart';
@@ -25,7 +25,6 @@ import '../../services/patch_removal.dart' show removablePatches;
 import '../../services/update_check_run.dart';
 import '../../utils/marketplace_providers.dart' show characterSkinsTreeOrEmpty;
 import '../../utils/state_providers.dart';
-import '../components/character_tile.dart' show libraryGroupName;
 import '../components/folder_downloads_summary.dart';
 import '../components/resolve/file_choice_panel.dart';
 import '../components/resolve/identity_search_panel.dart';
@@ -894,7 +893,7 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
     final text = Theme.of(context).textTheme;
     final off = _origin?.tracking == OriginTracking.off;
     final tracked = _origin?.base?.modId != null;
-    final character = libraryGroupName(libraryGroupOf(widget.mod.characterId), loc);
+    final character = modCharacterName(widget.mod, loc);
     final badge = off
         ? ZenithBadge(label: loc.t('library.card.local'), tone: palette.badgeNeutral)
         // As the library card: a patch with no base named and no page of its own reads Not tracked.

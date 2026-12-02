@@ -14,6 +14,7 @@ import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/components/character_tile.dart' show CharacterGroundTile;
 import 'package:mod_manager_flutter/screens/components/mod_detail_parts.dart' show LayerRow;
 import 'package:mod_manager_flutter/screens/components/mod_details_panel.dart';
+import 'package:mod_manager_flutter/screens/components/page_crumbs.dart';
 import 'package:mod_manager_flutter/screens/components/zenith_controls.dart';
 import 'package:mod_manager_flutter/screens/mod_page/mod_page.dart';
 import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
@@ -404,6 +405,41 @@ void main() {
     for (final tab in ModPageTab.values) {
       await open(tester, mod, snapshots: [snapshot], tab: tab, surfaceSize: const Size(584, 428));
     }
+  });
+
+  testWidgets("a mod page's crumb and badge read Sunbringer · all three", (tester) async {
+    final mod = ModInfo(id: 'Gala Night', name: 'Gala Night', characterId: 'sunbringer', isActive: false);
+    await open(tester, mod);
+
+    final crumb = find.descendant(of: find.byType(PageCrumbs), matching: find.text('Sunbringer · all three'));
+    expect(crumb, findsOneWidget);
+    expect(find.widgetWithText(ZenithBadge, 'Sunbringer · all three'), findsOneWidget);
+
+    await open(tester, mod.copyWith(characterMember: 'eldreda'));
+    expect(find.descendant(of: find.byType(PageCrumbs), matching: find.text('Sunbringer · Eldreda')), findsOneWidget);
+    expect(find.widgetWithText(ZenithBadge, 'Sunbringer · Eldreda'), findsOneWidget);
+  });
+
+  testWidgets("the Active box's One at a time line says who wears one mod at a time", (tester) async {
+    ModInfo on(String character, [String? member]) =>
+        ModInfo(id: 'On', name: 'On', characterId: character, characterMember: member, isActive: true);
+
+    await open(tester, on('ellen'), tab: ModPageTab.overview);
+    expect(find.text('Ellen Joe runs one mod at a time; turning this off leaves the default look.'), findsOneWidget);
+
+    await open(tester, on('sunbringer', 'eldreda'), tab: ModPageTab.overview);
+    expect(
+      find.text('Eldreda wears one mod at a time; turning this off leaves Eldreda on the default look.'),
+      findsOneWidget,
+    );
+
+    await open(tester, on('sunbringer'), tab: ModPageTab.overview);
+    expect(
+      find.text(
+        'Eldreda, Lindverne and Dracaene each wear one mod at a time; turning this off leaves them on the default look.',
+      ),
+      findsOneWidget,
+    );
   });
 
   group('from the Library', () {

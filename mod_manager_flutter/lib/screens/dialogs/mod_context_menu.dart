@@ -7,8 +7,7 @@ import '../../models/mod_download.dart';
 import '../../models/mod_origin.dart';
 import '../../models/origin_enums.dart';
 import '../../services/patch_removal.dart';
-import '../../utils/categories.dart';
-import '../components/character_tile.dart' show libraryGroupName;
+import '../../utils/member_names.dart' show modCharacterName;
 import '../components/folder_downloads_summary.dart' show layerLine, sharedPageFile;
 import '../components/zenith_menu.dart';
 import 'reinstall_flow.dart' show canReinstall;
@@ -58,7 +57,7 @@ void showModContextMenu(
   final loc = context.loc;
   final origin = mod.origin;
   final patches = removablePatches(origin);
-  final character = libraryGroupName(libraryGroupOf(mod.characterId), loc);
+  final character = modCharacterName(mod, loc);
   final subtitle = switch (origin) {
     ModOrigin(tracking: OriginTracking.off) => loc.t('mods.menu.sub_local', params: {'character': character}),
     ModOrigin(hasIdentity: true) => loc.t('mods.menu.sub_tracked', params: {'character': character}),

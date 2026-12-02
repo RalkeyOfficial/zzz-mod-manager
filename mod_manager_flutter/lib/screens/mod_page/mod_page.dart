@@ -22,6 +22,7 @@ import '../../services/log/logger.dart';
 import '../../services/origin_status.dart';
 import '../../services/platform_service_factory.dart';
 import '../../utils/home_relative.dart';
+import '../../utils/member_names.dart' show memberNames, modCharacterName;
 import '../../utils/categories.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/url_utils.dart';
@@ -281,7 +282,7 @@ class _Crumbs extends ConsumerWidget {
           ? [(label: loc.t(view), onTap: onBack)]
           : [
               (label: loc.t('navigation.characters'), onTap: onBack),
-              (label: libraryGroupName(libraryGroupOf(mod.characterId), loc), onTap: onBack),
+              (label: modCharacterName(mod, loc), onTap: onBack),
             ],
       current: mod.name,
     );
@@ -466,7 +467,7 @@ class _Summary extends ConsumerWidget {
               ZenithBadge(label: loc.t('library.details.tracking_gamebanana'), tone: palette.badgeInfo)
             else
               ModStatusSlot(mod: mod, onTap: onResolveOrigin, onShowUpdate: onCheckForUpdate),
-            ZenithBadge(label: libraryGroupName(group, loc), tone: palette.badgeNeutral),
+            ZenithBadge(label: modCharacterName(mod, loc), tone: palette.badgeNeutral),
           ],
         ),
         Row(
@@ -504,7 +505,13 @@ class _Summary extends ConsumerWidget {
           onToggle: onToggle,
           large: true,
           onBody: oneAtATime && mod.isActive
-              ? loc.t('library.page.active_one_at_a_time', params: {'character': character.fullName})
+              // One at a time works per member, so the line names who wears the mod.
+              ? switch (memberOf(group, mod.characterMember)) {
+                  final member? => loc.t('library.page.active_one_at_a_time_member', params: {'member': member.name}),
+                  null when character.members.isNotEmpty =>
+                    loc.t('library.page.active_one_at_a_time_whole', params: {'names': memberNames(loc, character)}),
+                  null => loc.t('library.page.active_one_at_a_time', params: {'character': character.fullName}),
+                }
               : null,
         ),
         Wrap(

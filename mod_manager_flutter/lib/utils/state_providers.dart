@@ -1456,8 +1456,8 @@ Future<bool> retagMod(ProviderContainer container, String modId, String characte
     );
 
 /// Settings' Automatic tagging: tags every untagged mod whose folder name names a character, each folder's write marked as [retagMod] marks it.
-/// Answers `folder name → character id` for each one it tagged.
-Future<Map<String, String>> autoTagLibrary(ProviderContainer container) async =>
+/// Answers `folder name → (character id, member)` for each one it tagged.
+Future<Map<String, ({String characterId, String? member})>> autoTagLibrary(ProviderContainer container) async =>
     (await container.read(modManagerServiceProvider.future)).autoTagAllMods(
       tag: (modId, characterId, member) => retagMod(container, modId, characterId, member: member),
     );

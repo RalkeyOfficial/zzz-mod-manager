@@ -21,7 +21,7 @@ import '../../services/update_apply/update_run_stages.dart' show UpdateKeptOf, s
 import '../../services/update_apply/update_undo.dart';
 import '../../services/update_check.dart';
 import '../../utils/byte_format.dart';
-import '../../utils/categories.dart';
+import '../../utils/member_names.dart' show filingName, modCharacterName;
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
 import '../../utils/relative_age.dart';
@@ -415,6 +415,18 @@ class _RowCallbacks {
     return null;
   }
 
+  /// [characterOf] by name, with its member: "Sunbringer · Eldreda". An install's member is the one it files under;
+  /// an update keeps each mod's own, so its row names the first of its mods filed under that character.
+  String? characterNameOf(DownloadJob job, AppLocalizations loc) {
+    final id = characterOf(job);
+    if (id == null) return null;
+    if (job.update == null && job.characterId == id) return filingName(loc, id, job.characterMember);
+    for (final folder in [...job.installed, ...?job.update?.mods.map((m) => m.modId)]) {
+      if (mod(folder) case final found? when found.characterId == id) return modCharacterName(found, loc);
+    }
+    return filingName(loc, id, null);
+  }
+
   List<DownloadRowAction> actionsFor(DownloadJob job) => rowActions(
         job,
         jobs,
@@ -668,7 +680,7 @@ class _DownloadRow extends ConsumerWidget {
                     ],
                   ),
                   _Bar(value: bar, dimmed: dimmed),
-                  Text(_progressLine(loc, job), maxLines: 2, overflow: TextOverflow.ellipsis, style: lineStyle),
+                  Text(_progressLine(loc, job, actions), maxLines: 2, overflow: TextOverflow.ellipsis, style: lineStyle),
                 ],
               ),
             ),
@@ -954,10 +966,10 @@ class _UpdateFinished extends StatelessWidget {
     final lineStyle = Theme.of(context).textTheme.bodySmall?.copyWith(color: ZenithPalette.of(context).text3);
     final mods = job.update!.mods;
     final only = mods.length == 1 ? job.resultFor(mods.single.modId) : null;
-    final character = actions.characterOf(job);
+    final character = actions.characterNameOf(job, loc);
     final finishedAt = job.finishedAt;
     final where = [
-      if (character != null) libraryGroupName(libraryGroupOf(character), loc),
+      ?character,
       if (finishedAt != null) relativeAgeLabel(loc, finishedAt, actions.now),
     ];
 
@@ -1198,18 +1210,18 @@ String _queuedLine(AppLocalizations loc, DownloadJob job) => switch (_sizeOf(job
 
 /// An In progress row's line. The running line has no time left: the rate is what tells a slow node from a dead
 /// one (`docs/downloads.md` §5).
-String _progressLine(AppLocalizations loc, DownloadJob job) {
+String _progressLine(AppLocalizations loc, DownloadJob job, _RowCallbacks actions) {
   switch (job.state) {
     case DownloadJobState.running:
       final progress = job.progress;
       if (progress == null || progress.state == DownloadState.connecting) return loc.t('downloads.connecting');
       final rate = progress.bytesPerSecond;
       // An agent only: a category or Unknown says nothing about who a mod is for.
-      final agent = characterById(job.characterId ?? '');
+      final agent = characterById(job.characterId ?? '') == null ? null : actions.characterNameOf(job, loc);
       return [
         ?_transferred(loc, job),
         if (rate != null) loc.t('marketplace.download_rate', params: {'rate': formatBytes(rate.round())}),
-        if (agent != null) loc.t('downloads.for_character', params: {'character': agent.fullName}),
+        if (agent != null) loc.t('downloads.for_character', params: {'character': agent}),
       ].join(' · ');
     case DownloadJobState.paused:
       return [loc.t('downloads.paused'), ?_transferred(loc, job)].join(' · ');
@@ -1266,11 +1278,11 @@ String _finishedLine(AppLocalizations loc, DownloadJob job, _RowCallbacks action
 
   // Where the install filed it, Unknown included, since that is where to look for it. A saved archive is in no
   // character.
-  final character = job.outcome == JobOutcome.saved ? null : actions.characterOf(job);
+  final character = job.outcome == JobOutcome.saved ? null : actions.characterNameOf(job, loc);
   final finishedAt = job.finishedAt;
   return [
     head,
-    if (character != null) libraryGroupName(libraryGroupOf(character), loc),
+    ?character,
     if (finishedAt != null) relativeAgeLabel(loc, finishedAt, actions.now),
   ].join(' · ');
 }

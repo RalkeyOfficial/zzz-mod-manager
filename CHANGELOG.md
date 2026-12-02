@@ -141,6 +141,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sunbringer's mods record whether they change Eldreda, Lindverne, Dracaene or all three: a mod from GameBanana takes it from its category, and a mod named after one of them is filed under that one.
 - With One at a time on, Sunbringer's mods for Eldreda, Lindverne and Dracaene can be on together, and turning on a mod that would turn off a mod for another of them asks first, showing what each of them wears now and after.
 - Sunbringer's Library page has a tab for Everything, for all three and for each of them, each saying what that one wears now; dragging a mod onto a tab moves it there.
+- A Sunbringer mod's character reads "Sunbringer · Eldreda" or "Sunbringer · all three" wherever it is named.
 - Hugie and Cecilia are in the character list, with portraits, and mods named after them are sorted to them on import. Cecilia is also found as Lady Cersea or Cece.
 - Repeated notifications are counted on one card, such as "3 mods installed".
 - When an update check finds newer files, its notification has a Review button that opens the Updates page.

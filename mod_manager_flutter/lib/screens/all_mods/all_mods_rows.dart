@@ -7,9 +7,9 @@ import '../../services/origin_status.dart';
 import '../../services/platform_service.dart';
 import '../../services/update_check.dart';
 import '../../utils/categories.dart';
+import '../../utils/member_names.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
-import '../components/character_tile.dart';
 
 /// One row of the All mods table: a mod in the library, or a link in ZZMI's mods folder whose folder is missing.
 sealed class AllModsRow {
@@ -75,7 +75,18 @@ class AllModsContext {
   /// The mod's author: the one stored for it, else the mod page's once this session holds the page.
   String? authorOf(ModInfo mod) => modAuthor(mod, installedRecord(mod, pages).page);
 
-  String characterOf(ModInfo mod) => libraryGroupName(libraryGroupOf(mod.characterId), loc);
+  /// The mod's character as the table names, sorts and searches it: "Sunbringer · Eldreda".
+  String characterOf(ModInfo mod) => modCharacterName(mod, loc);
+
+  /// [characterOf] in two for the cell: the character list's name, then what follows it (" · Eldreda"), drawn
+  /// muted. The second is empty for a character without members.
+  ({String character, String member}) characterPartsOf(ModInfo mod) {
+    final whole = characterOf(mod);
+    final character = libraryGroupName(libraryGroupOf(mod.characterId), loc);
+    return whole != character && whole.startsWith(character)
+        ? (character: character, member: whole.substring(character.length))
+        : (character: whole, member: '');
+  }
 
   bool hasUpdate(ModInfo mod) => checks[mod.id]?.hasUpdate ?? false;
 

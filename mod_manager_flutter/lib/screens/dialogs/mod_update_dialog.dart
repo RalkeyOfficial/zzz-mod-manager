@@ -21,13 +21,12 @@ import '../../services/update_apply/sibling_group.dart';
 import '../../services/update_apply/update_write_route.dart';
 import '../../services/update_check.dart';
 import '../../services/update_check_run.dart';
-import '../../utils/categories.dart' show libraryGroupOf;
 import '../../utils/gamebanana_url.dart';
 import '../../utils/marketplace_providers.dart';
+import '../../utils/member_names.dart' show modCharacterName;
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/url_utils.dart';
-import '../components/character_tile.dart' show libraryGroupName;
 import '../components/folder_downloads_summary.dart';
 import '../components/latest_update_post.dart';
 import '../components/mod_thumb.dart';
@@ -802,7 +801,7 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
         ? _mixedView(sections)
         : _soleView(check, sections.isEmpty ? null : sections.single);
 
-    final character = libraryGroupName(libraryGroupOf(widget.mod.characterId), loc);
+    final character = modCharacterName(widget.mod, loc);
     final state = loc.t(widget.mod.isActive ? 'mods.update.state_on_now' : 'mods.update.state_off_now');
 
     // Every close is a plain pop, Escape and a click outside included: whether anything was written is

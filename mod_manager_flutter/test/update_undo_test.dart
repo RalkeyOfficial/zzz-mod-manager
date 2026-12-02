@@ -627,7 +627,7 @@ void main() {
       expect(await offered(modName), isNull);
       final before = container.read(modWritesStartedProvider)[modName];
 
-      expect(await autoTagLibrary(container), {modName: 'ellen'});
+      expect(await autoTagLibrary(container), {modName: (characterId: 'ellen', member: null)});
 
       expect(container.read(modWritesStartedProvider)[modName], before! + 1);
       expect(await offered(modName), UpdateUndoProblem.writtenSince);

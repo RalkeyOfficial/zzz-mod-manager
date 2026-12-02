@@ -375,6 +375,7 @@ What each step asks and may write is [`origin-tracking.md` §5](origin-tracking.
 **It shows in place of the view it opened from, as state rather than a route.** `openModPageProvider` holds the mod and the tab it opened on, as the marketplace's open mod does; the view stays mounted under it in an `IndexedStack`, kept out of Tab's reach, so going back finds the grid scrolled where it was and the mod still in the panel, or the table as it was left.
 The hidden view takes no drop and no Ctrl+V while the page shows: it still has its bounds, and an import there would land where the user can't see it.
 The breadcrumb says which view is under it: "Characters / <character> / <mod>" over the character view, "All mods / <mod>" over the table and "Updates / <mod>" over the Updates page, each link going back.
+The character in the breadcrumb and in the badges is named as everywhere a mod's character is named (`modCharacterName`): a mod of an agent with members reads "Sunbringer · Eldreda", or "Sunbringer · all three" for a mod for the whole agent (§18).
 The provider outlives the page, so leaving the Library and coming back through a Library row in the sidebar shows the same mod. The page's Back button, its breadcrumb and a Library row (Characters, All mods or Updates) pressed while a Library view is showing close it.
 The page is keyed by what `ModPageRequest.pageKey` fixed when it opened, the folder's uid or its id when it has none yet, so neither a rename nor a uid the first snapshot assigns sends it back to its first tab or fetches again; a mod deleted or gone from a scan closes it.
 
@@ -386,6 +387,7 @@ Tracking › change can point the mod at another page, mark it Local or set it u
 
 **At the top**, the pictures one at a time with arrows and a count, a picture opening large when pressed; beside them the badges (Active, the status badge or "GameBanana" for a tracked mod with nothing to report, the character), the name in the type scale's 30px page title, the favourite star (framed whether starred or not), the author with the file's upload date and "installed on" the install date, the Active box, and Edit info, Open folder, Mod page (the GameBanana page, when there is one), Check for update and Delete.
 In the Active box of an agent with One at a time on, the line under "Active in game" says turning it off "leaves the default look": the canvas's "leaves her on the default look" assumes a pronoun, which the app does not.
+One at a time works per member (§18), so for an agent with members the line names who wears the mod: "Eldreda wears one mod at a time; turning this off leaves Eldreda on the default look", or for a mod for the whole agent "Eldreda, Lindverne and Dracaene each wear one mod at a time; turning this off leaves them on the default look".
 
 **The tabs**, with In the folder beside each tab's content once the content area is at least 848px wide, and under it below that:
 
@@ -443,7 +445,7 @@ When the library fails to load, the table shows what the character view shows in
 
 ### Search, filters and grouping
 
-- **The search matches the name and the character or type.** A Folder missing row is matched by its name. The author isn't searched: it is known only once the session holds the mod page, and nobody looks a mod up by who made it.
+- **The search matches the name and the character or type**, in the words the Character / type cell shows, so "Sunbringer · Eldreda" finds the Eldreda mods. A Folder missing row is matched by its name. The author isn't searched: it is known only once the session holds the mod page, and nobody looks a mod up by who made it.
 - **The chips are All, Active, Off, Updates, Folder missing, Favorites and Can't be checked**, one on at a time, each with its count over the whole table before the search narrows it.
   All counts mods, as the sidebar's All mods row and the header do: a Folder missing row is listed under All but isn't a mod, so it is counted on its own chip only.
   Updates shows no number before a check, as on the character view (§7). Folder missing and Can't be checked are hidden at zero unless on: a filter that can only show nothing is noise (§7), and a chip that is on must stay to be switched off.
@@ -456,6 +458,8 @@ When the library fails to load, the table shows what the character view shows in
 ### The columns
 
 Mod (the thumbnail, the name, a star for a favourite, and the author once the page is in hand), Character / type, Status (Active, Off or Folder missing), Updates, Size, Added, and ⋯.
+
+- **Character / type names a mod of an agent with members with its member**: the agent, then " · Eldreda", or " · all three" for a mod for the whole agent, in the muted text colour (§18). The column sorts by the whole text.
 
 - **Updates shows one state per cell** (`updatesCellOf`): the check's verdict wherever the app could check the mod, and what the tracking asks for where it couldn't. It is not the card's status badge (§6), which puts an update over every origin state and says Dated only where this column gives the verdict.
 

@@ -91,7 +91,7 @@ A directory a delete or a capture stopped part-way left without a manifest is in
 A compact `ZenithDialog`, 480 wide, an alert dialog to a screen reader.
 
 - The header is the mod's cover thumbnail, "Delete <mod>?", and "<character> · <size>". The size is the mod's own files, measured on demand, and the line shows the character alone until it arrives.
-- The body says the folder goes to the system trash. For a mod that is on it adds that the game stops using it: "<character> goes back to the default look until you turn another mod on" for an agent, and "the game stops using it" for a built-in type or an unassigned mod.
+- The body says the folder goes to the system trash. For a mod that is on it adds that the game stops using it: "<character> goes back to the default look until you turn another mod on" for an agent, and "the game stops using it" for a built-in type or an unassigned mod. For an agent with members it names who the mod changes: the member ("Eldreda goes back…"), or every member for a mod for the whole agent ("Eldreda, Lindverne and Dracaene go back…"). The subtitle names the character as the Library does, "Sunbringer · Eldreda".
 - **Cancel has the initial focus**, so pressing Enter on a dialog that just opened cancels it.
 - The confirm button is the danger button, with a trash icon.
 

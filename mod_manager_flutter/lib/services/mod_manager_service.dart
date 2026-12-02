@@ -1454,17 +1454,17 @@ class ModManagerService {
     return null;
   }
 
-  /// Автоматично визначає та встановлює теги для всіх модів
-  /// Повертає кількість модів з визначеними тегами
+  /// Tags every untagged mod whose folder name names a character, and answers `folder name → (character id, member)`
+  /// for each one it tagged.
   ///
   /// A name naming a member files the mod under that member, and one naming only the agent under the whole agent.
   /// [tag] writes each folder's tag in place of [setModCharacter], so a caller can mark the write.
-  Future<Map<String, String>> autoTagAllMods({
+  Future<Map<String, ({String characterId, String? member})>> autoTagAllMods({
     Future<bool> Function(String modName, String characterId, String? member)? tag,
   }) async {
     try {
       final modNames = await scanMods();
-      final autoTags = <String, String>{};
+      final autoTags = <String, ({String characterId, String? member})>{};
 
       for (final modName in modNames) {
         // Skip mods that already have a character. The in-folder sidecar wins
@@ -1487,7 +1487,7 @@ class ModManagerService {
           } else {
             await setModCharacter(modName, detected.characterId, member: detected.member);
           }
-          autoTags[modName] = detected.characterId;
+          autoTags[modName] = (characterId: detected.characterId, member: detected.member);
         }
       }
 

@@ -16,10 +16,9 @@ import '../../services/origin_write.dart';
 import '../../services/update_apply/update_space.dart';
 import '../../services/update_check.dart';
 import '../../utils/byte_format.dart';
-import '../../utils/categories.dart' show libraryGroupOf;
+import '../../utils/member_names.dart' show modCharacterName;
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
-import '../components/character_tile.dart' show libraryGroupName;
 import '../components/mod_thumb.dart';
 import '../components/update_file_rows.dart';
 import '../components/update_press.dart';
@@ -297,7 +296,7 @@ class _ModCard extends StatelessWidget {
     final palette = ZenithPalette.of(context);
     final text = Theme.of(context).textTheme;
     final check = entry.check;
-    final character = libraryGroupName(libraryGroupOf(mod.characterId), loc);
+    final character = modCharacterName(mod, loc);
     final state = loc.t(mod.isActive ? 'mods.update_bulk.state_on' : 'mods.update_bulk.state_off');
     final isPatch = check.subject?.role == DownloadRole.patch;
     final guess = (check.isGuess || check.outcome == UpdateOutcome.possiblyOutdated) &&

@@ -22,7 +22,7 @@ import 'support/localized_harness.dart';
 ///
 /// Each goes through an injected writer rather than `ApiService`, which lazily builds a `ConfigService` against the
 /// developer's **real** `<appData>/config.json`: a test that merely pressed a control would rewrite their settings.
-Future<Map<String, String>> _tagsNothing() async => const {};
+Future<Map<String, ({String characterId, String? member})>> _tagsNothing() async => const {};
 
 void main() {
   late ProviderContainer container;
@@ -267,7 +267,12 @@ void main() {
     testWidgets('a pass that tagged mods lists them by character', (tester) async {
       await pumpLocalized(
         tester,
-        AutoTagRow(runner: () async => const {'Ellen_Summer': 'ellen', 'Miyabi_Kimono': 'miyabi'}),
+        AutoTagRow(
+          runner: () async => const {
+            'Ellen_Summer': (characterId: 'ellen', member: null),
+            'Miyabi_Kimono': (characterId: 'miyabi', member: null),
+          },
+        ),
         container: container,
       );
 
@@ -275,8 +280,27 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Automatically assigned 2 tags'), findsOneWidget);
-      expect(find.textContaining('Ellen_Summer → Ellen'), findsOneWidget);
-      expect(find.textContaining('Miyabi_Kimono → Miyabi'), findsOneWidget);
+      expect(find.textContaining('Ellen_Summer → Ellen Joe'), findsOneWidget);
+      expect(find.textContaining('Miyabi_Kimono → Hoshimi Miyabi'), findsOneWidget);
+    });
+
+    testWidgets("a mod tagged under a member is listed with the member's name", (tester) async {
+      await pumpLocalized(
+        tester,
+        AutoTagRow(
+          runner: () async => const {
+            'Beefier Eldreda': (characterId: 'sunbringer', member: 'eldreda'),
+            'Sunbringer Gala': (characterId: 'sunbringer', member: null),
+          },
+        ),
+        container: container,
+      );
+
+      await tester.tap(find.text('Detect tags for all mods'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Beefier Eldreda → Sunbringer · Eldreda'), findsOneWidget);
+      expect(find.textContaining('Sunbringer Gala → Sunbringer · all three'), findsOneWidget);
     });
 
     testWidgets('names three and counts the rest', (tester) async {
@@ -284,11 +308,11 @@ void main() {
         tester,
         AutoTagRow(
           runner: () async => const {
-            'Ellen_A': 'ellen',
-            'Ellen_B': 'ellen',
-            'Ellen_C': 'ellen',
-            'Ellen_D': 'ellen',
-            'Ellen_E': 'ellen',
+            'Ellen_A': (characterId: 'ellen', member: null),
+            'Ellen_B': (characterId: 'ellen', member: null),
+            'Ellen_C': (characterId: 'ellen', member: null),
+            'Ellen_D': (characterId: 'ellen', member: null),
+            'Ellen_E': (characterId: 'ellen', member: null),
           },
         ),
         container: container,
@@ -303,7 +327,7 @@ void main() {
     });
 
     testWidgets('runs the pass once while it is going', (tester) async {
-      final pass = Completer<Map<String, String>>();
+      final pass = Completer<Map<String, ({String characterId, String? member})>>();
       var runs = 0;
       await pumpLocalized(
         tester,
