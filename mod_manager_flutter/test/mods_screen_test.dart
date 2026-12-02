@@ -1087,7 +1087,7 @@ void main() {
       ModInfo sunbringer(String id, {String? member, bool isActive = false}) =>
           ModInfo(id: id, name: id, characterId: 'sunbringer', characterMember: member, isActive: isActive);
 
-      /// [mods] on disk, those that are on linked, and the Library on Sunbringer.
+      /// [mods] on disk, those that are on linked, and the Library on Sunbringer, tall enough for a section each.
       Future<ProviderContainer> pumpSunbringer(WidgetTester tester, List<ModInfo> mods) async {
         for (final m in mods) {
           temp.createMod(m.id);
@@ -1096,7 +1096,7 @@ void main() {
         for (final m in mods.where((m) => m.isActive)) {
           await tester.runAsync(() => temp.service.activateMod(m.id));
         }
-        return pumpModsScreen(tester, temp, mods, selected: 'sunbringer');
+        return pumpModsScreen(tester, temp, mods, selected: 'sunbringer', surfaceSize: const Size(1200, 2400));
       }
 
       List<String> on(ProviderContainer container) =>
@@ -1262,6 +1262,8 @@ void main() {
           temp,
           [sunbringer('Gala Night', isActive: true), sunbringer('Battle Maid', member: 'eldreda')],
           selected: 'sunbringer',
+          // Tall enough for Eldreda's section under the whole agent's.
+          surfaceSize: const Size(1200, 1600),
         );
         final confirm = find.widgetWithText(FilledButton, 'Turn on Battle Maid');
 
@@ -1297,6 +1299,8 @@ void main() {
           temp,
           [sunbringer('Gala Night', isActive: true), sunbringer('Battle Maid', member: 'eldreda')],
           selected: 'sunbringer',
+          // Tall enough for Eldreda's section under the whole agent's.
+          surfaceSize: const Size(1200, 1600),
         );
         final confirm = find.widgetWithText(FilledButton, 'Turn on Battle Maid');
 

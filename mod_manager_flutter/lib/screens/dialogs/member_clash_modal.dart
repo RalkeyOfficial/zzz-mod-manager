@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,6 +12,7 @@ import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
 import '../components/character_tile.dart';
 import '../components/mod_thumb.dart';
+import '../components/zenith_controls.dart' show AccentDiamond;
 import '../components/zenith_dialog.dart';
 
 /// What [askMemberClash] came to.
@@ -234,7 +233,7 @@ class MemberClashRow extends StatelessWidget {
               member: look.member,
               size: 28,
               radius: 7,
-              initialsStyle: ZenithType.of(context).initialsSmall,
+              initialsStyle: ZenithType.of(context).initialsCompact,
             ),
             Flexible(
               child: Text(
@@ -254,15 +253,7 @@ class MemberClashRow extends StatelessWidget {
             : Row(
                 spacing: 8,
                 children: [
-                  // The board's 8px accent square turned 45°: the mod a member wears.
-                  Transform.rotate(
-                    angle: math.pi / 4,
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(color: palette.accent, borderRadius: BorderRadius.circular(2)),
-                    ),
-                  ),
+                  const AccentDiamond(),
                   Flexible(
                     child: Text(
                       names(look.after),

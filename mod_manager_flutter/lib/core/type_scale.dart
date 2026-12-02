@@ -73,6 +73,8 @@ class ZenithType extends ThemeExtension<ZenithType> {
     required this.watermarkLarge,
     required this.initials,
     required this.initialsSmall,
+    required this.initialsCompact,
+    required this.initialsMedium,
     required this.initialsLarge,
     required this.calendar,
   });
@@ -112,6 +114,12 @@ class ZenithType extends ThemeExtension<ZenithType> {
 
   /// The same on the 22px face inside the Browse character chip.
   final TextStyle initialsSmall;
+
+  /// The same on a 28px tile, such as a member's in the clash popup.
+  final TextStyle initialsCompact;
+
+  /// The same on a 34px tile, such as a member's tab or section on the Library page.
+  final TextStyle initialsMedium;
 
   /// The same on a 60px tile of the Browse character picker.
   final TextStyle initialsLarge;
@@ -180,6 +188,8 @@ class ZenithType extends ThemeExtension<ZenithType> {
     ),
     initials: const TextStyle(fontFamily: kDisplayFont, fontSize: 11, fontWeight: FontWeight.w700, height: 1),
     initialsSmall: const TextStyle(fontFamily: kDisplayFont, fontSize: 8, fontWeight: FontWeight.w700, height: 1),
+    initialsCompact: const TextStyle(fontFamily: kDisplayFont, fontSize: 9, fontWeight: FontWeight.w700, height: 1),
+    initialsMedium: const TextStyle(fontFamily: kDisplayFont, fontSize: 10, fontWeight: FontWeight.w700, height: 1),
     initialsLarge: const TextStyle(fontFamily: kDisplayFont, fontSize: 14, fontWeight: FontWeight.w700, height: 1),
     calendar: const TextStyle(fontFamily: kUiFont, fontSize: 10, fontWeight: FontWeight.w400, height: 1.45),
   );
@@ -200,6 +210,8 @@ class ZenithType extends ThemeExtension<ZenithType> {
     TextStyle? watermarkLarge,
     TextStyle? initials,
     TextStyle? initialsSmall,
+    TextStyle? initialsCompact,
+    TextStyle? initialsMedium,
     TextStyle? initialsLarge,
     TextStyle? calendar,
   }) => ZenithType(
@@ -215,6 +227,8 @@ class ZenithType extends ThemeExtension<ZenithType> {
     watermarkLarge: watermarkLarge ?? this.watermarkLarge,
     initials: initials ?? this.initials,
     initialsSmall: initialsSmall ?? this.initialsSmall,
+    initialsCompact: initialsCompact ?? this.initialsCompact,
+    initialsMedium: initialsMedium ?? this.initialsMedium,
     initialsLarge: initialsLarge ?? this.initialsLarge,
     calendar: calendar ?? this.calendar,
   );

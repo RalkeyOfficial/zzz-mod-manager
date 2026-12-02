@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -321,26 +320,11 @@ class _CharacterRow extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (counts.updates > 0)
-                    Tooltip(
-                      message: loc.t('library.list.update_dot'),
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(color: palette.amber, shape: BoxShape.circle),
-                      ),
-                    ),
+                  if (counts.updates > 0) const UpdateDot(),
                   if (counts.active > 0)
                     Tooltip(
                       message: loc.t('library.list.active_dot'),
-                      child: Transform.rotate(
-                        angle: math.pi / 4,
-                        child: Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(color: palette.accent, borderRadius: BorderRadius.circular(2)),
-                        ),
-                      ),
+                      child: const AccentDiamond(),
                     ),
                 ],
               ),

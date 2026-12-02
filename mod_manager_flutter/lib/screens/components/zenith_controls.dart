@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/button_feedback.dart';
 import '../../core/palette.dart';
 import '../../core/type_scale.dart';
+import '../../l10n/app_localizations.dart';
 
 /// The design's 30px button, for toolbars and panel headers. Merged over whichever button it styles, so a
 /// `TextButton` stays ghost and an `OutlinedButton` stays secondary.
@@ -248,12 +249,20 @@ class ZenithBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(6),
         border: tone.border == null ? null : Border.all(color: tone.border!),
       ),
-      // A row so the badge hugs its label wherever it is placed, and the label is centred in its height.
+      // A row so the badge hugs its label wherever it is placed, and the label is centred in its height. Given less
+      // room than its label takes, the label cuts short.
       child: Row(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(label, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: tone.foreground)),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: tone.foreground),
+            ),
+          ),
         ],
       ),
     );
@@ -435,6 +444,44 @@ class OutlinedInitials extends StatelessWidget {
             ..color = color,
         ),
       ),
+    ),
+  );
+}
+
+/// The boards' `.dia`: an 8px accent square turned 45°, marking a mod that is on or worn.
+class AccentDiamond extends StatelessWidget {
+  const AccentDiamond({super.key});
+
+  /// The width it takes in a row: turning it doesn't change its layout.
+  static const double size = 8;
+
+  @override
+  Widget build(BuildContext context) => Transform.rotate(
+    angle: math.pi / 4,
+    child: Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: ZenithPalette.of(context).accent,
+        borderRadius: BorderRadius.circular(2),
+      ),
+    ),
+  );
+}
+
+/// The character list's amber dot, saying one of the mods has an update.
+class UpdateDot extends StatelessWidget {
+  const UpdateDot({super.key});
+
+  static const double size = 8;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: context.loc.t('library.list.update_dot'),
+    child: Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: ZenithPalette.of(context).amber, shape: BoxShape.circle),
     ),
   );
 }

@@ -54,6 +54,7 @@ class CharacterTile extends StatelessWidget {
     this.initialsStyle,
     this.shadow = false,
     this.member,
+    this.icon,
   });
 
   /// A roster id, a built-in category id, or [unknownCharacterId].
@@ -70,12 +71,18 @@ class CharacterTile extends StatelessWidget {
   /// A member of [groupId]'s agent: its portrait when it has one, else its short label, on the agent's element.
   final CharacterMember? member;
 
+  /// Drawn in place of the portrait or initials, such as the grid of a member row's Everything.
+  final IconData? icon;
+
   @override
   Widget build(BuildContext context) {
     final palette = ZenithPalette.of(context);
     final tone = palette.element(elementToneOf(groupId));
     final member = this.member;
-    final portrait = member == null
+    final icon = this.icon;
+    final portrait = icon != null
+        ? null
+        : member == null
         ? CharacterAvatar.assetPathFor(groupId)
         : CharacterAvatar.memberAssetPathFor(groupId, member.id);
 
@@ -100,10 +107,12 @@ class CharacterTile extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           Center(
-            child: Text(
-              member?.label ?? groupInitials(groupId),
-              style: (initialsStyle ?? ZenithType.of(context).initials).copyWith(color: tone.foreground),
-            ),
+            child: icon != null
+                ? Icon(icon, size: 16, color: tone.foreground)
+                : Text(
+                    member?.label ?? groupInitials(groupId),
+                    style: (initialsStyle ?? ZenithType.of(context).initials).copyWith(color: tone.foreground),
+                  ),
           ),
           Positioned(
             right: -size * 0.14,

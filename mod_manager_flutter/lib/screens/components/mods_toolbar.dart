@@ -4,9 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/palette.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/api_service.dart';
+import '../../utils/member_names.dart';
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
-import 'character_tile.dart';
+import '../../utils/zzz_characters.dart';
 import 'zenith_controls.dart';
 import 'zenith_switch.dart';
 
@@ -15,10 +16,13 @@ import 'zenith_switch.dart';
 ///
 /// Its state lives in providers, so it rebuilds only on the slices it watches.
 class ModsToolbar extends ConsumerStatefulWidget {
-  const ModsToolbar({super.key, this.oneAtATimeWriter});
+  const ModsToolbar({super.key, this.oneAtATimeWriter, this.underTabs = false});
 
   /// Injected only by tests. Defaults to `ApiService.setOneAtATime`, which writes the developer's own config.
   final Future<bool> Function(String groupId, bool on)? oneAtATimeWriter;
+
+  /// Whether the member tiles sit right above, whose own padding is the gap between the two.
+  final bool underTabs;
 
   @override
   ConsumerState<ModsToolbar> createState() => _ModsToolbarState();
@@ -45,7 +49,7 @@ class _ModsToolbarState extends ConsumerState<ModsToolbar> {
     );
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+      padding: EdgeInsets.fromLTRB(28, widget.underTabs ? 0 : 12, 28, 12),
       decoration: BoxDecoration(border: Border(bottom: BorderSide(color: palette.divider))),
       child: Wrap(
         spacing: 14,
@@ -132,9 +136,15 @@ class _OneAtATime extends ConsumerWidget {
       agentsDefault: ref.watch(oneAtATimeDefaultProvider),
     );
     final label = loc.t('library.grid.one_at_a_time');
+    final members = membersOf(groupId);
 
     return Tooltip(
-      message: loc.t(on ? 'library.grid.one_at_a_time_on' : 'library.grid.one_at_a_time_off'),
+      message: on && members.isNotEmpty
+          ? loc.t(
+              'library.members.one_at_a_time_on',
+              params: {'whole': wholeAgentLabel(loc, members.length, inline: true)},
+            )
+          : loc.t(on ? 'library.grid.one_at_a_time_on' : 'library.grid.one_at_a_time_off'),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: 10,

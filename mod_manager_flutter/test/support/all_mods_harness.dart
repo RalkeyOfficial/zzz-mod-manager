@@ -47,6 +47,21 @@ Future<void> loadTableFonts(WidgetTester tester) async {
   _fontsLoaded = true;
 }
 
+bool _displayFontLoaded = false;
+
+/// Loads Unbounded, the display font that names and numerals are set in.
+Future<void> loadDisplayFont(WidgetTester tester) async {
+  if (_displayFontLoaded) return;
+  await tester.runAsync(() async {
+    final display = FontLoader(kDisplayFont);
+    for (final weight in ['Bold', 'ExtraBold']) {
+      display.addFont(rootBundle.load('assets/fonts/unbounded/Unbounded-$weight.ttf'));
+    }
+    await display.load();
+  });
+  _displayFontLoaded = true;
+}
+
 /// Mounts the All mods page over [mods], held in memory, under a [LibraryActionsHost] whose fetchers throw, and
 /// hands back its container. Pass a `TempLibrary`'s overrides in [overrides] for a test whose actions write.
 Future<ProviderContainer> pumpAllModsTable(

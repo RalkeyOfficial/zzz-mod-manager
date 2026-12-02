@@ -28,6 +28,8 @@ import '../services/shader_fixes/shader_fixes_service.dart';
 import '../services/update_apply/mod_activation_port.dart';
 import '../services/update_apply/update_applier.dart';
 import '../utils/directory_size.dart';
+import '../utils/member_names.dart';
+import '../utils/member_tabs.dart';
 import '../utils/notification_actions.dart';
 import '../utils/notifications.dart';
 import '../utils/state_providers.dart';
@@ -39,6 +41,7 @@ import 'components/character_tile.dart';
 import 'components/download_queue_host.dart' show turnOnNewMods;
 import 'components/import_failure_message.dart';
 import 'components/install_result_feedback.dart';
+import 'components/member_tabs_bar.dart';
 import 'components/mod_card_widget.dart';
 import 'components/mod_details_panel.dart';
 import 'components/mods_toolbar.dart';
@@ -654,8 +657,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       });
     }
 
+    // An agent with members has its tile row between the header and the filters.
+    final agent = characterById(current);
+    final hasTabs = agent != null && agent.members.isNotEmpty;
+
     // **One scroll view for the whole page**: the header and the row of filters scroll away with the mods, so a
     // window at its minimum size still shows some. Fixed above the grid, the two take more than such a window has.
+    // An agent's tile row is the exception: it stays at the top, so what each member wears never scrolls away.
     final page = KeyedSubtree(
       key: ValueKey('character_$current'),
       child: DropTarget(
@@ -675,8 +683,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
                 onAddMod: _showImportDialog,
               ),
             ),
-            const SliverToBoxAdapter(child: ModsToolbar()),
-            ..._buildGridSlivers(selected),
+            if (hasTabs) _pinnedTabs(MemberTabsBar(agent: agent)),
+            SliverToBoxAdapter(child: ModsToolbar(underTabs: hasTabs)),
+            ..._buildGridSlivers(selected, agent: hasTabs ? agent : null),
           ],
         ),
       ),
@@ -860,9 +869,30 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     );
   }
 
+  /// [bar] pinned at the top of the page, with the board's line under it while the page scrolls beneath. [bar] is
+  /// the same widget every frame, so only the line rebuilds as the page scrolls.
+  Widget _pinnedTabs(Widget bar) => SliverLayoutBuilder(
+    builder: (context, constraints) => PinnedHeaderSliver(
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: constraints.scrollOffset > 0 ? ZenithPalette.of(context).divider : Colors.transparent,
+            ),
+          ),
+        ),
+        child: bar,
+      ),
+    ),
+  );
+
   /// The mods under the header and the filter row, as slivers of the page's one scroll view; or what stands in
   /// their place while the library loads, fails to load, or has nothing under the filter.
-  List<Widget> _buildGridSlivers(ModInfo? selected) {
+  ///
+  /// For an [agent] with members, the picked tab's mods: on Everything a titled section per group with mods under
+  /// the filter, the whole agent first; on the whole agent's tab a note on what its mods change.
+  List<Widget> _buildGridSlivers(ModInfo? selected, {CharacterData? agent}) {
     final palette = ZenithPalette.of(context);
     final text = Theme.of(context).textTheme;
     final library = ref.watch(libraryProvider);
@@ -875,12 +905,15 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     if (_loadError() case final error?) return [fill(error)];
     if (!library.hasValue) return [fill(const CircularProgressIndicator())];
 
-    final skins = ref.watch(currentCharacterSkinsProvider);
+    // The picked tab's mods, so a tab with none reads as a character with none rather than as "no results".
+    final tabMods = ref.watch(currentTabModsProvider);
     final visible = ref.watch(visibleModsProvider);
     final filtered = ref.watch(modGridFilterProvider) != ModGridFilter.all;
     final dropTarget = _dropTarget(watch: true);
+    final tab = agent == null ? null : ref.watch(currentMemberTabProvider);
+    final asks = ref.watch(asksFirstProvider);
 
-    if (skins.isNotEmpty && visible.isEmpty) {
+    if (tabMods.isNotEmpty && visible.isEmpty) {
       return [
         fill(
           Column(
@@ -900,55 +933,106 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     }
 
     // The drop tile stays out of a filtered grid, where it would read as one of the results, except on a character
-    // with no mods, where it is all there is.
-    final showDrop = !filtered || skins.isEmpty;
+    // or tab with no mods, where it is all there is.
+    final showDrop = !filtered || tabMods.isEmpty;
+    final drop = showDrop
+        ? _DropCard(
+            key: const ValueKey('drop'),
+            filesUnder: dropTarget,
+            dragging: _isDragging,
+            onTap: _showImportDialog,
+          )
+        : null;
+    Widget grid(List<ModInfo> mods, EdgeInsets padding, {Widget? trailing}) =>
+        _modGrid(mods, selected: selected, asks: asks, padding: padding, trailing: trailing);
+
+    if (agent != null && tab?.kind == MemberTabKind.everything) {
+      final sections = [
+        for (final group in [const MemberTab.whole(), for (final m in agent.members) MemberTab.member(m.id)])
+          (tab: group, mods: [for (final mod in visible) if (group.shows(mod)) mod]),
+      ].where((s) => s.mods.isNotEmpty).toList();
+      return [
+        for (final (i, section) in sections.indexed) ...[
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(28, i == 0 ? 26 : 34, 28, 14),
+            sliver: SliverToBoxAdapter(
+              child: MemberSectionHead(
+                key: ValueKey(('section', section.tab)),
+                agent: agent,
+                tab: section.tab,
+                count: section.mods.length,
+                onFindMods: () => ref.read(destinationProvider.notifier).state = AppDestination.browse,
+              ),
+            ),
+          ),
+          grid(section.mods, EdgeInsets.fromLTRB(28, 0, 28, drop == null && i == sections.length - 1 ? 96 : 0)),
+        ],
+        if (drop != null) grid(const [], EdgeInsets.fromLTRB(28, sections.isEmpty ? 20 : 30, 28, 96), trailing: drop),
+      ];
+    }
+
     return [
-      SliverPadding(
-        padding: const EdgeInsets.fromLTRB(28, 20, 28, 96),
-        sliver: SliverLayoutBuilder(
-          builder: (context, constraints) {
-            const gap = 16.0;
-            const minCard = 220.0;
-            final width = constraints.crossAxisExtent;
-            final columns = ((width + gap) / (minCard + gap)).floor().clamp(1, 12);
-            final cardWidth = (width - gap * (columns - 1)) / columns;
-            return SliverGrid(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columns,
-                mainAxisSpacing: gap,
-                crossAxisSpacing: gap,
-                mainAxisExtent: ModCardWidget.extentFor(cardWidth),
-              ),
-              delegate: SliverChildBuilderDelegate(
-                (context, index) {
-                  if (index == visible.length) {
-                    return _DropCard(
-                      key: const ValueKey('drop'),
-                      filesUnder: dropTarget,
-                      dragging: _isDragging,
-                      onTap: _showImportDialog,
-                    );
-                  }
-                  final mod = visible[index];
-                  return _buildModCard(mod, selected: mod.id == selected?.id);
-                },
-                childCount: visible.length + (showDrop ? 1 : 0),
-                // Finds a card by its folder id when the order changes, so it keeps its state rather than taking
-                // over whichever card was at its old position.
-                findChildIndexCallback: (key) {
-                  if (key is! ValueKey<String>) return null;
-                  final index = visible.indexWhere((m) => 'mod_${m.id}' == key.value);
-                  return index < 0 ? null : index;
-                },
-              ),
-            );
-          },
+      if (tab?.kind == MemberTabKind.whole)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(28, 18, 28, 0),
+          sliver: SliverToBoxAdapter(
+            child: Text(
+              loc.t('library.members.whole_note', params: {'names': memberNames(loc, agent!)}),
+              style: text.bodySmall?.copyWith(color: palette.text3),
+            ),
+          ),
         ),
-      ),
+      // The board's gaps: 26 under the filters on a member's tab, 20 under the whole tab's note or a character's filters.
+      grid(visible, EdgeInsets.fromLTRB(28, tab?.kind == MemberTabKind.member ? 26 : 20, 28, 96), trailing: drop),
     ];
   }
 
-  Widget _buildModCard(ModInfo mod, {required bool selected}) {
+  /// [mods] as a grid of cards, [trailing] after the last.
+  Widget _modGrid(
+    List<ModInfo> mods, {
+    required ModInfo? selected,
+    required Set<String> asks,
+    required EdgeInsets padding,
+    Widget? trailing,
+  }) {
+    return SliverPadding(
+      padding: padding,
+      sliver: SliverLayoutBuilder(
+        builder: (context, constraints) {
+          const gap = 16.0;
+          const minCard = 220.0;
+          final width = constraints.crossAxisExtent;
+          final columns = ((width + gap) / (minCard + gap)).floor().clamp(1, 12);
+          final cardWidth = (width - gap * (columns - 1)) / columns;
+          return SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: gap,
+              crossAxisSpacing: gap,
+              mainAxisExtent: ModCardWidget.extentFor(cardWidth),
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                if (index == mods.length) return trailing!;
+                final mod = mods[index];
+                return _buildModCard(mod, selected: mod.id == selected?.id, asksFirst: asks.contains(mod.id));
+              },
+              childCount: mods.length + (trailing == null ? 0 : 1),
+              // Finds a card by its folder id when the order changes, so it keeps its state rather than taking
+              // over whichever card was at its old position.
+              findChildIndexCallback: (key) {
+                if (key is! ValueKey<String>) return null;
+                final index = mods.indexWhere((m) => 'mod_${m.id}' == key.value);
+                return index < 0 ? null : index;
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildModCard(ModInfo mod, {required bool selected, bool asksFirst = false}) {
     final palette = ZenithPalette.of(context);
     return LongPressDraggable<ModInfo>(
       key: ValueKey('mod_${mod.id}'),
@@ -985,6 +1069,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         onMore: (position) => _showContextMenu(context, mod, position),
         onResolveOrigin: () => unawaited(_resolveOrigin(mod)),
         onShowUpdate: () => unawaited(_checkForUpdate(mod)),
+        asksFirst: asksFirst,
       ),
     );
   }
@@ -1896,9 +1981,13 @@ class _DropCard extends StatelessWidget {
     final palette = ZenithPalette.of(context);
     final text = Theme.of(context).textTheme;
     final under = filesUnder;
+    final members = membersOf(under);
     final hint = under == null
         ? loc.t('library.grid.drop_detects')
-        : loc.t('library.grid.drop_lands_on', params: {'name': libraryGroupName(under, loc)});
+        : members.isEmpty
+        ? loc.t('library.grid.drop_lands_on', params: {'name': libraryGroupName(under, loc)})
+        // A drop on an agent with members is added for the whole agent, whichever tile is picked.
+        : loc.t('library.members.drop_whole', params: {'whole': wholeAgentLabel(loc, members.length, inline: true)});
 
     return Material(
       type: MaterialType.transparency,

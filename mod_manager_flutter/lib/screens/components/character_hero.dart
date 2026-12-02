@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,6 +8,7 @@ import '../../core/type_scale.dart';
 import '../../l10n/app_localizations.dart';
 import '../../utils/byte_format.dart';
 import '../../utils/categories.dart';
+import '../../utils/member_names.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
 import 'character_tile.dart';
@@ -115,7 +118,8 @@ class CharacterHero extends ConsumerWidget {
   }
 }
 
-/// The attribute badge and "faction · role", or what kind of row a category is.
+/// The attribute badge and "faction · role", the members' names for an agent with members, or what kind of row a
+/// category is.
 class _Identity extends StatelessWidget {
   const _Identity({required this.groupId, required this.character});
 
@@ -143,20 +147,30 @@ class _Identity extends StatelessWidget {
         : attribute == null
         ? null
         : 'library.attribute.${attribute.name}';
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 8,
-      children: [
-        if (badgeKey != null) ZenithBadge(label: loc.t(badgeKey), tone: palette.element(elementToneOf(groupId))),
-        Flexible(
-          child: Text(
-            [?c.faction, if (specialty != null) loc.t('library.specialty.${specialty.name}')].join(' · '),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: caption,
+    const gap = 8.0;
+    return LayoutBuilder(
+      builder: (context, box) => Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: gap,
+        children: [
+          // In a header narrower than the badge, the badge cuts its word short as the text beside it does.
+          if (badgeKey != null)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: math.max(0, box.maxWidth - gap)),
+              child: ZenithBadge(label: loc.t(badgeKey), tone: palette.element(elementToneOf(groupId))),
+            ),
+          Flexible(
+            child: Text(
+              c.members.isNotEmpty
+                  ? memberNames(loc, c)
+                  : [?c.faction, if (specialty != null) loc.t('library.specialty.${specialty.name}')].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: caption,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

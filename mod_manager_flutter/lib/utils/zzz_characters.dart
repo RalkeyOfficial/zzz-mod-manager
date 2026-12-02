@@ -93,6 +93,15 @@ class CharacterData {
     ...nameTerms,
     for (final member in members) ...member.detectionTerms,
   }.toList();
+
+  /// The member [id] of this agent, or null when it doesn't list one.
+  CharacterMember? member(String? id) {
+    if (id == null) return null;
+    for (final member in members) {
+      if (member.id == id) return member;
+    }
+    return null;
+  }
 }
 
 /// A character inside an agent that the game models separately, with its own model and its own mods.
@@ -760,11 +769,8 @@ List<CharacterMember> membersOf(String? characterId) {
 
 /// The member [memberId] of the agent [characterId], or null when the agent doesn't list it.
 CharacterMember? memberOf(String? characterId, String? memberId) {
-  if (memberId == null) return null;
-  for (final member in membersOf(characterId)) {
-    if (member.id == memberId) return member;
-  }
-  return null;
+  if (isUnassignedCharacterId(characterId)) return null;
+  return characterById(characterId!)?.member(memberId);
 }
 
 /// The member to file a mod under: [memberId] when [characterId]'s agent lists it, else null, the whole agent.

@@ -1,0 +1,469 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/core/button_feedback.dart' show KeyboardFocusRing;
+import 'package:mod_manager_flutter/core/palette.dart';
+import 'package:mod_manager_flutter/models/character_info.dart';
+import 'package:mod_manager_flutter/screens/components/character_tile.dart';
+import 'package:mod_manager_flutter/screens/components/member_tabs_bar.dart';
+import 'package:mod_manager_flutter/screens/components/mods_toolbar.dart';
+import 'package:mod_manager_flutter/screens/components/zenith_controls.dart' show AccentDiamond;
+import 'package:mod_manager_flutter/screens/components/zenith_switch.dart';
+import 'package:mod_manager_flutter/utils/member_tabs.dart';
+import 'package:mod_manager_flutter/utils/state_providers.dart';
+import 'package:mod_manager_flutter/utils/zzz_characters.dart';
+
+import 'support/localized_harness.dart';
+import 'support/mods_screen_harness.dart';
+import 'support/temp_library.dart';
+
+/// The Library page of an agent with members: the tile row, the sections on Everything, the whole tab's note, the
+/// drop card's copy per tab and the switch that asks first (`docs/library-screen.md` §18).
+void main() {
+  late TempLibrary temp;
+
+  setUp(() async {
+    temp = await TempLibrary.create(prefix: 'zzz_member_tabs_');
+  });
+
+  ModInfo sun(String name, {String? member, bool on = false}) =>
+      ModInfo(id: name, name: name, characterId: 'sunbringer', characterMember: member, isActive: on);
+
+  // The Members board's small library: Battle Maid and Dracie Hoodie on.
+  final small = [
+    sun('Gala Night'),
+    sun('Summer Trio'),
+    sun('Knight Armor Recolor'),
+    sun('Battle Maid', member: 'eldreda', on: true),
+    sun('Long Hair Edit', member: 'eldreda'),
+    sun('Red Ribbon', member: 'eldreda'),
+    sun('Formal Coat', member: 'lindverne'),
+    sun('Dracie Hoodie', member: 'dracaene', on: true),
+    sun('Twin Tails', member: 'dracaene'),
+  ];
+
+  Finder tile(MemberTab tab) => find.byKey(ValueKey(tab));
+  Finder inTile(MemberTab tab, Finder matching) => find.descendant(of: tile(tab), matching: matching);
+  Finder section(MemberTab tab) => find.byKey(ValueKey(('section', tab)));
+
+  Future<ProviderContainer> pumpSunbringer(WidgetTester tester, List<ModInfo> mods, {Size? size}) =>
+      pumpModsScreen(tester, temp, mods, selected: 'sunbringer', surfaceSize: size ?? const Size(1200, 800));
+
+  testWidgets('an agent with members shows Everything, All three and each of them, with counts', (tester) async {
+    await pumpSunbringer(tester, small);
+
+    final expected = {
+      const MemberTab.everything(): ('Everything', '9'),
+      const MemberTab.whole(): ('All three', '3'),
+      const MemberTab.member('eldreda'): ('Eldreda', '3'),
+      const MemberTab.member('lindverne'): ('Lindverne', '1'),
+      const MemberTab.member('dracaene'): ('Dracaene', '2'),
+    };
+    for (final MapEntry(key: tab, value: (name, count)) in expected.entries) {
+      expect(inTile(tab, find.text(name)), findsOneWidget, reason: name);
+      expect(inTile(tab, find.text(count)), findsOneWidget, reason: '$name holds $count');
+    }
+    // In the board's order, left to right.
+    final lefts = [for (final tab in expected.keys) tester.getTopLeft(tile(tab)).dx];
+    expect(lefts, [...lefts]..sort());
+  });
+
+  testWidgets('each tile says what that member wears now', (tester) async {
+    await pumpSunbringer(tester, small);
+
+    expect(inTile(const MemberTab.everything(), find.text('2 active')), findsOneWidget);
+    expect(inTile(const MemberTab.whole(), find.text('None active')), findsOneWidget);
+    expect(inTile(const MemberTab.member('eldreda'), find.text('Battle Maid')), findsOneWidget);
+    expect(inTile(const MemberTab.member('eldreda'), find.byType(AccentDiamond)), findsOneWidget, reason: 'the ◆');
+    expect(inTile(const MemberTab.member('lindverne'), find.text('Default look')), findsOneWidget);
+    expect(inTile(const MemberTab.member('lindverne'), find.byType(AccentDiamond)), findsNothing);
+    expect(inTile(const MemberTab.member('dracaene'), find.text('Dracie Hoodie')), findsOneWidget);
+    expect(inTile(const MemberTab.member('dracaene'), find.byType(AccentDiamond)), findsOneWidget);
+    expect(find.byTooltip('Battle Maid'), findsOneWidget, reason: "a member's own mod is named alone");
+  });
+
+  testWidgets('turning on a mod for all three updates every tile', (tester) async {
+    final container = await pumpSunbringer(tester, small);
+
+    container.read(libraryProvider.notifier).put([
+      for (final mod in small) mod.copyWith(isActive: mod.id == 'Gala Night'),
+    ]);
+    await tester.pumpAndSettle();
+
+    for (final tab in const [
+      MemberTab.whole(),
+      MemberTab.member('eldreda'),
+      MemberTab.member('lindverne'),
+      MemberTab.member('dracaene'),
+    ]) {
+      expect(inTile(tab, find.text('Gala Night')), findsOneWidget, reason: '$tab');
+    }
+    expect(inTile(const MemberTab.everything(), find.text('1 active')), findsOneWidget);
+    expect(find.byTooltip('Gala Night, for all three'), findsOneWidget);
+    expect(find.byTooltip('Gala Night, a mod for all three'), findsNWidgets(3));
+  });
+
+  testWidgets('a member wearing two mods names the first and counts the rest', (tester) async {
+    final container = await pumpSunbringer(tester, small);
+    container.read(oneAtATimeProvider.notifier).state = {'sunbringer': false};
+    container.read(libraryProvider.notifier).put([
+      for (final mod in small) mod.copyWith(isActive: mod.isActive || mod.id == 'Gala Night'),
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(inTile(const MemberTab.member('eldreda'), find.text('Battle Maid +1')), findsOneWidget);
+    expect(inTile(const MemberTab.member('lindverne'), find.text('Gala Night')), findsOneWidget);
+  });
+
+  testWidgets('the tile row stays pinned as the grid scrolls', (tester) async {
+    final many = [for (var i = 0; i < 60; i++) sun('Eldreda ${'$i'.padLeft(2, '0')}', member: 'eldreda')];
+    await pumpSunbringer(tester, many);
+    final everything = inTile(const MemberTab.everything(), find.text('Everything'));
+    final before = tester.getTopLeft(everything).dy;
+    Color lineUnderBar() {
+      final box = tester.widget<DecoratedBox>(
+        find.ancestor(of: find.byType(MemberTabsBar), matching: find.byType(DecoratedBox)).first,
+      );
+      return ((box.decoration as BoxDecoration).border! as Border).bottom.color;
+    }
+
+    expect(lineUnderBar(), Colors.transparent, reason: 'nothing is under the bar yet');
+
+    await tester.drag(pageScrollable(), const Offset(0, -3000));
+    await tester.pumpAndSettle();
+    final pinned = tester.getTopLeft(everything).dy;
+    expect(pinned, lessThan(before), reason: 'the header scrolled away above it');
+    expect(everything.hitTestable(), findsOneWidget);
+    final palette = ZenithPalette.of(tester.element(find.byType(MemberTabsBar)));
+    expect(lineUnderBar(), palette.divider, reason: 'the cards slide under a line');
+
+    await tester.drag(pageScrollable(), const Offset(0, -1000));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(everything).dy, pinned);
+    expect(everything.hitTestable(), findsOneWidget);
+    await tester.tap(tile(const MemberTab.member('eldreda')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Everything shows a section per group, the whole agent first, and leaves out empty ones',
+      (tester) async {
+    final noLindverne = [for (final mod in small) if (mod.characterMember != 'lindverne') mod];
+    await pumpSunbringer(tester, noLindverne, size: const Size(1200, 3000));
+
+    final order = const [MemberTab.whole(), MemberTab.member('eldreda'), MemberTab.member('dracaene')];
+    for (final tab in order) {
+      expect(section(tab), findsOneWidget, reason: '$tab');
+    }
+    expect(section(const MemberTab.member('lindverne')), findsNothing);
+    final tops = [for (final tab in order) tester.getTopLeft(section(tab)).dy];
+    expect(tops, [...tops]..sort());
+
+    expect(
+      find.descendant(of: section(const MemberTab.whole()), matching: find.text('All three')),
+      findsOneWidget,
+    );
+    expect(find.text('3 mods · each one changes Eldreda, Lindverne and Dracaene'), findsOneWidget);
+    expect(find.descendant(of: section(const MemberTab.member('dracaene')), matching: find.text('2 mods')),
+        findsOneWidget);
+    expect(find.byTooltip('Find mods for all three'), findsOneWidget);
+    expect(find.byTooltip('Find mods for Eldreda'), findsOneWidget);
+
+    // Each section's cards sit under its own title.
+    final battle = tester.getTopLeft(cardOf('Battle Maid')).dy;
+    expect(battle, greaterThan(tops[1]));
+    expect(battle, lessThan(tops[2]));
+  });
+
+  testWidgets("Everything's sections follow the chips, leaving out a group the filter empties", (tester) async {
+    final container = await pumpSunbringer(tester, small, size: const Size(1200, 3000));
+    container.read(modGridFilterProvider.notifier).state = ModGridFilter.active;
+    await tester.pumpAndSettle();
+
+    expect(section(const MemberTab.whole()), findsNothing, reason: 'none of its mods is on');
+    expect(section(const MemberTab.member('eldreda')), findsOneWidget);
+    expect(find.descendant(of: section(const MemberTab.member('eldreda')), matching: find.text('1 mod')),
+        findsOneWidget);
+  });
+
+  testWidgets('the whole tab says what each mod there changes', (tester) async {
+    await pumpSunbringer(tester, small);
+    const note = 'Each mod here changes Eldreda, Lindverne and Dracaene.';
+    expect(find.text(note), findsNothing, reason: 'Everything says it in its section instead');
+
+    await tester.tap(tile(const MemberTab.whole()));
+    await tester.pumpAndSettle();
+
+    expect(find.text(note), findsOneWidget);
+    expect(section(const MemberTab.whole()), findsNothing, reason: 'one group, no titles');
+    expect(cardOf('Gala Night'), findsOneWidget);
+    expect(cardOf('Battle Maid'), findsNothing);
+  });
+
+  testWidgets('the drop card says a drop is added for all three on every tab', (tester) async {
+    final container = await pumpSunbringer(tester, small, size: const Size(1200, 3000));
+    container.read(characterPickedByUserProvider.notifier).state = true;
+    await tester.pumpAndSettle();
+    const whole = "Dropped here, it's added for all three.";
+
+    expect(find.text(whole), findsOneWidget, reason: 'Everything');
+
+    await tester.tap(tile(const MemberTab.whole()));
+    await tester.pumpAndSettle();
+    expect(find.text(whole), findsOneWidget, reason: 'All three');
+
+    await tester.tap(tile(const MemberTab.member('eldreda')));
+    await tester.pumpAndSettle();
+    expect(find.text(whole), findsOneWidget, reason: "a drop on Eldreda's tab is still filed under all three");
+  });
+
+  testWidgets('a tab with no mods shows the drop card rather than "no results"', (tester) async {
+    final noLindverne = [for (final mod in small) if (mod.characterMember != 'lindverne') mod];
+    final container = await pumpSunbringer(tester, noLindverne);
+    container.read(characterPickedByUserProvider.notifier).state = true;
+
+    await tester.tap(tile(const MemberTab.member('lindverne')));
+    await tester.pumpAndSettle();
+    expect(find.text('No mods here with this filter'), findsNothing);
+    expect(find.text("Dropped here, it's added for all three."), findsOneWidget);
+
+    // A chip on an empty tab still shows where a drop lands, as on a character with no mods.
+    container.read(modGridFilterProvider.notifier).state = ModGridFilter.active;
+    await tester.pumpAndSettle();
+    expect(find.text('No mods here with this filter'), findsNothing);
+    expect(find.text("Dropped here, it's added for all three."), findsOneWidget);
+  });
+
+  testWidgets('a card whose turn-on would ask says so on its switch', (tester) async {
+    await pumpSunbringer(tester, small, size: const Size(1200, 3000));
+    const asks = 'Asks first: this turns off mods of the others';
+    Finder switchTip(String id) => find.ancestor(
+          of: find.descendant(of: cardOf(id), matching: find.byType(ZenithSwitch)),
+          matching: find.byTooltip(asks),
+        );
+
+    // Battle Maid and Dracie Hoodie are on: a mod for all three would turn them off.
+    expect(switchTip('Gala Night'), findsOneWidget);
+    // Inside Eldreda, the mod it turns off is in view.
+    expect(switchTip('Long Hair Edit'), findsNothing);
+    expect(switchTip('Battle Maid'), findsNothing, reason: 'it is on');
+  });
+
+  testWidgets("One at a time's tooltip says each of them wears one mod", (tester) async {
+    await pumpSunbringer(tester, small);
+    expect(
+      find.descendant(
+        of: find.byType(ModsToolbar),
+        matching: find.byTooltip('Each of them wears one mod at a time. A mod for all three counts for each of them.'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a tile is picked by Enter once Tab reaches it, and by a screen reader pressing it', (tester) async {
+    final handle = tester.ensureSemantics();
+    final container = await pumpSunbringer(tester, small);
+
+    bool focusIn(MemberTab tab) {
+      final focused = FocusManager.instance.primaryFocus?.context;
+      if (focused == null) return false;
+      final tileElement = tile(tab).evaluate().single;
+      var inside = false;
+      focused.visitAncestorElements((e) {
+        inside = e == tileElement;
+        return !inside;
+      });
+      return inside;
+    }
+
+    const eldreda = MemberTab.member('eldreda');
+    for (var i = 0; i < 60 && !focusIn(eldreda); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    expect(focusIn(eldreda), isTrue, reason: "Tab reaches Eldreda's tile");
+    expect(inTile(eldreda, find.byType(KeyboardFocusRing)), findsOneWidget, reason: 'the focus ring');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(container.read(currentMemberTabProvider), eldreda);
+
+    tester.semantics.tap(find.semantics.byLabel('Lindverne, 1 mod, default look'));
+    await tester.pumpAndSettle();
+    expect(container.read(currentMemberTabProvider), const MemberTab.member('lindverne'));
+    handle.dispose();
+  });
+
+  group('the bar alone', () {
+    // A made-up agent with five members, which the roster can't produce.
+    const five = CharacterData(
+      id: 'sunbringer',
+      briefName: 'Quintet',
+      attribute: AgentAttribute.fire,
+      members: [
+        CharacterMember(id: 'm1', name: 'Aster'),
+        CharacterMember(id: 'm2', name: 'Briar'),
+        CharacterMember(id: 'm3', name: 'Cedar'),
+        CharacterMember(id: 'm4', name: 'Dahlia'),
+        CharacterMember(id: 'm5', name: 'Elm'),
+      ],
+    );
+
+    Future<void> pumpBar(WidgetTester tester, CharacterData agent, List<MemberTile> tiles, {double width = 888}) async {
+      await pumpLocalized(
+        tester,
+        Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: width, child: MemberTabsBar(agent: agent)),
+        ),
+        overrides: [
+          memberTilesProvider.overrideWithValue(tiles),
+          currentMemberTabProvider.overrideWithValue(const MemberTab.everything()),
+        ],
+      );
+      expectBuilt(MemberTabsBar);
+    }
+
+    MemberTile empty(MemberTab tab, int count) => (tab: tab, count: count, wearing: const [], hasUpdate: false);
+
+    testWidgets('a five-member agent shows seven tiles', (tester) async {
+      await pumpBar(tester, five, [
+        empty(const MemberTab.everything(), 15),
+        empty(const MemberTab.whole(), 5),
+        for (final m in five.members) empty(MemberTab.member(m.id), 2),
+      ]);
+
+      expect(find.byType(MemberTabTile), findsNWidgets(7));
+      expect(inTile(const MemberTab.whole(), find.text('All five')), findsOneWidget);
+      for (final m in five.members) {
+        expect(inTile(MemberTab.member(m.id), find.text(m.name)), findsOneWidget);
+        expect(inTile(MemberTab.member(m.id), find.text(m.label)), findsOneWidget, reason: 'its initials tile');
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("the tile row's tiles paint at the board's size", (tester) async {
+      final sunbringer = characterById('sunbringer')!;
+      // Wide enough for one row in the test font, whose glyphs are wider than Geist's: the board's 888px with it.
+      const width = 960.0;
+      await pumpBar(tester, sunbringer, [
+        empty(const MemberTab.everything(), 9),
+        empty(const MemberTab.whole(), 3),
+        for (final m in sunbringer.members) empty(MemberTab.member(m.id), 2),
+      ], width: width);
+
+      final everything = tester.getRect(tile(const MemberTab.everything()));
+      final members = [for (final m in sunbringer.members) tester.getRect(tile(MemberTab.member(m.id)))];
+      final whole = tester.getRect(tile(const MemberTab.whole()));
+      // 28px in from the page's edge and 14 down, 58 tall, 8 apart, in one row.
+      expect(everything.topLeft, const Offset(28, 14));
+      for (final rect in [everything, whole, ...members]) {
+        expect(rect.height, 58);
+        expect(rect.top, 14);
+      }
+      expect(whole.left - everything.right, 8);
+      expect(members.last.right, width - 28);
+      // The others share what Everything leaves, each at least the board's basis.
+      expect(whole.width, moreOrLessEquals(members.first.width));
+      expect(whole.width, greaterThanOrEqualTo(MemberTabsBar.minTileWidth));
+      expect(everything.width + 4 * whole.width + 4 * 8, moreOrLessEquals(width - 56));
+      // The width the row packs Everything at is the width it paints at.
+      final measured = tester
+          .widget<MemberTabTile>(tile(const MemberTab.everything()))
+          .naturalWidth(tester.element(tile(const MemberTab.everything())));
+      expect(measured - everything.width, inInclusiveRange(0, 1));
+
+      for (final face in tester.widgetList<CharacterTile>(find.byType(CharacterTile))) {
+        expect(face.size, 34);
+        expect(face.radius, 9);
+      }
+      final faces = find.byType(CharacterTile);
+      expect(faces, findsNWidgets(5));
+      for (var i = 0; i < 5; i++) {
+        expect(tester.getSize(faces.at(i)), const Size(34, 34));
+      }
+    });
+
+    testWidgets('a row too narrow for every tile wraps them onto another line', (tester) async {
+      await pumpBar(tester, five, [
+        empty(const MemberTab.everything(), 15),
+        empty(const MemberTab.whole(), 5),
+        for (final m in five.members) empty(MemberTab.member(m.id), 2),
+      ]);
+
+      final tiles = find.byType(MemberTabTile);
+      final tops = {for (var i = 0; i < 7; i++) tester.getTopLeft(tiles.at(i)).dy};
+      expect(tops.length, 2, reason: 'seven tiles of at least 150px take more than 832px');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("a line packs Everything at its own width, so no other tile gets narrower than the basis",
+        (tester) async {
+      final sunbringer = characterById('sunbringer')!;
+      final tiles = [
+        empty(const MemberTab.everything(), 77),
+        empty(const MemberTab.whole(), 10),
+        for (final m in sunbringer.members) empty(MemberTab.member(m.id), 40),
+      ];
+      // Across the band where a line fits four tiles at the basis but not beside Everything's real width.
+      for (var width = 820.0; width <= 980; width += 8) {
+        await pumpBar(tester, sunbringer, tiles, width: width);
+        for (final tab in [const MemberTab.whole(), for (final m in sunbringer.members) MemberTab.member(m.id)]) {
+          expect(tester.getSize(tile(tab)).width, greaterThanOrEqualTo(MemberTabsBar.minTileWidth),
+              reason: '$tab at $width');
+        }
+      }
+    });
+
+    testWidgets('a tile reads to a screen reader as a button, worded as the board words it', (tester) async {
+      final handle = tester.ensureSemantics();
+      final sunbringer = characterById('sunbringer')!;
+      ModInfo worn(String name) => ModInfo(id: name, name: name, characterId: 'sunbringer', isActive: true);
+      await pumpBar(tester, sunbringer, [
+        (tab: const MemberTab.everything(), count: 77, wearing: [worn('Gala Night')], hasUpdate: false),
+        (tab: const MemberTab.whole(), count: 10, wearing: [worn('Gala Night')], hasUpdate: false),
+        (tab: const MemberTab.member('eldreda'), count: 40, wearing: [worn('Battle Maid')], hasUpdate: false),
+        empty(const MemberTab.member('lindverne'), 15),
+        (tab: const MemberTab.member('dracaene'), count: 12, wearing: [worn('A'), worn('B')], hasUpdate: false),
+      ], width: 1200);
+
+      for (final label in [
+        'Everything, 77 mods, 1 active',
+        'All three, 10 mods, Gala Night is on',
+        'Eldreda, 40 mods, wears Battle Maid',
+        'Lindverne, 15 mods, default look',
+        'Dracaene, 12 mods, wears A and B',
+      ]) {
+        expect(
+          tester.getSemantics(find.bySemanticsLabel(label)),
+          isSemantics(label: label, isButton: true, hasTapAction: true),
+        );
+      }
+      handle.dispose();
+    });
+
+    testWidgets('the whole tile with nothing on reads "none active"', (tester) async {
+      final handle = tester.ensureSemantics();
+      final sunbringer = characterById('sunbringer')!;
+      await pumpBar(tester, sunbringer, [
+        empty(const MemberTab.everything(), 0),
+        empty(const MemberTab.whole(), 1),
+        for (final m in sunbringer.members) empty(MemberTab.member(m.id), 0),
+      ], width: 1200);
+
+      expect(find.bySemanticsLabel('All three, 1 mod, none active'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('a tile with an update shows the amber dot', (tester) async {
+      await pumpBar(tester, five, [
+        empty(const MemberTab.everything(), 15),
+        (tab: const MemberTab.whole(), count: 5, wearing: const [], hasUpdate: true),
+        for (final m in five.members) empty(MemberTab.member(m.id), 2),
+      ]);
+
+      expect(inTile(const MemberTab.whole(), find.byTooltip('Update available')), findsOneWidget);
+      expect(inTile(const MemberTab.member('m1'), find.byTooltip('Update available')), findsNothing);
+    });
+  });
+}

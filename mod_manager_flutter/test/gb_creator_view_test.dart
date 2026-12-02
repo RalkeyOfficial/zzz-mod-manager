@@ -2,11 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/core/palette.dart';
-import 'package:mod_manager_flutter/core/type_scale.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
@@ -20,25 +18,10 @@ import 'package:mod_manager_flutter/services/installed_mods_index.dart';
 import 'package:mod_manager_flutter/utils/marketplace_providers.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 
-import 'support/all_mods_harness.dart' show loadTableFonts;
+import 'support/all_mods_harness.dart' show loadDisplayFont, loadTableFonts;
 import 'support/fixtures.dart';
 import 'support/localized_harness.dart';
 import 'support/origin_shorthand.dart';
-
-bool _displayFontLoaded = false;
-
-/// Loads Unbounded, which the member's name and the tiles' numerals are set in.
-Future<void> loadDisplayFont(WidgetTester tester) async {
-  if (_displayFontLoaded) return;
-  await tester.runAsync(() async {
-    final display = FontLoader(kDisplayFont);
-    for (final weight in ['Bold', 'ExtraBold']) {
-      display.addFont(rootBundle.load('assets/fonts/unbounded/Unbounded-$weight.ttf'));
-    }
-    await display.load();
-  });
-  _displayFontLoaded = true;
-}
 
 /// A creator's page, on a real captured `Generic_Submitter` listing: Exce (member 2307694), 24 mods, three of them
 /// Jane Doe skins.

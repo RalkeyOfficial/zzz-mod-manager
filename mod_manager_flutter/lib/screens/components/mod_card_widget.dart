@@ -33,9 +33,14 @@ class ModCardWidget extends ConsumerStatefulWidget {
     this.onMore,
     this.onResolveOrigin,
     this.onShowUpdate,
+    this.asksFirst = false,
   });
 
   final ModInfo mod;
+
+  /// Whether turning the mod on asks first, since it would turn off mods another of its agent's members wears. The
+  /// switch says so on hover.
+  final bool asksFirst;
 
   /// The mod the details panel shows.
   final bool selected;
@@ -150,10 +155,13 @@ class _ModCardWidgetState extends ConsumerState<ModCardWidget> {
                 decoration: BoxDecoration(border: Border(top: BorderSide(color: palette.divider))),
                 child: Row(
                   children: [
-                    ZenithSwitch(
-                      value: mod.isActive,
-                      semanticLabel: loc.t('library.card.toggle', params: {'name': mod.name}),
-                      onChanged: widget.onToggle == null ? null : (_) => widget.onToggle!(),
+                    _asksFirstTip(
+                      loc,
+                      ZenithSwitch(
+                        value: mod.isActive,
+                        semanticLabel: loc.t('library.card.toggle', params: {'name': mod.name}),
+                        onChanged: widget.onToggle == null ? null : (_) => widget.onToggle!(),
+                      ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -184,6 +192,10 @@ class _ModCardWidgetState extends ConsumerState<ModCardWidget> {
       ),
     );
   }
+
+  Widget _asksFirstTip(AppLocalizations loc, Widget toggle) => widget.asksFirst && !widget.mod.isActive
+      ? Tooltip(message: loc.t('library.members.asks_first'), child: toggle)
+      : toggle;
 
   /// Who made it and which file, when this session has the page in hand (from a check, an install or a dialog) and
   /// the file on record is confirmed; the date it was added otherwise. The date half is set in mono, as the design

@@ -44,4 +44,12 @@ void main() {
     expect(find.text('Add mod'), findsOneWidget);
     expect(find.textContaining('Silver Squad'), findsOneWidget, reason: 'the faction line ellipsises rather than going');
   });
+
+  testWidgets('the hero names Eldreda, Lindverne and Dracaene', (tester) async {
+    await pumpHero(tester, 'sunbringer', width: 900);
+
+    expect(find.text('Genesis Flare'), findsOneWidget);
+    expect(find.text('Eldreda, Lindverne and Dracaene'), findsOneWidget);
+    expect(find.textContaining('Roscaelifer'), findsNothing, reason: 'the names take the faction line');
+  });
 }

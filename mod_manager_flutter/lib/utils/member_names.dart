@@ -32,6 +32,10 @@ String namesList(AppLocalizations loc, List<String> names) {
   );
 }
 
+/// Every member of [agent] in one phrase, in roster order: "Eldreda, Lindverne and Dracaene".
+String memberNames(AppLocalizations loc, CharacterData agent) =>
+    namesList(loc, [for (final m in agent.members) m.name]);
+
 /// What a mod filed under [characterId] and [member] is called wherever its character is named: "Sunbringer ·
 /// Eldreda", "Sunbringer · all three" for no member or one the agent doesn't list, or the character list's name
 /// alone for an agent without members, a category or Unassigned.

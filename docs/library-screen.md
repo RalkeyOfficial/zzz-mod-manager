@@ -9,14 +9,14 @@ What follows is only what is specific to these widgets.
 
 ## 1. The page
 
-The Library is one page with three views, picked by the sidebar's Characters, All mods and Updates rows (`AppDestination.characters`, `allMods` and `updates`). All three are the same keyed child of the page switcher, so moving between them keeps the page, and a mod's page (§15) opens over any of them. §2–§5, §7, §11 and §12 are the character view, §16 is the table and §17 the Updates page. §8 and §15 serve all three, and §13's dialogs are reached from all three too.
+The Library is one page with three views, picked by the sidebar's Characters, All mods and Updates rows (`AppDestination.characters`, `allMods` and `updates`). All three are the same keyed child of the page switcher, so moving between them keeps the page, and a mod's page (§15) opens over any of them. §2–§5, §7, §11, §12 and §18 are the character view, §16 is the table and §17 the Updates page. §8 and §15 serve all three, and §13's dialogs are reached from all three too.
 §6's status badge is drawn on the card and a mod's page, and its needs-attention set is also the table's Can't be checked filter and the Updates page's Can't be checked section. §10 governs the character view's switches and the table's Enable, and §14's resolve dialog opens from a card, the details panel, a mod's page and the table's Updates column. §9 is reached from the table and the Updates page.
 The Updates page itself has no switches, no status badge and no resolve dialog.
 
 The character view has three columns: the character list, the character on screen (their header, the row of filters, their mods), and the details panel for the mod selected among them.
 The panel sits beside the mods while that leaves them at least 420px, room for one column of cards, and over them otherwise.
 
-**The character's page scrolls as a whole**: the header, the row of filters and the grid are one scroll view, so the header and filters scroll away with the mods and a window at the minimum size still shows mods rather than only the two of them.
+**The character's page scrolls as a whole**: the header, the row of filters and the grid are one scroll view, so the header and filters scroll away with the mods and a window at the minimum size still shows mods rather than only the two of them. The one part that stays is the row of tiles of an agent with members (§18).
 
 **Everything another surface needs is in a provider**, because the sidebar's pages are disposed on every switch ([`app-architecture.md`](app-architecture.md) §3):
 the character on screen (`selectedCharacterIdProvider`), the selected mod (`selectedModIdProvider`), and both filters.
@@ -60,7 +60,7 @@ Being a Proxy is its own flag, `isProxy`, never read off a missing attribute: an
 
 ## 3. A character's header
 
-The character's element as a dotted ground with their initials outlined over it, the portrait, the attribute badge, faction and role, the name, and "4 mods · 1 active · 412 MB".
+The character's element as a dotted ground with their initials outlined over it, the portrait, the attribute badge, faction and role, the name, and "4 mods · 1 active · 412 MB". An agent with members names them in place of faction and role: "Eldreda, Lindverne and Dracaene".
 
 **The size is each mod's own files, measured on demand** (`modSizeProvider`): the folder minus its sidecar, which is how Settings' Storage section counts Mods ([`disk-usage.md`](disk-usage.md)), apparent size, off the UI isolate.
 A walk is about half a millisecond a mod, and only the mods on screen are measured. The total joins the line once every one of them has been, rather than growing as they arrive.
@@ -70,7 +70,7 @@ There is no "open character folder": the library is flat, so a character has no 
 
 **A mod dropped or pasted on a character the user picked is filed under that character**, which replaces working the character out from the name: where they dropped it is what they said.
 Picked means clicked in the character list; a character the app put on screen does not count. The page shown before the user picks one is a fallback, and filing five archives for five agents under it would be the app's guess, not theirs.
-There, on Unassigned and on the All mods table, the character is worked out from each mod's name. The drop tile says which of the two a drop will do.
+There, on Unassigned and on the All mods table, the character is worked out from each mod's name. The drop tile says which of the two a drop will do, and on an agent with members that it is added for all of them (§18).
 
 ## 4. A rescan only reaches the grid if the library came back different
 
@@ -159,7 +159,7 @@ A filter whose number can never reach zero is noise.
 
 ## 7. The row above the grid
 
-**The filter chips** — All, Active, Updates, Favorites — each with the count for the character on screen. **Needs attention** joins them while any mod here needs it, or while it is on: the answer is usually nothing or most of the library, and both are worth knowing before pressing rather than after.
+**The filter chips** — All, Active, Updates, Favorites — each with the count for the character on screen, or for the tab picked on an agent with members (§18). **Needs attention** joins them while any mod here needs it, or while it is on: the answer is usually nothing or most of the library, and both are worth knowing before pressing rather than after.
 One filter at a time, like the chips that set them.
 
 **The Updates chips show no number until a check has run**, the one above the grid and the one in the character list alike. "0 updates" and "not checked" are different claims, and a zero before any check would make the first.
@@ -208,7 +208,7 @@ Only the mods left ticked are written. See [`origin-tracking.md`](origin-trackin
 
 The **One at a time** switch above a character's mods decides what turning one of them on does. On, the character's other mods go off; off, any number stay on together.
 For an agent with members, "the other mods" are the ones that clash with it: a mod for one member clashes with that member's mods and with the mods for the whole agent, so an Eldreda mod and a Lindverne mod stay on together ([`agent-members.md`](agent-members.md) §6).
-**Turning on a mod that would turn off a mod covering other members than it does asks first** (`confirmMemberClash`, drawn as `MemberClashModal` in [`design/v3/`](../design/v3/)): a mod for the whole agent turning off member mods, or a member's mod turning off a mod for the whole agent, which puts the other members back on their default look. The popup names the mods it turns off, shows what each member wears now and after, says nothing is deleted, and its button names the mod; Cancel and Escape change nothing.
+**Turning on a mod that would turn off a mod covering other members than it does asks first** (`confirmMemberClash`, drawn as `MemberClashModal` in [`design/v3/`](../design/v3/)): a mod for the whole agent turning off member mods, or a member's mod turning off a mod for the whole agent, which puts the other members back on their default look. The popup names the mods it turns off, shows what each member wears now and after, says nothing is deleted, and its button names the mod; Cancel and Escape change nothing. A card whose switch would ask says so on hover: "Asks first: this turns off mods of the others" (`asksFirstProvider`).
 Every press that turns a mod on asks this way, at its turn in the queue of presses: the card's switch, the details panel's and the mod page's, the right-click menu, Turn on after import and the Downloads panel's Turn on. With the page gone by then, the press does nothing. Switching inside one member asks nothing and behaves as an ordinary agent's switch, F10 reminder included. Turn on after installing can't ask, so it leaves such a mod off with a note that has Turn on ([`marketplace.md`](marketplace.md) §5), and bulk Enable leaves it off with its second warning (§16).
 
 **It belongs to the character, not to the app.** One outfit per agent is the usual case, but a built-in category holds mods made to stack: a HUD mod beside a font mod, two texture packs that touch different things. One global switch makes the user flip it on the way into every such group and back on the way out.
@@ -624,3 +624,29 @@ What was written shows as that card. A failure is said, the mods skipped because
 **Undo puts back each mod's base as it was before the marking** (`undoAssumeCurrent`), where the base still holds what the marking wrote. A mod given a file since, or marked again, is left as it is: the user answered it another way, and undoing the marking must not undo that.
 A mod whose folder is being written is skipped and named. A write that fails, or a folder gone since the marking, is said in one notice, with a line for each of the two naming its mods. The skipped ones and the failed writes stay in the marking, so Undo can be pressed again, and the card goes once nothing is left to undo; a folder that is gone can't be found under that name again, so it leaves the marking.
 The session's check by date on a mod put back goes with the date: a folder of one download loses its verdict, and in a mixed folder the base's verdict is taken back and the folder folded again, so a patch's own update stays and nothing about the base comes back on an Ignore. A base whose page was found gone or couldn't be compared keeps that verdict in either, since no file would change it. The base's verdict is the layer with the base role (`UpdateCheck.baseLayer`), not the first one in the list: a base with no page is left out of a check, and the first layer is then a patch. Such a folder has no base verdict to take back or to show, so it stays as it is, and the details panel's Uploaded line carries no "nothing newer" or "newer out".
+
+## 18. An agent with members
+
+An agent the game models as several characters, such as Sunbringer, has a row of tiles between its header and the row of filters (`MemberTabsBar`), drawn on the `Members` board in [`design/v3/`](../design/v3/) (layout Member tabs). What a member is, what a mod records and what clashes is [`agent-members.md`](agent-members.md); this section is the page.
+
+**The tiles** are Everything, the whole agent ("All three", "Both", up to "All five"), then each member in the roster's order, each with its mod count. A tile is at least 150px wide and the row wraps when they don't fit, each line's tiles sharing its width; Everything keeps the width its words take, and a line is packed with that width, measured from its text, so the others never get narrower than 150px. Alone on a line narrower than its words, Everything takes the line and cuts them short. A member's tile shows its portrait, or its short label ("EL") on the agent's element when it has none, and the whole agent's shows the agent's portrait.
+
+**Each tile says what it wears now** (`memberTilesProvider`), so the row answers "what does each of them look like in game" without opening anything:
+
+- Everything: how many of the agent's mods are on ("2 active").
+- The whole agent: its first mod that is on after the diamond ("◆ Gala Night"), the rest counted ("◆ Gala Night +1"), or "None active".
+- A member: the same for the mods that change it, its own before the whole agent's, or "Default look". A mod for the whole agent that is on shows on every member's tile, so turning one on changes every tile in view.
+
+Hovering a tile names every mod it wears; a member wearing only a mod for the whole agent says so ("Gala Night, a mod for all three"), and the whole agent's tile says "Gala Night, for all three". A screen reader hears the tile as a button saying what it wears, as the board words it: "Eldreda, 40 mods, wears Battle Maid" or "Lindverne, 15 mods, default look", "All three, 10 mods, Gala Night is on" or "All three, 10 mods, none active", and "Everything, 77 mods, 2 active". The tiles take keyboard focus, with the focus ring, and Enter picks one. A tile with a mod that has an update shows the character list's amber dot.
+
+**Pressing a tile shows only its mods** (`currentTabModsProvider`). The chips, their counts and the sort work inside it (§7). A mod with a stored member the agent doesn't list shows under the whole agent, as it clashes (`agent-members.md` §4).
+
+**Everything shows one titled section per group**, the whole agent first and then each member, as the board draws it: the group's tile face, its name, how many mods the section shows, and a Find mods button. The whole agent's line says what its mods change ("3 mods · each one changes Eldreda, Lindverne and Dracaene"). A section the chip leaves empty is left out. The titles say whose mods they are, so cards carry no member marker. On the whole agent's own tab a line above the grid says the same thing: "Each mod here changes Eldreda, Lindverne and Dracaene."
+
+**The row stays at the top of the page as the grid scrolls** (a pinned header in the page's one scroll view, §1), so what each member wears never scrolls away. Once the page scrolls under it, a 1px line in the divider colour separates the row from the cards. In a narrow window the row wraps onto more lines, and the header and the filters still scroll away under it.
+
+**The page opens on the tile used last for that agent**, and on Everything the first time (`memberTabsProvider`, `currentMemberTabProvider`). The choice lasts the session: tabs are a way of looking, not a setting. Showing a mod from elsewhere, such as a notification's Show, keeps the tab when it shows the mod and opens the mod's own tab otherwise (`showModInCharacters`).
+
+**A drop is added for the whole agent on every tab**, when the user picked the agent (§3), and the drop tile says so: "Dropped here, it's added for all three.". A tab with no mods shows the drop tile alone, as a character with no mods does, rather than "No mods here with this filter".
+
+**Find mods**, in the header and on each section, opens Browse.
