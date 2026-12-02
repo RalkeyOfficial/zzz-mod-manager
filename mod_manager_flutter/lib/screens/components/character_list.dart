@@ -9,24 +9,28 @@ import '../../l10n/app_localizations.dart';
 import '../../models/character_info.dart';
 import '../../services/api_service.dart';
 import '../../utils/categories.dart';
+import '../../utils/member_names.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
 import 'character_tile.dart';
 import 'zenith_controls.dart';
+import 'zenith_menu.dart';
 import 'zenith_switch.dart';
 
 /// The Library's left column: the built-in categories and unassigned mods, then every agent, each with how many mods
 /// it holds. An agent with none is listed too, dimmed, so the list is the roster rather than a summary of the
 /// library, unless "Hide empty" is switched on.
 ///
-/// A mod card dropped on a row files the mod under that row.
+/// A mod card dropped on a row files the mod under that row. On an agent with members, a menu first asks which of
+/// them, or the whole agent.
 class CharacterList extends ConsumerStatefulWidget {
   const CharacterList({super.key, required this.onRetag, this.hideEmptyWriter});
 
   static const double width = 280;
 
-  /// Files a dragged mod under a row: a roster id, a category id, or [unknownCharacterId] to unassign it.
-  final void Function(ModInfo mod, String groupId) onRetag;
+  /// Files a dragged mod under a row: a roster id, a category id, or [unknownCharacterId] to unassign it, and under
+  /// the member picked in the row's menu (null for the whole agent, or a row without members).
+  final void Function(ModInfo mod, String groupId, String? member) onRetag;
 
   /// Persists "Hide empty". Defaults to [ApiService.setHideEmptyCharacters].
   final Future<void> Function(bool hide)? hideEmptyWriter;
@@ -109,7 +113,7 @@ class _CharacterListState extends ConsumerState<CharacterList> {
         ref.read(selectedCharacterIdProvider.notifier).state = id;
         ref.read(characterPickedByUserProvider.notifier).state = true;
       },
-      onRetag: (mod) => widget.onRetag(mod, id),
+      onRetag: (mod, member) => widget.onRetag(mod, id, member),
     );
 
     return Container(
@@ -270,7 +274,40 @@ class _CharacterRow extends StatelessWidget {
   final LibraryGroupCounts counts;
   final bool selected;
   final VoidCallback onTap;
-  final ValueChanged<ModInfo> onRetag;
+  final void Function(ModInfo mod, String? member) onRetag;
+
+  /// Asks which member of the row's agent [mod] goes to, in a menu under the row: the whole agent, then each member,
+  /// leaving out where it is already filed.
+  void _pickMember(BuildContext context, ModInfo mod, CharacterData agent) {
+    final loc = context.loc;
+    final box = context.findRenderObject()! as RenderBox;
+    final anchor = box.localToGlobal(Offset.zero) & box.size;
+    final own = libraryGroupOf(mod.characterId) == groupId;
+    final current = storedMember(mod.characterId, mod.characterMember);
+    ZenithMenuEntry entry(String label, CharacterMember? member) => ZenithMenuEntry(
+      label: label,
+      leading: CharacterTile(
+        groupId: groupId,
+        member: member,
+        size: 22,
+        radius: 6,
+        initialsStyle: ZenithType.of(context).initialsSmall,
+      ),
+      onSelected: () => onRetag(mod, member?.id),
+    );
+    unawaited(
+      showZenithMenu(
+        context,
+        title: loc.t('library.members.menu_title', params: {'mod': mod.name}),
+        anchor: anchor,
+        items: [
+          if (!own || current != null) entry(wholeAgentLabel(loc, agent.members.length), null),
+          for (final member in agent.members)
+            if (!own || current != member.id) entry(member.name, member),
+        ],
+      ),
+    );
+  }
 
   String _meta(AppLocalizations loc) {
     if (counts.mods == 0) return loc.t('library.list.no_mods');
@@ -284,10 +321,13 @@ class _CharacterRow extends StatelessWidget {
     final loc = context.loc;
     final palette = ZenithPalette.of(context);
     final text = Theme.of(context).textTheme;
+    final agent = membersOf(groupId).isEmpty ? null : characterById(groupId);
 
     return DragTarget<ModInfo>(
-      onWillAcceptWithDetails: (details) => libraryGroupOf(details.data.characterId) != groupId,
-      onAcceptWithDetails: (details) => onRetag(details.data),
+      // An agent with members takes its own mods too, to move them to another of its members.
+      onWillAcceptWithDetails: (details) => agent != null || libraryGroupOf(details.data.characterId) != groupId,
+      onAcceptWithDetails: (details) =>
+          agent == null ? onRetag(details.data, null) : _pickMember(context, details.data, agent),
       builder: (context, candidates, _) {
         final dropping = candidates.isNotEmpty;
         final row = Material(

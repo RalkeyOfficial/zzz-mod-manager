@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,13 +12,19 @@ import 'package:mod_manager_flutter/core/palette.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/screens/components/character_tile.dart';
 import 'package:mod_manager_flutter/screens/components/member_tabs_bar.dart';
+import 'package:mod_manager_flutter/screens/components/mod_card_widget.dart';
 import 'package:mod_manager_flutter/screens/components/mods_toolbar.dart';
-import 'package:mod_manager_flutter/screens/components/zenith_controls.dart' show AccentDiamond;
+import 'package:mod_manager_flutter/screens/components/zenith_controls.dart' show AccentDiamond, DashedBox;
 import 'package:mod_manager_flutter/screens/components/zenith_switch.dart';
+import 'package:mod_manager_flutter/screens/dialogs/member_clash_modal.dart';
 import 'package:mod_manager_flutter/utils/member_tabs.dart';
+import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:mod_manager_flutter/utils/zzz_characters.dart';
+import 'package:path/path.dart' as p;
 
+import 'support/held_write.dart';
+import 'support/link_fails_under.dart';
 import 'support/localized_harness.dart';
 import 'support/mods_screen_harness.dart';
 import 'support/temp_library.dart';
@@ -292,6 +303,292 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(currentMemberTabProvider), const MemberTab.member('lindverne'));
     handle.dispose();
+  });
+
+  group('moving a mod (docs/agent-members.md §6.2)', () {
+    const eldreda = MemberTab.member('eldreda');
+    const lindverne = MemberTab.member('lindverne');
+    const dracaene = MemberTab.member('dracaene');
+
+    /// The Library on Sunbringer's Eldreda tab, over [mods], with the game running when [gameRunning].
+    Future<ProviderContainer> pumpEldreda(WidgetTester tester, List<ModInfo> mods, {bool gameRunning = false}) async {
+      final container = await pumpModsScreen(
+        tester,
+        temp,
+        mods,
+        selected: 'sunbringer',
+        surfaceSize: const Size(1200, 800),
+        services: [...temp.overrides, isGameRunningProvider.overrideWithValue(() async => gameRunning)],
+      );
+      pickMemberTab(container, 'sunbringer', eldreda);
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    /// [mods] on disk with their members in their sidecars, those that are on linked.
+    Future<void> install(WidgetTester tester, List<ModInfo> mods) async {
+      for (final m in mods) {
+        temp.createMod(m.id);
+        temp.write(m.id, '${m.id}.ini', '[TextureOverrideBody]\n');
+        await tester.runAsync(() async {
+          await temp.service.setModCharacter(m.id, 'sunbringer', member: m.characterMember);
+          if (m.isActive) await temp.service.activateMod(m.id);
+        });
+      }
+    }
+
+    /// Long-presses [id]'s card and holds it over [target], the pointer still down.
+    Future<TestGesture> holdOver(WidgetTester tester, String id, Finder target) async {
+      final gesture = await tester.startGesture(tester.getCenter(cardOf(id)));
+      await tester.pump(const Duration(milliseconds: 600));
+      await gesture.moveTo(tester.getCenter(target));
+      await tester.pump();
+      return gesture;
+    }
+
+    /// Lets go, in the real zone, so the move's reads and writes complete ([tapWithIo]).
+    Future<void> drop(WidgetTester tester, TestGesture gesture) async {
+      await tester.runAsync(() async {
+        await gesture.up();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await settleIo(tester);
+      await tester.pumpAndSettle();
+    }
+
+    Map<String, dynamic> sidecar(String id) =>
+        jsonDecode(File(p.join(temp.modFolder(id).path, '.zzz-mod-manager', 'metadata.json')).readAsStringSync())
+            as Map<String, dynamic>;
+    bool linked(String id) => Link(p.join(temp.saveMods.path, id)).existsSync();
+    ModInfo current(ProviderContainer container, String id) => container.read(modsProvider).firstWhere((m) => m.id == id);
+
+    testWidgets('dragging a card onto a tile moves it, and Cancel in the popup leaves it where it was', (tester) async {
+      final mods = [
+        sun('Battle Maid', member: 'eldreda', on: true),
+        sun('Long Hair Edit', member: 'eldreda'),
+        sun('Dracie Hoodie', member: 'dracaene', on: true),
+      ];
+      await install(tester, mods);
+      final container = await pumpEldreda(tester, mods);
+
+      // A mod that is off moves with nothing asked.
+      await drop(tester, await holdOver(tester, 'Long Hair Edit', tile(lindverne)));
+      expect(find.byType(MemberClashModal), findsNothing);
+      expect(current(container, 'Long Hair Edit').characterMember, 'lindverne');
+      expect(sidecar('Long Hair Edit')['character_member'], 'lindverne');
+      expect(cardOf('Long Hair Edit'), findsNothing, reason: "it left Eldreda's tab");
+
+      // Battle Maid on, moved to all three, would turn off Dracie Hoodie: it asks.
+      await drop(tester, await holdOver(tester, 'Battle Maid', tile(const MemberTab.whole())));
+      expect(find.text('Move Battle Maid?'), findsOneWidget);
+      await tapWithIo(tester, find.text('Cancel'));
+
+      expect(find.byType(MemberClashModal), findsNothing);
+      expect(current(container, 'Battle Maid').characterMember, 'eldreda');
+      expect(sidecar('Battle Maid')['character_member'], 'eldreda');
+      expect([linked('Battle Maid'), linked('Dracie Hoodie')], [true, true], reason: 'Cancel changes nothing');
+
+      // Confirmed, it moves and the member mod goes off.
+      await drop(tester, await holdOver(tester, 'Battle Maid', tile(const MemberTab.whole())));
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(FilledButton, 'Move Battle Maid'));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await settleIo(tester);
+      await tester.pumpAndSettle();
+
+      expect(current(container, 'Battle Maid').characterMember, isNull);
+      expect(sidecar('Battle Maid').containsKey('character_member'), isFalse);
+      expect([linked('Battle Maid'), linked('Dracie Hoodie')], [true, false]);
+      expect(current(container, 'Dracie Hoodie').isActive, isFalse);
+    });
+
+    testWidgets("the card left in the grid while dragged draws its dashed border over the card's fill",
+        (tester) async {
+      final boundary = GlobalKey();
+      await pumpLocalized(
+        tester,
+        Center(
+          child: RepaintBoundary(
+            key: boundary,
+            child: SizedBox(width: 240, height: 260, child: ModCardWidget(mod: sun('Battle Maid'), dragged: true)),
+          ),
+        ),
+      );
+      final palette = ZenithPalette.of(tester.element(find.byType(ModCardWidget)));
+
+      final edges = (await tester.runAsync(() async {
+        final image = await (boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage();
+        final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+        Color at(int x, int y) {
+          final i = (y * image.width + x) * 4;
+          return Color.fromARGB(bytes.getUint8(i + 3), bytes.getUint8(i), bytes.getUint8(i + 1), bytes.getUint8(i + 2));
+        }
+
+        return (
+          left: {for (var y = 40; y < 200; y++) at(0, y)},
+          top: {for (var x = 40; x < 200; x++) at(x, 0)},
+        );
+      }))!;
+
+      expect(edges.left, contains(palette.check), reason: 'the dashes show on the left edge');
+      expect(edges.left, contains(palette.card), reason: 'between the dashes, the card');
+      expect(edges.top, contains(palette.check));
+    });
+
+    /// Confirms the popup's "Move Battle Maid", in the real zone.
+    Future<void> confirmMove(WidgetTester tester) async {
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(FilledButton, 'Move Battle Maid'));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await settleIo(tester);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets("a move whose switch-off fails says the mod wasn't moved, and leaves it where it was", (tester) async {
+      temp = (await tester.runAsync(
+        () => TempLibrary.create(prefix: 'zzz_member_unlink_', platform: UnlinkFailsUnder('Dracie Hoodie')),
+      ))!;
+      final mods = [
+        sun('Battle Maid', member: 'eldreda', on: true),
+        sun('Dracie Hoodie', member: 'dracaene', on: true),
+      ];
+      await install(tester, mods);
+      final container = await pumpEldreda(tester, mods);
+
+      await drop(tester, await holdOver(tester, 'Battle Maid', tile(const MemberTab.whole())));
+      await confirmMove(tester);
+
+      final card = container.read(notificationsProvider).single;
+      expect(card.kind, NotificationKind.error);
+      expect(card.title, 'Mod not moved');
+      expect(card.body, 'Battle Maid');
+      expect(current(container, 'Battle Maid').characterMember, 'eldreda');
+      expect(sidecar('Battle Maid')['character_member'], 'eldreda');
+      expect([linked('Battle Maid'), linked('Dracie Hoodie')], [true, true]);
+    });
+
+    testWidgets('a move dropped while a bulk action runs waits for it to end, then moves', (tester) async {
+      final mods = [sun('Long Hair Edit', member: 'eldreda')];
+      await install(tester, mods);
+      final container = await pumpEldreda(tester, mods);
+      container.read(allModsBulkRunningProvider.notifier).state = true;
+
+      await drop(tester, await holdOver(tester, 'Long Hair Edit', tile(lindverne)));
+      expect(current(container, 'Long Hair Edit').characterMember, 'eldreda', reason: 'the bulk action still runs');
+      expect(sidecar('Long Hair Edit')['character_member'], 'eldreda');
+
+      await tester.runAsync(() async {
+        container.read(allModsBulkRunningProvider.notifier).state = false;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await settleIo(tester);
+      await tester.pumpAndSettle();
+
+      expect(current(container, 'Long Hair Edit').characterMember, 'lindverne');
+      expect(sidecar('Long Hair Edit')['character_member'], 'lindverne');
+      expect(container.read(libraryTogglesProvider), 0);
+    });
+
+    testWidgets('a move confirmed while a write began on its mod waits for the write, then asks again',
+        (tester) async {
+      final mods = [
+        sun('Battle Maid', member: 'eldreda', on: true),
+        sun('Dracie Hoodie', member: 'dracaene', on: true),
+      ];
+      await install(tester, mods);
+      final container = await pumpEldreda(tester, mods);
+
+      await drop(tester, await holdOver(tester, 'Battle Maid', tile(const MemberTab.whole())));
+      expect(find.text('Move Battle Maid?'), findsOneWidget);
+      late HeldWrite write;
+      await tester.runAsync(() async => write = holdWrite(container, 'Battle Maid'));
+      await tester.pump();
+      await confirmMove(tester);
+
+      expect(current(container, 'Battle Maid').characterMember, 'eldreda', reason: 'nothing moves during the write');
+      expect(sidecar('Battle Maid')['character_member'], 'eldreda');
+      expect(linked('Dracie Hoodie'), isTrue, reason: 'nothing is switched off before the move lands');
+
+      await tester.runAsync(() async {
+        await write.release();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Move Battle Maid?'), findsOneWidget, reason: 'it asks again, on the library as it is now');
+
+      await confirmMove(tester);
+      expect(current(container, 'Battle Maid').characterMember, isNull);
+      expect(linked('Dracie Hoodie'), isFalse);
+      expect(container.read(libraryTogglesProvider), 0);
+    });
+
+    testWidgets('with the game running, a move that switched mods off says to press F10, with no Undo',
+        (tester) async {
+      final mods = [
+        sun('Battle Maid', member: 'eldreda', on: true),
+        sun('Long Hair Edit', member: 'eldreda'),
+        sun('Dracie Hoodie', member: 'dracaene', on: true),
+      ];
+      await install(tester, mods);
+      final container = await pumpEldreda(tester, mods, gameRunning: true);
+
+      // Off, it switches nothing off: no reminder.
+      await drop(tester, await holdOver(tester, 'Long Hair Edit', tile(lindverne)));
+      expect(container.read(notificationsProvider), isEmpty);
+
+      await drop(tester, await holdOver(tester, 'Battle Maid', tile(const MemberTab.whole())));
+      await confirmMove(tester);
+
+      final card = container.read(notificationsProvider).single;
+      expect(card.title, 'Battle Maid is on');
+      expect(card.keycap, 'F10');
+      expect(card.actions, isEmpty);
+    });
+
+    testWidgets('a move to a member whose own mod is off switches nothing off and says nothing', (tester) async {
+      final mods = [sun('Battle Maid', member: 'eldreda', on: true)];
+      await install(tester, mods);
+      final container = await pumpEldreda(tester, mods, gameRunning: true);
+
+      await drop(tester, await holdOver(tester, 'Battle Maid', tile(lindverne)));
+
+      expect(current(container, 'Battle Maid').characterMember, 'lindverne');
+      expect(linked('Battle Maid'), isTrue);
+      expect(container.read(notificationsProvider), isEmpty);
+    });
+
+    testWidgets('the other tiles get a dashed outline while a card drags, Everything and the own group do not',
+        (tester) async {
+      await pumpEldreda(tester, small);
+
+      final gesture = await holdOver(tester, 'Battle Maid', tile(lindverne));
+
+      for (final tab in const [MemberTab.whole(), dracaene]) {
+        expect(inTile(tab, find.byType(DashedBox)), findsOneWidget, reason: '$tab');
+      }
+      for (final tab in const [MemberTab.everything(), eldreda]) {
+        expect(inTile(tab, find.byType(DashedBox)), findsNothing, reason: '$tab');
+      }
+      expect(inTile(lindverne, find.text('Move it here')), findsOneWidget, reason: 'the tile under the pointer');
+      expect(inTile(lindverne, find.byType(DashedBox)), findsNothing, reason: 'it fills instead');
+      expect(find.text('Drop it on one of them, or on another character in the list.'), findsOneWidget);
+      expect(find.text('from Eldreda'), findsOneWidget, reason: 'the slip under the pointer');
+      final left = find.ancestor(of: find.byType(ModCardWidget), matching: find.byType(Opacity));
+      expect(tester.widget<Opacity>(left.first).opacity, 0.35, reason: 'the card left in the grid fades');
+      expect(tester.widget<ModCardWidget>(find.descendant(of: left.first, matching: find.byType(ModCardWidget))).dragged,
+          isTrue);
+
+      // Let go over Everything, which takes nothing: the drag ends with nothing moved.
+      await gesture.moveTo(tester.getCenter(tile(const MemberTab.everything())));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.byType(DashedBox).evaluate().where((e) => e.findAncestorWidgetOfExactType<MemberTabsBar>() != null),
+          isEmpty);
+      expect(find.text('Drop it on one of them, or on another character in the list.'), findsNothing);
+    });
   });
 
   group('the bar alone', () {

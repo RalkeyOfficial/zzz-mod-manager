@@ -588,6 +588,22 @@ final allModsSelectionProvider = StateProvider<Set<String>>((ref) => const {});
 /// set. Here rather than on the page, which is disposed on a switch to the character view while the action runs on.
 final allModsBulkRunningProvider = StateProvider<bool>((ref) => false);
 
+/// Returns once no bulk action of the All mods table is running. An enable or a move in the middle of one could
+/// break a character's One at a time, which the bulk action is setting mod by mod on its own copy of the library;
+/// the Library's switches are greyed out for the same reason.
+Future<void> bulkActionEnded(ProviderContainer container) async {
+  if (!container.read(allModsBulkRunningProvider)) return;
+  final ended = Completer<void>();
+  final subscription = container.listen<bool>(allModsBulkRunningProvider, (_, running) {
+    if (!running && !ended.isCompleted) ended.complete();
+  });
+  try {
+    await ended.future;
+  } finally {
+    subscription.close();
+  }
+}
+
 /// The mod switch presses not yet done, which run one at a time in the order pressed. While any are, the selection
 /// bar is greyed out; the switches stay live, so the one pressed keeps keyboard focus.
 final libraryTogglesProvider = NotifierProvider<LibraryToggles, int>(LibraryToggles.new);
@@ -669,6 +685,10 @@ final modGridFilterProvider = StateProvider<ModGridFilter>((ref) => ModGridFilte
 
 /// The mod the details panel shows, by folder id. Null closes the panel.
 final selectedModIdProvider = StateProvider<String?>((ref) => null);
+
+/// The mod whose card is being dragged in the Library, or null. While it is set, the member tiles that would take it
+/// are drawn as targets and a hint says where it can go.
+final draggedModProvider = StateProvider<ModInfo?>((ref) => null);
 
 /// The tabs of a mod's page in the Library.
 enum ModPageTab { overview, keys, history, note }

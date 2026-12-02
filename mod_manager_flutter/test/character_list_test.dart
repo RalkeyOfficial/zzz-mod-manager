@@ -1,23 +1,30 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/screens/components/character_list.dart';
+import 'package:mod_manager_flutter/screens/components/character_tile.dart';
 import 'package:mod_manager_flutter/screens/components/zenith_controls.dart';
+import 'package:mod_manager_flutter/screens/components/zenith_menu.dart';
 import 'package:mod_manager_flutter/screens/components/zenith_switch.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:mod_manager_flutter/utils/zzz_characters.dart';
+import 'package:path/path.dart' as p;
 
 import 'support/library_override.dart';
 import 'support/localized_harness.dart';
+import 'support/mods_screen_harness.dart';
+import 'support/temp_library.dart';
 
 /// The Library's character list is the roster, not a summary of the library: an agent with no mods has a row too.
 void main() {
   late ProviderContainer container;
-  late List<(String, String)> retagged;
+  late List<(String, String, String?)> retagged;
   late List<bool> hideEmptyWrites;
 
   ModInfo mod(String id, String characterId, {bool isActive = false}) =>
@@ -39,7 +46,7 @@ void main() {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               CharacterList(
-                onRetag: (mod, groupId) => retagged.add((mod.id, groupId)),
+                onRetag: (mod, groupId, member) => retagged.add((mod.id, groupId, member)),
                 hideEmptyWriter: (hide) async => hideEmptyWrites.add(hide),
               ),
               if (dragged != null)
@@ -141,7 +148,7 @@ void main() {
 
       await dragOnto(tester, await rowOf(tester, 'miyabi'));
 
-      expect(retagged, [('Winter Maid', 'miyabi')]);
+      expect(retagged, [('Winter Maid', 'miyabi', null)]);
     });
 
     testWidgets('on Unassigned unassigns it', (tester) async {
@@ -150,7 +157,7 @@ void main() {
 
       await dragOnto(tester, await rowOf(tester, unknownCharacterId));
 
-      expect(retagged, [('Winter Maid', unknownCharacterId)]);
+      expect(retagged, [('Winter Maid', unknownCharacterId, null)]);
     });
 
     testWidgets('on the row it is already under does nothing', (tester) async {
@@ -160,6 +167,94 @@ void main() {
       await dragOnto(tester, await rowOf(tester, 'ellen'));
 
       expect(retagged, isEmpty);
+    });
+
+    testWidgets("a card dropped on Sunbringer's row offers all three and each of them", (tester) async {
+      final maid = mod('Winter Maid', 'ellen');
+      await pumpList(tester, [maid], dragged: maid);
+
+      await dragOnto(tester, await rowOf(tester, 'sunbringer'));
+
+      expect(retagged, isEmpty, reason: 'nothing is filed before a pick');
+      expect(find.text('Move Winter Maid to'), findsOneWidget);
+      final rows = tester.widgetList<ZenithMenuRow>(find.byType(ZenithMenuRow)).map((r) => r.label);
+      expect(rows, ['All three', 'Eldreda', 'Lindverne', 'Dracaene']);
+      for (final name in rows) {
+        final row = find.widgetWithText(ZenithMenuRow, name);
+        expect(find.descendant(of: row, matching: find.byType(CharacterTile)), findsOneWidget, reason: name);
+      }
+
+      await tester.tap(find.widgetWithText(ZenithMenuRow, 'Eldreda'));
+      await tester.pumpAndSettle();
+
+      expect(retagged, [('Winter Maid', 'sunbringer', 'eldreda')]);
+    });
+
+    testWidgets("on its own agent's row the menu leaves out where the mod already is", (tester) async {
+      final battle = ModInfo(
+        id: 'Battle Maid',
+        name: 'Battle Maid',
+        characterId: 'sunbringer',
+        characterMember: 'eldreda',
+        isActive: false,
+      );
+      await pumpList(tester, [battle], dragged: battle);
+
+      await dragOnto(tester, await rowOf(tester, 'sunbringer'));
+
+      final rows = tester.widgetList<ZenithMenuRow>(find.byType(ZenithMenuRow)).map((r) => r.label);
+      expect(rows, ['All three', 'Lindverne', 'Dracaene']);
+      await tester.tap(find.widgetWithText(ZenithMenuRow, 'All three'));
+      await tester.pumpAndSettle();
+
+      expect(retagged, [('Battle Maid', 'sunbringer', null)]);
+    });
+
+    testWidgets("a card dropped on another agent's row switches nothing off", (tester) async {
+      // Review Focus 2: a move between agents keeps today's behaviour, whatever is on.
+      final temp = (await tester.runAsync(() => TempLibrary.create(prefix: 'zzz_list_move_')))!;
+      final mods = [
+        ModInfo(id: 'ellen1', name: 'ellen1', characterId: 'ellen', isActive: true),
+        ModInfo(id: 'battle', name: 'battle', characterId: 'sunbringer', characterMember: 'eldreda', isActive: true),
+        ModInfo(id: 'hoodie', name: 'hoodie', characterId: 'sunbringer', characterMember: 'dracaene', isActive: true),
+      ];
+      for (final m in mods) {
+        temp.createMod(m.id);
+        temp.write(m.id, '${m.id}.ini', '[TextureOverrideBody]\n');
+        await tester.runAsync(() async {
+          await temp.service.setModCharacter(m.id, m.characterId, member: m.characterMember);
+          await temp.service.activateMod(m.id);
+        });
+      }
+      await pumpModsScreen(tester, temp, mods, selected: 'ellen');
+      final row = find.byKey(const ValueKey('character_sunbringer'));
+      await tester.dragUntilVisible(
+        row,
+        find.descendant(of: find.byType(CharacterList), matching: find.byType(ListView)),
+        const Offset(0, -200),
+      );
+      await tester.pumpAndSettle();
+
+      final gesture = await tester.startGesture(tester.getCenter(cardOf('ellen1')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await gesture.moveTo(tester.getCenter(row));
+      await tester.pump();
+      // In the real zone, so the retag the menu runs completes its reads and writes.
+      await tester.runAsync(gesture.up);
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(ZenithMenuRow, 'Eldreda'));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await settleIo(tester);
+
+      final sidecar =
+          jsonDecode(File(p.join(temp.modFolder('ellen1').path, '.zzz-mod-manager', 'metadata.json')).readAsStringSync())
+              as Map<String, dynamic>;
+      expect((sidecar['character_id'], sidecar['character_member']), ('sunbringer', 'eldreda'));
+      for (final id in ['ellen1', 'battle', 'hoodie']) {
+        expect(Link(p.join(temp.saveMods.path, id)).existsSync(), isTrue, reason: '$id stays on');
+      }
     });
   });
 
@@ -382,7 +477,7 @@ void main() {
         tester,
         Align(
           alignment: Alignment.topLeft,
-          child: SizedBox(height: 760, child: CharacterList(onRetag: (_, _) {}, hideEmptyWriter: (_) async {})),
+          child: SizedBox(height: 760, child: CharacterList(onRetag: (_, _, _) {}, hideEmptyWriter: (_) async {})),
         ),
         container: container,
       );

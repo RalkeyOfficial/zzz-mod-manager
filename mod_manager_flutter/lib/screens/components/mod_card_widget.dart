@@ -34,9 +34,14 @@ class ModCardWidget extends ConsumerStatefulWidget {
     this.onResolveOrigin,
     this.onShowUpdate,
     this.asksFirst = false,
+    this.dragged = false,
   });
 
   final ModInfo mod;
+
+  /// The copy left in the grid while the card is dragged: its border dashed in [ZenithPalette.check] in place of
+  /// its own, painted over the card's fill.
+  final bool dragged;
 
   /// Whether turning the mod on asks first, since it would turn off mods another of its agent's members wears. The
   /// switch says so on hover.
@@ -119,14 +124,20 @@ class _ModCardWidgetState extends ConsumerState<ModCardWidget> {
         child: GestureDetector(
         onTap: widget.onSelect,
         onSecondaryTapDown: widget.onMore == null ? null : (d) => widget.onMore!(d.globalPosition),
-        child: AnimatedContainer(
+        child: _dashedWhileDragged(
+          palette,
+          AnimatedContainer(
           duration: const Duration(milliseconds: 140),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: palette.card,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: ringed ? selectedBorder : (_hovered ? palette.edge : palette.outline),
+              color: widget.dragged
+                  ? Colors.transparent
+                  : ringed
+                  ? selectedBorder
+                  : (_hovered ? palette.edge : palette.outline),
             ),
             boxShadow: ringed ? [BoxShadow(color: selectedBorder, spreadRadius: 1)] : null,
           ),
@@ -189,9 +200,14 @@ class _ModCardWidgetState extends ConsumerState<ModCardWidget> {
           ),
         ),
         ),
+        ),
       ),
     );
   }
+
+  Widget _dashedWhileDragged(ZenithPalette palette, Widget card) => widget.dragged
+      ? DashedBox.outline(color: palette.check, foreground: true, child: card)
+      : card;
 
   Widget _asksFirstTip(AppLocalizations loc, Widget toggle) => widget.asksFirst && !widget.mod.isActive
       ? Tooltip(message: loc.t('library.members.asks_first'), child: toggle)

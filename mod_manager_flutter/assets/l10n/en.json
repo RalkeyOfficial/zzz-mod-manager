@@ -48,7 +48,11 @@
       "section_find": "Find mods for {who}",
       "drop_whole": "Dropped here, it's added for {whole}.",
       "asks_first": "Asks first: this turns off mods of the others",
-      "one_at_a_time_on": "Each of them wears one mod at a time. A mod for {whole} counts for each of them."
+      "one_at_a_time_on": "Each of them wears one mod at a time. A mod for {whole} counts for each of them.",
+      "move_here": "Move it here",
+      "drag_from": "from {who}",
+      "drag_hint": "Drop it on one of them, or on another character in the list.",
+      "menu_title": "Move {mod} to"
     },
     "updates": {
       "not_checked": "Not checked since Zenith started",

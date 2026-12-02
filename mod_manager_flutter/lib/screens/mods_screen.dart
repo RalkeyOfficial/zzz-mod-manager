@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:cross_file/cross_file.dart';
 import 'package:desktop_drop/desktop_drop.dart';
@@ -27,7 +28,9 @@ import '../services/platform_service.dart' show NetworkLinkRefused;
 import '../services/shader_fixes/shader_fixes_service.dart';
 import '../services/update_apply/mod_activation_port.dart';
 import '../services/update_apply/update_applier.dart';
+import '../utils/categories.dart' show libraryGroupOf;
 import '../utils/directory_size.dart';
+import '../utils/f10_reminder.dart';
 import '../utils/member_names.dart';
 import '../utils/member_tabs.dart';
 import '../utils/notification_actions.dart';
@@ -44,6 +47,7 @@ import 'components/install_result_feedback.dart';
 import 'components/member_tabs_bar.dart';
 import 'components/mod_card_widget.dart';
 import 'components/mod_details_panel.dart';
+import 'components/mod_thumb.dart';
 import 'components/mods_toolbar.dart';
 import 'components/network_link_notice.dart';
 import 'components/shader_fixes_notices.dart';
@@ -58,6 +62,7 @@ import 'dialogs/import_update_flow.dart';
 import 'dialogs/import_review_dialog.dart';
 import 'dialogs/import_selection_dialog.dart';
 import 'dialogs/member_clash_modal.dart';
+import 'dialogs/member_move_flow.dart';
 import 'dialogs/mod_context_menu.dart';
 import 'dialogs/mod_update_dialog.dart';
 import 'dialogs/patch_install_flow.dart';
@@ -187,8 +192,19 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     ref.read(libraryProvider.notifier).put(allMods);
   }
 
-  /// Files [mod] under a row of the character list: what dropping its card on that row does.
-  Future<void> _retag(ModInfo mod, String groupId) async {
+  /// Files [mod] under a row of the character list, and under [member] of an agent with members: what dropping its
+  /// card on that row does. A drop on a row of the mod's own agent moves it between that agent's members
+  /// ([moveMod]); a drop on another row switches nothing off, whatever is on.
+  void _onDropOnRow(ModInfo mod, String groupId, String? member) {
+    if (libraryGroupOf(mod.characterId) == groupId) {
+      unawaited(moveMod(context, ProviderScope.containerOf(context, listen: false), mod, member));
+    } else {
+      unawaited(_retag(mod, groupId, member: member));
+    }
+  }
+
+  /// Files [mod] under [groupId], and under [member] when that agent lists it.
+  Future<void> _retag(ModInfo mod, String groupId, {String? member}) async {
     final notify = context.notify;
     final failedTitle = loc.t('library.card.retag_failed_title');
     final saving = notify.working(
@@ -204,6 +220,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         ProviderScope.containerOf(context, listen: false),
         mod.id,
         groupId == unknownCharacterId ? '' : groupId,
+        member: member,
       );
       if (moved) {
         ok = true;
@@ -392,9 +409,22 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
               candidate,
         ]);
       }
-      if (container.read(remindF10Provider)) {
-        unawaited(_remindF10(container, notify, loc, mod, turnedOn: turnOn, switchedOthersOff: switchOff.isNotEmpty));
-      }
+      // Undo presses the switch again, in [toggleMod]'s own queue so it lands after any press still waiting.
+      unawaited(
+        remindF10(
+          container,
+          notify,
+          loc,
+          mod,
+          turnedOn: turnOn,
+          switchedOthersOff: switchOff.isNotEmpty,
+          undo: () => unawaited(
+            container
+                .read(libraryTogglesProvider.notifier)
+                .run(mod.id, () => _toggle(container, notify, loc, mod.id, turnOn: !turnOn)),
+          ),
+        ),
+      );
     } on ShaderPlacementRefused catch (refusal) {
       reportShaderRefusal(loc, notify, refusal, characterId: mod.characterId, container: container);
       // The dry run passed and the enable was still refused, possibly after
@@ -413,38 +443,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       await reload();
     }
     return true;
-  }
-
-  /// Says to press F10 after [mod] was turned on or off, when the game is running: the game only picks the change up
-  /// then. Undo presses the switch again, in [toggleMod]'s own queue so it lands after any press still waiting. A press
-  /// that turned the character's other mods off has no Undo, since pressing back would leave none of them on.
-  Future<void> _remindF10(
-    ProviderContainer container,
-    NotificationCenter notify,
-    AppLocalizations loc,
-    ModInfo mod, {
-    required bool turnedOn,
-    required bool switchedOthersOff,
-  }) async {
-    if (!await container.read(isGameRunningProvider)()) return;
-    notify.note(
-      loc.t(turnedOn ? 'notifications.f10.on_title' : 'notifications.f10.off_title', params: {'name': mod.name}),
-      body: loc.t('notifications.f10.body'),
-      keycap: 'F10',
-      characterId: mod.characterId,
-      actions: [
-        if (!switchedOthersOff)
-          undoAction(loc, () {
-            // The switches stand still while a bulk action runs, and so does this.
-            if (container.read(allModsBulkRunningProvider)) return;
-            unawaited(
-              container
-                  .read(libraryTogglesProvider.notifier)
-                  .run(mod.id, () => _toggle(container, notify, loc, mod.id, turnOn: !turnedOn)),
-            );
-          }),
-      ],
-    );
   }
 
   /// Whether a bulk action is turning mods on or off, so the switches are greyed out.
@@ -778,7 +776,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CharacterList(onRetag: (mod, groupId) => unawaited(_retag(mod, groupId))),
+          CharacterList(onRetag: _onDropOnRow),
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -818,6 +816,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
                           Positioned.fill(
                             child: AnimatedSwitcher(duration: const Duration(milliseconds: 180), child: page),
                           ),
+                          const Positioned(left: 16, right: 16, bottom: 24, child: _DragHint()),
                           if (over)
                             Positioned(
                               top: 0,
@@ -1033,32 +1032,23 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   }
 
   Widget _buildModCard(ModInfo mod, {required bool selected, bool asksFirst = false}) {
-    final palette = ZenithPalette.of(context);
+    final dragged = ref.read(draggedModProvider.notifier);
     return LongPressDraggable<ModInfo>(
       key: ValueKey('mod_${mod.id}'),
       data: mod,
       delay: AppConstants.dragDelay,
       hapticFeedbackOnStart: true,
-      // A slip with the mod's name on it, for dropping on a row of the character list.
-      feedback: Material(
-        color: palette.raised,
-        elevation: AppConstants.dragFeedbackElevation,
-        borderRadius: BorderRadius.circular(10),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 10,
-            children: [
-              Icon(Icons.drag_indicator_rounded, color: palette.text3),
-              Text(mod.name, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: palette.text)),
-            ],
-          ),
-        ),
-      ),
+      // A slip with the mod on it, for dropping on a row of the character list or a member tile.
+      feedback: _DragSlip(mod: mod),
+      // Hangs just under the pointer, as the board draws it, so it never covers the tile the card is over.
+      dragAnchorStrategy: (_, _, _) => const Offset(20, -20),
+      // Cleared by the two callbacks that still run when the card is gone by the time the drag ends.
+      onDragStarted: () => dragged.state = mod,
+      onDragCompleted: () => dragged.state = null,
+      onDraggableCanceled: (_, _) => dragged.state = null,
       childWhenDragging: Opacity(
         opacity: AppConstants.dragFeedbackOpacity,
-        child: ModCardWidget(mod: mod),
+        child: ModCardWidget(mod: mod, dragged: true),
       ),
       child: ModCardWidget(
         mod: mod,
@@ -2012,6 +2002,107 @@ class _DropCard extends StatelessWidget {
                 Text(hint, textAlign: TextAlign.center, style: text.bodySmall?.copyWith(color: palette.text3)),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What follows the pointer while a card is dragged, the `Members` board's slip: the mod's thumbnail and name, where
+/// it is filed now for an agent with members ("from All three"), and the move mark.
+class _DragSlip extends StatelessWidget {
+  const _DragSlip({required this.mod});
+
+  final ModInfo mod;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = context.loc;
+    final palette = ZenithPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    final members = membersOf(mod.characterId);
+    final from = members.isEmpty
+        ? null
+        : memberOf(mod.characterId, mod.characterMember)?.name ?? wholeAgentLabel(loc, members.length);
+    return Transform.rotate(
+      angle: -2 * math.pi / 180,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          width: 250,
+          padding: const EdgeInsets.fromLTRB(8, 8, 14, 8),
+          decoration: BoxDecoration(
+            color: palette.toast.background,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: Color.lerp(palette.toast.border, palette.accent, 0.6)!),
+            boxShadow: [BoxShadow(color: palette.dialogShadow, offset: const Offset(0, 18), blurRadius: 40)],
+          ),
+          child: Row(
+            spacing: 10,
+            children: [
+              ModThumb(mod: mod, width: 56, height: 36, radius: 6),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      mod.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodyMedium?.copyWith(color: palette.toast.foreground, fontWeight: FontWeight.w600),
+                    ),
+                    if (from != null)
+                      Text(
+                        loc.t('library.members.drag_from', params: {'who': from}),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.bodySmall?.copyWith(color: palette.text2),
+                      ),
+                  ],
+                ),
+              ),
+              Icon(Icons.open_with_rounded, size: 16, color: palette.accent),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The bar at the foot of the page while a card of an agent with members is dragged, saying where it can go.
+class _DragHint extends ConsumerWidget {
+  const _DragHint();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dragged = ref.watch(draggedModProvider);
+    if (dragged == null || membersOf(ref.watch(currentCharacterIdProvider)).isEmpty) return const SizedBox.shrink();
+    final palette = ZenithPalette.of(context);
+    return IgnorePointer(
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: palette.toast.background,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: palette.toast.border!),
+            boxShadow: [BoxShadow(color: palette.downloadsShadow, offset: const Offset(0, 12), blurRadius: 40)],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 12,
+            children: [
+              Icon(Icons.open_with_rounded, size: 16, color: palette.accent),
+              Flexible(
+                child: Text(
+                  context.loc.t('library.members.drag_hint'),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: palette.toast.foreground),
+                ),
+              ),
+            ],
           ),
         ),
       ),

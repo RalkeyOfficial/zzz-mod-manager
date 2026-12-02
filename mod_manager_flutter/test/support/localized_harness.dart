@@ -124,6 +124,16 @@ Future<void> tapWithIo(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+/// Lets a flow that does real file I/O and also waits for frames finish: turns the real event loop, where its reads
+/// and writes complete, then pumps a frame, a few times over. For what [tapWithIo] leaves waiting, such as the entry
+/// a menu runs once the frame that closes it has passed.
+Future<void> settleIo(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
 /// Guards against a vacuous test: fails if the subtree under test never built.
 void expectBuilt(Type widgetType) {
   expect(

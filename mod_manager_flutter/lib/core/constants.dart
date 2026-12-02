@@ -98,8 +98,7 @@ class AppConstants {
 
   // Drag and Drop
   static const Duration dragDelay = Duration(milliseconds: 500);
-  static const double dragFeedbackElevation = 8;
-  static const double dragFeedbackOpacity = 0.5;
+  static const double dragFeedbackOpacity = 0.35;
 
   // Colors
   static const int primaryColor = 0xFF0EA5E9;

@@ -272,10 +272,7 @@ class ApiService {
     try {
       await initialize();
       await _modManager!.checkActivation(modId);
-      for (final other in switchOff) {
-        final written = whileWritten?.call(other) ?? false;
-        if (!await _modManager!.deactivateMod(other) && !written) return false;
-      }
+      if (!await _switchOff(switchOff, whileWritten)) return false;
       return await _modManager!.activateMod(modId);
     } on ShaderPlacementRefused {
       rethrow;
@@ -284,6 +281,26 @@ class ApiService {
     } catch (e) {
       throw Exception('Could not turn the mod on: $e');
     }
+  }
+
+  /// Turns every mod in [modIds] off, in order, stopping at the first that will not: what [enableMod] does with its
+  /// `switchOff`, for a caller that turns the mods off on their own. [whileWritten] works as there, so a mod being
+  /// written counts as off even when its link can't be removed.
+  static Future<bool> switchOffMods(Iterable<String> modIds, {bool Function(String other)? whileWritten}) async {
+    try {
+      await initialize();
+      return await _switchOff(modIds, whileWritten);
+    } catch (e) {
+      throw Exception('Could not turn the mods off: $e');
+    }
+  }
+
+  static Future<bool> _switchOff(Iterable<String> modIds, bool Function(String other)? whileWritten) async {
+    for (final other in modIds) {
+      final written = whileWritten?.call(other) ?? false;
+      if (!await _modManager!.deactivateMod(other) && !written) return false;
+    }
+    return true;
   }
 
   /// False when the link could not be removed.

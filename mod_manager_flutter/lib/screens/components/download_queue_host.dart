@@ -59,22 +59,6 @@ const String kDownloadsDeck = 'downloads';
 /// The deck an update run's Working cards are dealt into, a slot of its own beside the downloads' (`docs/update-runs.md` §5).
 const String kUpdatesDeck = 'updates';
 
-/// Returns once no bulk action of the All mods table is running. An enable in the middle of one could break a
-/// character's One at a time, which the bulk action is setting mod by mod; the Library's switches are greyed out
-/// for the same reason.
-Future<void> bulkActionEnded(ProviderContainer container) async {
-  if (!container.read(allModsBulkRunningProvider)) return;
-  final ended = Completer<void>();
-  final subscription = container.listen<bool>(allModsBulkRunningProvider, (_, running) {
-    if (!running && !ended.isCompleted) ended.complete();
-  });
-  try {
-    await ended.future;
-  } finally {
-    subscription.close();
-  }
-}
-
 /// Turns each of [modIds], new mods an install or an import just created, on: in turn, as the library's switch does,
 /// so a character's One at a time applies to them as to any enable, and after a running bulk action of the All mods
 /// table has ended. Answers in [failed] the mods that could not be turned on, which stay installed and off; an enable

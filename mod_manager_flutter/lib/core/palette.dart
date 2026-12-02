@@ -135,6 +135,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     required this.sectionHover,
     required this.grip,
     required this.rowLifted,
+    required this.dropText,
     required this.storageCategories,
   });
 
@@ -308,8 +309,8 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
   /// The scrim over the page behind the Downloads panel, lighter than a dialog's [overlay].
   final Color downloadsScrim;
 
-  /// The shadow the Downloads panel casts over the page to its left, and the one under the Storage meter's tooltip
-  /// and About's logo.
+  /// The shadow the Downloads panel casts over the page to its left, and the one under the Storage meter's tooltip,
+  /// About's logo and the Library's hint bar while a card drags.
   final Color downloadsShadow;
 
   /// The note that explains a missing mod folder.
@@ -340,6 +341,9 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
 
   /// The ground of a row lifted to be dragged.
   final Color rowLifted;
+
+  /// The line on a drop target under a dragged card, such as a member tile's "Move it here", on its accent fill.
+  final Color dropText;
 
   /// The six categories of Settings' Storage section, in the canvas's order: installed mods, saved versions,
   /// leftovers, downloads, covers & metadata, logs. The same in both themes, as the canvas draws them.
@@ -496,6 +500,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       sectionHover: const Color(0xFF141619),
       grip: const Color(0xFF5A5F69),
       rowLifted: const Color(0xFF16171B),
+      dropText: Color.lerp(accentColor, Colors.white, 0.25)!,
       storageCategories: _storageCategories,
     );
   }
@@ -512,13 +517,12 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       AccentChoice.lime => (const Color(0xFFC8F031), const Color(0xFF0B0C0E)),
       AccentChoice.teal => (const Color(0xFF5FE1D9), const Color(0xFF0B0C0E)),
     };
+    const violetSelected = TonePair(Color(0xFFE6DEFB), Color(0xFF3D2496), Color(0xFFB9A6F0));
     final (accentColor, link, selected) = switch (accent) {
       AccentChoice.violet || AccentChoice.paper => (
         const Color(0xFF6B45D9),
         const Color(0xFF5A35C8),
-        accent == AccentChoice.paper
-            ? const TonePair(ink, paper, ink)
-            : const TonePair(Color(0xFFE6DEFB), Color(0xFF3D2496), Color(0xFFB9A6F0)),
+        accent == AccentChoice.paper ? const TonePair(ink, paper, ink) : violetSelected,
       ),
       AccentChoice.lime => (
         const Color(0xFF4D6A00),
@@ -531,6 +535,8 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
         const TonePair(Color(0xFFD4E7E6), Color(0xFF00453F), Color(0xFF8CC0BD)),
       ),
     };
+    // Paper's selected is paper on an ink fill, while its accent is violet's, so it takes violet's.
+    final dropText = accent == AccentChoice.paper ? violetSelected.foreground : selected.foreground;
     return ZenithPalette(
       brightness: Brightness.light,
       chrome: const Color(0xFFE8E2DB),
@@ -626,6 +632,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       sectionHover: const Color(0xFFF2EDE7),
       grip: const Color(0xFF8A847F),
       rowLifted: const Color(0xFFFDFBF8),
+      dropText: dropText,
       storageCategories: _storageCategories,
     );
   }
@@ -705,6 +712,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     sectionHover: sectionHover,
     grip: grip,
     rowLifted: rowLifted,
+    dropText: dropText,
     storageCategories: storageCategories,
   );
 
@@ -792,6 +800,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       sectionHover: c(sectionHover, other.sectionHover),
       grip: c(grip, other.grip),
       rowLifted: c(rowLifted, other.rowLifted),
+      dropText: c(dropText, other.dropText),
       storageCategories: [
         for (var i = 0; i < storageCategories.length; i++) c(storageCategories[i], other.storageCategories[i]),
       ],

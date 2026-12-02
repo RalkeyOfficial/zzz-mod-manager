@@ -496,20 +496,39 @@ class DashedBox extends StatelessWidget {
     this.width = 1.5,
     this.dash = 6,
     this.gap = 4,
+    this.foreground = false,
   });
+
+  /// The boards' `border: 1px dashed`: a 1px outline of short dashes, such as a drop target's while a card drags.
+  const DashedBox.outline({
+    super.key,
+    required this.color,
+    required this.child,
+    this.radius = 12,
+    this.foreground = false,
+  }) : width = 1,
+       dash = 3,
+       gap = 3;
 
   final Color color;
   final double radius;
   final double width;
   final double dash;
   final double gap;
+
+  /// Paints the dashes over [child] rather than behind it, for a child that fills its whole box.
+  final bool foreground;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-    painter: _DashedBorderPainter(color, radius, width, dash, gap),
-    child: child,
-  );
+  Widget build(BuildContext context) {
+    final painter = _DashedBorderPainter(color, radius, width, dash, gap);
+    return CustomPaint(
+      painter: foreground ? null : painter,
+      foregroundPainter: foreground ? painter : null,
+      child: child,
+    );
+  }
 }
 
 class _DashedBorderPainter extends CustomPainter {

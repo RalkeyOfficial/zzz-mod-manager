@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -7,10 +8,13 @@ import '../../core/button_feedback.dart';
 import '../../core/palette.dart';
 import '../../core/type_scale.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/character_info.dart';
+import '../../utils/categories.dart';
 import '../../utils/member_names.dart';
 import '../../utils/member_tabs.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
+import '../dialogs/member_move_flow.dart';
 import 'character_tile.dart';
 import 'zenith_controls.dart';
 
@@ -31,6 +35,7 @@ class MemberTabsBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tiles = ref.watch(memberTilesProvider);
     final current = ref.watch(currentMemberTabProvider);
+    final dragged = ref.watch(draggedModProvider);
 
     MemberTabTile tileFor(MemberTile tile) => MemberTabTile(
       key: ValueKey(tile.tab),
@@ -38,6 +43,10 @@ class MemberTabsBar extends ConsumerWidget {
       tile: tile,
       selected: tile.tab == current,
       onTap: () => pickMemberTab(ProviderScope.containerOf(context, listen: false), agent.id, tile.tab),
+      dropTarget: dragged != null && tabTakesMove(agent, tile.tab, dragged),
+      onMove: tile.tab.kind == MemberTabKind.everything
+          ? null
+          : (mod) => unawaited(moveMod(context, ProviderScope.containerOf(context, listen: false), mod, tile.tab.member)),
     );
 
     return ColoredBox(
@@ -90,7 +99,13 @@ class MemberTabsBar extends ConsumerWidget {
   }
 }
 
-/// One tile of [MemberTabsBar].
+/// Whether [tab] of [agent] takes [mod]'s card to move it there: a mod of the agent dropped on the whole agent or a
+/// member other than its own group. Everything is a way of looking, not a place.
+bool tabTakesMove(CharacterData agent, MemberTab tab, ModInfo mod) =>
+    tab.kind != MemberTabKind.everything && libraryGroupOf(mod.characterId) == agent.id && !tab.shows(mod);
+
+/// One tile of [MemberTabsBar]. With [onMove] it takes a dragged card ([tabTakesMove]): outlined dashed while
+/// [dropTarget], and filled, reading "Move it here", while the card is over it.
 class MemberTabTile extends StatelessWidget {
   const MemberTabTile({
     super.key,
@@ -98,6 +113,8 @@ class MemberTabTile extends StatelessWidget {
     required this.tile,
     required this.selected,
     required this.onTap,
+    this.dropTarget = false,
+    this.onMove,
   });
 
   final CharacterData agent;
@@ -105,14 +122,33 @@ class MemberTabTile extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
+  /// A card being dragged could be dropped here.
+  final bool dropTarget;
+
+  /// Moves a card dropped on the tile here.
+  final ValueChanged<ModInfo>? onMove;
+
   @override
   Widget build(BuildContext context) {
+    final onMove = this.onMove;
+    if (onMove == null) return _build(context, hot: false);
+    return DragTarget<ModInfo>(
+      onWillAcceptWithDetails: (details) => tabTakesMove(agent, tile.tab, details.data),
+      onAcceptWithDetails: (details) => onMove(details.data),
+      builder: (context, candidates, _) => _build(context, hot: candidates.isNotEmpty),
+    );
+  }
+
+  /// The tile, [hot] while a card it takes is over it.
+  Widget _build(BuildContext context, {required bool hot}) {
     final loc = context.loc;
     final palette = ZenithPalette.of(context);
     final tab = tile.tab;
     final everything = tab.kind == MemberTabKind.everything;
     final name = memberTabName(loc, agent, tab);
-    final (:line, :worn) = _line(loc);
+    final (line: wornLine, :worn) = _line(loc);
+    final line = hot ? loc.t('library.members.move_here') : wornLine;
+    final dashed = dropTarget && !hot;
     // Everything sizes to its words and the others share the line's width; any of them cuts its words short when
     // the room runs out.
     final nameAndDot = Row(
@@ -142,9 +178,19 @@ class MemberTabTile extends StatelessWidget {
       mainAxisSize: everything ? MainAxisSize.min : MainAxisSize.max,
       spacing: _diamondGap,
       children: [
-        if (worn) const AccentDiamond(),
+        if (worn && !hot) const AccentDiamond(),
         Flexible(
-          child: Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: _lineStyle(context, worn)),
+          child: Text(
+            line,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: hot
+                ? _lineStyle(context, false)?.copyWith(
+                    color: palette.dropText,
+                    fontWeight: FontWeight.w600,
+                  )
+                : _lineStyle(context, worn),
+          ),
         ),
       ],
     );
@@ -158,7 +204,15 @@ class MemberTabTile extends StatelessWidget {
     const radius = BorderRadius.all(Radius.circular(11));
     final shape = RoundedRectangleBorder(
       borderRadius: radius,
-      side: BorderSide(color: selected ? Color.lerp(palette.card, palette.accent, 0.5)! : palette.outline),
+      side: dashed
+          ? BorderSide.none
+          : BorderSide(
+              color: hot
+                  ? palette.accent
+                  : selected
+                  ? Color.lerp(palette.card, palette.accent, 0.5)!
+                  : palette.outline,
+            ),
     );
     final face = CharacterTile(
       groupId: everything ? unknownCharacterId : agent.id,
@@ -168,28 +222,44 @@ class MemberTabTile extends StatelessWidget {
       radius: 9,
       initialsStyle: ZenithType.of(context).initialsMedium,
     );
-    final body = KeyboardFocusRing(
-      shape: const RoundedRectangleBorder(borderRadius: radius),
-      child: Material(
-        color: selected ? Color.lerp(palette.card, palette.accent, 0.11)! : palette.card,
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          hoverColor: selected ? Colors.transparent : palette.rowHover,
-          child: SizedBox(
-            height: 58,
-            child: Padding(
-              padding: EdgeInsets.only(left: _padLeft, right: _padRight),
-              child: Row(
-                mainAxisSize: everything ? MainAxisSize.min : MainAxisSize.max,
-                spacing: _faceGap,
-                children: [face, if (everything) Flexible(child: words) else Expanded(child: words)],
-              ),
-            ),
-          ),
+    final content = SizedBox(
+      height: 58,
+      child: Padding(
+        padding: EdgeInsets.only(left: _padLeft, right: _padRight),
+        child: Row(
+          mainAxisSize: everything ? MainAxisSize.min : MainAxisSize.max,
+          spacing: _faceGap,
+          children: [face, if (everything) Flexible(child: words) else Expanded(child: words)],
         ),
       ),
+    );
+    final material = Material(
+      color: hot
+          ? Color.lerp(palette.card, palette.accent, 0.18)!
+          : selected
+          ? Color.lerp(palette.card, palette.accent, 0.11)!
+          : palette.card,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: selected || hot ? Colors.transparent : palette.rowHover,
+        // The board's 1px dashed border, drawn over the tile's ground.
+        child: dashed ? DashedBox.outline(color: palette.check, radius: 11, child: content) : content,
+      ),
+    );
+    final body = KeyboardFocusRing(
+      shape: const RoundedRectangleBorder(borderRadius: radius),
+      child: hot
+          // The board's 3px ring of the accent around the tile under the card.
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                boxShadow: [BoxShadow(color: palette.accent.withValues(alpha: 0.22), spreadRadius: 3)],
+              ),
+              child: material,
+            )
+          : material,
     );
 
     final tip = _tooltip(loc);
@@ -200,7 +270,7 @@ class MemberTabTile extends StatelessWidget {
       label: loc.plural(
         'library.members.tile_aria',
         tile.count,
-        params: {'name': name, 'count': '${tile.count}', 'what': _spoken(loc, line)},
+        params: {'name': name, 'count': '${tile.count}', 'what': _spoken(loc, wornLine)},
       ),
       excludeSemantics: true,
       onTap: onTap,

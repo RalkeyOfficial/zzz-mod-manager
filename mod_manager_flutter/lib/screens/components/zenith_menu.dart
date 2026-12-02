@@ -24,15 +24,19 @@ class ZenithMenuSeparator extends ZenithMenuItem {
 class ZenithMenuEntry extends ZenithMenuItem {
   const ZenithMenuEntry({
     required this.label,
-    required this.icon,
+    this.icon,
+    this.leading,
     required this.onSelected,
     this.shortcut,
     this.accelerator,
     this.danger = false,
-  });
+  }) : assert((icon == null) != (leading == null), 'an entry has an icon or a leading widget');
 
   final String label;
-  final IconData icon;
+  final IconData? icon;
+
+  /// Drawn in place of [icon], such as a character's tile.
+  final Widget? leading;
   final VoidCallback onSelected;
   final String? shortcut;
   final LogicalKeyboardKey? accelerator;
@@ -337,7 +341,7 @@ class _ZenithMenuState extends State<_ZenithMenu> {
 
   Widget _row(ZenithMenuEntry entry, int index, TextStyle mono) => ZenithMenuRow(
     label: entry.label,
-    leading: Icon(entry.icon),
+    leading: entry.leading ?? Icon(entry.icon),
     trailing: entry.shortcut == null ? null : Text(entry.shortcut!, style: mono),
     hot: _hot == index,
     danger: entry.danger,

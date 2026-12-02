@@ -18,3 +18,14 @@ class LinkFailsUnder extends LinuxPlatformService {
     return false;
   }
 }
+
+/// Links as Linux makes them, except that the link under [name] can't be removed, so that mod won't turn off.
+class UnlinkFailsUnder extends LinuxPlatformService {
+  UnlinkFailsUnder(this.name);
+
+  final String name;
+
+  @override
+  Future<bool> removeModLink(String linkPath) async =>
+      p.basename(linkPath) == name ? false : super.removeModLink(linkPath);
+}

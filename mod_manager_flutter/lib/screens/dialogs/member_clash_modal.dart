@@ -33,12 +33,15 @@ enum MemberClashAnswer {
 /// The ask step of every press that turns [mod] on: when turning off [switchOff] of [library] needs the popup
 /// ([switchOffAsks]), shows it over [context], or answers [MemberClashAnswer.cannotAsk] when [context] is null or
 /// gone. Run inside the press's turn of `libraryTogglesProvider`, which checked for a write on [mod] before it.
+///
+/// For a move, [mod] is the mod where it lands and [movedFrom] the mod as it is now, and the popup asks "Move".
 Future<MemberClashAnswer> askMemberClash(
   BuildContext? context,
   List<ModInfo> library,
   ModInfo mod,
-  Set<String> switchOff,
-) async {
+  Set<String> switchOff, {
+  ModInfo? movedFrom,
+}) async {
   final switchedOff = modsByIds(library, switchOff);
   if (!switchOffAsks(mod, switchedOff)) return MemberClashAnswer.noClash;
   if (context == null || !context.mounted) return MemberClashAnswer.cannotAsk;
@@ -48,7 +51,8 @@ Future<MemberClashAnswer> askMemberClash(
     context,
     turningOn: mod,
     switchOff: switchedOff,
-    view: memberClashView(library, mod, switchOff),
+    view: memberClashView(library, mod, switchOff, movedFrom: movedFrom),
+    move: movedFrom != null,
   );
   if (!confirmed) return MemberClashAnswer.declined;
   // A write running would race the link, and one that ended may have changed what was asked about.
