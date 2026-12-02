@@ -1,0 +1,48 @@
+import '../l10n/app_localizations.dart';
+import '../models/character_info.dart';
+import 'categories.dart';
+import 'zzz_characters.dart';
+
+/// The name the character list and a character's header show for [groupId].
+String libraryGroupName(String groupId, AppLocalizations loc) {
+  if (groupId == unknownCharacterId) return loc.t('library.list.unassigned');
+  return characterById(groupId)?.fullName ?? categoryDisplayName(groupId, loc);
+}
+
+/// The word for every member of an agent with [count] members: "Both", "All three", "All four", "All five", then
+/// "All {count}". [inline] is the same word inside a sentence ("all three"). The word itself changes with the
+/// number, so this is a switch over keys rather than a plural form.
+String wholeAgentLabel(AppLocalizations loc, int count, {bool inline = false}) {
+  final key = switch (count) {
+    2 => inline ? 'common.members.whole_inline_two' : 'common.members.whole_two',
+    3 => inline ? 'common.members.whole_inline_three' : 'common.members.whole_three',
+    4 => inline ? 'common.members.whole_inline_four' : 'common.members.whole_four',
+    5 => inline ? 'common.members.whole_inline_five' : 'common.members.whole_five',
+    _ => inline ? 'common.members.whole_inline_many' : 'common.members.whole_many',
+  };
+  return loc.t(key, params: {'count': '$count'});
+}
+
+/// Every one of [names] in one phrase: "A", "A and B", "A, B and C".
+String namesList(AppLocalizations loc, List<String> names) {
+  if (names.length < 2) return names.join();
+  return loc.t(
+    'common.list_and',
+    params: {'list': names.sublist(0, names.length - 1).join(', '), 'last': names.last},
+  );
+}
+
+/// What a mod filed under [characterId] and [member] is called wherever its character is named: "Sunbringer ·
+/// Eldreda", "Sunbringer · all three" for no member or one the agent doesn't list, or the character list's name
+/// alone for an agent without members, a category or Unassigned.
+String filingName(AppLocalizations loc, String characterId, String? member) {
+  final group = libraryGroupOf(characterId);
+  final name = libraryGroupName(group, loc);
+  final members = membersOf(group);
+  if (members.isEmpty) return name;
+  final who = memberOf(group, member)?.name ?? wholeAgentLabel(loc, members.length, inline: true);
+  return loc.t('common.members.filing', params: {'character': name, 'who': who});
+}
+
+/// [filingName] of [mod].
+String modCharacterName(ModInfo mod, AppLocalizations loc) => filingName(loc, mod.characterId, mod.characterMember);

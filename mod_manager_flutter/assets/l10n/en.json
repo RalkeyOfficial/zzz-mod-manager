@@ -14,6 +14,22 @@
     "settings": "Settings"
   },
   "library": {
+    "members": {
+      "clash_title": "Turn on {mod}?",
+      "clash_move_title": "Move {mod}?",
+      "clash_byline": "{character} · for {who}",
+      "clash_why_whole": "{mod} changes {whole} of them, so it turns off {mods}.",
+      "clash_why_member": "{other} is on, and it changes {whole}. A mod is on or off as a whole, so turning it off for {member} puts {others} back on their default look too.",
+      "clash_col_character": "Character",
+      "clash_col_now": "Now",
+      "clash_col_after": "After",
+      "default_look": "Default look",
+      "wears": "◆ {mod}",
+      "clash_one_at_a_time": "One at a time is on for {character}: each of them wears one mod at a time.",
+      "clash_nothing_deleted": "Nothing is deleted",
+      "clash_confirm": "Turn on {mod}",
+      "clash_confirm_move": "Move {mod}"
+    },
     "updates": {
       "not_checked": "Not checked since Zenith started",
       "checked_now": "Last checked just now",
@@ -597,6 +613,7 @@
     "each_becomes_mod_under": "Each file becomes its own mod under {character}.",
     "download_without_installing": "Download without installing",
     "turn_on_failed_title": "Installed, but not turned on",
+    "turn_on_asks": "{mod}: turning it on would also turn off {mods}.",
     "sort_by": "Sort by",
     "sort_tooltip": "Sort: {sort}",
     "sort_newest": "Newest",
@@ -1622,7 +1639,21 @@
   },
   "common": {
     "unknown": "Unknown",
-    "close": "Close"
+    "close": "Close",
+    "list_and": "{list} and {last}",
+    "members": {
+      "whole_two": "Both",
+      "whole_three": "All three",
+      "whole_four": "All four",
+      "whole_five": "All five",
+      "whole_many": "All {count}",
+      "whole_inline_two": "both",
+      "whole_inline_three": "all three",
+      "whole_inline_four": "all four",
+      "whole_inline_five": "all five",
+      "whole_inline_many": "all {count}",
+      "filing": "{character} · {who}"
+    }
   },
   "notifications": {
     "close": "Close",

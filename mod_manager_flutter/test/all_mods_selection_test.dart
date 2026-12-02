@@ -187,14 +187,14 @@ void main() {
     testWidgets("greys out its actions while a mod's switch press lands", (tester) async {
       final container = await pumpAllModsTable(tester, library);
       await tick(tester, ['asks']);
-      final landed = Completer<void>();
+      final landed = Completer<bool>();
       final press = container.read(libraryTogglesProvider.notifier).run('asks', () => landed.future);
       await tester.pump();
 
       expect(tester.widget<OutlinedButton>(barButton('Delete')).onPressed, isNull);
       expect(container.read(allModsBulkRunningProvider), isFalse, reason: "that flag greys out the mods' switches");
 
-      landed.complete();
+      landed.complete(true);
       await press;
       await tester.pump();
       expect(tester.widget<OutlinedButton>(barButton('Delete')).onPressed, isNotNull);

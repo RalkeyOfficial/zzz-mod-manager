@@ -14,6 +14,22 @@
     "settings": "Налаштування"
   },
   "library": {
+    "members": {
+      "clash_title": "Увімкнути {mod}?",
+      "clash_move_title": "Перемістити {mod}?",
+      "clash_byline": "{character} · для: {who}",
+      "clash_why_whole": "{mod} змінює {whole}, тож вимикає {mods}.",
+      "clash_why_member": "{other} увімкнено, і він змінює {whole}. Мод вмикається чи вимикається цілком, тож якщо вимкнути його для {member}, {others} теж повернуться до стандартного вигляду.",
+      "clash_col_character": "Персонаж",
+      "clash_col_now": "Зараз",
+      "clash_col_after": "Після",
+      "default_look": "Стандартний вигляд",
+      "wears": "◆ {mod}",
+      "clash_one_at_a_time": "Для {character} увімкнено «По одному»: кожен носить один мод за раз.",
+      "clash_nothing_deleted": "Нічого не видаляється",
+      "clash_confirm": "Увімкнути {mod}",
+      "clash_confirm_move": "Перемістити {mod}"
+    },
     "updates": {
       "not_checked": "Не перевірялися відтоді, як запущено Zenith",
       "checked_now": "Востаннє перевірено щойно",
@@ -657,6 +673,7 @@
     "each_becomes_mod_under": "Кожен файл стане окремим модом для {character}.",
     "download_without_installing": "Завантажити без встановлення",
     "turn_on_failed_title": "Встановлено, але не ввімкнено",
+    "turn_on_asks": "{mod}: увімкнення вимкнуло б і {mods}.",
     "sort_by": "Сортувати за",
     "sort_tooltip": "Сортування: {sort}",
     "sort_newest": "Найновіші",
@@ -1750,7 +1767,21 @@
   },
   "common": {
     "unknown": "Невідомо",
-    "close": "Закрити"
+    "close": "Закрити",
+    "list_and": "{list} і {last}",
+    "members": {
+      "whole_two": "Обоє",
+      "whole_three": "Усі троє",
+      "whole_four": "Усі четверо",
+      "whole_five": "Усі п'ятеро",
+      "whole_many": "Усі {count}",
+      "whole_inline_two": "обоє",
+      "whole_inline_three": "усі троє",
+      "whole_inline_four": "усі четверо",
+      "whole_inline_five": "усі п'ятеро",
+      "whole_inline_many": "усі {count}",
+      "filing": "{character} · {who}"
+    }
   },
   "notifications": {
     "close": "Закрити",

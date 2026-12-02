@@ -529,6 +529,78 @@ void main() {
       await t.pump(const Duration(seconds: 9));
     });
 
+    testWidgets('turn on after install leaves a popup case off, with a note that has Turn on', (t) async {
+      final gala = ModInfo(id: 'Gala Night', name: 'Gala Night', characterId: 'sunbringer', isActive: true);
+      final battle = ModInfo(
+        id: 'Battle Maid',
+        name: 'Battle Maid',
+        characterId: 'sunbringer',
+        characterMember: 'eldreda',
+        isActive: false,
+      );
+      final container = seeded(
+        [job(characterId: 'sunbringer', turnOn: true)],
+        extra: [_rescanReveals([gala], [gala, battle])],
+      );
+      await pump(t, container, _installing(const ['Battle Maid']), enabler());
+
+      expect(enables, isEmpty, reason: 'the background cannot ask, so it switches nothing off');
+      final note = container.read(notificationsProvider).singleWhere((n) => n.kind == NotificationKind.note);
+      expect(note.title, 'Installed, but not turned on');
+      expect(note.body, 'Battle Maid: turning it on would also turn off Gala Night.');
+      expect(note.actions.map((a) => a.label), ['Turn on']);
+      expect(container.read(downloadQueueProvider).single.state, DownloadJobState.done);
+
+      // The Turn on asks, as a press in the Library does.
+      note.actions.single.onPressed();
+      await frames(t);
+      expect(find.text('Turn on Battle Maid?'), findsOneWidget);
+      await t.tap(find.text('Turn on Battle Maid'));
+      await frames(t);
+
+      expect(enables.single.$1, 'Battle Maid');
+      expect(enables.single.$2, {'Gala Night'});
+      expect(container.read(modsProvider).where((m) => m.isActive).map((m) => m.id), ['Battle Maid']);
+      await t.pump(const Duration(seconds: 9));
+    });
+
+    testWidgets("the note's Turn on, confirmed while a write began on the mod, waits for the write and asks again",
+        (t) async {
+      final gala = ModInfo(id: 'Gala Night', name: 'Gala Night', characterId: 'sunbringer', isActive: true);
+      final battle = ModInfo(
+        id: 'Battle Maid',
+        name: 'Battle Maid',
+        characterId: 'sunbringer',
+        characterMember: 'eldreda',
+        isActive: false,
+      );
+      final container = seeded(
+        [job(characterId: 'sunbringer', turnOn: true)],
+        extra: [_rescanReveals([gala], [gala, battle])],
+      );
+      await pump(t, container, _installing(const ['Battle Maid']), enabler());
+      final note = container.read(notificationsProvider).singleWhere((n) => n.kind == NotificationKind.note);
+
+      note.actions.single.onPressed();
+      await frames(t);
+      expect(find.text('Turn on Battle Maid?'), findsOneWidget);
+      final done = Completer<void>();
+      unawaited(whileWritingMod(container, 'Battle Maid', () => done.future));
+      await t.tap(find.text('Turn on Battle Maid'));
+      await frames(t);
+      expect(enables, isEmpty, reason: 'the folder is still being written');
+
+      done.complete();
+      await frames(t);
+      expect(find.text('Turn on Battle Maid?'), findsOneWidget, reason: 'it asks again once the write ends');
+      await t.tap(find.text('Turn on Battle Maid'));
+      await frames(t);
+
+      expect(enables.single.$1, 'Battle Maid');
+      expect(enables.single.$2, {'Gala Night'});
+      await t.pump(const Duration(seconds: 9));
+    });
+
     testWidgets('waits for a running bulk action before turning anything on', (t) async {
       final container = seeded(
         [job(characterId: 'ellen', turnOn: true)],

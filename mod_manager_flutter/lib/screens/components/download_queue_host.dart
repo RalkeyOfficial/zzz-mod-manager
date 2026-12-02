@@ -20,12 +20,15 @@ import '../../services/shader_fixes/shader_fixes_service.dart';
 import '../../services/update_apply/update_run_stages.dart';
 import '../../services/update_apply/update_write.dart' show UpdateReportOf;
 import '../../utils/marketplace_providers.dart';
+import '../../utils/member_clash.dart';
+import '../../utils/member_names.dart';
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
 import '../dialogs/archive_password_dialog.dart';
 import '../dialogs/import_selection_dialog.dart' show ImportFolderChoice, pickUpdateFolders;
 import '../dialogs/install_archive_flow.dart';
+import '../dialogs/member_clash_modal.dart';
 import '../dialogs/patch_install_flow.dart' show patchWindowNames, preparePatchQuestion;
 import '../dialogs/patch_install_prompt.dart' show PatchInstallSubject, PatchKind;
 import '../dialogs/patch_modal.dart';
@@ -74,19 +77,26 @@ Future<void> bulkActionEnded(ProviderContainer container) async {
 
 /// Turns each of [modIds], new mods an install or an import just created, on: in turn, as the library's switch does,
 /// so a character's One at a time applies to them as to any enable, and after a running bulk action of the All mods
-/// table has ended. Answers the mods that could not be turned on, which stay installed and off; an enable refused for
-/// its shader files or a network folder says why instead, as the Library does. Never throws: the install is done
-/// whatever this comes to.
-Future<List<String>> turnOnNewMods(
+/// table has ended. Answers in [failed] the mods that could not be turned on, which stay installed and off; an enable
+/// refused for its shader files or a network folder says why instead, as the Library does.
+///
+/// A mod that would turn off a mod covering other members of an agent than it does asks first, as the switch does,
+/// when [ask] is set and [context] is still mounted ([askMemberClash]); Cancel leaves it off, and a write begun on it
+/// while the popup was open sends it back to wait for that write if it still runs, then ask again on the library as
+/// it is then. Otherwise it is left off and named in [asksFirst], switching nothing (`docs/agent-members.md` §6.2).
+/// Never throws: the install is done whatever this comes to.
+Future<({List<String> failed, List<String> asksFirst})> turnOnNewMods(
   BuildContext context,
   List<String> modIds, {
   ModEnabler enabler = ApiService.enableMod,
+  bool ask = false,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final loc = context.loc;
   final notify = context.notify;
   final library = container.read(libraryProvider.notifier);
   final leftOff = <String>[];
+  final asksFirst = <String>[];
   // Every mod this has come to a conclusion about, so a throw part-way leaves the rest named as left off.
   final settled = <String>{};
   try {
@@ -100,16 +110,21 @@ Future<List<String>> turnOnNewMods(
         final mod = mods.where((m) => m.id == modId).firstOrNull;
         if (mod == null) {
           leftOff.add(modId);
-          return;
+          return true;
         }
-        if (mod.isActive) return;
-        final switchOff = modsToSwitchOff(
-          mods,
-          mod,
-          container.read(oneAtATimeProvider),
-          beingWritten: container.read(modWritesInProgressProvider),
-          agentsDefault: container.read(oneAtATimeDefaultProvider),
-        );
+        if (mod.isActive) return true;
+        final switchOff = switchOffFor(container, mods, mod);
+        switch (await askMemberClash(ask ? context : null, mods, mod, switchOff)) {
+          case MemberClashAnswer.noClash || MemberClashAnswer.confirmed:
+            break;
+          case MemberClashAnswer.declined:
+            return true;
+          case MemberClashAnswer.cannotAsk:
+            asksFirst.add(modId);
+            return true;
+          case MemberClashAnswer.writeBegan:
+            return false;
+        }
         try {
           final done = await enabler(
             modId,
@@ -118,18 +133,21 @@ Future<List<String>> turnOnNewMods(
           );
           if (!done) {
             leftOff.add(modId);
-            return;
+            return true;
           }
         } on ShaderPlacementRefused catch (refusal) {
           reportShaderRefusal(loc, notify, refusal, characterId: mod.characterId, container: container);
-          return;
+          // The refusal may come after the character's other mods were turned off: the cards must show that.
+          await library.rescan();
+          return true;
         } on NetworkLinkRefused {
           reportNetworkLinkRefused(loc, notify, [mod.name], characterId: mod.characterId);
-          return;
+          await library.rescan();
+          return true;
         } catch (error) {
           _log.warning('mod not turned on after install', error: error, fields: {'mod': modId});
           leftOff.add(modId);
-          return;
+          return true;
         }
         // The next mod's One at a time has to see this one on.
         library.put([
@@ -141,13 +159,30 @@ Future<List<String>> turnOnNewMods(
             else
               m,
         ]);
+        return true;
       });
     }
   } catch (error, stack) {
     _log.error('new mods not turned on after install', error: error, stack: stack, fields: {'mods': modIds});
     leftOff.addAll(modIds.where((m) => !settled.contains(m)));
   }
-  return leftOff;
+  return (failed: leftOff, asksFirst: asksFirst);
+}
+
+/// Turn on for one mod from a press that can ask, the Downloads panel's or the "Installed, but not turned on" note's:
+/// [turnOnNewMods] with the popup, a failure said as the Library's switch says it, then the library read again.
+Future<void> turnOnAsking(BuildContext context, String modId, {ModEnabler enabler = ApiService.enableMod}) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final notify = context.notify;
+  final loc = context.loc;
+  final turned = await turnOnNewMods(context, [modId], enabler: enabler, ask: true);
+  if (turned.failed.isEmpty) return;
+  final mods = container.read(modsProvider);
+  for (final id in turned.failed) {
+    final mod = mods.where((m) => m.id == id).firstOrNull;
+    notify.error(loc.t('library.card.enable_failed_title'), body: mod?.name ?? id, characterId: mod?.characterId);
+  }
+  await container.read(libraryProvider.notifier).rescan();
 }
 
 /// What the patch window shows for an update's question about [mod]'s patch-shaped file, [pick] of [job].
@@ -1430,16 +1465,47 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// library's switch does, so a character's One at a time applies to them as to any enable, and after a running
   /// bulk action of the All mods table has ended. A mod that can't be turned on stays installed and off, and the
   /// result carries a warning naming it; an enable refused for its shader files or a network folder says why instead,
-  /// as the Library does. Never throws: the install is done whatever this comes to.
+  /// as the Library does. A mod whose turning on would ask first stays off, with a note beside the result whose Turn
+  /// on asks (`docs/agent-members.md` §6.2). Never throws: the install is done whatever this comes to.
   Future<InstallResult> _turnOn(InstallResult result) async {
     final loc = context.loc;
-    final leftOff = await turnOnNewMods(context, result.mods, enabler: widget.enabler);
-    if (leftOff.isEmpty) return result;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final turned = await turnOnNewMods(context, result.mods, enabler: widget.enabler);
+    if (turned.failed.isEmpty && turned.asksFirst.isEmpty) return result;
+    final mods = container.read(modsProvider);
+    final failed = [...turned.failed];
+    final notes = <NotificationLines>[];
+    for (final id in turned.asksFirst) {
+      final mod = mods.where((m) => m.id == id).firstOrNull;
+      final switchedOff = mod == null ? const <ModInfo>[] : modsByIds(mods, switchOffFor(container, mods, mod));
+      // Gone, or nothing left to turn off since: there is no clash to name.
+      if (switchedOff.isEmpty) {
+        failed.add(id);
+        continue;
+      }
+      notes.add(
+        NotificationLines(
+          loc.t('marketplace.turn_on_failed_title'),
+          loc.t(
+            'marketplace.turn_on_asks',
+            params: {'mod': mod!.name, 'mods': namesList(loc, [for (final m in switchedOff) m.name])},
+          ),
+          kind: NotificationKind.note,
+          characterId: mod.characterId,
+          actions: [
+            NotificationAction(loc.t('downloads.turn_on'), () {
+              if (mounted) unawaited(turnOnAsking(context, id, enabler: widget.enabler));
+            }),
+          ],
+        ),
+      );
+    }
     return InstallResult.success(
       result.mods,
       warnings: [
         ...result.warnings,
-        NotificationLines(loc.t('marketplace.turn_on_failed_title'), leftOff.join(', ')),
+        if (failed.isNotEmpty) NotificationLines(loc.t('marketplace.turn_on_failed_title'), failed.join(', ')),
+        ...notes,
       ],
       characterId: result.characterId,
     );

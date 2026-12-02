@@ -24,6 +24,7 @@ import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_progress.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/download_request.dart';
+import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 
 import 'support/library_override.dart';
@@ -442,6 +443,55 @@ void main() {
       await t.pumpAndSettle();
       expect(container.read(selectedModIdProvider), 'Ellen Maid');
       expect(container.read(destinationProvider), AppDestination.characters);
+    });
+
+    testWidgets('Turn on for a mod that would turn off what the others wear asks first', (t) async {
+      final enabled = <(String, Set<String>)>[];
+      final gala = ModInfo(id: 'Gala Night', name: 'Gala Night', characterId: 'sunbringer', isActive: true);
+      final battle = ModInfo(
+        id: 'Battle Maid',
+        name: 'Battle Maid',
+        characterId: 'sunbringer',
+        characterMember: 'eldreda',
+        isActive: false,
+      );
+      final container = seeded(
+        [job(state: DownloadJobState.done, outcome: JobOutcome.installed, installed: const ['Battle Maid'])],
+        library: [gala, battle],
+      );
+      await pumpPanel(t, container, enabler: (id, {switchOff = const [], whileWritten}) async {
+        enabled.add((id, switchOff.toSet()));
+        return true;
+      });
+
+      await t.tap(find.text('Turn on'));
+      await t.pumpAndSettle();
+      expect(find.text('Turn on Battle Maid?'), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(enabled, isEmpty, reason: 'Cancel changes nothing');
+
+      await t.tap(find.text('Turn on'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Turn on Battle Maid'));
+      await t.pumpAndSettle();
+      expect(enabled.map((e) => e.$1), ['Battle Maid']);
+      expect(enabled.single.$2, {'Gala Night'});
+    });
+
+    testWidgets('a Turn on that fails says so, naming the mod', (t) async {
+      final container = seeded(
+        [job(state: DownloadJobState.done, outcome: JobOutcome.installed, installed: const ['Ellen Maid'])],
+        library: [ellen],
+      );
+      await pumpPanel(t, container, enabler: (id, {switchOff = const [], whileWritten}) async => false);
+
+      await t.tap(find.text('Turn on'));
+      await t.pumpAndSettle();
+      final card = container.read(notificationsProvider).single;
+      expect(card.kind, NotificationKind.error);
+      expect(card.title, 'Mod not turned on');
+      expect(card.body, 'Ellen Maid');
     });
 
     testWidgets('Turn on pressed during a bulk action waits for it to end', (t) async {

@@ -122,7 +122,7 @@ A local update is never recorded as a tracked file. The app never decides which 
 
 A switch in the review's footer, off until the user turns it on and remembered after that (`import_turn_on_after` in `config.json`, [`configuration.md`](configuration.md)). It applies to the mods the import **created**, Keep both's included. A mod that was updated is put back as it was, on or off, since turning it off was never the user's wish.
 
-The new mods are turned on one by one the way the Library's switch does it, so One at a time applies to them, and a shader refusal or a network-link refusal is reported as it is there. A mod that cannot be turned on stays imported and off, and a warning names it.
+The new mods are turned on one by one the way the Library's switch does it, so One at a time applies to them, a mod that would turn off a mod covering other members of an agent asks first, Cancel leaving it off ([`library-screen.md`](library-screen.md) §10), and a shader refusal or a network-link refusal is reported as it is there. A mod that cannot be turned on stays imported and off, and a warning names it.
 
 ## 7. The Importing dialog and the report
 

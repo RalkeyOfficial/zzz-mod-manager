@@ -546,19 +546,21 @@ class LibraryToggles extends Notifier<int> {
   int build() => 0;
 
   /// Runs [toggle], a press on [modId], once no write holds that mod and every press before it is done.
-  Future<void> run(String modId, Future<void> Function() toggle) {
+  ///
+  /// [toggle] answers false when it stopped without changing anything because a write began on [modId] while it
+  /// waited for the user's answer; the press then waits for that write and runs again.
+  Future<void> run(String modId, Future<bool> Function() toggle) {
     state++;
     return _whenFree(modId, toggle).whenComplete(() => state--);
   }
 
-  Future<void> _whenFree(String modId, Future<void> Function() toggle) async {
+  Future<void> _whenFree(String modId, Future<bool> Function() toggle) async {
     while (true) {
       await _untilWritten(modId);
       // A write may have started while this press waited for its turn; it then waits for that one too.
       final ran = await _turn(() async {
         if (ref.read(modWritesInProgressProvider).contains(modId)) return false;
-        await toggle();
-        return true;
+        return toggle();
       });
       if (ran) return;
     }
@@ -679,6 +681,16 @@ Set<String> modsToSwitchOff(
       if ((other.isActive || beingWritten.contains(other.id)) && other.id != mod.id && modsClash(other, mod)) other.id,
   };
 }
+
+/// [modsToSwitchOff] for [mod] in [library], with One at a time, its default and the writes running read from
+/// [container]: what a press, Turn on after installing or bulk Enable turns off.
+Set<String> switchOffFor(ProviderContainer container, List<ModInfo> library, ModInfo mod) => modsToSwitchOff(
+  library,
+  mod,
+  container.read(oneAtATimeProvider),
+  beingWritten: container.read(modWritesInProgressProvider),
+  agentsDefault: container.read(oneAtATimeDefaultProvider),
+);
 
 /// The user's theme choice: light, dark, or whatever the desktop is set to.
 ///

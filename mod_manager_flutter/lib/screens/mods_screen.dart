@@ -54,6 +54,7 @@ import 'dialogs/import_progress_dialog.dart';
 import 'dialogs/import_update_flow.dart';
 import 'dialogs/import_review_dialog.dart';
 import 'dialogs/import_selection_dialog.dart';
+import 'dialogs/member_clash_modal.dart';
 import 'dialogs/mod_context_menu.dart';
 import 'dialogs/mod_update_dialog.dart';
 import 'dialogs/patch_install_flow.dart';
@@ -310,7 +311,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   }
 
   /// Turns [mod] on or off. Turning one on under a character whose One at a time switch is on turns the
-  /// character's other mods off first (`docs/library-screen.md` §10).
+  /// character's mods that clash with it off first, asking first when one of them covers other members of an agent
+  /// than it does (`docs/library-screen.md` §10).
   ///
   /// Presses run in turn, each on the library the one before left ([LibraryToggles]), and none is dropped. A press on
   /// a mod whose folder an update, install or restore is writing waits for that write. A press asks for the opposite
@@ -329,8 +331,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   }
 
   /// One press of [toggleMod], on the library as it is when its turn comes. Reads the app's [container] rather than
-  /// [ref], so a press still lands, and says so if it fails, after the page is gone.
-  Future<void> _toggle(
+  /// [ref], so a press still lands, and says so if it fails, after the page is gone. False when a write began on the
+  /// mod while the popup was open, so the press runs again after it ([LibraryToggles.run]).
+  Future<bool> _toggle(
     ProviderContainer container,
     NotificationCenter notify,
     AppLocalizations loc,
@@ -339,18 +342,24 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   }) async {
     final mod = container.read(modsProvider).where((m) => m.id == modId).firstOrNull;
     // Gone, or already as asked: a press before this one got there first.
-    if (mod == null || mod.isActive == turnOn) return;
+    if (mod == null || mod.isActive == turnOn) return true;
     // Shows what is really on after a failure: with One at a time, the others may already be off.
     Future<void> reload() => mounted ? loadMods() : container.read(libraryProvider.notifier).rescan();
 
     try {
-      final switchOff = modsToSwitchOff(
-        container.read(modsProvider),
-        mod,
-        container.read(oneAtATimeProvider),
-        beingWritten: container.read(modWritesInProgressProvider),
-        agentsDefault: container.read(oneAtATimeDefaultProvider),
-      );
+      final library = container.read(modsProvider);
+      final switchOff = switchOffFor(container, library, mod);
+      // Turning off a mod another of an agent's members wears asks first. With the page gone, the press does nothing.
+      if (turnOn) {
+        switch (await askMemberClash(mounted ? context : null, library, mod, switchOff)) {
+          case MemberClashAnswer.noClash || MemberClashAnswer.confirmed:
+            break;
+          case MemberClashAnswer.declined || MemberClashAnswer.cannotAsk:
+            return true;
+          case MemberClashAnswer.writeBegan:
+            return false;
+        }
+      }
       final failedTitle = loc.t(turnOn ? 'library.card.enable_failed_title' : 'library.card.disable_failed_title');
       final done = turnOn
           // A mod being written is turned off at once all the same, and its write leaves it off.
@@ -363,7 +372,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       if (!done) {
         notify.error(failedTitle, body: mod.name, characterId: mod.characterId);
         await reload();
-        return;
+        return true;
       }
 
       // Flip the flags in the library rather than rescanning: the toggle is one
@@ -400,6 +409,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       ]);
       await reload();
     }
+    return true;
   }
 
   /// Says to press F10 after [mod] was turned on or off, when the game is running: the game only picks the change up
@@ -1511,9 +1521,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       // **Turn on after import**, for the mods this import created and not for the ones it updated, which are put
       // back as they were.
       if (review.turnOn && importedMods.isNotEmpty && mounted) {
-        final leftOff = await turnOnNewMods(context, importedMods);
-        if (leftOff.isNotEmpty && mounted) {
-          context.notify.warning(loc.t('marketplace.turn_on_failed_title'), body: leftOff.join(', '));
+        final turned = await turnOnNewMods(context, importedMods, ask: true);
+        if (turned.failed.isNotEmpty && mounted) {
+          context.notify.warning(loc.t('marketplace.turn_on_failed_title'), body: turned.failed.join(', '));
         }
       }
 

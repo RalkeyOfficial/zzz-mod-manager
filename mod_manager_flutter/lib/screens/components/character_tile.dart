@@ -4,11 +4,12 @@ import 'package:flutter/material.dart';
 
 import '../../core/palette.dart';
 import '../../core/type_scale.dart';
-import '../../l10n/app_localizations.dart';
 import '../../utils/categories.dart';
 import '../../utils/zzz_characters.dart';
 import 'character_avatar.dart';
 import 'zenith_controls.dart' show DottedGround;
+
+export '../../utils/member_names.dart' show libraryGroupName;
 
 /// The element tile for a row of the character list: the agent's attribute, or [ElementTone.neutral] for a
 /// category, the Proxies, an agent whose attribute is not announced yet and unassigned mods.
@@ -52,6 +53,7 @@ class CharacterTile extends StatelessWidget {
     this.radius = 9,
     this.initialsStyle,
     this.shadow = false,
+    this.member,
   });
 
   /// A roster id, a built-in category id, or [unknownCharacterId].
@@ -65,11 +67,17 @@ class CharacterTile extends StatelessWidget {
   /// The drop shadow a large tile casts over the dotted ground behind a character's header.
   final bool shadow;
 
+  /// A member of [groupId]'s agent: its portrait when it has one, else its short label, on the agent's element.
+  final CharacterMember? member;
+
   @override
   Widget build(BuildContext context) {
     final palette = ZenithPalette.of(context);
     final tone = palette.element(elementToneOf(groupId));
-    final portrait = CharacterAvatar.assetPathFor(groupId);
+    final member = this.member;
+    final portrait = member == null
+        ? CharacterAvatar.assetPathFor(groupId)
+        : CharacterAvatar.memberAssetPathFor(groupId, member.id);
 
     final Widget content;
     if (portrait != null) {
@@ -93,7 +101,7 @@ class CharacterTile extends StatelessWidget {
         children: [
           Center(
             child: Text(
-              groupInitials(groupId),
+              member?.label ?? groupInitials(groupId),
               style: (initialsStyle ?? ZenithType.of(context).initials).copyWith(color: tone.foreground),
             ),
           ),
@@ -126,12 +134,6 @@ class CharacterTile extends StatelessWidget {
       child: content,
     );
   }
-}
-
-/// The name the character list and a character's header show for [groupId].
-String libraryGroupName(String groupId, AppLocalizations loc) {
-  if (groupId == unknownCharacterId) return loc.t('library.list.unassigned');
-  return characterById(groupId)?.fullName ?? categoryDisplayName(groupId, loc);
 }
 
 /// Whether [groupId] is one of the rows under "Other types".

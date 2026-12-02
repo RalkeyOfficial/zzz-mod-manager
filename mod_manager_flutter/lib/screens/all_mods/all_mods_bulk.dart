@@ -169,13 +169,7 @@ Future<void> bulkEnable(BuildContext context, ProviderContainer container, List<
           writing.add(mod);
           continue;
         }
-        final switchOff = modsToSwitchOff(
-          library,
-          mod,
-          container.read(oneAtATimeProvider),
-          beingWritten: container.read(modWritesInProgressProvider),
-          agentsDefault: container.read(oneAtATimeDefaultProvider),
-        );
+        final switchOff = switchOffFor(container, library, mod);
         // A mod being written counts here, which the plan could not see.
         if (switchOffAsks(mod, modsByIds(library, switchOff))) {
           asksFirst.add(mod);

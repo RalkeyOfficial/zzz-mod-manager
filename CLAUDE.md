@@ -28,7 +28,7 @@ Use the `release` skill (`.claude/skills/release/SKILL.md`) to cut a release or 
 
 ## Commits
 
-Any commit whose code, tests or docs an AI assistant wrote or helped write needs a mention of AI attribution.
+Any commit whose code, tests or docs an AI assistant wrote or helped write ends with a `Co-Authored-By:` trailer naming the assistant. That trailer is the whole attribution: no `AI attribution:` line or other mention in the message body.
 
 ## AI Model
 

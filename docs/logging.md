@@ -89,7 +89,7 @@ than which file noticed it.
 | `download` | Resume decisions, collisions, a stall and a refusal for space (`transfer stalled` and `refused for space`, warnings naming the file, since a first stall of an update job ends nothing), and every download that failed, Browse's and an update run's (`download failed`, an error, with the cause, the OS error behind a network or write failure included, as its error); an update run's failure that halts the run is the halt's line instead (`update run halted`, an error, under `update`) |
 | `download.pump` / `download.worker` | The isolate arm, and lines relayed from inside it (§8) |
 | `archive` | Extraction, 7-Zip, unsafe entries |
-| `install` | A Browse download's install: its questions, Turn on after installing, the mod page a card's Install fetches. Also the Character Skins tree a mod's character and member are read by, when it can't be fetched (`character skins tree not loaded`, a warning), for a card's Install and for the tracking dialog's fill alike |
+| `install` | A Browse download's install: its questions, Turn on after installing and the Downloads panel's Turn on, the mod page a card's Install fetches. Also the Character Skins tree a mod's character and member are read by, when it can't be fetched (`character skins tree not loaded`, a warning), for a card's Install and for the tracking dialog's fill alike |
 | `update` | The update dialog's own steps, such as a failed scan for a sibling group; the press that starts an update run (`update run pressed`); an update run's jobs, their halt (an error, with the failure that stopped the run as its error) and the seconds each stage took (`update stage ended`); Undo on a finished row, `update undone` with the mod, the folder and whether it was a restore or a Take out, and `update not undone` with the reason and, when something threw, the error |
 | `update.apply` | The applier's phases |
 | `update.check` | The startup update check failing |
@@ -109,7 +109,6 @@ than which file noticed it.
 | `fileops` | **Every mutation of the filesystem**, whoever made it |
 | `ui.notify` | Every notification raised |
 | `ui.confirm` | Every answer to a destructive prompt |
-| `ui.downloads` | What the Downloads panel's buttons do, such as a Turn on that failed |
 | `log` | The logger talking about itself |
 
 `fileops` deliberately cuts across the others: symlinks are the central act of

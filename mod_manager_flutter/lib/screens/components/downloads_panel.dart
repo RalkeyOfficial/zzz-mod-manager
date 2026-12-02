@@ -16,10 +16,7 @@ import '../../services/download/queue_policy.dart';
 import '../../services/download/update_job.dart';
 import '../../services/gamebanana/content_filter.dart';
 import '../../services/gamebanana/file_selection.dart';
-import '../../services/log/logger.dart';
-import '../../services/platform_service.dart';
 import '../../services/platform_service_factory.dart';
-import '../../services/shader_fixes/shader_fixes_service.dart';
 import '../../services/update_apply/update_run_stages.dart' show UpdateKeptOf, skipUpdateQuestion;
 import '../../services/update_apply/update_undo.dart';
 import '../../services/update_check.dart';
@@ -33,16 +30,12 @@ import '../../utils/zzz_characters.dart';
 import 'character_tile.dart';
 import 'download_queue_host.dart';
 import 'marketplace/gb_thumbnail.dart';
-import 'network_link_notice.dart';
 import 'progress_track.dart';
 import 'resolve/resolve_fragments.dart';
-import 'shader_fixes_notices.dart';
 import 'update_finished_detail.dart';
 import 'update_run_words.dart';
 import 'update_undo_action.dart';
 import 'zenith_controls.dart';
-
-final Logger _log = Logger('ui.downloads');
 
 /// The Downloads panel as a route on the root `Navigator`: from the right edge, under the title bar, over a scrim
 /// that covers the sidebar and the page.
@@ -235,71 +228,9 @@ class _DownloadsPanelState extends ConsumerState<DownloadsPanel> {
   }
 
   /// Turn on: the enable the library's switch runs, One at a time included, in turn with the library's other presses,
-  /// and after a running bulk action of the All mods table has ended.
-  Future<void> _turnOn(String modId) async {
-    final container = ProviderScope.containerOf(context, listen: false);
-    final notify = context.notify;
-    final loc = context.loc;
-    final enabler = widget.enabler;
-    await bulkActionEnded(container);
-    // The install's own scan may still be running, and the list before it has no such mod.
-    if (container.read(libraryProvider).isLoading) {
-      try {
-        await container.read(libraryProvider.future);
-      } catch (_) {
-        // Read below as a mod not found.
-      }
-    }
-    final library = container.read(libraryProvider.notifier);
-    await container.read(libraryTogglesProvider.notifier).run(modId, () async {
-      final mods = container.read(modsProvider);
-      final mod = mods.where((m) => m.id == modId).firstOrNull;
-      if (mod == null) {
-        notify.note(loc.t('notifications.mod_gone'), body: modId);
-        return;
-      }
-      if (mod.isActive) return;
-      final switchOff = modsToSwitchOff(
-        mods,
-        mod,
-        container.read(oneAtATimeProvider),
-        beingWritten: container.read(modWritesInProgressProvider),
-        agentsDefault: container.read(oneAtATimeDefaultProvider),
-      );
-      final failedTitle = loc.t('library.card.enable_failed_title');
-      try {
-        final done = await enabler(
-          modId,
-          switchOff: switchOff,
-          whileWritten: (other) => turnOffDuringWrite(container, other),
-        );
-        if (!done) {
-          notify.error(failedTitle, body: mod.name, characterId: mod.characterId);
-          await library.rescan();
-          return;
-        }
-        library.put([
-          for (final m in container.read(modsProvider))
-            if (m.id == modId)
-              m.copyWith(isActive: true)
-            else if (switchOff.contains(m.id))
-              m.copyWith(isActive: false)
-            else
-              m,
-        ]);
-      } on ShaderPlacementRefused catch (refusal) {
-        reportShaderRefusal(loc, notify, refusal, characterId: mod.characterId, container: container);
-        await library.rescan();
-      } on NetworkLinkRefused {
-        reportNetworkLinkRefused(loc, notify, [mod.name], characterId: mod.characterId);
-        await library.rescan();
-      } catch (error) {
-        _log.warning('mod not turned on from downloads', error: error, fields: {'mod': modId});
-        notify.error(failedTitle, body: mod.name, characterId: mod.characterId);
-        await library.rescan();
-      }
-    });
-  }
+  /// and after a running bulk action of the All mods table has ended. A mod that would turn off a mod covering other
+  /// members of an agent asks first, as the switch does ([turnOnAsking]).
+  Future<void> _turnOn(String modId) => turnOnAsking(context, modId, enabler: widget.enabler);
 
   /// Show: the mod in the Characters view with its details panel open, the panel closed; for a saved archive, the
   /// folder it is in.

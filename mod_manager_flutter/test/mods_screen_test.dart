@@ -22,6 +22,7 @@ import 'package:mod_manager_flutter/screens/components/mod_details_panel.dart';
 import 'package:mod_manager_flutter/screens/components/mods_toolbar.dart';
 import 'package:mod_manager_flutter/screens/components/notification_overlay.dart';
 import 'package:mod_manager_flutter/screens/components/zenith_switch.dart';
+import 'package:mod_manager_flutter/screens/dialogs/member_clash_modal.dart';
 import 'package:mod_manager_flutter/screens/mod_page/mod_page.dart';
 import 'package:mod_manager_flutter/screens/mods_screen.dart';
 import 'package:mod_manager_flutter/services/platform_service_linux.dart';
@@ -204,6 +205,51 @@ void main() {
       expect(unpacking.first.body, 'Swimsuit.zip');
       expect(container.read(notificationsProvider).where((n) => n.kind == NotificationKind.working), isEmpty,
           reason: 'the card is down before the import goes on');
+    });
+
+    testWidgets('with Turn on after import, a mod that would turn off a mod for one member asks first', (tester) async {
+      // The review doesn't pick a member yet, so the imported mod is for all three and the mod on is Eldreda's.
+      temp.createMod('Battle Maid');
+      temp.write('Battle Maid', 'Battle Maid.ini', '[TextureOverrideBody]\n');
+      await tester.runAsync(() => temp.service.activateMod('Battle Maid'));
+      final dropped = Directory(p.join(temp.root.path, 'drop', 'Sunbringer Gala'));
+      File(p.join(dropped.path, 'Sunbringer Gala.ini'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('[TextureOverrideBody]\n');
+      final battle = ModInfo(
+        id: 'Battle Maid',
+        name: 'Battle Maid',
+        characterId: 'sunbringer',
+        characterMember: 'eldreda',
+        isActive: true,
+      );
+      final gala = ModInfo(id: 'Sunbringer Gala', name: 'Sunbringer Gala', characterId: 'sunbringer', isActive: false);
+      final container = await pumpModsScreen(
+        tester,
+        temp,
+        const [],
+        selected: 'sunbringer',
+        library: libraryProvider.overrideWith(() => _FolderLibrary([battle, gala], temp.mods)),
+      );
+      container.read(importTurnOnAfterProvider.notifier).state = true;
+      clipboardHolds(tester, dropped.path);
+
+      await pressPaste(tester, settle: false);
+      await confirmReview(tester);
+      final asks = find.text('Turn on Sunbringer Gala?');
+      for (var i = 0; i < 60 && asks.evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(asks, findsOneWidget);
+      await tapWithIo(tester, find.text('Cancel'));
+
+      expect(temp.modFolder('Sunbringer Gala').existsSync(), isTrue, reason: 'the import itself is done');
+      expect(Link(p.join(temp.saveMods.path, 'Sunbringer Gala')).existsSync(), isFalse, reason: 'Cancel leaves it off');
+      expect(Link(p.join(temp.saveMods.path, 'Battle Maid')).existsSync(), isTrue);
+      expect([for (final m in container.read(modsProvider)) if (m.isActive) m.id], ['Battle Maid']);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
     });
 
     testWidgets("of a locked archive whose password is not given raises no Working card and says nothing", (tester) async {
@@ -1037,6 +1083,73 @@ void main() {
       expect(container.read(modsProvider).where((m) => m.isActive).map((m) => m.id), ['Winter Maid']);
     });
 
+    group("an agent with members (docs/agent-members.md §6.1)", () {
+      ModInfo sunbringer(String id, {String? member, bool isActive = false}) =>
+          ModInfo(id: id, name: id, characterId: 'sunbringer', characterMember: member, isActive: isActive);
+
+      /// [mods] on disk, those that are on linked, and the Library on Sunbringer.
+      Future<ProviderContainer> pumpSunbringer(WidgetTester tester, List<ModInfo> mods) async {
+        for (final m in mods) {
+          temp.createMod(m.id);
+          temp.write(m.id, '${m.id}.ini', '[TextureOverrideBody]\n');
+        }
+        for (final m in mods.where((m) => m.isActive)) {
+          await tester.runAsync(() => temp.service.activateMod(m.id));
+        }
+        return pumpModsScreen(tester, temp, mods, selected: 'sunbringer');
+      }
+
+      List<String> on(ProviderContainer container) =>
+          [for (final m in container.read(modsProvider)) if (m.isActive) m.id];
+
+      bool linked(String id) => Link(p.join(temp.saveMods.path, id)).existsSync();
+
+      testWidgets("pressing a member mod's switch while an old Sunbringer mod is on asks first", (tester) async {
+        // Installed before members existed: no member, so it changes all three.
+        final container = await pumpSunbringer(tester, [
+          sunbringer('Gala Night', isActive: true),
+          sunbringer('Battle Maid', member: 'eldreda'),
+        ]);
+
+        await tapWithIo(tester, switchOf('Battle Maid'));
+
+        expect(find.text('Turn on Battle Maid?'), findsOneWidget);
+        await tapWithIo(tester, find.text('Cancel'));
+
+        expect(find.text('Turn on Battle Maid?'), findsNothing);
+        expect(on(container), ['Gala Night'], reason: 'Cancel changes nothing');
+        expect(linked('Gala Night'), isTrue);
+        expect(linked('Battle Maid'), isFalse);
+      });
+
+      testWidgets('confirming turns the mod on and the others off', (tester) async {
+        final container = await pumpSunbringer(tester, [
+          sunbringer('Battle Maid', member: 'eldreda', isActive: true),
+          sunbringer('Dracie Hoodie', member: 'dracaene', isActive: true),
+          sunbringer('Gala Night'),
+        ]);
+
+        await tapWithIo(tester, switchOf('Gala Night'));
+        await tapWithIo(tester, find.widgetWithText(FilledButton, 'Turn on Gala Night'));
+
+        expect(on(container), ['Gala Night']);
+        expect([for (final id in ['Battle Maid', 'Dracie Hoodie', 'Gala Night']) linked(id)], [false, false, true]);
+      });
+
+      testWidgets('switching inside one member turns the other off without asking', (tester) async {
+        final container = await pumpSunbringer(tester, [
+          sunbringer('Battle Maid', member: 'eldreda', isActive: true),
+          sunbringer('Lab Coat', member: 'lindverne', isActive: true),
+          sunbringer('Winter Maid', member: 'eldreda'),
+        ]);
+
+        await tapWithIo(tester, switchOf('Winter Maid'));
+
+        expect(find.byType(MemberClashModal), findsNothing);
+        expect(on(container), unorderedEquals(['Lab Coat', 'Winter Maid']), reason: "Lindverne's mod doesn't clash");
+      });
+    });
+
     testWidgets('the switch is greyed out and a press ignored while a bulk action runs', (tester) async {
       temp.createMod('Winter Maid');
       temp.write('Winter Maid', 'Winter Maid.ini', '[TextureOverrideBody]\n');
@@ -1132,6 +1245,75 @@ void main() {
 
         expect(linked('Winter Maid'), isTrue);
         expect(container.read(modsProvider).single.isActive, isTrue);
+        expect(container.read(libraryTogglesProvider), 0);
+      });
+
+      testWidgets('a press confirmed while a write began on its mod waits for the write, then asks again',
+          (tester) async {
+        ModInfo sunbringer(String id, {String? member, bool isActive = false}) =>
+            ModInfo(id: id, name: id, characterId: 'sunbringer', characterMember: member, isActive: isActive);
+        for (final id in ['Gala Night', 'Battle Maid']) {
+          temp.createMod(id);
+          temp.write(id, '$id.ini', '[TextureOverrideBody]\n');
+        }
+        await tester.runAsync(() => temp.service.activateMod('Gala Night'));
+        final container = await pumpModsScreen(
+          tester,
+          temp,
+          [sunbringer('Gala Night', isActive: true), sunbringer('Battle Maid', member: 'eldreda')],
+          selected: 'sunbringer',
+        );
+        final confirm = find.widgetWithText(FilledButton, 'Turn on Battle Maid');
+
+        await tapWithIo(tester, switchOf('Battle Maid'));
+        expect(find.text('Turn on Battle Maid?'), findsOneWidget);
+        final done = Completer<void>();
+        await holdWrite(tester, container, 'Battle Maid', done);
+        await tapWithIo(tester, confirm);
+
+        expect(linked('Battle Maid'), isFalse, reason: 'the folder is still being written');
+        expect(linked('Gala Night'), isTrue, reason: 'nothing is switched off before the press lands');
+        expect(container.read(libraryTogglesProvider), 1);
+
+        await endWrite(tester, done);
+        expect(find.text('Turn on Battle Maid?'), findsOneWidget, reason: 'it asks again, on the library as it is now');
+        await tapWithIo(tester, confirm);
+
+        expect(linked('Battle Maid'), isTrue);
+        expect(linked('Gala Night'), isFalse);
+        expect(container.read(libraryTogglesProvider), 0);
+      });
+
+      testWidgets('a press confirmed after a write began and ended on its mod asks again before linking', (tester) async {
+        ModInfo sunbringer(String id, {String? member, bool isActive = false}) =>
+            ModInfo(id: id, name: id, characterId: 'sunbringer', characterMember: member, isActive: isActive);
+        for (final id in ['Gala Night', 'Battle Maid']) {
+          temp.createMod(id);
+          temp.write(id, '$id.ini', '[TextureOverrideBody]\n');
+        }
+        await tester.runAsync(() => temp.service.activateMod('Gala Night'));
+        final container = await pumpModsScreen(
+          tester,
+          temp,
+          [sunbringer('Gala Night', isActive: true), sunbringer('Battle Maid', member: 'eldreda')],
+          selected: 'sunbringer',
+        );
+        final confirm = find.widgetWithText(FilledButton, 'Turn on Battle Maid');
+
+        await tapWithIo(tester, switchOf('Battle Maid'));
+        final done = Completer<void>();
+        await holdWrite(tester, container, 'Battle Maid', done);
+        await endWrite(tester, done);
+        expect(find.text('Turn on Battle Maid?'), findsOneWidget, reason: 'the popup stayed open through the write');
+        await tapWithIo(tester, confirm);
+
+        expect(find.text('Turn on Battle Maid?'), findsOneWidget, reason: 'it asks again, on the library as it is now');
+        expect(linked('Battle Maid'), isFalse);
+        expect(linked('Gala Night'), isTrue);
+
+        await tapWithIo(tester, confirm);
+        expect(linked('Battle Maid'), isTrue);
+        expect(linked('Gala Night'), isFalse);
         expect(container.read(libraryTogglesProvider), 0);
       });
 
@@ -1286,6 +1468,28 @@ void main() {
       });
     });
   });
+}
+
+/// A library of the mods of [_mods] whose folders are in [_folder], as a scan reads them, without the scan's walk.
+class _FolderLibrary extends LibraryNotifier {
+  _FolderLibrary(this._mods, this._folder);
+
+  final List<ModInfo> _mods;
+  final Directory _folder;
+
+  List<ModInfo> get _present => [
+    for (final m in _mods)
+      if (Directory(p.join(_folder.path, m.id)).existsSync()) m,
+  ];
+
+  @override
+  FutureOr<List<ModInfo>> build() => _present;
+
+  @override
+  Future<void> rescan() async {
+    await Future<void>.value();
+    state = AsyncData(_present);
+  }
 }
 
 /// Links as Linux makes them, except that reading one throws: a toggle that fails with an exception.

@@ -47,6 +47,7 @@ class ZenithDialog extends StatelessWidget {
     this.subtitleWidget,
     this.leading,
     this.alert = false,
+    this.footerStart,
     this.onSubmit,
     this.busy = false,
   }) : compact = true,
@@ -56,7 +57,6 @@ class ZenithDialog extends StatelessWidget {
        closeAlignsStart = false,
        coverHeader = false,
        bodyPadding = EdgeInsets.zero,
-       footerStart = null,
        footerPadding = EdgeInsets.zero,
        belowCard = null,
        onClose = null;
@@ -253,7 +253,14 @@ class ZenithDialog extends StatelessWidget {
           if (actions.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Row(mainAxisAlignment: MainAxisAlignment.end, spacing: 8, children: actions),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                spacing: 8,
+                children: [
+                  if (footerStart case final start?) Expanded(child: start),
+                  ...actions,
+                ],
+              ),
             ),
         ],
       ),
