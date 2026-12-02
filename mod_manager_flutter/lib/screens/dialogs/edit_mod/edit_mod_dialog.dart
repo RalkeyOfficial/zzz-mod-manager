@@ -12,6 +12,7 @@ import '../../../core/palette.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/character_info.dart';
 import '../../../models/edit_image.dart';
+import '../../../models/gamebanana/gamebanana.dart';
 import '../../../models/origin_enums.dart';
 import '../../../services/api_service.dart';
 import '../../../services/gamebanana/character_skins_tree.dart';
@@ -22,14 +23,19 @@ import '../../../services/log/logger.dart';
 import '../../../services/mod_manager_service.dart'
     show ModManagerService, RenameFolderFailed, RenameLinkFailed, RenameRefused;
 import '../../../utils/markdown_editor.dart';
+import '../../../utils/marketplace_providers.dart' show characterSkinsTreeOrEmpty;
+import '../../../utils/member_moves.dart';
+import '../../../utils/member_names.dart';
 import '../../../utils/notification_actions.dart';
 import '../../../utils/notifications.dart';
 import '../../../utils/state_providers.dart';
-import '../../../utils/zzz_characters.dart' show storedMember;
+import '../../../utils/zzz_characters.dart' show CharacterData, characterById, membersOf, storedMember;
 import '../../components/character_pick.dart';
-import '../../components/character_tile.dart' show libraryGroupName;
+import '../../components/member_choice.dart';
 import '../../components/tags_field.dart';
 import '../../components/zenith_dialog.dart';
+import '../member_clash_modal.dart' show MemberClashAnswer;
+import '../member_move_flow.dart';
 import '../resolve_origin_dialog.dart';
 import 'edit_cover.dart';
 import 'edit_keys.dart';
@@ -63,7 +69,8 @@ Future<EditResult?> showEditModDialog(BuildContext context, ModInfo mod, {EditSe
       builder: (_) => EditModDialog(mod: mod, section: section),
     );
 
-/// A save that was refused and already said so: the dialog stays open for another try.
+/// A save that was refused and already said so, or a move the user cancelled in its popup: the dialog stays open for
+/// another try.
 class _SaveRefused implements Exception {
   const _SaveRefused();
 }
@@ -86,6 +93,9 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
   late final String _authorSeed;
   late List<String> _tags = [..._mod.tags];
   late String _characterId = _mod.characterId;
+
+  /// The member of [_characterId]'s agent the mod changes, null for the whole agent.
+  late String? _member = _storedMember;
   late List<EditImage> _images = [for (final image in _mod.images) EditImage.existing(image)];
   late final EditKeysModel _keys;
   final GlobalKey<TagsFieldState> _tagsKey = GlobalKey();
@@ -102,6 +112,12 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
   /// The mod page's text as this app would have written it into the description; null until it is known, or when the
   /// mod has no page, is not tracked, or the page could not be fetched.
   String? _pageText;
+
+  /// Where the mod's page files it, for "Use GameBanana's"; null until it is known, and when the page files it under
+  /// no agent with members or can't say which member.
+  ModFiling? _pageFiling;
+
+  String? get _storedMember => storedMember(_mod.characterId, _mod.characterMember);
 
   @override
   void initState() {
@@ -159,11 +175,27 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
         keepModPages(ref, {id: page});
       }
       final text = RemoteModMetadata.fromMod(page!, tree: CharacterSkinsTree.empty).description?.trim();
-      if (mounted && text != null && text.isNotEmpty) setState(() => _pageText = text);
+      if (!mounted) return;
+      if (text != null && text.isNotEmpty) setState(() => _pageText = text);
+      final filing = await _filingOf(page);
+      if (mounted) setState(() => _pageFiling = filing);
     } catch (e) {
-      // Offline, or the page is gone: the marker and the button are simply absent.
+      // Offline, or the page is gone: the markers and the buttons are simply absent.
       _log.debug('could not read the page text', fields: {'mod': _mod.id, 'reason': '$e'});
     }
+  }
+
+  /// Where [page] files the mod, when that is an agent with members. Which member takes the Character Skins tree,
+  /// read only for a mod of such an agent, or a page filed under one or under a category below an agent, which only
+  /// a member's is; without the tree it is null.
+  Future<ModFiling?> _filingOf(GbMod page) async {
+    final rough = RemoteModMetadata.filingForMod(page, tree: CharacterSkinsTree.empty);
+    final belowAgent = page.typeCategoryId != null && !kRootCategoryIds.contains(page.typeCategoryId);
+    if (membersOf(_mod.characterId).isEmpty && membersOf(rough?.characterId).isEmpty && !belowAgent) return null;
+    final tree = await characterSkinsTreeOrEmpty(ProviderScope.containerOf(context, listen: false));
+    if (identical(tree, CharacterSkinsTree.empty)) return null;
+    final filing = RemoteModMetadata.filingForMod(page, tree: tree);
+    return membersOf(filing?.characterId).isEmpty ? null : filing;
   }
 
   /// The folders of the other mods, for the name check.
@@ -212,6 +244,7 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
       _author.text.trim() != _authorSeed ||
       _description.text.trim() != (_mod.description ?? '').trim() ||
       _characterId != _mod.characterId ||
+      _member != _storedMember ||
       _typedTag.trim().isNotEmpty ||
       !_sameTags(_tags, _mod.tags) ||
       _imagesChanged ||
@@ -277,7 +310,9 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
     setState(() => _saving = true);
     final tags = _tagsKey.currentState?.committed() ?? _tags;
     try {
-      final result = await whileWritingMod(container, _mod.id, () => _write(container, notify, loc, tags: tags));
+      final result = _movesMember
+          ? await _saveMove(container, notify, loc, tags)
+          : await whileWritingMod(container, _mod.id, () => _write(container, notify, loc, tags: tags));
       if (mounted) Navigator.pop(context, result);
     } on _SaveRefused {
       // A file written before the refusal is on disk whether or not the dialog is saved, so the library reads it.
@@ -293,6 +328,48 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
       );
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  /// Whether Save moves the mod to another member of the agent it stays with, or to the whole agent, which turns it on
+  /// there when it is on (`docs/agent-members.md` §6.2).
+  bool get _movesMember => _characterId == _mod.characterId && _member != _storedMember;
+
+  /// Save for a move inside the mod's agent, run as a press of its switch: after a bulk action of the All mods table,
+  /// in the mod's turn of [libraryTogglesProvider], with the move planned on the library as it is then. The popup asks
+  /// before anything is written, and Cancel keeps the dialog open; then the save, then the mods it turns off, and the
+  /// library holds the move before the turn ends.
+  Future<EditResult?> _saveMove(
+    ProviderContainer container,
+    NotificationCenter notify,
+    AppLocalizations loc,
+    List<String> tags,
+  ) async {
+    EditResult? result;
+    await bulkActionEnded(container);
+    await container.read(libraryTogglesProvider.notifier).run(_mod.id, () async {
+      final live = container.read(modsProvider).where((m) => m.id == _mod.id).firstOrNull;
+      MemberMove? move;
+      if (live != null) {
+        final (planned, answer) = await planAndAskMemberMove(mounted ? context : null, container, live, _member);
+        switch (answer) {
+          case MemberClashAnswer.noClash || MemberClashAnswer.confirmed:
+            move = planned;
+          case MemberClashAnswer.declined || MemberClashAnswer.cannotAsk:
+            throw const _SaveRefused();
+          case MemberClashAnswer.writeBegan:
+            return false;
+        }
+      }
+      result = await whileWritingMod(container, _mod.id, () => _write(container, notify, loc, tags: tags));
+      // A switch-off that fails reads the library again, which then holds the move as written.
+      if (result != null &&
+          move != null &&
+          (move.switchOff.isEmpty || await applyMemberMoveSwitchOff(container, notify, loc, move))) {
+        putMemberMove(container, notify, loc, move);
+      }
+      return true;
+    });
+    return result;
   }
 
   /// The save, in the order that leaves the most standing when a step fails: the `.ini` keys first, since a file that
@@ -349,7 +426,7 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
       id: _mod.id,
       name: _mod.name,
       characterId: _characterId,
-      characterMember: storedMember(_characterId, _mod.characterMember),
+      characterMember: storedMember(_characterId, _member),
       isActive: _mod.isActive,
       imagePath: images.isEmpty ? null : images.first,
       description: description,
@@ -371,7 +448,9 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
       notify.warning(loc.t('mods.edit.labels_not_saved_title'), body: _mod.name, characterId: _mod.characterId);
     }
 
-    if (_characterId != _mod.characterId) await ApiService.setModCharacter(_mod.id, _characterId);
+    if (_characterId != _mod.characterId) {
+      await ApiService.setModCharacter(_mod.id, _characterId, member: storedMember(_characterId, _member));
+    }
 
     if (_keysWritten && container.read(remindF10Provider) && await container.read(isGameRunningProvider)()) {
       notify.note(
@@ -475,7 +554,7 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
       onKeyEvent: _key,
       child: ZenithDialog.sectioned(
         title: loc.t('mods.edit.title'),
-        subtitle: '${_mod.name} · ${libraryGroupName(_characterId, loc)}',
+        subtitle: '${_mod.name} · ${filingName(loc, _characterId, _member)}',
         width: 920,
         maxHeight: 820,
         headerDivider: true,
@@ -592,7 +671,13 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
               flex: 12,
               child: _Labelled(
                 label: _label(context, loc.t('mods.edit.character')),
-                child: CharacterPick(groupId: _characterId, onChanged: (id) => setState(() => _characterId = id)),
+                child: CharacterPick(
+                  groupId: _characterId,
+                  onChanged: (id) => setState(() {
+                    if (id != _characterId) _member = null;
+                    _characterId = id;
+                  }),
+                ),
               ),
             ),
             Expanded(
@@ -608,22 +693,14 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
             ),
           ],
         ),
+        if (characterById(_characterId) case final agent? when agent.members.isNotEmpty)
+          _changes(context, loc, palette, text, agent),
         _Labelled(
           label: Row(
             spacing: 10,
             children: [
               Expanded(child: _label(context, loc.t('mods.edit.description'))),
-              if (edited)
-                Row(
-                  spacing: 6,
-                  children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(color: palette.accent, shape: BoxShape.circle),
-                      child: const SizedBox(width: 6, height: 6),
-                    ),
-                    Text(loc.t('mods.edit.edited'), style: small?.copyWith(color: palette.text2)),
-                  ],
-                ),
+              if (edited) const _EditedMark(),
               if (canUsePage)
                 _UseText(
                   label: loc.t('mods.edit.use_gb_text'),
@@ -668,6 +745,91 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
             iniName: keyFiles.isEmpty ? '.ini' : keyFileName(keyFiles.first),
             modName: _mod.name,
           ),
+        ),
+      ],
+    );
+  }
+
+  /// "Changes": what of [agent] the mod changes, marked Edited with "Use GameBanana's" when its page files it under
+  /// another member, and what turning it on turns off while One at a time is on.
+  Widget _changes(
+    BuildContext context,
+    AppLocalizations loc,
+    ZenithPalette palette,
+    TextTheme text,
+    CharacterData agent,
+  ) {
+    final page = _pageFiling;
+    final pageMember = page != null && page.characterId == agent.id ? agent.member(page.member)?.id : null;
+    final edited = page != null && page.characterId == agent.id && pageMember != _member;
+    final hint = _memberHint(loc, agent);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 20),
+          child: Row(
+            spacing: 10,
+            children: [
+              Expanded(child: _label(context, loc.t('common.members.changes'))),
+              if (edited) ...[
+                const _EditedMark(),
+                _UseText(
+                  label: loc.t(
+                    'mods.edit.use_gb_member',
+                    params: {
+                      'who': agent.member(pageMember)?.name ?? wholeAgentLabel(loc, agent.members.length, inline: true),
+                    },
+                  ),
+                  onPressed: () => setState(() => _member = pageMember),
+                ),
+              ],
+            ],
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: MemberChoice(agent: agent, member: _member, onChanged: (member) => setState(() => _member = member)),
+        ),
+        if (hint != null) Text(hint, style: text.bodySmall?.copyWith(color: palette.text3)),
+      ],
+    );
+  }
+
+  /// What turning the mod on turns off with the pick, said only while One at a time is on for [agent].
+  String? _memberHint(AppLocalizations loc, CharacterData agent) {
+    final oneAtATime = isOneAtATime(
+      ref.watch(oneAtATimeProvider),
+      agent.id,
+      agentsDefault: ref.watch(oneAtATimeDefaultProvider),
+    );
+    if (!oneAtATime) return null;
+    final member = agent.member(_member);
+    if (member == null) return loc.t('mods.edit.member_hint_whole', params: {'names': memberNames(loc, agent)});
+    final moves = _characterId != _mod.characterId || member.id != _storedMember;
+    return loc.t(moves ? 'mods.edit.member_hint_move' : 'mods.edit.member_hint_member', params: {'who': member.name});
+  }
+}
+
+/// "Edited": a field that differs from the mod's page, after a 6px dot in the accent.
+class _EditedMark extends StatelessWidget {
+  const _EditedMark();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = ZenithPalette.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(color: palette.accent, shape: BoxShape.circle),
+          child: const SizedBox(width: 6, height: 6),
+        ),
+        Text(
+          context.loc.t('mods.edit.edited'),
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w400, color: palette.text2),
         ),
       ],
     );

@@ -1053,6 +1053,10 @@
       "description": "Опис",
       "edited": "Змінено",
       "use_gb_text": "Взяти текст із GameBanana",
+      "use_gb_member": "Як на GameBanana: {who}",
+      "member_hint_whole": "Якщо його ввімкнути, вимкнуться моди, які носять {names}.",
+      "member_hint_move": "Після збереження його буде переміщено до: {who}. Якщо тоді його ввімкнути, вимкнуться лише інші моди для {who}.",
+      "member_hint_member": "Якщо його ввімкнути, вимкнуться лише інші моди для {who}.",
       "tags": "Теги",
       "tags_hint": "Для пошуку й фільтрів",
       "tag_add": "Додати тег",
@@ -1809,7 +1813,8 @@
       "whole_inline_four": "усі четверо",
       "whole_inline_five": "усі п'ятеро",
       "whole_inline_many": "усі {count}",
-      "filing": "{character} · {who}"
+      "filing": "{character} · {who}",
+      "changes": "Змінює"
     }
   },
   "notifications": {

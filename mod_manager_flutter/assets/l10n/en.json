@@ -966,6 +966,10 @@
       "description": "Description",
       "edited": "Edited",
       "use_gb_text": "Use GameBanana text",
+      "use_gb_member": "Use GameBanana's: {who}",
+      "member_hint_whole": "Turning it on turns off the mods {names} wear.",
+      "member_hint_move": "Saving moves it to {who}. Turning it on then turns off only {who}’s other mods.",
+      "member_hint_member": "Turning it on turns off only {who}’s other mods.",
       "tags": "Tags",
       "tags_hint": "Used by search and filters",
       "tag_add": "Add a tag",
@@ -1679,7 +1683,8 @@
       "whole_inline_four": "all four",
       "whole_inline_five": "all five",
       "whole_inline_many": "all {count}",
-      "filing": "{character} · {who}"
+      "filing": "{character} · {who}",
+      "changes": "Changes"
     }
   },
   "notifications": {

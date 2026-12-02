@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,14 +17,17 @@ import 'package:mod_manager_flutter/models/keybind_info.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/components/character_pick.dart';
+import 'package:mod_manager_flutter/screens/components/member_choice.dart';
 import 'package:mod_manager_flutter/screens/components/tags_field.dart';
 import 'package:mod_manager_flutter/screens/components/zenith_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/edit_mod/edit_mod_dialog.dart';
-import 'package:mod_manager_flutter/services/gamebanana/character_skins_tree.dart';
+import 'package:mod_manager_flutter/screens/dialogs/member_clash_modal.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
 import 'package:mod_manager_flutter/services/gamebanana/remote_mod_metadata.dart';
+import 'package:mod_manager_flutter/utils/marketplace_providers.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
+import 'package:mod_manager_flutter/utils/zzz_characters.dart';
 import 'package:path/path.dart' as p;
 
 import 'support/all_mods_harness.dart';
@@ -258,6 +262,403 @@ void main() {
       expect(sidecar('Battle Maid')['character_id'], 'cat_texture');
       expect(sidecar('Battle Maid').containsKey('character_member'), isFalse);
       expect(result!.updated.characterMember, isNull);
+    });
+  });
+
+  group('Changes', () {
+    /// [id] on disk under Sunbringer and [member], linked when [on].
+    Future<ModInfo> sunMod(
+      WidgetTester tester,
+      String id, {
+      String? member,
+      bool on = false,
+      String? description,
+    }) async {
+      temp.createMod(id);
+      temp.write(id, '$id.ini', '[TextureOverrideBody]\n');
+      await tester.runAsync(() async {
+        await temp.service.setModCharacter(id, 'sunbringer', member: member);
+        if (on) await temp.service.activateMod(id);
+      });
+      return mod(id, characterId: 'sunbringer', characterMember: member, isActive: on, description: description);
+    }
+
+    bool linked(String id) => Link(p.join(temp.saveMods.path, id)).existsSync();
+
+    /// The Changes row's button for [label].
+    Finder choice(String label) => find.descendant(of: find.byType(MemberChoice), matching: find.text(label));
+
+    bool picked(WidgetTester tester, String label) =>
+        isSemantics(isChecked: true).matches(tester.getSemantics(choice(label)), <dynamic, dynamic>{});
+
+    /// Picks Sunbringer as the character.
+    Future<void> pickSunbringer(WidgetTester tester) async {
+      await tester.tap(find.byType(CharacterPick));
+      await tester.pumpAndSettle();
+      // The search field has focus, and narrows the long list of agents.
+      await tester.enterText(find.byType(TextField).last, 'Sunbringer');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sunbringer').last);
+      await tester.pumpAndSettle();
+    }
+
+    testEdit('a Sunbringer mod shows Changes with All three and each of them', (tester) async {
+      await openEdit(tester, await sunMod(tester, 'Knight Armor'));
+
+      expect(find.text('Changes'), findsOneWidget);
+      for (final label in ['All three', 'Eldreda', 'Lindverne', 'Dracaene']) {
+        expect(choice(label), findsOneWidget, reason: label);
+      }
+      expect(picked(tester, 'All three'), isTrue);
+      expect(find.text('Knight Armor · Sunbringer · all three'), findsOneWidget, reason: 'the byline names the filing');
+    });
+
+    testEdit('picking Eldreda saves character_member eldreda', (tester) async {
+      await openEdit(tester, await sunMod(tester, 'Knight Armor'));
+
+      await tester.tap(choice('Eldreda'));
+      await tester.pump();
+      expect(picked(tester, 'Eldreda'), isTrue);
+      expect(find.text('Knight Armor · Sunbringer · Eldreda'), findsOneWidget);
+      expect(saveEnabled(tester), isTrue, reason: 'a new pick is a change');
+
+      await pressSave(tester);
+      expect(find.byType(MemberClashModal), findsNothing, reason: 'a mod that is off moves without asking');
+      expect(sidecar('Knight Armor')['character_member'], 'eldreda');
+      expect(result!.updated.characterMember, 'eldreda');
+    });
+
+    testEdit('the hint says what turning it on turns off, only while One at a time is on', (tester) async {
+      final container = await openEdit(tester, await sunMod(tester, 'Knight Armor'));
+
+      expect(find.text('Turning it on turns off the mods Eldreda, Lindverne and Dracaene wear.'), findsOneWidget);
+
+      await tester.tap(choice('Eldreda'));
+      await tester.pump();
+      expect(
+        find.text('Saving moves it to Eldreda. Turning it on then turns off only Eldreda’s other mods.'),
+        findsOneWidget,
+      );
+
+      container.read(oneAtATimeProvider.notifier).state = {'sunbringer': false};
+      await tester.pump();
+      expect(find.textContaining('Turning it on'), findsNothing);
+    });
+
+    testEdit('a mod stored under a member is hinted as staying there', (tester) async {
+      await openEdit(tester, await sunMod(tester, 'Battle Maid', member: 'eldreda'));
+
+      expect(picked(tester, 'Eldreda'), isTrue);
+      expect(find.text('Turning it on turns off only Eldreda’s other mods.'), findsOneWidget);
+    });
+
+    testEdit('picking another character resets the pick to the whole agent', (tester) async {
+      await openEdit(tester, await sunMod(tester, 'Battle Maid', member: 'eldreda'));
+
+      await tester.tap(find.byType(CharacterPick));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Texture').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(MemberChoice), findsNothing, reason: 'a type lists no members');
+
+      await pickSunbringer(tester);
+      expect(picked(tester, 'All three'), isTrue);
+    });
+
+    testEdit('an ordinary agent shows no Changes row', (tester) async {
+      temp.createMod('Winter Maid');
+      await openEdit(tester, mod('Winter Maid'));
+
+      expect(find.text('Changes'), findsNothing);
+      expect(find.byType(MemberChoice), findsNothing);
+    });
+
+    group('GameBanana', () {
+      // 749447 is filed under Sunbringer, 749518 under Eldreda.
+      const modId = 749447;
+      const memberPage = 749518;
+      final page = GbMod.fromJson(parseObject(loadGbFixture('mod_profile_749447')))!;
+      final pageText = RemoteModMetadata.fromMod(page, tree: CharacterSkinsTree.empty).description!;
+
+      List<Override> client({int id = modId}) => [
+        gameBananaClientProvider.overrideWithValue(
+          GameBananaClient(
+            transport: FakeHttpTransport()
+              ..stub(
+                Uri.parse('https://gamebanana.com/apiv13/Mod/$id/ProfilePage'),
+                body: loadGbFixture('mod_profile_$id'),
+              ),
+            maxRetries: 0,
+          ),
+        ),
+        characterSkinsTreeProvider.overrideWith((ref) async => capturedCharacterSkinsTree()),
+      ];
+
+      ModOrigin tracked({int id = modId}) => originFixture(modId: id, modIdConfidence: OriginConfidence.exact);
+
+      testEdit("a pick that differs from GameBanana is marked Edited, and Use GameBanana's puts it back", (
+        tester,
+      ) async {
+        await sunMod(tester, 'Hamster', description: pageText);
+        await openEdit(
+          tester,
+          mod('Hamster', characterId: 'sunbringer', description: pageText, origin: tracked()),
+          overrides: client(),
+        );
+        expect(find.text('Edited'), findsNothing, reason: 'the page files it under all three, as it is');
+
+        await tester.tap(choice('Eldreda'));
+        await tester.pump();
+        expect(find.text('Edited'), findsOneWidget);
+        expect(find.text("Use GameBanana's: all three"), findsOneWidget);
+
+        await tester.tap(find.text("Use GameBanana's: all three"));
+        await tester.pump();
+        expect(picked(tester, 'All three'), isTrue);
+        expect(find.text('Edited'), findsNothing);
+        expect(saveEnabled(tester), isFalse, reason: 'back where it was');
+      });
+
+      testEdit('a page whose member is unknown, the tree having failed, marks nothing', (tester) async {
+        await sunMod(tester, 'Hamster', member: 'eldreda', description: pageText);
+        await openEdit(
+          tester,
+          mod(
+            'Hamster',
+            characterId: 'sunbringer',
+            characterMember: 'eldreda',
+            description: pageText,
+            origin: tracked(),
+          ),
+          overrides: [
+            ...client(),
+            characterSkinsTreeProvider.overrideWith((ref) async => throw const SocketException('offline')),
+          ],
+        );
+        expect(find.text('Edited'), findsNothing);
+        expect(find.textContaining("Use GameBanana's"), findsNothing);
+      });
+
+      testEdit('the page text is offered while the tree is still loading', (tester) async {
+        await sunMod(tester, 'Hamster', description: 'My own words');
+        await openEdit(
+          tester,
+          mod('Hamster', characterId: 'sunbringer', description: 'My own words', origin: tracked()),
+          overrides: [
+            ...client(),
+            characterSkinsTreeProvider.overrideWith((ref) => Completer<CharacterSkinsTree>().future),
+          ],
+        );
+        expect(find.text('Use GameBanana text'), findsOneWidget);
+      });
+
+      testEdit("an Unassigned mod whose page files it under Eldreda offers Use GameBanana's: Eldreda for Sunbringer", (
+        tester,
+      ) async {
+        temp.createMod('Beefier Eldreda');
+        await openEdit(
+          tester,
+          mod('Beefier Eldreda', characterId: unknownCharacterId, origin: tracked(id: memberPage)),
+          overrides: client(id: memberPage),
+        );
+
+        await pickSunbringer(tester);
+        expect(picked(tester, 'All three'), isTrue);
+        expect(find.text('Edited'), findsOneWidget);
+        expect(find.text("Use GameBanana's: Eldreda"), findsOneWidget);
+
+        await tester.tap(find.text("Use GameBanana's: Eldreda"));
+        await tester.pump();
+        expect(picked(tester, 'Eldreda'), isTrue);
+        expect(find.text('Edited'), findsNothing);
+      });
+
+      testEdit("a page read again that no longer files it under a member takes Use GameBanana's away", (tester) async {
+        await sunMod(tester, 'Beefier Eldreda');
+        final container = await openEdit(
+          tester,
+          mod('Beefier Eldreda', characterId: 'sunbringer', origin: tracked(id: memberPage)),
+          overrides: client(id: memberPage),
+        );
+        expect(find.text("Use GameBanana's: Eldreda"), findsOneWidget);
+
+        // The page as the session now holds it files the mod under Other/Misc.
+        container.read(fetchedModPagesProvider.notifier).state = {
+          memberPage: GbMod.fromJson(parseObject(loadGbFixture('mod_profile_531649')))!,
+        };
+        await tapWithIo(tester, find.text('Update tracking…'));
+        await settleIo(tester);
+        await tapWithIo(tester, find.text("Not from GameBanana, or it's my own"));
+        await settleIo(tester, rounds: 4);
+
+        expect(find.byType(EditModDialog), findsOneWidget);
+        expect(find.textContaining("Use GameBanana's"), findsNothing);
+      });
+    });
+
+    group('a mod that is on', () {
+      Future<ModInfo> install(WidgetTester tester) async {
+        final subject = await sunMod(tester, 'Battle Maid', member: 'eldreda', on: true);
+        await sunMod(tester, 'Dracie Hoodie', member: 'dracaene', on: true);
+        return subject;
+      }
+
+      List<ModInfo> others() => [
+        mod('Dracie Hoodie', characterId: 'sunbringer', characterMember: 'dracaene', isActive: true),
+      ];
+
+      testEdit('Save on a mod that is on asks first, and Cancel returns to the dialog with nothing written', (
+        tester,
+      ) async {
+        await openEdit(tester, await install(tester), others: others());
+
+        await tester.tap(choice('All three'));
+        await tester.enterText(descriptionField(), 'Frills.');
+        await tester.pump();
+        await pressSave(tester);
+
+        expect(find.text('Move Battle Maid?'), findsOneWidget);
+        await tapWithIo(tester, find.widgetWithText(TextButton, 'Cancel').last);
+        await settleIo(tester);
+
+        expect(find.byType(MemberClashModal), findsNothing);
+        expect(find.byType(EditModDialog), findsOneWidget, reason: 'Cancel returns to the dialog');
+        expect(closed, isFalse);
+        expect(picked(tester, 'All three'), isTrue, reason: 'the pick stays for another try');
+        expect(saveEnabled(tester), isTrue);
+        expect(sidecar('Battle Maid')['character_member'], 'eldreda');
+        expect(sidecar('Battle Maid').containsKey('description'), isFalse, reason: 'nothing is written');
+        expect([linked('Battle Maid'), linked('Dracie Hoodie')], [true, true]);
+      });
+
+      testEdit('confirmed, Save moves it and turns off the mod it clashes with', (tester) async {
+        final container = await openEdit(tester, await install(tester), others: others());
+
+        await tester.tap(choice('All three'));
+        await tester.pump();
+        await pressSave(tester);
+        expect(find.text('Move Battle Maid?'), findsOneWidget);
+        await tapWithIo(tester, find.widgetWithText(FilledButton, 'Move Battle Maid'));
+        await settleIo(tester);
+
+        expect(closed, isTrue);
+        expect(result!.updated.characterMember, isNull);
+        expect(sidecar('Battle Maid').containsKey('character_member'), isFalse);
+        expect([linked('Battle Maid'), linked('Dracie Hoodie')], [true, false]);
+        expect(container.read(modsProvider).firstWhere((m) => m.id == 'Dracie Hoodie').isActive, isFalse);
+        expect(container.read(libraryTogglesProvider), 0);
+      });
+
+      testEdit('a dialog closed while Save waits for a bulk action writes nothing and raises nothing', (tester) async {
+        final container = await openEdit(tester, await install(tester), others: others());
+        container.read(allModsBulkRunningProvider.notifier).state = true;
+
+        await tester.tap(choice('All three'));
+        await tester.pump();
+        await pressSave(tester);
+        // Every window over the pages closes, as Open mod page after an install does.
+        Navigator.of(tester.element(find.byType(EditModDialog))).popUntil((route) => route.isFirst);
+        await tester.pumpAndSettle();
+        expect(find.byType(EditModDialog), findsNothing);
+
+        container.read(allModsBulkRunningProvider.notifier).state = false;
+        await settleIo(tester);
+
+        expect(find.byType(MemberClashModal), findsNothing, reason: 'there is no page to ask on');
+        expect(container.read(notificationsProvider), isEmpty);
+        expect(sidecar('Battle Maid')['character_member'], 'eldreda');
+        expect([linked('Battle Maid'), linked('Dracie Hoodie')], [true, true]);
+        expect(container.read(libraryTogglesProvider), 0);
+      });
+
+      testEdit('a press waiting behind Save plans on the mod where Save put it', (tester) async {
+        final container = await openEdit(tester, await install(tester), others: others());
+
+        await tester.tap(choice('All three'));
+        await tester.pump();
+        await pressSave(tester);
+        expect(find.text('Move Battle Maid?'), findsOneWidget);
+        ModInfo? seen;
+        unawaited(
+          container.read(libraryTogglesProvider.notifier).run('Battle Maid', () async {
+            seen = container.read(modsProvider).firstWhere((m) => m.id == 'Battle Maid');
+            return true;
+          }),
+        );
+        await tapWithIo(tester, find.widgetWithText(FilledButton, 'Move Battle Maid'));
+        await settleIo(tester);
+
+        expect(seen, isNotNull);
+        expect(seen!.characterMember, isNull, reason: 'the library holds the move before the next turn runs');
+        expect(container.read(modsProvider).firstWhere((m) => m.id == 'Dracie Hoodie').isActive, isFalse);
+      });
+
+      testEdit('a move between members that turns off only its own member asks nothing', (tester) async {
+        final subject = await sunMod(tester, 'Battle Maid', member: 'eldreda', on: true);
+        await sunMod(tester, 'Dracie Hoodie', member: 'dracaene', on: true);
+        await sunMod(tester, 'Lind Jacket', member: 'lindverne', on: true);
+        final container = await openEdit(
+          tester,
+          subject,
+          others: [
+            ...others(),
+            mod('Lind Jacket', characterId: 'sunbringer', characterMember: 'lindverne', isActive: true),
+          ],
+        );
+
+        await tester.tap(choice('Lindverne'));
+        await tester.pump();
+        await pressSave(tester);
+
+        expect(find.byType(MemberClashModal), findsNothing);
+        expect(closed, isTrue);
+        expect(sidecar('Battle Maid')['character_member'], 'lindverne');
+        expect([linked('Battle Maid'), linked('Lind Jacket'), linked('Dracie Hoodie')], [true, false, true]);
+        final library = {for (final m in container.read(modsProvider)) m.id: m};
+        expect(library['Lind Jacket']!.isActive, isFalse, reason: 'its own member, turned off without asking');
+        expect(library['Dracie Hoodie']!.isActive, isTrue, reason: 'another member is not touched');
+        expect(library['Battle Maid']!.characterMember, 'lindverne');
+      });
+    });
+  });
+
+  group('MemberChoice', () {
+    testWidgets('a five-member agent shows six buttons', (tester) async {
+      const agent = CharacterData(
+        id: 'quintet',
+        briefName: 'Quintet',
+        members: [
+          CharacterMember(id: 'q_one', name: 'Uno'),
+          CharacterMember(id: 'q_two', name: 'Duo'),
+          CharacterMember(id: 'q_three', name: 'Tres'),
+          CharacterMember(id: 'q_four', name: 'Quattro'),
+          CharacterMember(id: 'q_five', name: 'Cinque'),
+        ],
+      );
+      String? picked = 'q_three';
+      await pumpLocalized(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) =>
+              MemberChoice(agent: agent, member: picked, onChanged: (member) => setState(() => picked = member)),
+        ),
+      );
+      expectBuilt(MemberChoice);
+
+      final labels = ['All five', 'Uno', 'Duo', 'Tres', 'Quattro', 'Cinque'];
+      for (final label in labels) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+      final xs = [for (final label in labels) tester.getCenter(find.text(label)).dx];
+      expect(xs, orderedEquals([...xs]..sort()), reason: 'the whole agent first, then the roster order');
+
+      await tester.tap(find.text('All five'));
+      await tester.pump();
+      expect(picked, isNull, reason: 'the whole agent is no member');
+      await tester.tap(find.text('Cinque'));
+      await tester.pump();
+      expect(picked, 'q_five');
+      expect(tester.takeException(), isNull);
     });
   });
 

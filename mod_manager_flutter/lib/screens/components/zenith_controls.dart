@@ -43,6 +43,9 @@ ButtonStyle dangerButtonStyle(BuildContext context) {
 
 /// A few words in a row, one picked: the theme and mature-content choices in Settings, and Import's "Update it" or
 /// "Keep both". [dense] is the 28px form a dialog row carries beside its own text.
+///
+/// With [leading], each word follows a small picture, the picked one is outlined in the accent, and the words wrap
+/// onto further rows rather than squeeze: Edit info's Changes row (`MemberChoice`).
 class ZenithSegments<T> extends StatelessWidget {
   const ZenithSegments({
     super.key,
@@ -51,6 +54,7 @@ class ZenithSegments<T> extends StatelessWidget {
     required this.onChanged,
     this.dense = false,
     this.semanticLabel,
+    this.leading,
   });
 
   final T value;
@@ -61,9 +65,20 @@ class ZenithSegments<T> extends StatelessWidget {
   /// What the group is a choice of, for a screen reader.
   final String? semanticLabel;
 
+  /// The picture before each option's word.
+  final Widget Function(T option)? leading;
+
   @override
   Widget build(BuildContext context) {
     final palette = ZenithPalette.of(context);
+    final leading = this.leading;
+    Widget segment(T option, String text) => _Segment(
+      label: text,
+      selected: option == value,
+      dense: dense,
+      leading: leading?.call(option),
+      onTap: () => onChanged(option),
+    );
     // The canvas's `.seg`: a 9px pill on the ground with 3px inside it, and the picked word on a 7px chip.
     return Semantics(
       container: true,
@@ -76,38 +91,44 @@ class ZenithSegments<T> extends StatelessWidget {
           borderRadius: BorderRadius.circular(9),
           border: Border.all(color: palette.outline),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (option, text) in options)
-              Flexible(
-                child: _Segment(
-                  label: text,
-                  selected: option == value,
-                  dense: dense,
-                  onTap: () => onChanged(option),
-                ),
+        child: leading != null
+            ? Wrap(spacing: 2, runSpacing: 2, children: [for (final (option, text) in options) segment(option, text)])
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [for (final (option, text) in options) Flexible(child: segment(option, text))],
               ),
-          ],
-        ),
       ),
     );
   }
 }
 
 class _Segment extends StatelessWidget {
-  const _Segment({required this.label, required this.selected, required this.dense, required this.onTap});
+  const _Segment({required this.label, required this.selected, required this.dense, required this.onTap, this.leading});
 
   final String label;
   final bool selected;
   final bool dense;
   final VoidCallback onTap;
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
     final palette = ZenithPalette.of(context);
     final text = Theme.of(context).textTheme;
-    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(7));
+    final leading = this.leading;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(7),
+      side: leading != null && selected
+          ? BorderSide(color: pickedChoiceBorder(palette, palette.fieldBorder))
+          : BorderSide.none,
+    );
+    final word = Text(
+      label,
+      textAlign: TextAlign.center,
+      style: (dense || leading != null ? text.labelMedium : text.labelLarge)?.copyWith(
+        color: selected ? palette.text : palette.text2,
+      ),
+    );
     return Semantics(
       inMutuallyExclusiveGroup: true,
       checked: selected,
@@ -126,20 +147,23 @@ class _Segment extends StatelessWidget {
             hoverColor: palette.hover.withValues(alpha: selected ? 0 : 0.5),
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: dense ? 28 : 30),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: dense ? 12 : 14),
-                child: Center(
-                  widthFactor: 1,
-                  heightFactor: 1,
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: (dense ? text.labelMedium : text.labelLarge)?.copyWith(
-                      color: selected ? palette.text : palette.text2,
+              child: leading != null
+                  // The board's `.seg button` with its tile: 5px before the tile, 7px to the word, 12px after.
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(5, 0, 12, 0),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 7,
+                        children: [
+                          leading,
+                          Flexible(child: word),
+                        ],
+                      ),
+                    )
+                  : Padding(
+                      padding: EdgeInsets.symmetric(horizontal: dense ? 12 : 14),
+                      child: Center(widthFactor: 1, heightFactor: 1, child: word),
                     ),
-                  ),
-                ),
-              ),
             ),
           ),
         ),

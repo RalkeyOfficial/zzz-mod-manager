@@ -47,21 +47,13 @@ Future<bool> _move(
   String modId,
   String? toMember,
 ) async {
-  final library = container.read(modsProvider);
-  final mod = library.where((m) => m.id == modId).firstOrNull;
+  final mod = container.read(modsProvider).where((m) => m.id == modId).firstOrNull;
   // Gone, or already there: a move before this one got there first.
   if (mod == null || storedMember(mod.characterId, toMember) == storedMember(mod.characterId, mod.characterMember)) {
     return true;
   }
-  final move = planMemberMove(
-    library,
-    mod,
-    toMember,
-    container.read(oneAtATimeProvider),
-    beingWritten: container.read(modWritesInProgressProvider),
-    agentsDefault: container.read(oneAtATimeDefaultProvider),
-  );
-  switch (await confirmMemberMove(context.mounted ? context : null, library, move)) {
+  final (move, answer) = await planAndAskMemberMove(context.mounted ? context : null, container, mod, toMember);
+  switch (answer) {
     case MemberClashAnswer.noClash || MemberClashAnswer.confirmed:
       break;
     case MemberClashAnswer.declined || MemberClashAnswer.cannotAsk:
@@ -83,12 +75,40 @@ Future<bool> _move(
     return true;
   }
 
+  putMemberMove(container, notify, loc, move);
+  return true;
+}
+
+/// Plans moving [mod] to [toMember] of its agent on the library as it is now, and asks when that needs it
+/// ([confirmMemberMove]). Run in the mod's turn of [libraryTogglesProvider], so the plan holds until the move is
+/// written. With [context] null or gone, a move that would ask answers [MemberClashAnswer.cannotAsk].
+Future<(MemberMove, MemberClashAnswer)> planAndAskMemberMove(
+  BuildContext? context,
+  ProviderContainer container,
+  ModInfo mod,
+  String? toMember,
+) async {
+  final library = container.read(modsProvider);
+  final move = planMemberMove(
+    library,
+    mod,
+    toMember,
+    container.read(oneAtATimeProvider),
+    beingWritten: container.read(modWritesInProgressProvider),
+    agentsDefault: container.read(oneAtATimeDefaultProvider),
+  );
+  return (move, await confirmMemberMove(context, library, move));
+}
+
+/// Puts a written [move] into the library, before the next turn plans on it: the mod at its new member, and the mods
+/// it turned off. A move that turned others off has changed what is on, and has no Undo, so it reminds about F10.
+void putMemberMove(ProviderContainer container, NotificationCenter notify, AppLocalizations loc, MemberMove move) {
   // The move is one sidecar field, plus the mods it turned off.
   final allMods = container.read(libraryProvider).valueOrNull;
   if (allMods != null) {
     container.read(libraryProvider.notifier).put([
       for (final candidate in allMods)
-        if (candidate.id == mod.id)
+        if (candidate.id == move.from.id)
           candidate.copyWith(
             characterMember: move.moved.characterMember,
             clearCharacterMember: move.moved.characterMember == null,
@@ -99,9 +119,7 @@ Future<bool> _move(
           candidate,
     ]);
   }
-  // A move that turned other mods off has changed what is on, and has no Undo.
   if (move.switchOff.isNotEmpty) {
     unawaited(remindF10(container, notify, loc, move.moved, turnedOn: true, switchedOthersOff: true));
   }
-  return true;
 }
