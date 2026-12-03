@@ -97,6 +97,8 @@ Each finished phase is written up in the docs it names; what stays here is what 
   - The one-mod Update window and the reinstall card are not rendered against their boards.
   - Needs a Windows session before release: a run on a mod with a file open in the game, the queue and its pools, and any install limit above one.
   - For a native Ukrainian speaker to check: `downloads.update.*` (the finished detail, the hotkey list, Undo, `reinstalled_line`, `reinstall_done_*` and the other reinstall variants, `cancel_all`, `continue` and `installing_will_finish`), `mods.folders.skip_reinstall`, `subtitle_reinstall`, `mods.update.patch_facts`, the not-added Notes and `mods.update_bulk.may_not_fit_*`.
+- **Phase 12, Agents with members** (artboards `Members`, `MemberClashModal`, and the Sunbringer states of `Browse`, `BrowseMod`, `EditModal`, `ImportModal`, `AllMods`): done (`05769fe` to `2d66d24`, and the commit after it). Sunbringer's Eldreda, Lindverne and Dracaene are members of one agent: a mod records which of them it changes, One at a time works per member and asks first when turning a mod on would turn off one that covers other members, and the Library, Edit info, the import review and Browse show and pick the member. Written up in [`agent-members.md`](agent-members.md), whose §13 holds what the build decided; `library-screen.md` §1 to §3, §7, §10, §13, §15 to §18; `marketplace.md` §2, §5, §7, §9 and §12; `importing-mods.md` §2, §3, §5 and §6; `gamebanana-api.md` §3 to §5 and §9; `downloads.md` §8, §11 and §13; `notifications.md` §1 and §8; `metadata-schema.md` §2; `metadata-autofill.md`; `migrations.md`; `configuration.md` §5; `deleting-mods.md` §5; and `logging.md` §4. Checked in widget tests and renders, not yet in the running app or on Windows.
+  - For a native Ukrainian speaker to check: `common.members.*`, `common.list_and`, `library.members.*`, `library.all.enable_left_off_body` and `enable_left_off_others`, `library.page.active_one_at_a_time_*`, `marketplace.picker_members_*`, `marketplace.turn_on_asks`, `marketplace.becomes_mod_for`, `marketplace.each_becomes_mod_for`, `mods.import.member_*` and `blocked_member*`, `mods.edit.use_gb_member`, `mods.edit.member_hint_*` and `mods.delete.active_whole`.
 
 ## Phases left
 
@@ -201,7 +203,6 @@ The numbers name the phases; they are not the order of work. A session told to c
     - Two states, behind the artboard's scenario tweak: no Proton found (install links for the three, Check again, choose a folder; Continue disabled) and umu-run not installed (switch off and disabled, Proton started directly, Check again).
     - `welcome_screen.dart`, which this replaces, sets its own button shapes and foregrounds outside the press and ring rules (`app-architecture.md` §1), and holds 20 `Color(0x…)` literals and its own gradients.
 11. **Rename to Zenith:** the application id in its three places, the window title, and the app-data folder moved with a migration. This goes with the v3 release.
-12. **Agents with members** (artboards `Members`, `MemberClashModal`, and the Sunbringer states of `Browse`, `BrowseMod`, `EditModal`, `ImportModal`, `AllMods`): Sunbringer's Eldreda, Lindverne and Dracaene as members of one agent. The design note is [`agent-members.md`](agent-members.md).
 
 ## Open items
 

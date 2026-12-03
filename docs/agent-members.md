@@ -2,7 +2,7 @@
 
 Some agents are several characters in the game. Sunbringer is one agent made of three: Eldreda, Lindverne and Dracaene. This doc owns how Zenith models those characters, called members: where a mod's member comes from, what clashes with what, and how the Library, Browse and the dialogs show it.
 
-Status: designed, not built. The boards are `Members`, `MemberClashModal`, `Browse`, `BrowseMod`, `EditModal`, `ImportModal` and `AllMods` in [`design/v3/`](../design/v3/).
+Status: built, checked in widget tests and renders, not yet in the running app. What the build settled is in §13. The boards are `Members`, `MemberClashModal`, `Browse`, `BrowseMod`, `EditModal`, `ImportModal` and `AllMods` in [`design/v3/`](../design/v3/).
 
 ## 1. Why
 
@@ -130,7 +130,7 @@ Edit info and the import review keep a row of buttons for now; with five members
 
 ## 12. GameBanana facts this rests on
 
-Measured on 2026-12-02 against GameBanana's API; captured responses go into `test/fixtures/gamebanana/` with the build.
+Measured on 2026-12-02 against GameBanana's API; the captured responses are in `test/fixtures/gamebanana/`.
 
 - Character Skins has 67 children. Sunbringer (52084) is the only one with children of its own (`_nCategoryCount` 3).
 - A profile names `_aCategory` and its parent `_aSuperCategory`: 749518 is 52085 under 52084, and 749447 is 52084 under 30305. `Mod/Multi` can return `_aRootCategory` for either.
@@ -138,11 +138,30 @@ Measured on 2026-12-02 against GameBanana's API; captured responses go into `tes
 - Listing 52084 includes its children's mods; listing 52085 returns only its own.
 - Authors file loosely: of the 4 mods filed on Sunbringer itself, 2 are Eldreda-only, and 1 mod for all three is filed under Eldreda.
 
-## 13. Left to the build
+## 13. Decided in the build
 
-- How the category chain is walked to Character Skins: `Mod/Multi`'s `_aRootCategory`, or a cached two-level tree of Character Skins.
-- How "the whole agent" is listed in Browse: GameBanana has no filter for "this category but not its children", and filtering a listing by its `_aSubCategory` id in the app breaks page counts.
-- The word for the whole agent beyond five members, and its Ukrainian forms.
-- Whether `config.json`'s `mod_character_tags` mirror needs the member.
-- The design boards draw Genesis Flare in Fire's colours. The app's reddish orange is the intended colour, and colours follow the boards, so the boards change first. The drop menu on a character row, the update dot on a tile, the group mark in the picker and the marker on the creator page are not drawn; they are built in the boards' style.
-- The docs that change with it: [`library-screen.md`](library-screen.md), [`marketplace.md`](marketplace.md), [`importing-mods.md`](importing-mods.md), [`metadata-schema.md`](metadata-schema.md), [`metadata-autofill.md`](metadata-autofill.md) and [`gamebanana-api.md`](gamebanana-api.md) (nested categories, the 67 children, a listing's sub-category by name).
+What the sections above left open, and where the app settles or departs from their text. The docs that own each area say how it works: [`library-screen.md`](library-screen.md), [`marketplace.md`](marketplace.md), [`importing-mods.md`](importing-mods.md), [`metadata-schema.md`](metadata-schema.md), [`metadata-autofill.md`](metadata-autofill.md) and [`gamebanana-api.md`](gamebanana-api.md).
+
+- **The category chain** is walked with a cached two-level tree of Character Skins: its children, and the member categories under an agent with members ([`gamebanana-api.md`](gamebanana-api.md) §9). A mod is filed by looking up its own category id: a profile's `_aCategory`, a listing record's `_aSubCategory` through `_sProfileUrl`, `Mod/Multi`'s `_aCategory`. The one tree serves the install, the Browse picker and the crumb. Without it the one-level rule applies: a listing record finds its agent with no member, and a member mod's profile, whose parent is the agent, finds none ([`marketplace.md`](marketplace.md) §5).
+- **The whole agent in Browse** reads every page of the agent's category, 50 mods a request and at most 20 requests, keeps the records whose own category (`_aSubCategory`) is the agent's, and serves them as one complete page ([`marketplace.md`](marketplace.md) §2). The page count stays true, at the cost of one request per 50 of the agent's mods, three for 101 to 150.
+- **The word for the whole agent** is "Both", "All three", "All four", "All five", then "All {count}"; in Ukrainian "Обоє", "Усі троє", "Усі четверо", "Усі п'ятеро", "Усі {count}". The word itself changes with the number, so it is one string per count, not a plural form.
+- **`config.json`'s `mod_character_tags` mirror** holds the character only, never the member. The sidecar is the truth, and a character read from the mirror alone means the whole agent, which clashes too much rather than too little.
+- **The boards** draw Genesis Flare in the app's reddish orange. What they don't draw is built in their style: the drop menu on a character row lists the whole agent and each member, each with its tile; a tile's update dot is the character list's amber dot; the group mark is a two-person icon in the marker bubble; the creator page puts the marker after the byline's character ([`design/v3/`](../design/v3/)).
+- **Name recognition** matches whole words before substrings, and within each an agent's own names and aliases before any member's, longest first. So "Dracaene Roxy 2.5", which GameBanana files under Roxy, is Roxy's ([`importing-mods.md`](importing-mods.md) §2).
+- **Aliases:** `dracie` only. The misspelling "Eidreda" (749587) is not added, since GameBanana's category files that mod anyway.
+- **Member portraits:** a member's roster entry says whether it has one, and none of Sunbringer's three does yet, so each shows its initials tile.
+- **The popup** is asked at the press's turn in the queue of presses, so it names what would be switched off then; a press whose page is gone by then does nothing ([`library-screen.md`](library-screen.md) §10). For a move it says "Move Battle Maid?" and "Move Battle Maid".
+- **Turn on after install, in a popup case,** leaves the mod off, with a note beside the "installed" card and a Turn on button that asks ([`marketplace.md`](marketplace.md) §5).
+- **Bulk Enable** reports the popup cases in a second warning under "Some mods were left off" ([`library-screen.md`](library-screen.md) §16).
+- **The tile used last** is kept per agent for the session, not saved: tabs are a way of looking, not a setting.
+- **Everything** leaves out a section the chip leaves empty.
+- **Dropping files:** the drop zone is the grid's drop tile, with the board's words per tab, and files dragged over a tile turn it into a drop target reading "Add it here".
+- **The drag hint** leaves out the board's "Esc cancels.": a card's drag has no cancel key.
+- **A file dropped on a page the user didn't pick** (§5) still takes its character from its name, and when the name finds that page's agent, the open tab's answer applies, as on a picked page ([`library-screen.md`](library-screen.md) §18).
+- **The import review** reads "Picked by you." under a member the user picked on a row whose name gave no answer ([`importing-mods.md`](importing-mods.md) §2).
+- **The install picker's member step** (§9) is titled "Changes" and offers the whole agent and each member, with no Everything, since Everything can't be stored as a filing (§4). "Show Sunbringer mods for" describes a filter, and an install files under one answer ([`marketplace.md`](marketplace.md) §9).
+- **Closing that Changes step** picks the whole agent for a newly picked agent; re-picking the agent the row already names keeps its member.
+- **The Browse picker's step** shows for an agent that lists members and whose category has member categories in the tree, with the members in roster order ([`marketplace.md`](marketplace.md) §2).
+- **Find mods** opens Browse on that character's mods for every agent, and for an agent with members on the open tab's group or the pressed section's ([`library-screen.md`](library-screen.md) §3 and §18).
+- **While GameBanana's category tree loads,** Find mods opens Browse at once, unfiltered, and applies the filter when the tree lands only if the user hasn't changed the query or the pages over the grid. A category link tapped meanwhile acts when the tree lands, on the same terms, and of two presses or taps the later one wins ([`marketplace.md`](marketplace.md) §2 and §9).
+- **Edit info's footer** reads "The rest of your edits stay", which covers an update keeping the member, so it has no line of its own for it.
