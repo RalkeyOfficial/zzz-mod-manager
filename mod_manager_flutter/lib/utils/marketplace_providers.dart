@@ -14,9 +14,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/gamebanana/gamebanana.dart';
 import '../services/gamebanana/character_skins_tree.dart';
 import '../services/gamebanana/gamebanana_client.dart';
+import '../services/gamebanana/gamebanana_endpoints.dart';
 import '../services/log/logger.dart';
 import 'gamebanana_url.dart';
+import 'member_tabs.dart';
 import 'state_providers.dart';
+import 'zzz_characters.dart';
 
 export '../models/gamebanana/gb_category.dart' show kCharacterSkinsCategoryId;
 export '../services/gamebanana/character_skins_tree.dart' show CharacterSkinsTree, ModFiling;
@@ -46,6 +49,9 @@ const List<GbModSort> kMarketplaceSorts = [
 class MarketplaceCharacter {
   const MarketplaceCharacter(this.id, this.name);
 
+  /// The character of the Character Skins child [node], named `#id` when GameBanana gives it no name.
+  MarketplaceCharacter.ofNode(GbCategoryNode node) : this(node.idRow, node.name ?? '#${node.idRow}');
+
   final int id;
   final String name;
 
@@ -56,21 +62,46 @@ class MarketplaceCharacter {
   int get hashCode => Object.hash(id, name);
 }
 
+/// Which of a picked agent's mods the grid shows, for an agent with members (`docs/agent-members.md` §9): a member's
+/// category, or with a null [categoryId] the mods filed under the agent itself, without its members'. No member is
+/// Everything, the agent's whole category.
+@immutable
+class MarketplaceMember {
+  const MarketplaceMember(this.categoryId, this.label);
+
+  final int? categoryId;
+
+  /// The member's name. Empty for the whole agent, whose word depends on the language and the number of members.
+  final String label;
+
+  @override
+  bool operator ==(Object other) => other is MarketplaceMember && other.categoryId == categoryId && other.label == label;
+
+  @override
+  int get hashCode => Object.hash(categoryId, label);
+}
+
 /// Everything that identifies the listing the grid shows.
 ///
-/// One `Mod/Index` request, whatever is set: the search text is a filter on the
+/// One `Mod/Index` listing, whatever is set: the search text is a filter on the
 /// title beside the category and sort, not a different listing. The site-wide
 /// search endpoint matches any one word in any field, so a full title returned
 /// hundreds of unrelated mods where the site's own name filter returns one.
 ///
 /// The chips are two fields, the type and the character, so the filter bar can draw both, while the request takes
-/// one category: the character's when one is picked, else the type's ([categoryId]).
+/// one category: the member's when one is picked, else the character's, else the type's ([categoryId]).
 ///
 /// Immutable and value-equal, which [MarketplaceQueryController] compares on: setting a query equal to the current
 /// one, such as re-picking the current sort or re-submitting the same search, changes nothing.
 @immutable
 class MarketplaceQuery {
-  const MarketplaceQuery({this.text = '', this.typeId, this.character, this.sort = kDefaultMarketplaceSort});
+  const MarketplaceQuery({
+    this.text = '',
+    this.typeId,
+    this.character,
+    this.member,
+    this.sort = kDefaultMarketplaceSort,
+  });
 
   /// The submitted search text, matched anywhere in a mod's title. Empty means
   /// no name filter.
@@ -82,20 +113,32 @@ class MarketplaceQuery {
   /// The character picked in the character chip. Set only with [typeId] on Character Skins.
   final MarketplaceCharacter? character;
 
+  /// Which of the picked agent's mods are shown, or null for Everything. Set only with [character].
+  final MarketplaceMember? member;
+
   final GbModSort sort;
 
   bool get hasText => text.isNotEmpty;
 
   /// The `Generic_Category` the request sends.
-  int? get categoryId => character?.id ?? typeId;
+  int? get categoryId => member?.categoryId ?? character?.id ?? typeId;
+
+  /// Whether the grid shows only the mods filed under the agent itself, which no one category holds: its category
+  /// lists its members' mods too ([fetchMarketplaceResults]).
+  bool get wholeAgentOnly => member != null && member!.categoryId == null;
 
   MarketplaceQuery withText(String text) =>
-      MarketplaceQuery(text: text, typeId: typeId, character: character, sort: sort);
+      MarketplaceQuery(text: text, typeId: typeId, character: character, member: member, sort: sort);
 
   MarketplaceQuery withSort(GbModSort sort) =>
-      MarketplaceQuery(text: text, typeId: typeId, character: character, sort: sort);
+      MarketplaceQuery(text: text, typeId: typeId, character: character, member: member, sort: sort);
 
-  /// Turns [typeId] on, or every type off with null. Any type but Character Skins clears the character.
+  /// Shows [member] of the picked agent, or Everything with null.
+  MarketplaceQuery withMember(MarketplaceMember? member) =>
+      MarketplaceQuery(text: text, typeId: typeId, character: character, member: member, sort: sort);
+
+  /// Turns [typeId] on, or every type off with null. Any type but Character Skins clears the character, and any
+  /// type clears the member.
   MarketplaceQuery withType(int? typeId) => MarketplaceQuery(
     text: text,
     typeId: typeId,
@@ -103,7 +146,8 @@ class MarketplaceQuery {
     sort: sort,
   );
 
-  /// Picks [character], which turns Character Skins on, or clears it with null and leaves the type as it is.
+  /// Picks [character], which turns Character Skins on, or clears it with null and leaves the type as it is. Either
+  /// way the member goes: it belongs to the character it was picked for.
   MarketplaceQuery withCharacter(MarketplaceCharacter? character) => MarketplaceQuery(
     text: text,
     typeId: character == null ? typeId : kCharacterSkinsCategoryId,
@@ -111,10 +155,23 @@ class MarketplaceQuery {
     sort: sort,
   );
 
-  /// The grid filtered by a mod page's category link: a Character Skins child picks that character, a root turns
-  /// its type on, and a child of another root, which no chip names, turns its root on. Anything but a character
-  /// clears the character, Character Skins itself included, since the link names the whole category.
-  MarketplaceQuery showingCategory({required int id, String? name, int? parentId}) {
+  /// The grid filtered by a mod page's category link: an agent's category picks that agent, a member's category
+  /// ([tree]) picks its agent with that member, a root turns its type on, and a child of another root, which no chip
+  /// names, turns its root on. Anything but a character clears the character, Character Skins itself included,
+  /// since the link names the whole category.
+  MarketplaceQuery showingCategory({
+    required int id,
+    String? name,
+    int? parentId,
+    CharacterSkinsTree tree = CharacterSkinsTree.empty,
+  }) {
+    if (tree.agentNodeOf(id) case final agent?) {
+      final picked = withCharacter(MarketplaceCharacter.ofNode(agent));
+      if (agent.idRow == id) return picked;
+      final filing = tree.filingOf(id);
+      final label = memberOf(filing?.characterId, filing?.member)?.name ?? name ?? '#$id';
+      return picked.withMember(MarketplaceMember(id, label));
+    }
     if (parentId == kCharacterSkinsCategoryId && id != parentId) {
       return withCharacter(MarketplaceCharacter(id, name ?? '#$id'));
     }
@@ -127,10 +184,79 @@ class MarketplaceQuery {
       other.text == text &&
       other.typeId == typeId &&
       other.character == character &&
+      other.member == member &&
       other.sort == sort;
 
   @override
-  int get hashCode => Object.hash(text, typeId, character, sort);
+  int get hashCode => Object.hash(text, typeId, character, member, sort);
+}
+
+/// Opens Browse on [characterId]'s mods, the grid filtered to that agent and, for an agent with members, to [tab]:
+/// what the Library's Find mods does. The search text goes, since it would hide some of them; the sort stays.
+///
+/// Browse opens at once. With the Character Skins tree loaded the filter is set in the same step; while it loads,
+/// Browse opens unfiltered and the filter is set when the tree lands, as [afterCharacterSkinsTree] allows: not if
+/// the user has changed the query or opened a page over the grid meanwhile, nor if a later press has come. Unassigned,
+/// the built-in categories, an agent GameBanana has no category for, and any character while the tree can't be had
+/// stay unfiltered. A tab whose group GameBanana has no category for opens on Everything, as does the whole agent's
+/// tab for an agent with no member categories, whose category then holds only its own mods.
+Future<void> showBrowseFor(ProviderContainer container, String characterId, {MemberTab? tab}) {
+  final query = container.read(marketplaceQueryProvider.notifier);
+  final unfiltered = MarketplaceQuery(sort: query.state.sort);
+  MarketplaceQuery filtered(CharacterSkinsTree tree) => _browseQuery(unfiltered, tree, characterId, tab);
+  final loaded = container.read(characterSkinsTreeProvider).valueOrNull;
+  query.state = loaded == null ? unfiltered : filtered(loaded);
+  container.read(marketplaceRoutesProvider.notifier).toGrid();
+  container.read(destinationProvider.notifier).state = AppDestination.browse;
+  return afterCharacterSkinsTree(container, (tree) => query.state = filtered(tree));
+}
+
+/// Runs [act] with the Character Skins tree: at once when it is loaded, and otherwise when it lands, or with
+/// [CharacterSkinsTree.empty] when it can't be had. A run that waited happens only if Browse is as it was when the
+/// wait began, the same query and the same pages over the grid, and no later call has begun since. So a user who
+/// changes Browse meanwhile keeps what they made, and of two presses during one wait the later one wins.
+Future<void> afterCharacterSkinsTree(ProviderContainer container, void Function(CharacterSkinsTree tree) act) async {
+  final calls = container.read(_treeWaitsProvider.notifier);
+  final call = ++calls.state;
+  final loaded = container.read(characterSkinsTreeProvider).valueOrNull;
+  if (loaded != null) {
+    act(loaded);
+    return;
+  }
+
+  final query = container.read(marketplaceQueryProvider);
+  final pages = container.read(marketplaceRoutesProvider);
+  final tree = await characterSkinsTreeOrEmpty(container);
+  if (calls.state != call) return;
+  if (container.read(marketplaceQueryProvider) != query) return;
+  if (!listEquals(container.read(marketplaceRoutesProvider), pages)) return;
+  act(tree);
+}
+
+/// The number of the latest [afterCharacterSkinsTree] call, so a call that waited can tell a later one has begun.
+final _treeWaitsProvider = StateProvider<int>((ref) => 0);
+
+/// [base] filtered to [characterId]'s agent and [tab]'s group, as far as [tree] has categories for them.
+MarketplaceQuery _browseQuery(MarketplaceQuery base, CharacterSkinsTree tree, String characterId, MemberTab? tab) {
+  final agentCategory = tree.agentCategoryFor(characterId);
+  final agent = tree.agentNodeOf(agentCategory);
+  if (agentCategory == null || agent == null) return base;
+  return base
+      .withCharacter(MarketplaceCharacter.ofNode(agent))
+      .withMember(_browseMember(tree, characterId, agentCategory, tab));
+}
+
+MarketplaceMember? _browseMember(CharacterSkinsTree tree, String characterId, int agentCategory, MemberTab? tab) {
+  switch (tab?.kind) {
+    case MemberTabKind.whole when tree.memberCategories(agentCategory).isNotEmpty:
+      return const MarketplaceMember(null, '');
+    case MemberTabKind.member:
+      final member = tab!.member!;
+      final category = tree.memberCategoryFor(characterId, member);
+      return category == null ? null : MarketplaceMember(category, memberOf(characterId, member)?.name ?? member);
+    default:
+      return null;
+  }
 }
 
 /// What the results grid is currently asking for.
@@ -167,6 +293,10 @@ Future<GbPage<GbMod>> fetchMarketplaceResults(
   if (gameBananaModIdFromText(query.text) case final modId?) {
     return _lookUpMod(client, modId, refresh: refresh);
   }
+  if (query.character case final agent? when query.wholeAgentOnly) {
+    if (page > 1) return Future.value(const GbPage<GbMod>(records: [], isComplete: true));
+    return _wholeAgent(client, query, agent.id, refresh: refresh);
+  }
   return client.browseMods(
     categoryId: query.categoryId,
     name: query.text,
@@ -174,6 +304,40 @@ Future<GbPage<GbMod>> fetchMarketplaceResults(
     page: page,
     refresh: refresh,
   );
+}
+
+/// The whole agent's listing reads its category in at most this many requests of `_nPerpage`'s cap, 50, so 1000 of
+/// the category's mods.
+const int kWholeAgentMaxRequests = 20;
+
+/// The mods filed under the agent [agentId] itself, as one complete page.
+///
+/// GameBanana has no filter for a category without its children: the agent's category lists its members' mods too.
+/// So every page of it is read and only the records whose own category (`_aSubCategory`) is the agent's are kept.
+/// Served as one page, the count it shows is what is kept, where paging the filtered listing would count the
+/// members' mods too (`docs/gamebanana-api.md`).
+Future<GbPage<GbMod>> _wholeAgent(
+  GameBananaClient client,
+  MarketplaceQuery query,
+  int agentId, {
+  required bool refresh,
+}) async {
+  final kept = <GbMod>[];
+  final seen = <int>{};
+  for (var page = 1; page <= kWholeAgentMaxRequests; page++) {
+    final batch = await client.browseMods(
+      categoryId: agentId,
+      name: query.text,
+      sort: query.sort,
+      page: page,
+      perPage: GameBananaEndpoints.maxPerPage,
+      // Past the cache after the first page, as every listing's later pages are.
+      refresh: refresh || page > 1,
+    );
+    kept.addAll(_unseen(batch.records, seen).where((mod) => mod.subCategory?.idRow == agentId));
+    if (_isLastPage(batch, seen.length)) break;
+  }
+  return GbPage(records: kept, recordCount: kept.length, perPage: kept.length, isComplete: true);
 }
 
 /// A pasted mod link or id shows that one mod as the whole result set.
@@ -214,7 +378,7 @@ class MarketplaceFeed {
 
   /// The first page of a listing.
   factory MarketplaceFeed.first(GbPage<GbMod> page) =>
-      MarketplaceFeed(pages: [page.records], isComplete: _lastPage(page, page.records.length));
+      MarketplaceFeed(pages: [page.records], isComplete: _isLastPage(page, page.records.length));
 
   /// Each loaded page's records, in order. Kept per page, since each page's enrichment is one request keyed by its
   /// ids.
@@ -231,16 +395,11 @@ class MarketplaceFeed {
 
   List<GbMod> get records => [for (final page in pages) ...page];
 
-  /// [page] appended as the next page. A mod already loaded is left out: a listing shifts while it is paged, as new
-  /// mods arrive at the top of Newest, and the same mod would otherwise show twice.
+  /// [page] appended as the next page, less the mods already loaded ([_unseen]).
   MarketplaceFeed append(GbPage<GbMod> page) {
     final seen = {for (final mod in records) mod.idRow};
-    final fresh = [
-      for (final mod in page.records)
-        if (seen.add(mod.idRow)) mod,
-    ];
-    final loaded = seen.length;
-    return MarketplaceFeed(pages: [...pages, fresh], isComplete: _lastPage(page, loaded));
+    final fresh = _unseen(page.records, seen);
+    return MarketplaceFeed(pages: [...pages, fresh], isComplete: _isLastPage(page, seen.length));
   }
 
   MarketplaceFeed copyWith({bool? loadingMore, Object? loadMoreError, bool clearError = false}) => MarketplaceFeed(
@@ -250,9 +409,19 @@ class MarketplaceFeed {
     loadMoreError: clearError ? null : (loadMoreError ?? this.loadMoreError),
   );
 
-  static bool _lastPage(GbPage<GbMod> page, int loaded) =>
-      page.isComplete || page.records.isEmpty || (page.recordCount != null && loaded >= page.recordCount!);
 }
+
+/// Whether [page] is a listing's last, with [loaded] distinct mods read so far: `_bIsComplete`, the record count
+/// reached, or a page that came back empty.
+bool _isLastPage(GbPage<GbMod> page, int loaded) =>
+    page.isComplete || page.records.isEmpty || (page.recordCount != null && loaded >= page.recordCount!);
+
+/// The mods of [records] whose ids aren't in [seen] yet, which takes them in. A listing shifts while it is paged, as
+/// new mods arrive at the top of Newest, so a mod can come back on the next page.
+List<GbMod> _unseen(List<GbMod> records, Set<int> seen) => [
+  for (final mod in records)
+    if (seen.add(mod.idRow)) mod,
+];
 
 /// The listing for the current query, page by page. A query change starts again at page 1.
 final marketplaceFeedProvider = AsyncNotifierProvider<MarketplaceFeedNotifier, MarketplaceFeed>(

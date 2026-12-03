@@ -47,6 +47,11 @@ class CharacterSkinsTree {
 
   /// The member categories under the agent category [agentCategoryId], in GameBanana's order.
   List<GbCategoryNode> memberCategories(int agentCategoryId) => _membersOf[agentCategoryId] ?? const [];
+
+  /// The root category [mod] is of, its type: Character Skins for a mod filed under an agent or a member, else
+  /// [GbMod.typeCategoryId]. A member mod's profile names the agent as its parent, not the root.
+  int? typeIdOf(GbMod mod) =>
+      filingOf(mod.displayCategory?.idRow) != null ? kCharacterSkinsCategoryId : mod.typeCategoryId;
 }
 
 class _TreeIndex {

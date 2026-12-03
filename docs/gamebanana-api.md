@@ -559,7 +559,7 @@ wasn't.
 | Filter | Value | Notes |
 |---|---|---|
 | `Generic_Game` | game id | `19567` for ZZZ. The one you always send. |
-| `Generic_Category` | category id | Works on **root or sub** categories; a root category **includes its subcategories**. |
+| `Generic_Category` | category id | Works on **root or sub** categories; a category **includes its subcategories**, at every level: Sunbringer (`52084`) lists its members' mods too (measured 2026-12-02: all 15 of its mods, 11 of them filed under a member's category, `mod_index_cat_52084`). There is no filter for a category without its children, so the app lists the agent's own mods by reading every page of `52084` and keeping the records whose `_aSubCategory` id is `52084` ([`marketplace.md`](marketplace.md) §2). |
 | `Generic_Submitter` | member id | Everything by one author. Measured 2026-10-21: it combines with `Generic_Game`, `_sSort` and `_nPerpage=50`, and `_nRecordCount` is the member's count for the game. An unknown member id answers `200` with an empty page, `_nRecordCount: 0`, exactly as a member with no mods for the game does, so the two cannot be told apart; a non-numeric value is `400 INVALID_FILTER_VALUE`. The records' `_aSubmitter` carries `_sAvatarUrl` in both captured listings, `_sHdAvatarUrl` in one and `_sUpicUrl` in the other, and no `_sUserTitle`, so only `_sAvatarUrl` can be relied on. |
 | `Generic_Name` | `contains,<text>` or `equals,<text>` | The operator comes first, then a comma, then the text. A bare string, `starts,…` or an empty text is `INVALID_FILTER_VALUE`. `contains` is a case-insensitive substring of the title; surrounding spaces are matched literally, so trim. A comma inside the text splits it into terms that are **or**-ed (`contains,ZZMI,Censor` matched both). |
 

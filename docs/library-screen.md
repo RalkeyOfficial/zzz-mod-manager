@@ -65,7 +65,7 @@ The character's element as a dotted ground with their initials outlined over it,
 **The size is each mod's own files, measured on demand** (`modSizeProvider`): the folder minus its sidecar, which is how Settings' Storage section counts Mods ([`disk-usage.md`](disk-usage.md)), apparent size, off the UI isolate.
 A walk is about half a millisecond a mod, and only the mods on screen are measured. The total joins the line once every one of them has been, rather than growing as they arrive.
 
-**Find mods** opens Browse. **Add mod**, and pressing the drop tile at the end of the grid, say how: drop or paste a folder or a .zip, .7z or .rar archive onto the page.
+**Find mods** opens Browse on the character's mods: the grid filtered to that agent, with no search text and the sort kept (`showBrowseFor`). An agent with members opens on the picked tab (§18). Browse opens at once; while the category tree is still loading it opens unfiltered and the filter follows when the tree lands, unless the user has searched, picked a chip or opened a mod meanwhile; of two presses while it loads, the later one wins. Unassigned and the built-in categories open Browse unfiltered, as does an agent GameBanana has no category for, and any page while the category tree can't be loaded. **Add mod**, and pressing the drop tile at the end of the grid, say how: drop or paste a folder or a .zip, .7z or .rar archive onto the page.
 There is no "open character folder": the library is flat, so a character has no folder of their own.
 
 **A mod dropped or pasted on a character the user picked is filed under that character**, which replaces working the character out from the name: where they dropped it is what they said.
@@ -662,4 +662,4 @@ A move of a mod that is off only changes its member. **A move of a mod that is o
 
 **Files dragged in from the desktop onto a tile** are added for that tile, whatever the tab on screen and whatever the name says, and on an agent the user did not pick too: the tile is the user saying where. The tile under the files fills with the accent and reads "Add it here", as a card's move target does. Everything, a way of looking rather than a place, does not light up, and files let go over it are a drop anywhere else on the page. While an import runs the page ignores a drop, so no tile lights up then. The drop target reports only a point, so the tile is found by a hit test of the tiles at that point (`memberTabAt`).
 
-**Find mods**, in the header and on each section, opens Browse.
+**Find mods** opens Browse on the agent with a group picked ([`marketplace.md`](marketplace.md)): the header's on the tab on screen, Everything included, and each section's on that section's group, the whole agent or a member. A group GameBanana has no category for opens on Everything, as does the whole agent when GameBanana lists no member categories under it.

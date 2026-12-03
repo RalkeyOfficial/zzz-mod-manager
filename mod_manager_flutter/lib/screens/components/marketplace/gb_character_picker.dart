@@ -33,15 +33,15 @@ const String _letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 /// One child of GameBanana's Character Skins category, and the roster agent it maps to, if any: the mapping an
 /// install files a mod under.
 class _Agent {
-  _Agent(this.node) : name = node.name ?? '#${node.idRow}', rosterId = _rosterIdFor(node.name);
+  _Agent(this.node) : character = MarketplaceCharacter.ofNode(node), rosterId = _rosterIdFor(node.name);
 
   final GbCategoryNode node;
-  final String name;
+  final MarketplaceCharacter character;
   final String? rosterId;
 
-  String get letter => name.isEmpty ? '' : name[0].toUpperCase();
+  String get name => character.name;
 
-  MarketplaceCharacter get character => MarketplaceCharacter(node.idRow, name);
+  String get letter => name.isEmpty ? '' : name[0].toUpperCase();
 }
 
 String? _rosterIdFor(String? categoryName) {

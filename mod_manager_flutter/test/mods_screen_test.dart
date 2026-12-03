@@ -32,6 +32,7 @@ import 'package:mod_manager_flutter/screens/mods_screen.dart';
 import 'package:mod_manager_flutter/services/mod_manager_service.dart';
 import 'package:mod_manager_flutter/services/platform_service_linux.dart';
 import 'package:mod_manager_flutter/services/update_apply/mod_activation_port.dart';
+import 'package:mod_manager_flutter/utils/marketplace_providers.dart' show categoryChildrenProvider, marketplaceQueryProvider;
 import 'package:mod_manager_flutter/utils/member_tabs.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
@@ -40,6 +41,7 @@ import 'package:mod_manager_flutter/utils/zzz_characters.dart';
 import 'package:path/path.dart' as p;
 
 import 'support/all_mods_harness.dart';
+import 'support/fixtures.dart' show capturedCategoryChildren;
 import 'support/held_write.dart';
 import 'support/library_override.dart';
 import 'support/link_fails_under.dart';
@@ -553,8 +555,13 @@ void main() {
     }
 
     /// Sunbringer's page on [tab], [picked] by the user or, when not, the page the Library opens on.
-    Future<ProviderContainer> pumpSunbringer(WidgetTester tester, MemberTab tab, {bool picked = true}) async {
-      final container = await pumpModsScreen(tester, temp, [battle], selected: 'sunbringer');
+    Future<ProviderContainer> pumpSunbringer(
+      WidgetTester tester,
+      MemberTab tab, {
+      bool picked = true,
+      List<Override> overrides = const [],
+    }) async {
+      final container = await pumpModsScreen(tester, temp, [battle], selected: 'sunbringer', overrides: overrides);
       container.read(characterPickedByUserProvider.notifier).state = picked;
       pickMemberTab(container, 'sunbringer', tab);
       await tester.pumpAndSettle();
@@ -713,6 +720,39 @@ void main() {
       await dropAt(tester, folder('Ellen Maid'), tester.getCenter(find.byType(ModsToolbar)));
       expect(character(tester), 'ellen');
       expect(find.byType(MemberChoice), findsNothing);
+    });
+
+    group('Find mods', () {
+      // By category id: the tree reads Character Skins' children, then Sunbringer's.
+      final capturedTree = categoryChildrenProvider.overrideWith((ref, id) async => capturedCategoryChildren(id));
+
+      testWidgets('Find mods on the Eldreda tab opens Browse on Sunbringer · Eldreda', (tester) async {
+        final container = await pumpSunbringer(tester, const MemberTab.member('eldreda'), overrides: [capturedTree]);
+
+        await tester.tap(find.text('Find mods'));
+        await tester.pumpAndSettle();
+
+        expect(container.read(destinationProvider), AppDestination.browse);
+        final query = container.read(marketplaceQueryProvider);
+        expect((query.character?.id, query.member?.categoryId), (52084, 52085));
+      });
+
+      testWidgets("an Everything section's Find mods opens Browse on its group, and the header's on the agent",
+          (tester) async {
+        final container = await pumpSunbringer(tester, const MemberTab.everything(), overrides: [capturedTree]);
+
+        await tester.tap(find.byTooltip('Find mods for Eldreda'));
+        await tester.pumpAndSettle();
+        expect(container.read(destinationProvider), AppDestination.browse);
+        expect(container.read(marketplaceQueryProvider).member?.categoryId, 52085);
+
+        container.read(destinationProvider.notifier).state = AppDestination.characters;
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Find mods'));
+        await tester.pumpAndSettle();
+        final query = container.read(marketplaceQueryProvider);
+        expect((query.character?.id, query.member), (52084, null), reason: 'Everything is the whole category');
+      });
     });
   });
 

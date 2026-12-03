@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -188,23 +190,33 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
     );
   }
 
-  /// The grid filtered by the mod's category, which for a ZZZ mod is usually its character: the chips are set as
-  /// `MarketplaceQuery.showingCategory` says, and the page goes back to the grid.
+  /// The grid filtered by the mod's category, which for a ZZZ mod is usually its character, or a member of it: the
+  /// chips are set as `MarketplaceQuery.showingCategory` says, and the page goes back to the grid. Needs the Character
+  /// Skins tree, without which a member's category would read as its agent's: while it loads, the link acts when it
+  /// lands, and not at all if the user has changed the query or the pages meanwhile ([afterCharacterSkinsTree]).
   void _showCategory(GbMod mod, GbCategoryRef category) {
-    final notifier = ref.read(marketplaceQueryProvider.notifier);
-    notifier.state = notifier.state.showingCategory(
-      id: category.idRow!,
-      name: category.name,
-      parentId: mod.typeCategoryId,
+    final container = ProviderScope.containerOf(context, listen: false);
+    unawaited(
+      afterCharacterSkinsTree(container, (tree) {
+        if (!mounted) return;
+        final notifier = container.read(marketplaceQueryProvider.notifier);
+        notifier.state = notifier.state.showingCategory(
+          id: category.idRow!,
+          name: category.name,
+          parentId: tree.typeIdOf(mod),
+          tree: tree,
+        );
+        (widget.onBrowse ?? widget.onBack)();
+      }),
     );
-    (widget.onBrowse ?? widget.onBack)();
   }
 
   Widget _body(BuildContext context, GbMod mod) {
     final treatment = contentTreatment(mod.effectiveVisibility, ref.watch(contentFilterProvider));
     final installed = ref.watch(installedModsIndexProvider).valueOrNull ?? InstalledModsIndex.empty;
     final tree = ref.watch(characterSkinsTreeProvider);
-    final filing = RemoteModMetadata.filingForMod(mod, tree: tree.valueOrNull ?? CharacterSkinsTree.empty);
+    final loadedTree = tree.valueOrNull ?? CharacterSkinsTree.empty;
+    final filing = RemoteModMetadata.filingForMod(mod, tree: loadedTree);
     // Without the tree a member's mod maps to no agent, or to its agent with no member, so Install for and Install
     // wait while it loads, the retry of a failure included, for a mod the tree could file otherwise. An ordinary
     // agent's mod files the same either way.
@@ -230,6 +242,8 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
     );
     final side = _GbInstallPanel(
       mod: mod,
+      // Until the tree lands, a member mod's profile shows its agent's name as its type.
+      typeId: loadedTree.typeIdOf(mod),
       installedAs: installed.installsOfMod(mod.idRow),
       matchInstalled: (file) => installed.matchFile(fileId: file.idRow, md5: file.md5Checksum),
       characterId: target,
@@ -474,6 +488,7 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
 class _GbInstallPanel extends ConsumerWidget {
   const _GbInstallPanel({
     required this.mod,
+    required this.typeId,
     required this.installedAs,
     required this.matchInstalled,
     required this.characterId,
@@ -491,6 +506,9 @@ class _GbInstallPanel extends ConsumerWidget {
   });
 
   final GbMod mod;
+
+  /// The root category the type badge names (`CharacterSkinsTree.typeIdOf`).
+  final int? typeId;
   final List<String> installedAs;
   final InstalledFileMatch Function(GbFile file) matchInstalled;
   /// A roster id, a built-in category id, or [unknownCharacterId].
@@ -670,10 +688,10 @@ class _GbInstallPanel extends ConsumerWidget {
     );
   }
 
-  /// "Character" for a Character Skins mod, else the type chip's label for its root, or the root's own name for a
-  /// root the chips don't know. A profile filed directly under a root has no parent: its category is the root.
+  /// "Character" for a Character Skins mod, else the type chip's label for its root [typeId], or the root's own name
+  /// for a root the chips don't know. A profile filed directly under a root has no parent: its category is the root.
   String? _typeLabel(AppLocalizations loc) {
-    if (kTypeChipLabelKeys[mod.typeCategoryId] case final key?) return loc.t(key);
+    if (kTypeChipLabelKeys[typeId] case final key?) return loc.t(key);
     return (mod.rootCategory ?? mod.superCategory ?? mod.category)?.name;
   }
 

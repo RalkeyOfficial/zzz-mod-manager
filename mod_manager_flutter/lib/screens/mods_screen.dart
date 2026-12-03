@@ -32,6 +32,7 @@ import '../utils/categories.dart' show libraryGroupOf;
 import '../utils/directory_size.dart';
 import '../utils/f10_reminder.dart';
 import '../utils/member_names.dart';
+import '../utils/marketplace_providers.dart' show showBrowseFor;
 import '../utils/member_tabs.dart';
 import '../utils/notification_actions.dart';
 import '../utils/notifications.dart';
@@ -692,7 +693,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
             SliverToBoxAdapter(
               child: CharacterHero(
                 groupId: current,
-                onFindMods: () => ref.read(destinationProvider.notifier).state = AppDestination.browse,
+                onFindMods: () => _findMods(current, tab: ref.read(currentMemberTabProvider)),
                 onAddMod: _showImportDialog,
               ),
             ),
@@ -976,7 +977,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
                 agent: agent,
                 tab: section.tab,
                 count: section.mods.length,
-                onFindMods: () => ref.read(destinationProvider.notifier).state = AppDestination.browse,
+                onFindMods: () => _findMods(agent.id, tab: section.tab),
               ),
             ),
           ),
@@ -1901,6 +1902,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     }
     return items;
   }
+
+  /// Opens Browse on [characterId]'s mods, and on [tab]'s for an agent with members.
+  void _findMods(String characterId, {MemberTab? tab}) =>
+      unawaited(showBrowseFor(ProviderScope.containerOf(context, listen: false), characterId, tab: tab));
 
   /// Explains how to add a mod: drop or paste a folder or an archive onto the page.
   Future<void> _showImportDialog() async {

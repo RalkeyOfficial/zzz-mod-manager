@@ -578,6 +578,62 @@ void main() {
       Finder onCard(String text) =>
           find.descendant(of: find.byKey(const ValueKey('install_for')), matching: find.text(text));
 
+      testWidgets("a member mod's type reads Character, though its profile names the agent as its parent",
+          (tester) async {
+        await pumpDetail(tester, profile: eldreda, extra: [noUpdates, capturedTree]);
+        expect(find.widgetWithText(ZenithBadge, 'Character'), findsOneWidget);
+        expect(find.widgetWithText(ZenithBadge, 'Sunbringer'), findsNothing);
+      });
+
+      testWidgets("a member mod's category crumb shows Sunbringer's Eldreda mods", (tester) async {
+        final container = await pumpDetail(tester, profile: eldreda, extra: [noUpdates, capturedTree]);
+        await tester.tap(crumb('Eldreda Sunbringer'));
+        await tester.pumpAndSettle();
+        final query = container.read(marketplaceQueryProvider);
+        expect((query.typeId, query.character?.id, query.member?.categoryId), (kCharacterSkinsCategoryId, 52084, 52085));
+      });
+
+      testWidgets("a member mod's category crumb pressed while the tree loads waits for it", (tester) async {
+        final tree = Completer<CharacterSkinsTree>();
+        var wentBack = false;
+        final container = await pumpDetail(
+          tester,
+          profile: eldreda,
+          extra: [noUpdates, characterSkinsTreeProvider.overrideWith((ref) => tree.future)],
+          onBack: () => wentBack = true,
+        );
+        await tester.tap(crumb('Eldreda Sunbringer'));
+        await tester.pump();
+        expect(wentBack, isFalse);
+
+        tree.complete(capturedCharacterSkinsTree());
+        await tester.pumpAndSettle();
+        final query = container.read(marketplaceQueryProvider);
+        expect((query.typeId, query.character?.id, query.member?.categoryId), (kCharacterSkinsCategoryId, 52084, 52085));
+        expect(wentBack, isTrue);
+      });
+
+      testWidgets('a page opened while the crumb waits for the tree stays', (tester) async {
+        final tree = Completer<CharacterSkinsTree>();
+        var wentBack = false;
+        final container = await pumpDetail(
+          tester,
+          profile: eldreda,
+          extra: [noUpdates, characterSkinsTreeProvider.overrideWith((ref) => tree.future)],
+          onBack: () => wentBack = true,
+        );
+        final before = container.read(marketplaceQueryProvider);
+        await tester.tap(crumb('Eldreda Sunbringer'));
+        await tester.pump();
+        container.read(marketplaceRoutesProvider.notifier).open(const MarketplaceModRoute(749518));
+
+        tree.complete(capturedCharacterSkinsTree());
+        await tester.pumpAndSettle();
+        expect(container.read(marketplaceRoutesProvider), [const MarketplaceModRoute(749518)]);
+        expect(container.read(marketplaceQueryProvider), before);
+        expect(wentBack, isFalse);
+      });
+
       testWidgets("a member mod's page queues its member", (tester) async {
         await pumpDetail(tester, profile: eldreda, extra: [noUpdates, capturedTree]);
         expect(onCard('Sunbringer'), findsOneWidget);
