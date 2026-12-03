@@ -35,21 +35,32 @@ A row is the mod that will exist, not the folder that was dropped. A drop of thr
 | Part | Rule |
 |---|---|
 | Source line | The archive's file name or the folder's, and the size of what will be copied in, which is the unpacked folder's for an archive too, so every row is measured the same way. |
-| Character | The character the user dropped on, when they dropped on one they picked. Otherwise the app's guess from the name and the archive's name. Otherwise no answer, drawn in the amber needs-a-choice look. Unassigned is an answer. |
+| Character | The character the user dropped on, when they dropped on one they picked or on one of an agent's tiles other than Everything. Otherwise the app's guess from the name and the archive's name. Otherwise no answer, drawn in the amber needs-a-choice look. Unassigned is an answer. |
+| Changes | Only for an agent with members, under the character: the whole agent ("All three") and each member as a row of buttons (`MemberChoice`, as in Edit info), with the reason under it when the name gave the answer or found none, and "Picked by you." after the user's own pick on a row whose name gave none. See below. |
 | Name | The folder the mod will be, defaulting to the dropped folder's name. It follows the rename rules (no `\ / < > : " | ? *`, no leading `.` or `__`), checked as the user types. |
 
-Importing is enabled when every row has a character and no row has an empty, invalid or repeated name. The button names how many mods the press will write, updates included. While it is disabled, a line under the card names the first row that stops it, and how many more do.
+Importing is enabled when every row has a character, every row of an agent with members says what it changes, and no row has an empty, invalid or repeated name. The button names how many mods the press will write, updates included. While it is disabled, a line under the card names the first row that stops it, and how many more do.
 
 **A name clash is library-wide.** The library is flat, so a folder of that name exists whatever character it is filed under, and the check ignores letter case, as the filesystem of the other platform would. Two rows with the same name are told apart the same way, and stop the import until one changes.
 Where the filesystem tells `Foo` and `foo` apart and the library holds both, a row matches the folder spelled exactly like it. A name spelled a third way matches neither, rather than one picked at random, and is a new mod.
 
 The guess is drawn as a plain answer the user can change, never locked in. Dropping on a character the user picked is the user saying where, and it replaces the guess.
 
-The guess is `detectCharacter` (`utils/zzz_characters.dart`), tried on the mod's name and then on the archive's. It matches whole words before substrings, and within each an agent's own names and aliases before any member's, longest first. So "Beefier Eldreda" and "Dracie" find Sunbringer through a member's name, while "Dracaene Roxy 2.5" is Roxy's. The review guesses the agent only, and a dropped mod is filed under the whole agent. Automatic tagging stores the member the name names ([`agent-members.md`](agent-members.md) §5).
+The guess is `detectCharacter` (`utils/zzz_characters.dart`), tried on the mod's name and then on the archive's. It matches whole words before substrings, and within each an agent's own names and aliases before any member's, longest first. So "Beefier Eldreda" and "Dracie" find Sunbringer through a member's name, while "Dracaene Roxy 2.5" is Roxy's.
+
+**What a mod of an agent with members changes** ([`agent-members.md`](agent-members.md) §5) starts on one answer, in this order:
+
+1. Files let go over one of the agent's tiles other than Everything: that tile's member, or the whole agent for its whole-agent tile, whatever the name says. The tile also gives the character, on a page the user did not pick too ([`library-screen.md`](library-screen.md) §18). Everything is a way of looking rather than a place, so files let go over it are a drop anywhere else on the page.
+2. A drop or paste anywhere else on an agent's page: the tab on screen, the same way, when the mod is filed under that agent. On an agent the user picked it always is; on one they did not, the name gives the character, and the tab answers when the name finds this agent. A name that finds another character files the mod there, whatever the tab.
+3. On Everything, or anywhere else: the member the name names, with the reason under the row, "Guessed from “Dracie” in the name.".
+4. A name that names only the agent leaves no answer. The buttons are drawn in the amber needs-a-choice look with "The name doesn’t say which of them it changes. Pick one, or All three.", and Import waits, saying "Choose what Sunbringer Gala changes to continue". The whole agent is not taken as a default: it would turn off every member's mods once turned on, a choice the user makes rather than the app.
+
+A guessed member holds only while the row is filed under the guessed agent. Picking another character forgets a member the user picked, and coming back to the guessed agent brings the name's guess back. After a pick, a row whose name gave the answer says no reason, since the name is no longer why, and a row whose name gave none says "Picked by you.".
+A Keep both row is a new mod, so it starts on the guess like any other; an Update it row starts on the member of the mod it updates ([§5](#5-update-it)).
 
 ## 3. A mod the user already has
 
-A row whose name matches a folder in the library says so, with the character it is filed under and the date it was installed, and offers two answers: **Update it** and **Keep both**. Update it is selected.
+A row whose name matches a folder in the library says so, with the character it is filed under ("Sunbringer · Eldreda" for an agent with members) and the date it was installed, and offers two answers: **Update it** and **Keep both**. Update it is selected.
 
 That default is the user's decision. The argument against it is that a guess must never drive a write, and a name match is a guess. It is held anyway for three reasons: the user dropped the files and the dialog is the user being present, the dropped mod has the name of the one they have so an update is the likelier intent, and the snapshot taken before the write is the way back. Keep both is one press away and leaves the library as it is.
 
@@ -78,7 +89,8 @@ The folder keeps its name, its active link, its favourite, note, character, cove
 
 **The layout is the user's answer, not a replay.** An update from a download replays the layout recorded at install because there is an archive to compare it with and the user has already answered that question once. A dropped folder has nothing to compare: it is the mod, as the folders step and the drop itself established. So the mapping is built from the review rather than from the recorded `ingest`, and the record is rewritten to match it, so a later update from GameBanana replays what was just written.
 
-Update it takes the existing mod's character, and the pill on that row shows it. The pill changes the mod's character only if the user changes it. A guess from the dropped name never moves a mod the user filed somewhere else.
+Update it takes the existing mod's character, and for an agent with members what it changes, and the row shows both. The pill and the Changes buttons move the mod only if the user changes them, after the update is written. A guess from the dropped name never moves a mod the user filed somewhere else.
+A move to another character switches nothing, as a card dropped on a row of the character list does. A move inside its agent, to another member or the whole agent, is turning it on there when it is on ([`agent-members.md`](agent-members.md) §6.2): it runs as dropping its card on a tile does ([`library-screen.md`](library-screen.md) §18), the popup asking first where that needs it, over the Importing dialog. Cancel keeps the member it had, and the update has landed either way. With the page gone by then, a move that would ask keeps the member too.
 
 ### 5.1 What the mod is recorded as afterwards
 

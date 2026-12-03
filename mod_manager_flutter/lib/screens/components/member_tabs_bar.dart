@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/button_feedback.dart';
@@ -23,9 +24,13 @@ import 'zenith_controls.dart';
 ///
 /// Takes the agent rather than reading the roster, so its members' names and labels come from what it is given.
 class MemberTabsBar extends ConsumerWidget {
-  const MemberTabsBar({super.key, required this.agent});
+  const MemberTabsBar({super.key, required this.agent, this.filesOver});
 
   final CharacterData agent;
+
+  /// The tile files dragged in from the desktop are over ([memberTabAt]): the whole agent's or a member's reads
+  /// "Add it here".
+  final MemberTab? filesOver;
 
   /// The narrowest a tile other than Everything gets before the row wraps, the board's `flex-basis`.
   static const double minTileWidth = 150;
@@ -37,17 +42,21 @@ class MemberTabsBar extends ConsumerWidget {
     final current = ref.watch(currentMemberTabProvider);
     final dragged = ref.watch(draggedModProvider);
 
-    MemberTabTile tileFor(MemberTile tile) => MemberTabTile(
+    MemberTabTile tabTile(MemberTile tile) => MemberTabTile(
       key: ValueKey(tile.tab),
       agent: agent,
       tile: tile,
       selected: tile.tab == current,
       onTap: () => pickMemberTab(ProviderScope.containerOf(context, listen: false), agent.id, tile.tab),
       dropTarget: dragged != null && tabTakesMove(agent, tile.tab, dragged),
+      filesOver: tile.tab == filesOver && tile.tab.kind != MemberTabKind.everything,
       onMove: tile.tab.kind == MemberTabKind.everything
           ? null
           : (mod) => unawaited(moveMod(context, ProviderScope.containerOf(context, listen: false), mod, tile.tab.member)),
     );
+    // Marked for [memberTabAt], which finds the tile under files dragged in from the desktop.
+    Widget tileFor(MemberTile tile) =>
+        MetaData(metaData: _FileDropTile(tile.tab), behavior: HitTestBehavior.translucent, child: tabTile(tile));
 
     return ColoredBox(
       color: ZenithPalette.of(context).ground,
@@ -61,7 +70,7 @@ class MemberTabsBar extends ConsumerWidget {
             var used = 0.0;
             for (final tile in tiles) {
               final width = tile.tab.kind == MemberTabKind.everything
-                  ? tileFor(tile).naturalWidth(context)
+                  ? tabTile(tile).naturalWidth(context)
                   : minTileWidth;
               if (lines.isEmpty || used + gap + width > constraints.maxWidth) {
                 lines.add([tile]);
@@ -99,13 +108,33 @@ class MemberTabsBar extends ConsumerWidget {
   }
 }
 
+/// The mark on each tile of a [MemberTabsBar], which [memberTabAt] looks for.
+class _FileDropTile {
+  const _FileDropTile(this.tab);
+
+  final MemberTab tab;
+}
+
+/// The tile of a [MemberTabsBar] at [position], global, in [context]'s view: where files dragged in from the desktop
+/// are, which the drop target reports only as a point. Null over anything else.
+MemberTab? memberTabAt(BuildContext context, Offset position) {
+  final result = HitTestResult();
+  WidgetsBinding.instance.hitTestInView(result, position, View.of(context).viewId);
+  for (final entry in result.path) {
+    final target = entry.target;
+    if (target is RenderMetaData && target.metaData is _FileDropTile) return (target.metaData as _FileDropTile).tab;
+  }
+  return null;
+}
+
 /// Whether [tab] of [agent] takes [mod]'s card to move it there: a mod of the agent dropped on the whole agent or a
 /// member other than its own group. Everything is a way of looking, not a place.
 bool tabTakesMove(CharacterData agent, MemberTab tab, ModInfo mod) =>
     tab.kind != MemberTabKind.everything && libraryGroupOf(mod.characterId) == agent.id && !tab.shows(mod);
 
 /// One tile of [MemberTabsBar]. With [onMove] it takes a dragged card ([tabTakesMove]): outlined dashed while
-/// [dropTarget], and filled, reading "Move it here", while the card is over it.
+/// [dropTarget], and filled, reading "Move it here", while the card is over it. Files dragged in from the desktop
+/// fill it the same way, reading "Add it here", while [filesOver].
 class MemberTabTile extends StatelessWidget {
   const MemberTabTile({
     super.key,
@@ -114,6 +143,7 @@ class MemberTabTile extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.dropTarget = false,
+    this.filesOver = false,
     this.onMove,
   });
 
@@ -125,21 +155,24 @@ class MemberTabTile extends StatelessWidget {
   /// A card being dragged could be dropped here.
   final bool dropTarget;
 
+  /// Files dragged in from the desktop are over the tile, and a drop adds them here.
+  final bool filesOver;
+
   /// Moves a card dropped on the tile here.
   final ValueChanged<ModInfo>? onMove;
 
   @override
   Widget build(BuildContext context) {
     final onMove = this.onMove;
-    if (onMove == null) return _build(context, hot: false);
+    if (onMove == null) return _build(context, hot: filesOver);
     return DragTarget<ModInfo>(
       onWillAcceptWithDetails: (details) => tabTakesMove(agent, tile.tab, details.data),
       onAcceptWithDetails: (details) => onMove(details.data),
-      builder: (context, candidates, _) => _build(context, hot: candidates.isNotEmpty),
+      builder: (context, candidates, _) => _build(context, hot: candidates.isNotEmpty || filesOver),
     );
   }
 
-  /// The tile, [hot] while a card it takes is over it.
+  /// The tile, [hot] while a card it takes, or files dragged in, are over it.
   Widget _build(BuildContext context, {required bool hot}) {
     final loc = context.loc;
     final palette = ZenithPalette.of(context);
@@ -147,7 +180,7 @@ class MemberTabTile extends StatelessWidget {
     final everything = tab.kind == MemberTabKind.everything;
     final name = memberTabName(loc, agent, tab);
     final (line: wornLine, :worn) = _line(loc);
-    final line = hot ? loc.t('library.members.move_here') : wornLine;
+    final line = hot ? loc.t(filesOver ? 'library.members.add_here' : 'library.members.move_here') : wornLine;
     final dashed = dropTarget && !hot;
     // Everything sizes to its words and the others share the line's width; any of them cuts its words short when
     // the room runs out.

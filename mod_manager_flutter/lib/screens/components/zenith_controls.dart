@@ -45,7 +45,7 @@ ButtonStyle dangerButtonStyle(BuildContext context) {
 /// "Keep both". [dense] is the 28px form a dialog row carries beside its own text.
 ///
 /// With [leading], each word follows a small picture, the picked one is outlined in the accent, and the words wrap
-/// onto further rows rather than squeeze: Edit info's Changes row (`MemberChoice`).
+/// onto further rows rather than squeeze: the Changes row of Edit info and Import (`MemberChoice`).
 class ZenithSegments<T> extends StatelessWidget {
   const ZenithSegments({
     super.key,
@@ -55,6 +55,7 @@ class ZenithSegments<T> extends StatelessWidget {
     this.dense = false,
     this.semanticLabel,
     this.leading,
+    this.needsChoice = false,
   });
 
   final T value;
@@ -67,6 +68,9 @@ class ZenithSegments<T> extends StatelessWidget {
 
   /// The picture before each option's word.
   final Widget Function(T option)? leading;
+
+  /// Drawn in the amber "needs a choice" look, while none of [options] is [value] and one has to be.
+  final bool needsChoice;
 
   @override
   Widget build(BuildContext context) {
@@ -87,9 +91,9 @@ class ZenithSegments<T> extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
-          color: palette.ground,
+          color: needsChoice ? palette.needsPick.background : palette.ground,
           borderRadius: BorderRadius.circular(9),
-          border: Border.all(color: palette.outline),
+          border: Border.all(color: needsChoice ? palette.needsPick.border! : palette.outline),
         ),
         child: leading != null
             ? Wrap(spacing: 2, runSpacing: 2, children: [for (final (option, text) in options) segment(option, text)])

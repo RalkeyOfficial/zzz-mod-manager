@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/core/palette.dart';
 import 'package:mod_manager_flutter/screens/components/character_pick.dart';
+import 'package:mod_manager_flutter/screens/components/member_choice.dart';
 import 'package:mod_manager_flutter/screens/components/zenith_switch.dart';
 import 'package:mod_manager_flutter/screens/dialogs/import_review_dialog.dart';
 import 'package:mod_manager_flutter/services/import_review.dart';
@@ -335,6 +337,121 @@ void main() {
 
       expect(find.text('Import 1 mod'), findsOneWidget);
       expect(find.text('2 folders, combined · 5.0 MB'), findsOneWidget);
+    });
+  });
+
+  group('an agent with members', () {
+    // The board's two Sunbringer rows: one whose name names Dracaene, and one that names only the agent.
+    List<ImportItem> sunbringerItems() => [
+      const ImportItem(
+        id: 'Dracie Hoodie',
+        sources: ['/drop/Dracie Hoodie'],
+        label: 'Dracie_Hoodie_v2.zip',
+        kind: ImportSourceKind.archive,
+        name: 'Dracie Hoodie',
+        bytes: 64 * 1024 * 1024,
+        guessedCharacter: 'sunbringer',
+        guessedMember: (member: 'dracaene'),
+        memberTerm: 'Dracie',
+      ),
+      const ImportItem(
+        id: 'Sunbringer Gala',
+        sources: ['/drop/Sunbringer Gala'],
+        label: 'SunbringerGala.7z',
+        kind: ImportSourceKind.archive,
+        name: 'Sunbringer Gala',
+        bytes: 210 * 1024 * 1024,
+        guessedCharacter: 'sunbringer',
+      ),
+    ];
+
+    Finder changes(int row) => find.byType(MemberChoice).at(row);
+
+    testWidgets('the row shows Changes and the reason, and Import waits for a pick', (tester) async {
+      await open(tester, sunbringerItems());
+
+      expect(find.text('Changes'), findsNWidgets(2));
+      expect(find.text('Guessed from “Dracie” in the name.'), findsOneWidget);
+      expect(find.text('The name doesn’t say which of them it changes. Pick one, or All three.'), findsOneWidget);
+      expect(find.text('Choose what Sunbringer Gala changes to continue'), findsOneWidget);
+      expect(confirmEnabled(tester), isFalse);
+
+      await tester.tap(find.descendant(of: changes(1), matching: find.text('Lindverne')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('The name doesn’t say which of them it changes. Pick one, or All three.'), findsNothing);
+      expect(find.text('Picked by you.'), findsOneWidget, reason: 'the name gave no answer, so the pick is why');
+      final picked = tester.widget<Text>(find.text('Picked by you.'));
+      expect(picked.style?.color, ZenithPalette.of(tester.element(find.text('Picked by you.'))).text3);
+
+      await tester.tap(find.descendant(of: changes(0), matching: find.text('Eldreda')));
+      await tester.pumpAndSettle();
+      expect(find.text('Guessed from “Dracie” in the name.'), findsNothing);
+      expect(find.text('Picked by you.'), findsOneWidget, reason: 'a row whose name guessed says nothing after a pick');
+      await tester.tap(find.descendant(of: changes(0), matching: find.text('Dracaene')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('import_blocked')), findsNothing);
+      expect(confirmEnabled(tester), isTrue);
+
+      await tester.tap(confirm());
+      await tester.pumpAndSettle();
+      expect(result!.rows.map((r) => r.member), [(member: 'dracaene'), (member: 'lindverne')]);
+    });
+
+    testWidgets('two rows waiting say how many more', (tester) async {
+      await open(tester, [
+        sunbringerItems()[1],
+        const ImportItem(
+          id: 'Sunbringer Ball',
+          sources: ['/drop/Sunbringer Ball'],
+          label: 'Sunbringer Ball',
+          kind: ImportSourceKind.folder,
+          name: 'Sunbringer Ball',
+          guessedCharacter: 'sunbringer',
+        ),
+      ]);
+
+      expect(find.text('Choose what Sunbringer Gala and 1 more change to continue'), findsOneWidget);
+    });
+
+    testWidgets('picking another character forgets the pick and takes the row away', (tester) async {
+      await open(tester, sunbringerItems());
+      await tester.tap(find.descendant(of: changes(1), matching: find.text('All three')));
+      await tester.pumpAndSettle();
+      expect(confirmEnabled(tester), isTrue);
+
+      /// Files row 1 under [name], found through the picker's search.
+      Future<void> search(String name) async {
+        await tester.tap(find.byType(CharacterPick).at(1));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, name);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(name).last);
+        await tester.pumpAndSettle();
+      }
+
+      await search('Ellen Joe');
+      expect(find.byType(MemberChoice), findsOneWidget, reason: 'Ellen has no members');
+      await search('Sunbringer');
+      expect(find.text('Choose what Sunbringer Gala changes to continue'), findsOneWidget);
+    });
+
+    testWidgets("the clash sentence names the existing mod's member", (tester) async {
+      await open(
+        tester,
+        [sunbringerItems()[1]],
+        existing: [
+          ExistingMod(
+            id: 'Sunbringer Gala',
+            characterId: 'sunbringer',
+            characterMember: 'eldreda',
+            installedAt: DateTime(2026, 11, 28),
+          ),
+        ],
+      );
+
+      expect(find.text('Sunbringer · Eldreda already has a mod with this name, installed 2026-11-28.'), findsOneWidget);
+      expect(confirmEnabled(tester), isTrue, reason: 'an update keeps the member it has');
     });
   });
 

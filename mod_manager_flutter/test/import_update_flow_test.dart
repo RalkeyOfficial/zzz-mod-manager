@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import 'package:path/path.dart' as p;
 
 import 'support/held_write.dart';
 import 'support/library_override.dart';
+import 'support/localized_harness.dart';
 import 'support/mods_screen_harness.dart';
 import 'support/recording_service.dart';
 import 'support/temp_library.dart';
@@ -37,6 +39,14 @@ void main() {
   });
 
   ModInfo mod(String id) => ModInfo(id: id, name: id, characterId: 'ellen', isActive: false);
+
+  /// Turns the real event loop and pumps until [finder] finds something, for up to two seconds.
+  Future<void> waitFor(WidgetTester tester, Finder finder) async {
+    for (var i = 0; i < 40 && finder.evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
 
   Directory dropped(String name, Map<String, String> files) {
     final folder = Directory(p.join(temp.root.path, 'drop', name))..createSync(recursive: true);
@@ -149,6 +159,170 @@ void main() {
     });
   });
 
+  group("an update row that changes a Sunbringer mod's member", () {
+    ModInfo sun(String id, {String? member, bool on = false}) =>
+        ModInfo(id: id, name: id, characterId: 'sunbringer', characterMember: member, isActive: on);
+
+    /// [mods] on disk with their members in their sidecars, those that are on linked.
+    Future<void> install(List<ModInfo> mods) async {
+      for (final m in mods) {
+        temp.write(m.id, '${m.id}.ini', 'old ini');
+        await temp.service.setModCharacter(m.id, 'sunbringer', member: m.characterMember);
+        if (m.isActive) await temp.service.activateMod(m.id);
+      }
+    }
+
+    /// [target]'s row set to Update it, with [member] picked in its Changes row.
+    ImportRow memberRow(ModInfo target, MemberAnswer member) {
+      final source = dropped(target.id, {'${target.id}.ini': 'new ini'});
+      final review = evaluateImport(
+        [
+          ImportItem(
+            id: source.path,
+            sources: [source.path],
+            label: target.id,
+            kind: ImportSourceKind.folder,
+            name: target.id,
+            pickedMember: member,
+          ),
+        ],
+        [ExistingMod.of(target, busy: false)],
+      );
+      expect(review.rows.single.updates, isTrue);
+      return review.rows.single;
+    }
+
+    Map<String, dynamic> sidecar(String id) =>
+        jsonDecode(File(p.join(temp.modFolder(id).path, '.zzz-mod-manager', 'metadata.json')).readAsStringSync())
+            as Map<String, dynamic>;
+    bool linked(String id) => Link(p.join(temp.saveMods.path, id)).existsSync();
+
+    test('moves the mod', () async {
+      final gala = sun('Sunbringer Gala', member: 'eldreda');
+      await install([gala]);
+      final container = ProviderContainer(overrides: [libraryOf([gala]), ...temp.overrides]);
+      addTearDown(container.dispose);
+
+      final result = await updateFromDropped(
+        container: container,
+        loc: loc,
+        service: temp.service,
+        modsPath: temp.mods.path,
+        rows: [memberRow(gala, (member: 'lindverne'))],
+        originSeeds: const {},
+      );
+
+      expect(result.updated, ['Sunbringer Gala']);
+      expect(temp.read('Sunbringer Gala', 'Sunbringer Gala.ini'), 'new ini');
+      expect(sidecar('Sunbringer Gala')['character_id'], 'sunbringer');
+      expect(sidecar('Sunbringer Gala')['character_member'], 'lindverne');
+    });
+
+    test("filed under another agent in the row, lands on the row's member", () async {
+      final maid = ModInfo(id: 'Ellen Maid', name: 'Ellen Maid', characterId: 'ellen', isActive: false);
+      temp.write(maid.id, 'ellen.ini', 'old ini');
+      await temp.service.setModCharacter(maid.id, 'ellen');
+      final container = ProviderContainer(overrides: [libraryOf([maid]), ...temp.overrides]);
+      addTearDown(container.dispose);
+      final source = dropped(maid.id, {'ellen.ini': 'new ini'});
+      final review = evaluateImport(
+        [
+          ImportItem(
+            id: source.path,
+            sources: [source.path],
+            label: maid.id,
+            kind: ImportSourceKind.folder,
+            name: maid.id,
+            pickedCharacter: 'sunbringer',
+            pickedMember: (member: 'eldreda'),
+          ),
+        ],
+        [ExistingMod.of(maid, busy: false)],
+      );
+      expect(review.rows.single.updates, isTrue);
+
+      final result = await updateFromDropped(
+        container: container,
+        loc: loc,
+        service: temp.service,
+        modsPath: temp.mods.path,
+        rows: review.rows,
+        originSeeds: const {},
+      );
+
+      expect(result.updated, ['Ellen Maid']);
+      expect(temp.read('Ellen Maid', 'ellen.ini'), 'new ini');
+      expect(sidecar('Ellen Maid')['character_id'], 'sunbringer');
+      expect(sidecar('Ellen Maid')['character_member'], 'eldreda');
+    });
+
+    /// The update of Gala, on for Lindverne, to all three while Battle Maid is on for Eldreda: the move would turn
+    /// Battle Maid off, so it asks. [page] is where the popup is shown, null for a page that is gone.
+    Future<({List<String> updated, List<NotificationLines> failures})> moveToAllThree(
+      WidgetTester tester, {
+      required bool page,
+    }) async {
+      final gala = sun('Sunbringer Gala', member: 'lindverne', on: true);
+      final battle = sun('Battle Maid', member: 'eldreda', on: true);
+      await tester.runAsync(() => install([gala, battle]));
+      final container = ProviderContainer(overrides: [libraryOf([gala, battle]), ...temp.overrides]);
+      addTearDown(container.dispose);
+      late BuildContext context;
+      await pumpLocalized(
+        tester,
+        Builder(
+          builder: (c) {
+            context = c;
+            return const SizedBox();
+          },
+        ),
+        container: container,
+      );
+      final row = memberRow(gala, (member: null));
+
+      late Future<({List<String> updated, List<NotificationLines> failures})> running;
+      await tester.runAsync(() async {
+        running = updateFromDropped(
+          container: container,
+          loc: loc,
+          service: temp.service,
+          modsPath: temp.mods.path,
+          rows: [row],
+          originSeeds: const {},
+          context: page ? context : null,
+        );
+      });
+      if (page) {
+        // The snapshot, wipe, copy and turn-on come first, so the popup is waited for rather than timed.
+        final popup = find.text('Move Sunbringer Gala?');
+        await waitFor(tester, popup);
+        await tester.pumpAndSettle();
+        expect(popup, findsOneWidget);
+        await tapWithIo(tester, find.text('Cancel'));
+      }
+      late ({List<String> updated, List<NotificationLines> failures}) result;
+      await tester.runAsync(() async => result = await running);
+      return result;
+    }
+
+    testWidgets('that is on asks first, and Cancel keeps its member while the update lands', (tester) async {
+      final result = await moveToAllThree(tester, page: true);
+
+      expect(result.updated, ['Sunbringer Gala']);
+      expect(temp.read('Sunbringer Gala', 'Sunbringer Gala.ini'), 'new ini');
+      expect(sidecar('Sunbringer Gala')['character_member'], 'lindverne');
+      expect([linked('Sunbringer Gala'), linked('Battle Maid')], [true, true], reason: 'Cancel turns nothing off');
+    });
+
+    testWidgets('that is on, with the page gone, keeps its member', (tester) async {
+      final result = await moveToAllThree(tester, page: false);
+
+      expect(result.updated, ['Sunbringer Gala']);
+      expect(sidecar('Sunbringer Gala')['character_member'], 'lindverne');
+      expect(linked('Battle Maid'), isTrue);
+    });
+  });
+
   group('a new mod the copy refuses, beside an Update it', () {
     const noFolders = 'No mod folders or archives found';
 
@@ -171,22 +345,15 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       });
-      Future<void> waitFor(Finder finder) async {
-        for (var i = 0; i < 40 && finder.evaluate().isEmpty; i++) {
-          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-          await tester.pump(const Duration(milliseconds: 50));
-        }
-      }
-
       // Two folders: which of them to install, as separate mods.
-      await waitFor(find.text('Pick what to install'));
+      await waitFor(tester, find.text('Pick what to install'));
       await tester.tap(find.text('${p.basename(update.path)}/'));
       await tester.tap(find.text('${p.basename(fresh.path)}/'));
       await tester.pump();
       await tester.tap(find.text('Install 2 mods'));
       await tester.pump();
       final confirm = find.byKey(const ValueKey('import_confirm'));
-      await waitFor(confirm);
+      await waitFor(tester, confirm);
       expect(confirm, findsOneWidget, reason: 'the review is the step before the copy');
       expect(find.text('Update it'), findsOneWidget, reason: 'the first folder is the mod the library has');
       await tester.tap(confirm);

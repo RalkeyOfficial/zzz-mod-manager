@@ -7,10 +7,11 @@ import '../../l10n/app_localizations.dart';
 import '../../services/api_service.dart';
 import '../../services/import_review.dart';
 import '../../utils/byte_format.dart';
+import '../../utils/member_names.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
 import '../components/character_pick.dart';
-import '../components/character_tile.dart' show libraryGroupName;
+import '../components/member_choice.dart';
 import '../components/resolve/resolve_fragments.dart' show formatResolveDate;
 import '../components/zenith_controls.dart';
 import '../components/zenith_dialog.dart';
@@ -126,6 +127,7 @@ class _ImportReviewDialogState extends ConsumerState<ImportReviewDialog> {
   String _blockedText(AppLocalizations loc, Blocked blocked) {
     final base = switch (blocked.kind) {
       BlockedKind.character => 'mods.import.blocked_character',
+      BlockedKind.member => 'mods.import.blocked_member',
       BlockedKind.name => 'mods.import.blocked_name',
     };
     return blocked.more == 0
@@ -221,6 +223,7 @@ class _ItemCardState extends State<_ItemCard> {
               ),
             ],
           ),
+          if (membersOf(row.character).isNotEmpty) ..._changes(context, loc, characterById(row.character!)!),
           if (row.problem == NameProblem.twin) _line(context, loc.t('mods.import.twin'), warn: true),
           if (row.existing case final existing?) ..._clash(context, loc, existing),
         ],
@@ -240,12 +243,55 @@ class _ItemCardState extends State<_ItemCard> {
     return [...parts, if (item.bytes != null) formatBytes(item.bytes!)].join(' · ');
   }
 
+  /// What a mod of [agent] changes, under "Changes", and why the row starts on its answer or has none
+  /// (`docs/importing-mods.md` §2).
+  List<Widget> _changes(BuildContext context, AppLocalizations loc, CharacterData agent) {
+    final row = widget.row;
+    final item = row.item;
+    final term = item.memberTerm;
+    // A pick on a row the name gave an answer for says nothing: the name's reason no longer holds.
+    final named = term != null && row.character == item.guessedCharacter;
+    final reason = row.needsMember
+        ? loc.t('mods.import.member_unknown', params: {'whole': wholeAgentLabel(loc, agent.members.length)})
+        : row.memberGuessed && term != null
+        ? loc.t('mods.import.member_guessed', params: {'term': term})
+        : item.pickedMember != null && !named
+        ? loc.t('mods.import.member_picked')
+        : null;
+    return [
+      Row(
+        spacing: 12,
+        children: [
+          SizedBox(
+            width: 56,
+            child: Text(
+              loc.t('common.members.changes'),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: ZenithPalette.of(context).textProse,
+              ),
+            ),
+          ),
+          Flexible(
+            child: MemberChoice(
+              agent: agent,
+              member: row.member?.member,
+              answered: row.member != null,
+              onChanged: (member) => widget.onChanged(item.copyWith(pickedMember: (member: member))),
+            ),
+          ),
+        ],
+      ),
+      if (reason != null) _line(context, reason, warn: row.needsMember),
+    ];
+  }
+
   List<Widget> _clash(BuildContext context, AppLocalizations loc, ExistingMod existing) {
     final palette = ZenithPalette.of(context);
     final row = widget.row;
     final agent = characterById(existing.characterId) != null;
     final params = {
-      'character': libraryGroupName(existing.characterId, loc),
+      'character': filingName(loc, existing.characterId, existing.characterMember),
       if (existing.installedAt != null) 'date': formatResolveDate(existing.installedAt!),
     };
     final sentence = loc.t(

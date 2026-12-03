@@ -6,6 +6,12 @@ library;
 
 import '../models/character_info.dart';
 import '../models/mod_origin.dart';
+import '../utils/member_tabs.dart';
+import '../utils/zzz_characters.dart';
+
+/// What a mod of an agent with members changes: one member, or with a null [member] the whole agent. A null
+/// `MemberAnswer?` is no answer yet.
+typedef MemberAnswer = ({String? member});
 
 /// What the user does with a row whose name is a mod the library already has.
 enum OnClash {
@@ -32,6 +38,7 @@ class ExistingMod {
   const ExistingMod({
     required this.id,
     required this.characterId,
+    this.characterMember,
     this.installedAt,
     this.busy = false,
     this.flattensPatch = false,
@@ -41,6 +48,7 @@ class ExistingMod {
   factory ExistingMod.of(ModInfo mod, {required bool busy}) => ExistingMod(
     id: mod.id,
     characterId: mod.characterId,
+    characterMember: mod.characterMember,
     installedAt: mod.origin?.installedAt,
     busy: busy,
     flattensPatch: _flattensPatch(mod.origin),
@@ -49,6 +57,9 @@ class ExistingMod {
   /// The mod's folder name.
   final String id;
   final String characterId;
+
+  /// The member it is stored under, null for the whole agent.
+  final String? characterMember;
 
   /// Null for a mod no record says when it came.
   final DateTime? installedAt;
@@ -73,7 +84,10 @@ class ImportItem {
     required this.name,
     this.bytes,
     this.guessedCharacter,
+    this.guessedMember,
+    this.memberTerm,
     this.pickedCharacter,
+    this.pickedMember,
     this.choice = OnClash.update,
   });
 
@@ -95,15 +109,31 @@ class ImportItem {
   /// answer, and the row asks.
   final String? guessedCharacter;
 
+  /// What the app brings for what [guessedCharacter] changes, when it lists members ([guessImport]).
+  final MemberAnswer? guessedMember;
+
+  /// The word in the name that gave [guessedMember] ("Dracie"), null when the name is not why.
+  final String? memberTerm;
+
   /// What the user chose in the row, which beats everything else.
   final String? pickedCharacter;
+
+  /// What the user chose in the row's Changes, which beats everything else.
+  final MemberAnswer? pickedMember;
 
   /// Used only while [name] is a mod the library has.
   final OnClash choice;
 
-  /// [clearPick] forgets the user's character choice, which a change of [choice] does: the character an update keeps
-  /// is the existing mod's, and the user has not yet said otherwise.
-  ImportItem copyWith({String? name, String? pickedCharacter, OnClash? choice, bool clearPick = false}) => ImportItem(
+  /// [clearPick] forgets the user's character and member choice, which a change of [choice] does: the character an
+  /// update keeps is the existing mod's, and the user has not yet said otherwise. A new [pickedCharacter] forgets the
+  /// member picked for the one before.
+  ImportItem copyWith({
+    String? name,
+    String? pickedCharacter,
+    MemberAnswer? pickedMember,
+    OnClash? choice,
+    bool clearPick = false,
+  }) => ImportItem(
     id: id,
     sources: sources,
     label: label,
@@ -111,9 +141,32 @@ class ImportItem {
     name: name ?? this.name,
     bytes: bytes,
     guessedCharacter: guessedCharacter,
+    guessedMember: guessedMember,
+    memberTerm: memberTerm,
     pickedCharacter: clearPick ? null : pickedCharacter ?? this.pickedCharacter,
+    pickedMember: clearPick ? null : pickedMember ?? (pickedCharacter != null ? null : this.pickedMember),
     choice: choice ?? this.choice,
   );
+}
+
+/// What the app brings to a row: the character, what it changes and the word that says so.
+typedef ImportGuess = ({String? character, MemberAnswer? member, String? memberTerm});
+
+/// The guess for a mod from [detected], its name's detection, and from where it was dropped: [droppedOn] the
+/// character the user dropped it on, [tab] the tile of [page]'s agent it was let go over or the tab open on it.
+///
+/// A mod filed under [page], because it was dropped on it or its name finds it, starts on [tab]: the whole agent's for
+/// the whole agent and a member's for that member, whatever the name says. On Everything, or with no tab, the name's
+/// member when it names one, else no answer.
+ImportGuess guessImport(CharacterDetection? detected, {String? droppedOn, String? page, MemberTab? tab}) {
+  final character = droppedOn ?? detected?.characterId;
+  if (character != null && character == page && tab != null && tab.kind != MemberTabKind.everything) {
+    return (character: character, member: (member: tab.member), memberTerm: null);
+  }
+  final named = detected != null && detected.characterId == character ? detected.member : null;
+  return named == null
+      ? (character: character, member: null, memberTerm: null)
+      : (character: character, member: (member: named), memberTerm: detected!.memberTerm);
 }
 
 enum ImportSourceKind { archive, folder, combined }
@@ -125,6 +178,8 @@ class ImportRow {
     required this.finalName,
     required this.character,
     required this.choice,
+    this.member,
+    this.memberGuessed = false,
     this.existing,
     this.problem,
   });
@@ -138,6 +193,13 @@ class ImportRow {
   /// Where it will be filed, or null while the row still needs an answer.
   final String? character;
 
+  /// What it changes of [character]: the whole agent for one without members, or null while the row still needs an
+  /// answer.
+  final MemberAnswer? member;
+
+  /// [member] is the app's guess ([ImportItem.guessedMember]), not the user's pick or the updated mod's own.
+  final bool memberGuessed;
+
   /// The answer in force: [OnClash.keepBoth] where the existing mod cannot be updated.
   final OnClash choice;
 
@@ -149,12 +211,15 @@ class ImportRow {
   bool get updates => clashes && choice == OnClash.update;
   bool get needsCharacter => character == null;
 
+  /// [character] lists members and the row doesn't say which of them it changes.
+  bool get needsMember => membersOf(character).isNotEmpty && member == null;
+
   /// Update it is not offered because the existing mod's folder is being written.
   bool get updateBlocked => existing?.busy ?? false;
 }
 
-/// Why the primary button is off.
-enum BlockedKind { character, name }
+/// Why the primary button is off, in the order the rows are checked.
+enum BlockedKind { character, member, name }
 
 class Blocked {
   const Blocked(this.kind, this.name, this.more);
@@ -244,11 +309,15 @@ ImportReview evaluateImport(List<ImportItem> items, Iterable<ExistingMod> librar
       problem = NameProblem.twin;
     }
     final updates = mod != null && choices[i] == OnClash.update;
+    final character = item.pickedCharacter ?? (updates ? mod.characterId : item.guessedCharacter);
+    final (member, guessed) = _member(item, character, updates ? mod : null);
     rows.add(
       ImportRow(
         item: item,
         finalName: finals[i],
-        character: item.pickedCharacter ?? (updates ? mod.characterId : item.guessedCharacter),
+        character: character,
+        member: member,
+        memberGuessed: guessed,
         choice: choices[i],
         existing: mod,
         problem: problem,
@@ -259,11 +328,26 @@ ImportReview evaluateImport(List<ImportItem> items, Iterable<ExistingMod> librar
   return ImportReview(rows, _blocked(rows));
 }
 
+/// What a row filed under [character] changes: the user's pick, else the member of the mod it [updates] when that
+/// stays under its agent, else the guess while [character] is the guessed one, else no answer. The flag is whether
+/// the answer is the guess.
+(MemberAnswer?, bool) _member(ImportItem item, String? character, ExistingMod? updates) {
+  if (membersOf(character).isEmpty) return ((member: null), false);
+  if (item.pickedMember case final picked?) return ((member: storedMember(character, picked.member)), false);
+  if (updates != null && updates.characterId == character) {
+    return ((member: storedMember(character, updates.characterMember)), false);
+  }
+  if (character != item.guessedCharacter || item.guessedMember == null) return (null, false);
+  return (item.guessedMember, true);
+}
+
 Blocked? _blocked(List<ImportRow> rows) {
   String shown(ImportRow row) => row.item.name.trim().isEmpty ? row.item.label : row.item.name.trim();
 
   final needing = [for (final row in rows) if (row.needsCharacter) row];
   if (needing.isNotEmpty) return Blocked(BlockedKind.character, shown(needing.first), needing.length - 1);
+  final open = [for (final row in rows) if (row.needsMember) row];
+  if (open.isNotEmpty) return Blocked(BlockedKind.member, shown(open.first), open.length - 1);
   final bad = [for (final row in rows) if (row.problem != null) row];
   if (bad.isNotEmpty) return Blocked(BlockedKind.name, shown(bad.first), bad.length - 1);
   return null;

@@ -100,6 +100,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   // Drag & drop state
   bool _isDragging = false;
 
+  /// The tile of an agent with members that files dragged in from the desktop are over.
+  MemberTab? _filesOverTile;
+
   final FocusNode _focusNode = FocusNode();
   final GlobalKey _panelKey = GlobalKey();
 
@@ -671,8 +674,19 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         // target gets every drop.
         enable: pageMod == null && routeIsCurrent,
         onDragEntered: (_) => setState(() => _isDragging = true),
-        onDragExited: (_) => setState(() => _isDragging = false),
-        onDragDone: (details) => _importModsFromFolders(details.files),
+        onDragUpdated: hasTabs ? (details) => _filesOver(details.globalPosition) : null,
+        onDragExited: (_) => setState(() {
+          _isDragging = false;
+          _filesOverTile = null;
+        }),
+        onDragDone: (details) {
+          // The drag is over whether the page takes the drop or ignores it, as it does while an import runs.
+          setState(() {
+            _isDragging = false;
+            _filesOverTile = null;
+          });
+          _importModsFromFolders(details.files, at: details.globalPosition);
+        },
         child: CustomScrollView(
           slivers: [
             SliverToBoxAdapter(
@@ -682,7 +696,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
                 onAddMod: _showImportDialog,
               ),
             ),
-            if (hasTabs) _pinnedTabs(MemberTabsBar(agent: agent)),
+            if (hasTabs) _pinnedTabs(MemberTabsBar(agent: agent, filesOver: _filesOverTile)),
             SliverToBoxAdapter(child: ModsToolbar(underTabs: hasTabs)),
             ..._buildGridSlivers(selected, agent: hasTabs ? agent : null),
           ],
@@ -939,6 +953,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         ? _DropCard(
             key: const ValueKey('drop'),
             filesUnder: dropTarget,
+            tab: tab,
             dragging: _isDragging,
             onTap: _showImportDialog,
           )
@@ -1079,12 +1094,36 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     return picked == null || picked == unknownCharacterId ? null : picked;
   }
 
+  /// Follows files dragged in from the desktop over an agent's tiles, at [position], global. None lights while an
+  /// import runs, since the page ignores a drop then.
+  void _filesOver(Offset position) {
+    final tab = _isOperationInProgress ? null : memberTabAt(context, position);
+    if (tab != _filesOverTile) setState(() => _filesOverTile = tab);
+  }
+
+  /// Where a drop or paste on this page files new mods: the character ([_dropTarget]), and for an agent with members
+  /// its page and the tile the files were let go over at [at], else the tab on screen ([guessImport]).
+  ///
+  /// A tile is the user saying where, as a picked character is, so it files under its agent even on a page the user
+  /// did not pick. Everything is a way of looking rather than a place, so files let go over it are a drop anywhere on
+  /// the page.
+  ({String? character, String? page, MemberTab? tab}) _dropPlace(Offset? at) {
+    final current = ref.read(currentCharacterIdProvider);
+    if (ref.read(destinationProvider) != AppDestination.characters || membersOf(current).isEmpty) {
+      return (character: _dropTarget(), page: null, tab: null);
+    }
+    final tile = at == null ? null : memberTabAt(context, at);
+    if (tile != null && tile.kind != MemberTabKind.everything) return (character: current, page: current, tab: tile);
+    return (character: _dropTarget(), page: current, tab: ref.read(currentMemberTabProvider));
+  }
+
   /// Imports dropped or pasted folders and archives.
   ///
   /// Dropped on a character the user picked, a new mod is filed under that character: the user said so by where
   /// they dropped it, so it replaces name detection rather than feeding it ([_dropTarget]). Anywhere else, the
-  /// character is worked out from the name.
-  Future<void> _importModsFromFolders(List<XFile> files) async {
+  /// character is worked out from the name. For an agent with members, the tile let go over at [at], or the tab on
+  /// screen, says what it changes ([_dropPlace], [guessImport]).
+  Future<void> _importModsFromFolders(List<XFile> files, {Offset? at}) async {
     if (_isOperationInProgress) return;
     final container = ProviderScope.containerOf(context, listen: false);
     // Captured, so the Working cards below end even if the page is gone by then.
@@ -1093,12 +1132,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     NotificationHandle? unpacking;
     NotificationHandle? applying;
 
+    final droppedOn = _dropPlace(at);
     setState(() {
       _isOperationInProgress = true;
       _isDragging = false;
+      _filesOverTile = null;
     });
-
-    final droppedOn = _dropTarget();
 
     // Показуємо діалог з прогресом
     bool dialogShown = false;
@@ -1372,17 +1411,21 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       // copy and the patch question through these.
       final reviewedNames = <String, String>{};
       final reviewedCharacters = <String, String>{};
+      final reviewedMembers = <String, String?>{};
       final targetNames = <String, String>{};
       String? combinedCharacter;
+      String? combinedMember;
       for (final row in newRows) {
         if (combine) {
           combinedName = row.finalName;
           combinedCharacter = row.character;
+          combinedMember = row.member?.member;
           continue;
         }
         final folder = row.item.sources.single;
         reviewedNames[folder] = row.finalName;
         reviewedCharacters[folder] = row.character!;
+        reviewedMembers[folder] = row.member?.member;
         if (row.finalName != path.basename(folder)) targetNames[folder] = row.finalName;
       }
       folderPaths
@@ -1452,12 +1495,14 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
               detectionHint: combinedHint,
               origin: combinedSeed,
               knownCharacter: combinedCharacter,
+              knownMember: combinedMember,
             )
           : await modManagerService.importMods(
               folderPaths,
               detectionHints: detectionHints,
               originSeeds: originSeeds,
               knownCharacters: {for (final folder in folderPaths) folder: reviewedCharacters[folder]!},
+              knownMembers: {for (final folder in folderPaths) folder: reviewedMembers[folder]},
               targetNames: targetNames,
             );
 
@@ -1467,6 +1512,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         loc: loc,
         service: modManagerService,
         modsPath: modsPath,
+        context: mounted ? context : null,
         rows: updateRows,
         originSeeds: originSeeds,
       );
@@ -1780,6 +1826,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   /// The review's rows: one per mod the import will create, with the name and character the app would give it.
   ///
   /// The character is the one the user dropped on, else the guess from the names, else none, and the review asks.
+  /// What a mod of an agent with members changes comes from the tile or tab it was dropped on, else the names
+  /// ([guessImport]).
   Future<List<ImportItem>> _importItems({
     required List<String> folders,
     required bool combine,
@@ -1787,9 +1835,16 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     required String? combinedHint,
     required Map<String, XFile> archiveOf,
     required Map<String, String> detectionHints,
-    required String? droppedOn,
+    required ({String? character, String? page, MemberTab? tab}) droppedOn,
     required ModManagerService service,
   }) async {
+    ImportGuess guess(String name, String? hint) => guessImport(
+      service.guessCharacter(name, hint: hint),
+      droppedOn: droppedOn.character,
+      page: droppedOn.page,
+      tab: droppedOn.tab,
+    );
+
     Future<int?> sizeOf(String folder) async {
       final size = await measureDirectory(folder);
       return size.complete ? size.bytes : null;
@@ -1802,6 +1857,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       for (final bytes in sizes) {
         total = bytes == null || total == null ? null : total + bytes;
       }
+      final guessed = guess(combinedName, combinedHint);
       return [
         ImportItem(
           id: 'combined',
@@ -1810,7 +1866,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           kind: ImportSourceKind.combined,
           name: combinedName,
           bytes: total,
-          guessedCharacter: droppedOn ?? service.guessCharacter(combinedName, hint: combinedHint),
+          guessedCharacter: guessed.character,
+          guessedMember: guessed.member,
+          memberTerm: guessed.memberTerm,
         ),
       ];
     }
@@ -1826,6 +1884,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       final name = path.basename(folder);
       final archive = archiveOf[folder];
       final alone = archive != null && foldersPerArchive[archive.path] == 1;
+      final guessed = guess(name, detectionHints[folder]);
       items.add(
         ImportItem(
           id: folder,
@@ -1834,7 +1893,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           kind: archive == null ? ImportSourceKind.folder : ImportSourceKind.archive,
           name: name,
           bytes: sizes[i],
-          guessedCharacter: droppedOn ?? service.guessCharacter(name, hint: detectionHints[folder]),
+          guessedCharacter: guessed.character,
+          guessedMember: guessed.member,
+          memberTerm: guessed.memberTerm,
         ),
       );
     }
@@ -1955,12 +2016,16 @@ class _DropCard extends StatelessWidget {
   const _DropCard({
     super.key,
     required this.filesUnder,
+    required this.tab,
     required this.dragging,
     required this.onTap,
   });
 
   /// The character a drop is filed under, or null when it is worked out from the name.
   final String? filesUnder;
+
+  /// The tab on screen of an agent with members, which says where in the agent a drop lands.
+  final MemberTab? tab;
   final bool dragging;
   final VoidCallback onTap;
 
@@ -1973,10 +2038,18 @@ class _DropCard extends StatelessWidget {
     final members = membersOf(under);
     final hint = under == null
         ? loc.t('library.grid.drop_detects')
-        : members.isEmpty
-        ? loc.t('library.grid.drop_lands_on', params: {'name': libraryGroupName(under, loc)})
-        // A drop on an agent with members is added for the whole agent, whichever tile is picked.
-        : loc.t('library.members.drop_whole', params: {'whole': wholeAgentLabel(loc, members.length, inline: true)});
+        : switch (members.isEmpty ? null : tab?.kind) {
+            null => loc.t('library.grid.drop_lands_on', params: {'name': libraryGroupName(under, loc)}),
+            MemberTabKind.everything => loc.t('library.members.drop_everything'),
+            MemberTabKind.whole => loc.t(
+              'library.members.drop_whole',
+              params: {'whole': wholeAgentLabel(loc, members.length, inline: true)},
+            ),
+            MemberTabKind.member => loc.t(
+              'library.members.drop_member',
+              params: {'name': memberOf(under, tab?.member)?.name ?? ''},
+            ),
+          };
 
     return Material(
       type: MaterialType.transparency,
@@ -1998,7 +2071,15 @@ class _DropCard extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: text.bodyMedium?.copyWith(color: palette.textProse, fontWeight: FontWeight.w600),
                 ),
-                Text(hint, textAlign: TextAlign.center, style: text.bodySmall?.copyWith(color: palette.text3)),
+                // In a grid cell too narrow for its lines, the hint fades out at the cell's foot.
+                Flexible(
+                  child: Text(
+                    hint,
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.fade,
+                    style: text.bodySmall?.copyWith(color: palette.text3),
+                  ),
+                ),
               ],
             ),
           ),

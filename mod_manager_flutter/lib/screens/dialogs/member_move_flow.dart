@@ -28,9 +28,19 @@ Future<MemberClashAnswer> confirmMemberMove(BuildContext? context, List<ModInfo>
 /// and Cancel leaves it where it was. A move dropped while a bulk action of the All mods table runs waits for it to
 /// end, since that action plans on its own copy of the library and never sees the move. With the page gone, a move
 /// that would ask does nothing.
-Future<void> moveMod(BuildContext context, ProviderContainer container, ModInfo mod, String? toMember) async {
-  final notify = context.notify;
-  final loc = context.loc;
+Future<void> moveMod(BuildContext context, ProviderContainer container, ModInfo mod, String? toMember) =>
+    runMemberMove(context, container, context.notify, context.loc, mod, toMember);
+
+/// [moveMod] for a flow that may outlive the page it asks over, such as an import's Update it: with [context] null or
+/// gone by the time the move would ask, the mod stays where it is.
+Future<void> runMemberMove(
+  BuildContext? context,
+  ProviderContainer container,
+  NotificationCenter notify,
+  AppLocalizations loc,
+  ModInfo mod,
+  String? toMember,
+) async {
   await bulkActionEnded(container);
   await container
       .read(libraryTogglesProvider.notifier)
@@ -40,7 +50,7 @@ Future<void> moveMod(BuildContext context, ProviderContainer container, ModInfo 
 /// One turn of [moveMod]. False when a write began on the mod while the popup was open, so the move runs again after
 /// it ([LibraryToggles.run]).
 Future<bool> _move(
-  BuildContext context,
+  BuildContext? context,
   ProviderContainer container,
   NotificationCenter notify,
   AppLocalizations loc,
@@ -52,7 +62,12 @@ Future<bool> _move(
   if (mod == null || storedMember(mod.characterId, toMember) == storedMember(mod.characterId, mod.characterMember)) {
     return true;
   }
-  final (move, answer) = await planAndAskMemberMove(context.mounted ? context : null, container, mod, toMember);
+  final (move, answer) = await planAndAskMemberMove(
+    context != null && context.mounted ? context : null,
+    container,
+    mod,
+    toMember,
+  );
   switch (answer) {
     case MemberClashAnswer.noClash || MemberClashAnswer.confirmed:
       break;

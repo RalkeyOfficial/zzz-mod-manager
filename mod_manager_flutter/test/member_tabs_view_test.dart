@@ -221,21 +221,20 @@ void main() {
     expect(cardOf('Battle Maid'), findsNothing);
   });
 
-  testWidgets('the drop card says a drop is added for all three on every tab', (tester) async {
+  testWidgets('the drop card says where a drop lands on each tab', (tester) async {
     final container = await pumpSunbringer(tester, small, size: const Size(1200, 3000));
     container.read(characterPickedByUserProvider.notifier).state = true;
     await tester.pumpAndSettle();
-    const whole = "Dropped here, it's added for all three.";
 
-    expect(find.text(whole), findsOneWidget, reason: 'Everything');
+    expect(find.text('Drop it on one of them above, or here to let its name decide.'), findsOneWidget);
 
     await tester.tap(tile(const MemberTab.whole()));
     await tester.pumpAndSettle();
-    expect(find.text(whole), findsOneWidget, reason: 'All three');
+    expect(find.text("Dropped here, it's added for all three."), findsOneWidget);
 
     await tester.tap(tile(const MemberTab.member('eldreda')));
     await tester.pumpAndSettle();
-    expect(find.text(whole), findsOneWidget, reason: "a drop on Eldreda's tab is still filed under all three");
+    expect(find.text("Dropped here, it's added for Eldreda."), findsOneWidget);
   });
 
   testWidgets('a tab with no mods shows the drop card rather than "no results"', (tester) async {
@@ -246,13 +245,13 @@ void main() {
     await tester.tap(tile(const MemberTab.member('lindverne')));
     await tester.pumpAndSettle();
     expect(find.text('No mods here with this filter'), findsNothing);
-    expect(find.text("Dropped here, it's added for all three."), findsOneWidget);
+    expect(find.text("Dropped here, it's added for Lindverne."), findsOneWidget);
 
     // A chip on an empty tab still shows where a drop lands, as on a character with no mods.
     container.read(modGridFilterProvider.notifier).state = ModGridFilter.active;
     await tester.pumpAndSettle();
     expect(find.text('No mods here with this filter'), findsNothing);
-    expect(find.text("Dropped here, it's added for all three."), findsOneWidget);
+    expect(find.text("Dropped here, it's added for Lindverne."), findsOneWidget);
   });
 
   testWidgets('a card whose turn-on would ask says so on its switch', (tester) async {

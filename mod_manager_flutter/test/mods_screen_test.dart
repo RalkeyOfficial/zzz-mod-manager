@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+// ignore: depend_on_referenced_packages
+import 'package:cross_file/cross_file.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +19,7 @@ import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/components/character_hero.dart';
 import 'package:mod_manager_flutter/screens/components/character_list.dart';
 import 'package:mod_manager_flutter/screens/components/character_pick.dart';
+import 'package:mod_manager_flutter/screens/components/member_choice.dart';
 import 'package:mod_manager_flutter/screens/components/question_parts.dart';
 import 'package:mod_manager_flutter/screens/components/mod_card_widget.dart';
 import 'package:mod_manager_flutter/screens/components/mod_details_panel.dart';
@@ -25,8 +29,10 @@ import 'package:mod_manager_flutter/screens/components/zenith_switch.dart';
 import 'package:mod_manager_flutter/screens/dialogs/member_clash_modal.dart';
 import 'package:mod_manager_flutter/screens/mod_page/mod_page.dart';
 import 'package:mod_manager_flutter/screens/mods_screen.dart';
+import 'package:mod_manager_flutter/services/mod_manager_service.dart';
 import 'package:mod_manager_flutter/services/platform_service_linux.dart';
 import 'package:mod_manager_flutter/services/update_apply/mod_activation_port.dart';
+import 'package:mod_manager_flutter/utils/member_tabs.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
@@ -146,7 +152,7 @@ void main() {
 
     /// The review every import opens: waits for it, files a row that has no character under Unassigned when
     /// [pickUnassigned] says so, and presses Import.
-    Future<void> confirmReview(WidgetTester tester, {bool pickUnassigned = false}) async {
+    Future<void> confirmReview(WidgetTester tester, {bool pickUnassigned = false, String? changes}) async {
       final confirm = find.byKey(const ValueKey('import_confirm'));
       for (var i = 0; i < 40 && confirm.evaluate().isEmpty; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -157,6 +163,10 @@ void main() {
         await tester.tap(find.byType(CharacterPick));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Unassigned').last);
+        await tester.pumpAndSettle();
+      }
+      if (changes != null) {
+        await tester.tap(find.descendant(of: find.byType(MemberChoice), matching: find.text(changes)));
         await tester.pumpAndSettle();
       }
       await tester.tap(confirm);
@@ -208,7 +218,7 @@ void main() {
     });
 
     testWidgets('with Turn on after import, a mod that would turn off a mod for one member asks first', (tester) async {
-      // The review doesn't pick a member yet, so the imported mod is for all three and the mod on is Eldreda's.
+      // The name names no member, so the review asks: All three is picked there, and the mod on is Eldreda's.
       temp.createMod('Battle Maid');
       temp.write('Battle Maid', 'Battle Maid.ini', '[TextureOverrideBody]\n');
       await tester.runAsync(() => temp.service.activateMod('Battle Maid'));
@@ -235,14 +245,15 @@ void main() {
       clipboardHolds(tester, dropped.path);
 
       await pressPaste(tester, settle: false);
-      await confirmReview(tester);
+      await confirmReview(tester, changes: 'All three');
       final asks = find.text('Turn on Sunbringer Gala?');
       for (var i = 0; i < 60 && asks.evaluate().isEmpty; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
         await tester.pump(const Duration(milliseconds: 50));
       }
       expect(asks, findsOneWidget);
-      await tapWithIo(tester, find.text('Cancel'));
+      // The review may still be fading out behind the popup.
+      await tapWithIo(tester, find.descendant(of: find.byType(MemberClashModal), matching: find.text('Cancel')));
 
       expect(temp.modFolder('Sunbringer Gala').existsSync(), isTrue, reason: 'the import itself is done');
       expect(Link(p.join(temp.saveMods.path, 'Sunbringer Gala')).existsSync(), isFalse, reason: 'Cancel leaves it off');
@@ -518,6 +529,190 @@ void main() {
 
       expect(find.text(noValid), findsOneWidget);
       expect(tester.widget<TextField>(filter).controller!.text, 'ell');
+    });
+  });
+
+  group('files dropped on an agent with members (docs/importing-mods.md §2)', () {
+    final battle = ModInfo(
+      id: 'Battle Maid',
+      name: 'Battle Maid',
+      characterId: 'sunbringer',
+      characterMember: 'eldreda',
+      isActive: false,
+    );
+    Finder tile(MemberTab tab) => find.byKey(ValueKey(tab));
+    DropTarget page(WidgetTester tester) => tester.widgetList<DropTarget>(find.byType(DropTarget)).first;
+
+    /// A folder named [name] holding one `.ini`, outside the library.
+    Directory folder(String name) {
+      final dropped = Directory(p.join(temp.root.path, 'drop', name));
+      File(p.join(dropped.path, '$name.ini'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('[TextureOverrideBody]\n');
+      return dropped;
+    }
+
+    /// Sunbringer's page on [tab], [picked] by the user or, when not, the page the Library opens on.
+    Future<ProviderContainer> pumpSunbringer(WidgetTester tester, MemberTab tab, {bool picked = true}) async {
+      final container = await pumpModsScreen(tester, temp, [battle], selected: 'sunbringer');
+      container.read(characterPickedByUserProvider.notifier).state = picked;
+      pickMemberTab(container, 'sunbringer', tab);
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    /// Drops [dropped] at [at] and waits for the review.
+    Future<void> dropAt(WidgetTester tester, Directory dropped, Offset at) async {
+      await tester.runAsync(() async {
+        page(tester).onDragDone?.call(
+          DropDoneDetails(files: [XFile(dropped.path)], localPosition: at, globalPosition: at),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      final confirm = find.byKey(const ValueKey('import_confirm'));
+      for (var i = 0; i < 40 && confirm.evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(confirm, findsOneWidget, reason: 'the review is the step before the copy');
+    }
+
+    String? changes(WidgetTester tester) => tester.widget<MemberChoice>(find.byType(MemberChoice)).member;
+
+    testWidgets('a folder dropped while the Eldreda tab is open is imported for Eldreda', (tester) async {
+      await pumpSunbringer(tester, const MemberTab.member('eldreda'));
+      final dracie = folder('Dracie Hoodie');
+
+      await dropAt(tester, dracie, tester.getCenter(find.byType(ModsToolbar)));
+      expect(changes(tester), 'eldreda', reason: "the tab is where the user dropped it, whatever the name says");
+      await tester.tap(find.byKey(const ValueKey('import_confirm')));
+      await tester.pump();
+      final done = find.text('Imported successfully!');
+      for (var i = 0; i < 40 && done.evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+
+      final sidecar = jsonDecode(
+        File(p.join(temp.modFolder('Dracie Hoodie').path, '.zzz-mod-manager', 'metadata.json')).readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(sidecar['character_id'], 'sunbringer');
+      expect(sidecar['character_member'], 'eldreda');
+    });
+
+    testWidgets('files dragged over a tile turn it into a target that reads Add it here', (tester) async {
+      await pumpSunbringer(tester, const MemberTab.everything());
+      const lindverne = MemberTab.member('lindverne');
+      Finder addHere(MemberTab tab) => find.descendant(of: tile(tab), matching: find.text('Add it here'));
+      void hover(Offset at) => page(tester).onDragUpdated?.call(DropEventDetails(localPosition: at, globalPosition: at));
+
+      page(tester).onDragEntered?.call(DropEventDetails(localPosition: Offset.zero, globalPosition: Offset.zero));
+      hover(tester.getCenter(tile(lindverne)));
+      await tester.pump();
+      expect(addHere(lindverne), findsOneWidget);
+      expect(find.text('Add it here'), findsOneWidget, reason: 'only the tile under the files');
+
+      hover(tester.getCenter(tile(const MemberTab.everything())));
+      await tester.pump();
+      expect(find.text('Add it here'), findsNothing, reason: 'Everything is a way of looking, not a place');
+
+      hover(tester.getCenter(tile(const MemberTab.whole())));
+      await tester.pump();
+      expect(addHere(const MemberTab.whole()), findsOneWidget);
+
+      page(tester).onDragExited?.call(DropEventDetails(localPosition: Offset.zero, globalPosition: Offset.zero));
+      await tester.pump();
+      expect(find.text('Add it here'), findsNothing);
+
+      // Let go over Lindverne's tile on Everything: the tile decides, not the name.
+      await dropAt(tester, folder('Dracie Hoodie'), tester.getCenter(tile(lindverne)));
+      expect(changes(tester), 'lindverne');
+      expect(find.text('Add it here'), findsNothing);
+    });
+
+    testWidgets('a folder dropped on Everything lets its name decide', (tester) async {
+      await pumpSunbringer(tester, const MemberTab.everything());
+
+      await dropAt(tester, folder('Dracie Hoodie'), tester.getCenter(find.byType(ModsToolbar)));
+      expect(changes(tester), 'dracaene');
+      expect(find.text('Guessed from “Dracie” in the name.'), findsOneWidget);
+    });
+
+    testWidgets('files dragged in while an import runs light no tile, and their drop leaves nothing lit', (tester) async {
+      // The library service never arrives, so the first import stays running with no dialog over the page, as it
+      // does while an archive unpacks under its Working card.
+      final held = Completer<ModManagerService>();
+      final container = await pumpModsScreen(
+        tester,
+        temp,
+        [battle],
+        selected: 'sunbringer',
+        services: [
+          modManagerServiceProvider.overrideWith((ref) => held.future),
+          snapshotServiceProvider.overrideWithValue(temp.snapshots),
+          isGameRunningProvider.overrideWithValue(() async => false),
+        ],
+      );
+      container.read(characterPickedByUserProvider.notifier).state = true;
+      await tester.pumpAndSettle();
+      final first = folder('Dracie Hoodie');
+      final second = folder('Ellen Maid');
+      await tester.runAsync(() async {
+        page(tester).onDragDone?.call(
+          DropDoneDetails(files: [XFile(first.path)], localPosition: Offset.zero, globalPosition: Offset.zero),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pump();
+
+      page(tester).onDragEntered?.call(DropEventDetails(localPosition: Offset.zero, globalPosition: Offset.zero));
+      final over = tester.getCenter(tile(const MemberTab.member('lindverne')));
+      page(tester).onDragUpdated?.call(DropEventDetails(localPosition: over, globalPosition: over));
+      await tester.pump();
+      expect(find.text('Release to add it'), findsOneWidget);
+      expect(find.text('Add it here'), findsNothing, reason: 'the page would ignore the drop');
+
+      page(tester).onDragDone?.call(
+        DropDoneDetails(files: [XFile(second.path)], localPosition: over, globalPosition: over),
+      );
+      await tester.pump();
+      expect(find.text('Add it here'), findsNothing);
+      expect(find.text('Release to add it'), findsNothing, reason: 'the drop is over, ignored or not');
+    });
+
+    String? character(WidgetTester tester) => tester.widget<CharacterPick>(find.byType(CharacterPick)).groupId;
+
+    testWidgets('on a page the user did not pick, a tile still says where', (tester) async {
+      await pumpSunbringer(tester, const MemberTab.everything(), picked: false);
+
+      await dropAt(tester, folder('Ellen Maid'), tester.getCenter(tile(const MemberTab.member('lindverne'))));
+      expect(character(tester), 'sunbringer');
+      expect(changes(tester), 'lindverne');
+    });
+
+    testWidgets('on a page the user did not pick, files let go over Everything are named by their name', (tester) async {
+      await pumpSunbringer(tester, const MemberTab.everything(), picked: false);
+
+      await dropAt(tester, folder('Ellen Maid'), tester.getCenter(tile(const MemberTab.everything())));
+      expect(character(tester), 'ellen', reason: 'Everything is no place, so the drop is one anywhere on the page');
+      expect(find.byType(MemberChoice), findsNothing);
+    });
+
+    testWidgets("on a page the user did not pick, a mod named for its agent starts on the open tab", (tester) async {
+      await pumpSunbringer(tester, const MemberTab.member('eldreda'), picked: false);
+
+      await dropAt(tester, folder('Sunbringer Gala'), tester.getCenter(find.byType(ModsToolbar)));
+      expect(character(tester), 'sunbringer');
+      expect(changes(tester), 'eldreda');
+    });
+
+    testWidgets("on a page the user did not pick, a mod named for another agent ignores the open tab", (tester) async {
+      await pumpSunbringer(tester, const MemberTab.member('eldreda'), picked: false);
+
+      await dropAt(tester, folder('Ellen Maid'), tester.getCenter(find.byType(ModsToolbar)));
+      expect(character(tester), 'ellen');
+      expect(find.byType(MemberChoice), findsNothing);
     });
   });
 

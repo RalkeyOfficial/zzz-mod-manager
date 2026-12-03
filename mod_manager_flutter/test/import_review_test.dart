@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/services/import_review.dart';
+import 'package:mod_manager_flutter/utils/member_tabs.dart';
+import 'package:mod_manager_flutter/utils/zzz_characters.dart';
 
 /// The import review's rules, with no dialog and no library on disk (`docs/importing-mods.md` §2 to §4).
 void main() {
@@ -208,6 +210,155 @@ void main() {
 
       expect(picked.copyWith(choice: OnClash.keepBoth, clearPick: true).pickedCharacter, isNull);
       expect(picked.copyWith(choice: OnClash.keepBoth).pickedCharacter, 'cat_ui');
+    });
+  });
+
+  group('what an agent with members changes', () {
+    /// A row as the Library builds it: the guess from [name], and where it was dropped: on [droppedOn], with [tab]
+    /// of [page]'s agent let go over or open.
+    ImportItem guessed(String name, {String? droppedOn, String? page, MemberTab? tab}) {
+      final guess = guessImport(detectCharacter(name), droppedOn: droppedOn, page: page, tab: tab);
+      return ImportItem(
+        id: name,
+        sources: ['/drop/$name'],
+        label: name,
+        kind: ImportSourceKind.folder,
+        name: name,
+        guessedCharacter: guess.character,
+        guessedMember: guess.member,
+        memberTerm: guess.memberTerm,
+      );
+    }
+
+    test('a name naming a member starts on that member, with the term', () {
+      final item = guessed('Dracie Hoodie');
+      final review = evaluateImport([item], const []);
+
+      expect(review.rows.single.character, 'sunbringer');
+      expect(review.rows.single.member, (member: 'dracaene'));
+      expect(item.memberTerm, 'Dracie');
+      expect(review.canImport, isTrue);
+    });
+
+    test('a name naming only the agent waits for a pick', () {
+      final review = evaluateImport([guessed('Sunbringer Gala')], const []);
+
+      expect(review.rows.single.member, isNull);
+      expect(review.rows.single.needsMember, isTrue);
+      expect(review.blocked?.kind, BlockedKind.member);
+      expect(review.blocked?.name, 'Sunbringer Gala');
+
+      final picked = evaluateImport([guessed('Sunbringer Gala').copyWith(pickedMember: (member: null))], const []);
+      expect(picked.rows.single.member, (member: null), reason: 'the whole agent is an answer');
+      expect(picked.canImport, isTrue);
+    });
+
+    test('a character is asked for before what it changes, and that before a name', () {
+      final review = evaluateImport([
+        item('a/b', id: '1', guess: 'ellen'),
+        guessed('Sunbringer Gala'),
+        item('Shark', id: '3'),
+      ], const []);
+      expect(review.blocked?.kind, BlockedKind.character);
+
+      final next = evaluateImport([item('a/b', id: '1', guess: 'ellen'), guessed('Sunbringer Gala')], const []);
+      expect(next.blocked?.kind, BlockedKind.member);
+    });
+
+    test('an agent without members needs no answer', () {
+      final review = evaluateImport([item('Winter Maid', guess: 'ellen')], const []);
+
+      expect(review.rows.single.member, (member: null));
+      expect(review.rows.single.needsMember, isFalse);
+    });
+
+    test('picking another character forgets the member pick', () {
+      final item = guessed('Sunbringer Gala').copyWith(pickedMember: (member: 'eldreda'));
+      expect(evaluateImport([item], const []).rows.single.member, (member: 'eldreda'));
+
+      final ellen = item.copyWith(pickedCharacter: 'ellen');
+      expect(ellen.pickedMember, isNull);
+      final back = evaluateImport([ellen.copyWith(pickedCharacter: 'sunbringer')], const []);
+      expect(back.rows.single.needsMember, isTrue, reason: 'the guess was no answer, and the pick is gone');
+      expect(item.copyWith(choice: OnClash.keepBoth, clearPick: true).pickedMember, isNull);
+    });
+
+    test("picked back to the guessed agent, the name's member holds again", () {
+      final dracie = guessed('Dracie Hoodie').copyWith(pickedCharacter: 'ellen');
+      expect(evaluateImport([dracie.copyWith(pickedCharacter: 'sunbringer')], const []).rows.single.member,
+          (member: 'dracaene'), reason: 'back on the guessed agent, the guess holds again');
+    });
+
+    test("an update keeps the existing mod's member", () {
+      final review = evaluateImport(
+        [guessed('Sunbringer Gala')],
+        [const ExistingMod(id: 'Sunbringer Gala', characterId: 'sunbringer', characterMember: 'lindverne')],
+      );
+
+      expect(review.rows.single.updates, isTrue);
+      expect(review.rows.single.member, (member: 'lindverne'));
+      expect(review.canImport, isTrue);
+
+      final whole = evaluateImport(
+        [guessed('Dracie Hoodie')],
+        [const ExistingMod(id: 'Dracie Hoodie', characterId: 'sunbringer')],
+      );
+      expect(whole.rows.single.member, (member: null), reason: 'a guess from the name never moves a mod');
+
+      final kept = evaluateImport(
+        [guessed('Sunbringer Gala').copyWith(choice: OnClash.keepBoth)],
+        [const ExistingMod(id: 'Sunbringer Gala', characterId: 'sunbringer', characterMember: 'lindverne')],
+      );
+      expect(kept.rows.single.needsMember, isTrue, reason: 'Keep both is a new mod, and its name says no member');
+    });
+
+    test('a drop on a tab or a tile starts on it, whatever the name says', () {
+      MemberAnswer? member(String name, MemberTab? tab) => evaluateImport([
+        guessed(name, droppedOn: 'sunbringer', page: 'sunbringer', tab: tab),
+      ], const []).rows.single.member;
+
+      expect(member('Dracie Hoodie', const MemberTab.member('eldreda')), (member: 'eldreda'));
+      expect(member('Dracie Hoodie', const MemberTab.whole()), (member: null));
+      expect(member('Dracie Hoodie', const MemberTab.everything()), (member: 'dracaene'),
+          reason: 'on Everything the name decides');
+      expect(member('Gala Night', const MemberTab.everything()), isNull);
+      expect(
+        guessImport(
+          detectCharacter('Dracie Hoodie'),
+          droppedOn: 'sunbringer',
+          page: 'sunbringer',
+          tab: const MemberTab.whole(),
+        ).memberTerm,
+        isNull,
+        reason: 'the name is not why',
+      );
+    });
+
+    test("on a page the user didn't pick, the open tab answers when the name finds the page's agent", () {
+      ImportRow row(String name, MemberTab tab) =>
+          evaluateImport([guessed(name, page: 'sunbringer', tab: tab)], const []).rows.single;
+
+      final gala = row('Sunbringer Gala', const MemberTab.member('eldreda'));
+      expect(gala.character, 'sunbringer');
+      expect(gala.member, (member: 'eldreda'));
+      expect(row('Dracie Hoodie', const MemberTab.whole()).member, (member: null));
+      expect(row('Dracie Hoodie', const MemberTab.everything()).member, (member: 'dracaene'));
+
+      expect(row('Ellen Maid', const MemberTab.member('eldreda')).character, 'ellen',
+          reason: 'the name, not the page, gives the character');
+      expect(row('Shark', const MemberTab.member('eldreda')).character, isNull);
+    });
+
+    test('an update row filed under another agent takes the guess, or asks', () {
+      const maid = ExistingMod(id: 'Dracie Hoodie', characterId: 'ellen');
+      final refiled = evaluateImport([guessed('Dracie Hoodie').copyWith(pickedCharacter: 'sunbringer')], [maid]);
+      expect(refiled.rows.single.updates, isTrue);
+      expect(refiled.rows.single.member, (member: 'dracaene'));
+      expect(refiled.rows.single.memberGuessed, isTrue);
+
+      const gala = ExistingMod(id: 'Sunbringer Gala', characterId: 'ellen');
+      final asks = evaluateImport([guessed('Sunbringer Gala').copyWith(pickedCharacter: 'sunbringer')], [gala]);
+      expect(asks.rows.single.needsMember, isTrue, reason: "Ellen's mod has no member of Sunbringer to keep");
     });
   });
 }

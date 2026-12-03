@@ -1,8 +1,8 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
 import '../../l10n/app_localizations.dart';
-import '../../models/app_notification.dart';
 import '../../models/mod_origin_seed.dart';
 import '../../services/import_result.dart';
 import '../../services/import_review.dart';
@@ -13,8 +13,11 @@ import '../../services/update_apply/local_update.dart';
 import '../../services/update_apply/mod_activation_port.dart';
 import '../../services/update_apply/update_applier.dart';
 import '../../services/writes_in_flight.dart';
+import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
+import '../../utils/zzz_characters.dart';
 import '../components/import_failure_message.dart';
+import 'member_move_flow.dart';
 import 'update_failure_message.dart';
 
 final Logger _log = Logger('update.apply');
@@ -27,6 +30,9 @@ final Logger _log = Logger('update.apply');
 ///
 /// Whether a mod is busy is read again right before its write, not only when the review opened: a row whose mod is
 /// being written then is skipped and named, and the files it would have written are not imported.
+///
+/// A row that moves a mod to another member of its agent asks over [context] when the move needs it; with [context]
+/// null or gone by then, the mod keeps its member.
 Future<({List<String> updated, List<NotificationLines> failures})> updateFromDropped({
   required ProviderContainer container,
   required AppLocalizations loc,
@@ -34,6 +40,7 @@ Future<({List<String> updated, List<NotificationLines> failures})> updateFromDro
   required String? modsPath,
   required List<ImportRow> rows,
   required Map<String, ModOriginSeed> originSeeds,
+  BuildContext? context,
 }) async {
   final updated = <String>[];
   final failures = <NotificationLines>[];
@@ -62,6 +69,9 @@ Future<({List<String> updated, List<NotificationLines> failures})> updateFromDro
       );
       continue;
     }
+    // Only a character or member the user changed in the row: a guess never moves a mod.
+    final character = row.character;
+    final member = row.member?.member;
     final combined = row.item.kind == ImportSourceKind.combined;
     final seed = combined
         ? IngestOriginBuilder.combineSeeds(row.item.sources.map((folder) => originSeeds[folder]))
@@ -98,16 +108,28 @@ Future<({List<String> updated, List<NotificationLines> failures})> updateFromDro
         container.invalidate(modBackupsProvider);
         await snapshots.prune();
       }
-      // Only a character the user changed in the row: a guess never moves a mod.
-      final character = row.character;
+      // A move to another agent switches nothing, as a card dropped on its row does.
       if (outcome.success && character != null && character != mod.characterId) {
-        await service.setModCharacter(mod.id, character);
+        await service.setModCharacter(mod.id, character, member: member);
       }
       return outcome;
     });
     if (!outcome.success) {
       failures.add(updateFailureMessage(loc, outcome.write, mod));
       continue;
+    }
+    // A move inside its agent is turning it on there when it is on, asking first where that needs it; the update has
+    // landed whatever the answer.
+    if (character == mod.characterId &&
+        storedMember(character, member) != storedMember(mod.characterId, mod.characterMember)) {
+      await runMemberMove(
+        context != null && context.mounted ? context : null,
+        container,
+        container.read(notificationsProvider.notifier),
+        loc,
+        mod,
+        member,
+      );
     }
     // A verdict names the folder's layers and its file, and both just changed.
     forgetUpdateCheck(container, mod.id);
