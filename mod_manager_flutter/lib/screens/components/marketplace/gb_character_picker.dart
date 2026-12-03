@@ -9,15 +9,18 @@ import '../../../l10n/app_localizations.dart';
 import '../../../models/gamebanana/gamebanana.dart';
 import '../../../services/gamebanana/remote_mod_metadata.dart';
 import '../../../utils/marketplace_providers.dart';
+import '../../../utils/member_names.dart';
 import '../../../utils/state_providers.dart';
 import '../../../utils/zzz_characters.dart';
 import '../../shell/keycap.dart';
 import '../character_avatar.dart';
 import '../character_tile.dart' show elementToneOf;
+import 'members_step.dart';
 
-/// The popover's size when the window has room for it.
+/// The popover's size when the window has room for it, and its height with the member step under the search.
 const double _popoverWidth = 720;
 const double _popoverHeight = 440;
+const double _popoverHeightWithStep = 536;
 
 /// Between the chip and the popover, and the least room left between the popover and the window's edges.
 const double _anchorGap = 6;
@@ -52,7 +55,9 @@ String? _rosterIdFor(String? categoryName) {
 /// The Browse page's character filter: a chip that shows the picked character, and a popover of every agent as a
 /// grid of faces, with the user's own characters on top, a name search and an A–Z rail.
 ///
-/// Picking a character turns the Character chip on; the × clears the character and leaves Character on.
+/// Picking a character turns the Character chip on; the × clears the character and leaves Character on. Picking an
+/// agent with members ([MembersStep.offered]) sets it with Everything and keeps the popover open on [MembersStep],
+/// which holds the keyboard; the step stays under the search whenever that agent is the pick.
 class GbCharacterPicker extends ConsumerStatefulWidget {
   const GbCharacterPicker({super.key, required this.query, required this.onChanged});
 
@@ -69,13 +74,29 @@ class _GbCharacterPickerState extends ConsumerState<GbCharacterPicker> {
   final FocusNode _chipFocus = FocusNode();
   final TextEditingController _search = TextEditingController();
   final ScrollController _body = ScrollController();
+  final FocusNode _stepFocus = FocusNode(debugLabel: 'members step');
   final Object _tapGroup = Object();
 
   String _text = '';
   String? _letter;
   ScrollPosition? _pageScroll;
 
+  /// Set while a pick that keeps the popover open changes the query: the change scrolls the page to the top, which
+  /// then moves the popover with the chip rather than closing it.
+  bool _staying = false;
+
   bool get _open => _portal.isShowing;
+
+  @override
+  void initState() {
+    super.initState();
+    // The search's hint and accent give way to the step's while it has the keyboard.
+    _stepFocus.addListener(_onStepFocus);
+  }
+
+  void _onStepFocus() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void didChangeDependencies() {
@@ -92,13 +113,19 @@ class _GbCharacterPickerState extends ConsumerState<GbCharacterPicker> {
   void dispose() {
     _pageScroll?.removeListener(_closeOnScroll);
     _chipFocus.dispose();
+    _stepFocus.dispose();
     _search.dispose();
     _body.dispose();
     super.dispose();
   }
 
   void _closeOnScroll() {
-    if (_open) _close();
+    if (!_open) return;
+    if (_staying) {
+      setState(() {});
+    } else {
+      _close();
+    }
   }
 
   void _openPopover() {
@@ -125,16 +152,59 @@ class _GbCharacterPickerState extends ConsumerState<GbCharacterPicker> {
     widget.onChanged(widget.query.withCharacter(agent.character));
   }
 
+  /// Picks [agent] with Everything and keeps the popover open on its member step, which takes the keyboard once it is
+  /// built.
+  void _pickKeepingOpen(_Agent agent) {
+    _staying = true;
+    try {
+      widget.onChanged(widget.query.withCharacter(agent.character));
+    } finally {
+      _staying = false;
+    }
+    _search.clear();
+    setState(() {
+      _text = '';
+      _letter = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _open) _stepFocus.requestFocus();
+    });
+  }
+
+  /// A pick in the member step: Everything with null.
+  void _pickMember(MarketplaceMember? member) {
+    _close(refocus: true);
+    widget.onChanged(widget.query.withMember(member));
+  }
+
   void _clear() => widget.onChanged(widget.query.withCharacter(null));
 
-  /// The picked tile clears the pick; any other picks its agent.
+  /// The picked tile clears the pick; any other is picked by [_pickAgent].
   void _press(_Agent agent) {
     if (widget.query.character?.id == agent.node.idRow) {
       _close(refocus: true);
       _clear();
     } else {
+      _pickAgent(agent);
+    }
+  }
+
+  /// A press on a tile that isn't the pick, and Enter in the search on the first match, which never clears: an agent
+  /// with members is picked with Everything and its step opened; any other agent is picked.
+  void _pickAgent(_Agent agent) {
+    if (_stepAgent(agent.character, ref.read(characterSkinsTreeProvider).valueOrNull) != null) {
+      _pickKeepingOpen(agent);
+    } else {
       _pick(agent);
     }
+  }
+
+  /// The roster agent whose member step [character] gets by [tree], or null when it gets none.
+  static CharacterData? _stepAgent(MarketplaceCharacter? character, CharacterSkinsTree? tree) {
+    if (character == null || tree == null) return null;
+    final rosterId = _rosterIdFor(character.name);
+    final agent = rosterId == null ? null : characterById(rosterId);
+    return agent != null && MembersStep.offered(agent, tree, character.id) ? agent : null;
   }
 
   void _toTop() {
@@ -168,6 +238,21 @@ class _GbCharacterPickerState extends ConsumerState<GbCharacterPicker> {
       for (final agent in agents)
         if ((counts[agent.rosterId]?.mods ?? 0) > 0) agent,
     ];
+    // Watched so the step appears when the tree lands.
+    final tree = ref.watch(characterSkinsTreeProvider).valueOrNull;
+    final character = widget.query.character;
+    final stepAgent = _stepAgent(character, tree);
+    final step = stepAgent == null || tree == null
+        ? null
+        : MembersStep(
+            agent: stepAgent,
+            tree: tree,
+            character: character!,
+            member: widget.query.member,
+            onPick: _pickMember,
+            focusNode: _stepFocus,
+          );
+    final rosterId = character == null ? null : _rosterIdFor(character.name);
 
     return TapRegion(
       groupId: _tapGroup,
@@ -178,11 +263,12 @@ class _GbCharacterPickerState extends ConsumerState<GbCharacterPicker> {
             builder: (context, constraints) => _placed(
               context,
               constraints.biggest,
+              step == null ? _popoverHeight : _popoverHeightWithStep,
               _PickerPanel(
                 state: children,
                 agents: agents,
                 mine: mine,
-                picked: widget.query.character?.id,
+                picked: character?.id,
                 search: _search,
                 body: _body,
                 text: _text,
@@ -190,15 +276,19 @@ class _GbCharacterPickerState extends ConsumerState<GbCharacterPicker> {
                 onText: _onText,
                 onLetter: _onLetter,
                 onPress: _press,
-                onPick: _pick,
+                onPickFirst: _pickAgent,
                 onDismiss: () => _close(refocus: true),
+                step: step,
+                stepFocused: _stepFocus.hasFocus,
               ),
             ),
           ),
         ),
         child: _Chip(
           key: _chipKey,
-          character: widget.query.character,
+          character: character,
+          member: widget.query.member,
+          memberCount: membersOf(rosterId).length,
           open: _open,
           focusNode: _chipFocus,
           onTap: _toggle,
@@ -210,7 +300,7 @@ class _GbCharacterPickerState extends ConsumerState<GbCharacterPicker> {
 
   /// The popover under the chip and left-aligned with it, narrowed to the room left of the page's right gutter and
   /// shortened to the room below the chip, or opened above it when there is more room there.
-  Widget _placed(BuildContext context, Size overlay, Widget panel) {
+  Widget _placed(BuildContext context, Size overlay, double popoverHeight, Widget panel) {
     final chip = _chipKey.currentContext?.findRenderObject() as RenderBox?;
     final theater = Overlay.of(context).context.findRenderObject() as RenderBox?;
     if (chip == null || theater == null || !chip.attached || !chip.hasSize) return const SizedBox.shrink();
@@ -219,8 +309,8 @@ class _GbCharacterPickerState extends ConsumerState<GbCharacterPicker> {
     final width = math.max(0.0, math.min(_popoverWidth, overlay.width - _rightGutter - anchor.left));
     final below = overlay.height - anchor.bottom - _anchorGap - _bottomMargin;
     final above = anchor.top - _anchorGap - _bottomMargin;
-    final opensBelow = below >= _popoverHeight || below >= above;
-    final height = math.max(0.0, math.min(_popoverHeight, opensBelow ? below : above));
+    final opensBelow = below >= popoverHeight || below >= above;
+    final height = math.max(0.0, math.min(popoverHeight, opensBelow ? below : above));
     final top = opensBelow ? anchor.bottom + _anchorGap : anchor.top - _anchorGap - height;
 
     return Stack(
@@ -302,11 +392,14 @@ BoxDecoration? _focusRing(BuildContext context, bool focused, BorderRadius radiu
     : null;
 
 /// The 200px chip: a face, "Any character" or the picked name, and a chevron that turns over while the popover is
-/// open. With a character picked, an × of its own at the right end.
+/// open. With a character picked, an × of its own at the right end. With a member picked it reads "Sunbringer ·
+/// Eldreda", or "Sunbringer · all three" for the whole agent, and grows with its words up to 300px.
 class _Chip extends StatefulWidget {
   const _Chip({
     super.key,
     required this.character,
+    required this.member,
+    required this.memberCount,
     required this.open,
     required this.focusNode,
     required this.onTap,
@@ -314,6 +407,10 @@ class _Chip extends StatefulWidget {
   });
 
   final MarketplaceCharacter? character;
+  final MarketplaceMember? member;
+
+  /// How many members the picked agent has, for the whole agent's word.
+  final int memberCount;
   final bool open;
   final FocusNode focusNode;
   final VoidCallback onTap;
@@ -334,15 +431,29 @@ class _ChipState extends State<_Chip> {
     final character = widget.character;
     final on = character != null;
     final foreground = on ? palette.selected.foreground : (_hovered ? palette.text : palette.text2);
-    final label = character?.name ?? loc.t('marketplace.any_character');
+    final member = on ? widget.member : null;
+    final label = character == null
+        ? loc.t('marketplace.any_character')
+        : member == null
+        ? character.name
+        : loc.t(
+            'common.members.filing',
+            params: {
+              'character': character.name,
+              'who': member.categoryId == null
+                  ? wholeAgentLabel(loc, widget.memberCount, inline: true)
+                  : member.label,
+            },
+          );
     const pill = BorderRadius.all(Radius.circular(999));
 
-    return MouseRegion(
+    final chip = MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: Container(
-        width: 200,
+        width: member == null ? 200 : null,
         height: 30,
+        constraints: member == null ? null : const BoxConstraints(minWidth: 200, maxWidth: 300),
         decoration: BoxDecoration(
           color: on ? palette.selected.background : palette.chip,
           borderRadius: pill,
@@ -412,6 +523,8 @@ class _ChipState extends State<_Chip> {
         ),
       ),
     );
+    // A member's longer label sizes the chip to its words, between 200 and 300px.
+    return member == null ? chip : IntrinsicWidth(child: chip);
   }
 }
 
@@ -476,8 +589,10 @@ class _PickerPanel extends StatelessWidget {
     required this.onText,
     required this.onLetter,
     required this.onPress,
-    required this.onPick,
+    required this.onPickFirst,
     required this.onDismiss,
+    required this.step,
+    required this.stepFocused,
   });
 
   final AsyncValue<List<GbCategoryNode>> state;
@@ -496,8 +611,16 @@ class _PickerPanel extends StatelessWidget {
   final ValueChanged<String> onText;
   final ValueChanged<String> onLetter;
   final ValueChanged<_Agent> onPress;
-  final ValueChanged<_Agent> onPick;
+
+  /// Enter in the search, with the first agent it shows.
+  final ValueChanged<_Agent> onPickFirst;
   final VoidCallback onDismiss;
+
+  /// The picked agent's member step, under the search, or null for an agent without one.
+  final Widget? step;
+
+  /// Whether [step] has the keyboard: the search then drops its accent and its Enter hint.
+  final bool stepFocused;
 
   @override
   Widget build(BuildContext context) {
@@ -521,14 +644,14 @@ class _PickerPanel extends StatelessWidget {
 
     void pickFirst() {
       final first = [if (showMine) ...mine, ...shown].firstOrNull;
-      if (first != null) onPick(first);
+      if (first != null) onPickFirst(first);
     }
 
     const fieldHeight = 40.0;
     final line = textTheme.bodyMedium!.fontSize! * textTheme.bodyMedium!.height!;
     final accentBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(8),
-      borderSide: BorderSide(color: palette.accent),
+      borderSide: BorderSide(color: stepFocused ? palette.fieldBorder : palette.accent),
     );
 
     final field = TextField(
@@ -659,10 +782,12 @@ class _PickerPanel extends StatelessWidget {
                           Expanded(
                             child: FocusTraversalOrder(order: const NumericFocusOrder(1), child: field),
                           ),
-                          Flexible(child: hint),
+                          if (!stepFocused) Flexible(child: hint),
                         ],
                       ),
                     ),
+                    if (step case final step?)
+                      FocusTraversalOrder(order: const NumericFocusOrder(1.5), child: step),
                     Expanded(
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

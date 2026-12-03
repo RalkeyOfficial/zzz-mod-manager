@@ -113,6 +113,8 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     required this.elements,
     required this.grounds,
     required this.panel,
+    required this.inset,
+    required this.insetLine,
     required this.artworkScrim,
     required this.onArtwork,
     required this.artworkLine,
@@ -272,6 +274,12 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
 
   /// A column beside the page: the Library's character list and details panel.
   final Color panel;
+
+  /// A box set into a popover under its search, such as the Browse picker's "Show Sunbringer mods for" step.
+  final Color inset;
+
+  /// The line an [inset] box's border mixes the accent into while it doesn't have the keyboard.
+  final Color insetLine;
 
   /// Behind a control drawn over a mod's cover art, which is dark or light whatever the theme.
   final Color artworkScrim;
@@ -478,6 +486,8 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
         ElementTone.neutral: ElementGround(Color(0xFF14161A), Color(0xFF2C3038), Color(0xFF3A3E46)),
       },
       panel: const Color(0xFF0D0E10),
+      inset: const Color(0xFF111316),
+      insetLine: const Color(0xFF26292F),
       artworkScrim: const Color(0xA60B0C0E),
       onArtwork: const Color(0xFFC9CCD2),
       artworkLine: const Color(0xFF2A2D33),
@@ -610,6 +620,9 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
         ElementTone.neutral: ElementGround(Color(0xFFE6E0D9), Color(0xFFD0C8BF), Color(0xFFBDB4AA)),
       },
       panel: const Color(0xFFECE6E0),
+      // No board draws an inset on paper, so it takes the card and its line.
+      inset: const Color(0xFFF8F5F1),
+      insetLine: const Color(0xFFD3CBC2),
       artworkScrim: const Color(0xA60B0C0E),
       onArtwork: const Color(0xFFC9CCD2),
       artworkLine: const Color(0xFF2A2D33),
@@ -690,6 +703,8 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     elements: elements,
     grounds: grounds,
     panel: panel,
+    inset: inset,
+    insetLine: insetLine,
     artworkScrim: artworkScrim,
     onArtwork: onArtwork,
     artworkLine: artworkLine,
@@ -778,6 +793,8 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
           tone: ElementGround.lerp(grounds[tone]!, other.grounds[tone]!, t),
       },
       panel: c(panel, other.panel),
+      inset: c(inset, other.inset),
+      insetLine: c(insetLine, other.insetLine),
       artworkScrim: c(artworkScrim, other.artworkScrim),
       onArtwork: c(onArtwork, other.onArtwork),
       artworkLine: c(artworkLine, other.artworkLine),

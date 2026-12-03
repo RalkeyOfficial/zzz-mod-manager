@@ -18,6 +18,7 @@ import '../../../utils/byte_format.dart';
 import '../../../utils/html_to_markdown.dart';
 import '../../../utils/markdown_description.dart';
 import '../../../utils/marketplace_providers.dart';
+import '../../../utils/member_names.dart';
 import '../../../utils/relative_age.dart';
 import '../../../utils/state_providers.dart';
 import '../../../utils/zzz_characters.dart';
@@ -43,12 +44,21 @@ typedef GbQueueFiles =
       required DownloadIntent intent,
     });
 
-/// Asks which character or built-in category to install for, or Unassigned; null keeps the current one.
-typedef CharacterPicker = Future<String?> Function(BuildContext context, {required String currentId});
+/// Asks which character or built-in category to install for, or Unassigned, and for an agent with members which of
+/// them; null keeps the current one.
+typedef CharacterPicker =
+    Future<CharacterChoice?> Function(BuildContext context, {required String currentId, String? currentMember});
 
-/// The picker an install offers: `showCharacterPicker` with Unassigned in its list.
-Future<String?> pickInstallTarget(BuildContext context, {required String currentId}) =>
-    showCharacterPicker(context, currentId: currentId, offerUnassigned: true);
+/// The picker an install offers: `showCharacterPicker` with Unassigned in its list, asking what an agent with members
+/// changes.
+Future<CharacterChoice?> pickInstallTarget(BuildContext context, {required String currentId, String? currentMember}) =>
+    showCharacterPicker(
+      context,
+      currentId: currentId,
+      currentMember: currentMember,
+      offerUnassigned: true,
+      askMember: true,
+    );
 
 /// Saves the Turn on after installing switch.
 typedef TurnOnAfterInstallWriter = Future<void> Function(bool turnOn);
@@ -122,9 +132,9 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
   /// The files picked, by id; null until the user picks, which leaves [defaultPickedFiles].
   Set<int>? _picked;
 
-  /// The character, built-in category or Unassigned the user picked over the GameBanana category's, held while this
-  /// page is open.
-  String? _pickedCharacter;
+  /// The character, built-in category or Unassigned the user picked over the GameBanana category's, with the member
+  /// for an agent with members, held while this page is open.
+  CharacterChoice? _pickedCharacter;
 
   @override
   void initState() {
@@ -163,10 +173,12 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
   }
 
   /// Back, "Browse / Ellen Joe / Victorian Ballgown", and Open on GameBanana, the way out to everything this page
-  /// doesn't draw: comments, threads, credits.
+  /// doesn't draw: comments, threads, credits. A member's category is named by its agent ("Browse / Sunbringer /
+  /// …") once the Character Skins tree is loaded, the member being on the tag in the panel.
   Widget _crumbs(BuildContext context, AppLocalizations loc, GbMod? mod, {required bool failed}) {
     final url = mod?.profileUrl ?? 'https://gamebanana.com/mods/${widget.modId}';
     final category = mod?.displayCategory;
+    final tree = ref.watch(characterSkinsTreeProvider).valueOrNull ?? CharacterSkinsTree.empty;
     return PageCrumbs(
       backTooltip: loc.t('marketplace.back'),
       onBack: widget.onBack,
@@ -174,7 +186,7 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
         (label: loc.t('marketplace.title'), onTap: widget.onBrowse ?? widget.onBack),
         if (widget.parent case final parent?)
           parent
-        else if (category?.name case final name?)
+        else if (tree.agentNodeOf(category?.idRow)?.name ?? category?.name case final name?)
           (label: name, onTap: category!.idRow == null ? null : () => _showCategory(mod!, category)),
       ],
       // The id once the profile has failed: there is no name to show and never will be, and "Loading…" over a
@@ -225,9 +237,8 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
     final category = filing?.characterId;
     // A category that maps to no character installs under Unassigned, said explicitly on the job, so the import
     // never falls back to guessing from the folder's name.
-    final target = _pickedCharacter ?? category ?? unknownCharacterId;
-    // A pick through Change names a character alone, so it files under the whole agent.
-    final member = _pickedCharacter == null ? filing?.member : null;
+    final fromCategory = (id: category ?? unknownCharacterId, member: filing?.member);
+    final target = _pickedCharacter ?? fromCategory;
     final picked = _picked ?? defaultPickedFiles(mod.files);
 
     final main = Column(
@@ -235,7 +246,7 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
       spacing: 22,
       children: [
         ..._notices(context, mod, treatment),
-        _gallery(context, mod, treatment, characterId: target),
+        _gallery(context, mod, treatment, characterId: target.id),
         ?_about(context, mod),
         _GbUpdates(modId: mod.idRow),
       ],
@@ -246,11 +257,12 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
       typeId: loadedTree.typeIdOf(mod),
       installedAs: installed.installsOfMod(mod.idRow),
       matchInstalled: (file) => installed.matchFile(fileId: file.idRow, md5: file.md5Checksum),
-      characterId: target,
+      categoryMember: memberOf(category, filing?.member)?.name,
+      target: target,
       filingPending: filingPending,
       pickedByUser: _pickedCharacter != null,
       categoryHasCharacter: category != null,
-      onChangeCharacter: () => _changeCharacter(target, category ?? unknownCharacterId),
+      onChangeCharacter: () => _changeCharacter(target, fromCategory),
       picked: picked,
       onToggleFile: (file) => setState(() {
         // The picks as they are now, not as this build saw them: two presses can land before the next build.
@@ -266,8 +278,8 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
           for (final file in [...?mod.files, ...?mod.archivedFiles])
             if (picked.contains(file.idRow)) file,
         ],
-        characterId: target,
-        characterMember: member,
+        characterId: target.id,
+        characterMember: target.member,
         intent: intent,
       ),
       turnOnWriter: widget.turnOnWriter ?? ApiService.setMarketplaceTurnOnAfterInstall,
@@ -302,12 +314,12 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
     );
   }
 
-  /// Opens the picker. Picking what the category gives, its character or Unassigned for one with none, goes back to
-  /// it, so the card says where it came from.
-  Future<void> _changeCharacter(String current, String fromCategory) async {
-    final id = await widget.pickCharacter(context, currentId: current);
-    if (id == null || !mounted) return;
-    setState(() => _pickedCharacter = id == fromCategory ? null : id);
+  /// Opens the picker. Picking what the category gives, its character and member or Unassigned for one with none,
+  /// goes back to it, so the card says where it came from.
+  Future<void> _changeCharacter(CharacterChoice current, CharacterChoice fromCategory) async {
+    final choice = await widget.pickCharacter(context, currentId: current.id, currentMember: current.member);
+    if (choice == null || !mounted) return;
+    setState(() => _pickedCharacter = choice == fromCategory ? null : choice);
   }
 
   List<Widget> _notices(BuildContext context, GbMod mod, ContentTreatment treatment) {
@@ -491,7 +503,8 @@ class _GbInstallPanel extends ConsumerWidget {
     required this.typeId,
     required this.installedAs,
     required this.matchInstalled,
-    required this.characterId,
+    required this.categoryMember,
+    required this.target,
     required this.filingPending,
     required this.pickedByUser,
     required this.categoryHasCharacter,
@@ -511,8 +524,13 @@ class _GbInstallPanel extends ConsumerWidget {
   final int? typeId;
   final List<String> installedAs;
   final InstalledFileMatch Function(GbFile file) matchInstalled;
-  /// A roster id, a built-in category id, or [unknownCharacterId].
-  final String characterId;
+
+  /// The member the GameBanana category is filed under, by name, which the tag after the type names in place of the
+  /// category's own "Eldreda Sunbringer". Null for any other category.
+  final String? categoryMember;
+
+  /// What the install files under: a roster id, a built-in category id or [unknownCharacterId], and the member.
+  final CharacterChoice target;
 
   /// Whether the category's filing is still being worked out: Install for reads Loading…, and neither it nor Install
   /// can be pressed. Download without installing files nothing, so it never waits.
@@ -534,8 +552,18 @@ class _GbInstallPanel extends ConsumerWidget {
     final palette = ZenithPalette.of(context);
     final text = Theme.of(context).textTheme;
     final turnOn = ref.watch(marketplaceTurnOnAfterInstallProvider);
-    final group = libraryGroupName(characterId, loc);
     final count = picked.length;
+    final members = membersOf(target.id);
+    // An agent with members names the member, or the word for all of them; anything else its own name.
+    final footnote = members.isEmpty
+        ? loc.t(
+            count == 1 ? 'marketplace.becomes_mod_under' : 'marketplace.each_becomes_mod_under',
+            params: {'character': libraryGroupName(target.id, loc)},
+          )
+        : loc.t(
+            count == 1 ? 'marketplace.becomes_mod_for' : 'marketplace.each_becomes_mod_for',
+            params: {'name': filingWho(loc, target.id, target.member)},
+          );
 
     return Container(
       key: const ValueKey('install_panel'),
@@ -560,8 +588,8 @@ class _GbInstallPanel extends ConsumerWidget {
                 _InstallForCard(characterId: null, name: loc.t('marketplace.loading'), detail: null, onTap: null)
               else
                 _InstallForCard(
-                  characterId: characterId,
-                  name: group,
+                  characterId: target.id,
+                  name: filingName(loc, target.id, target.member),
                   detail: loc.t(
                     pickedByUser
                         ? 'marketplace.picked_by_you'
@@ -623,10 +651,7 @@ class _GbInstallPanel extends ConsumerWidget {
               children: [
                 if (!filingPending)
                   Text(
-                    loc.t(
-                      count == 1 ? 'marketplace.becomes_mod_under' : 'marketplace.each_becomes_mod_under',
-                      params: {'character': group},
-                    ),
+                    footnote,
                     textAlign: TextAlign.center,
                     style: text.bodySmall?.copyWith(color: palette.text3),
                   ),
@@ -645,7 +670,7 @@ class _GbInstallPanel extends ConsumerWidget {
   Widget _header(BuildContext context, AppLocalizations loc, ZenithPalette palette) {
     final text = Theme.of(context).textTheme;
     final type = _typeLabel(loc);
-    final category = mod.displayCategory?.name;
+    final category = categoryMember ?? mod.displayCategory?.name;
     final byline = _byline(context, loc, palette);
     final size = selectDefaultFile(mod.files).file?.filesize;
     final stats = [

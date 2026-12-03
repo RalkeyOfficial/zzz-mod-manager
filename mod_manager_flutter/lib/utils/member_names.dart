@@ -42,10 +42,15 @@ String memberNames(AppLocalizations loc, CharacterData agent) =>
 String filingName(AppLocalizations loc, String characterId, String? member) {
   final group = libraryGroupOf(characterId);
   final name = libraryGroupName(group, loc);
-  final members = membersOf(group);
-  if (members.isEmpty) return name;
-  final who = memberOf(group, member)?.name ?? wholeAgentLabel(loc, members.length, inline: true);
-  return loc.t('common.members.filing', params: {'character': name, 'who': who});
+  if (membersOf(group).isEmpty) return name;
+  return loc.t('common.members.filing', params: {'character': name, 'who': filingWho(loc, group, member)});
+}
+
+/// Who of an agent with members a mod filed under [characterId] and [member] is for: the member's name, or the word
+/// for all of them ("all three") for no member or one the agent doesn't list.
+String filingWho(AppLocalizations loc, String characterId, String? member) {
+  final group = libraryGroupOf(characterId);
+  return memberOf(group, member)?.name ?? wholeAgentLabel(loc, membersOf(group).length, inline: true);
 }
 
 /// [filingName] of [mod].

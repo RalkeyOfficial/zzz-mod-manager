@@ -266,7 +266,7 @@ class DownloadJob {
   final String? characterId;
 
   /// The member of [characterId]'s agent the install files every new mod under, fixed at the press like the character:
-  /// the GameBanana category's, or null for the whole agent and for a character the user picked.
+  /// the GameBanana category's or the one the user picked with Change, and null for the whole agent.
   final String? characterMember;
 
   /// Whether an install turns its new mods on once they are in the library, the mod page's Turn on after installing.

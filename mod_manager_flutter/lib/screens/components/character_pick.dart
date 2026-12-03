@@ -10,6 +10,7 @@ import '../../l10n/app_localizations.dart';
 import '../../utils/categories.dart';
 import '../../utils/zzz_characters.dart';
 import 'character_tile.dart';
+import 'member_choice.dart';
 import 'zenith_menu.dart';
 
 /// The pill that shows which character or type a mod is filed under, and opens [showCharacterPicker] under itself.
@@ -34,7 +35,7 @@ class CharacterPick extends StatelessWidget {
       offerUnassigned: offerUnassigned,
       anchor: anchor,
     );
-    if (picked != null) onChanged(picked);
+    if (picked != null) onChanged(picked.id);
   }
 
   @override
@@ -96,25 +97,35 @@ class CharacterPick extends StatelessWidget {
   }
 }
 
+/// What [showCharacterPicker] answers: a roster id, a built-in category id or [unknownCharacterId], and for an agent
+/// with members the member the mod changes, null for the whole agent.
+typedef CharacterChoice = ({String id, String? member});
+
 /// Asks which character or built-in type to file under: a popover of a search field over the types and the agents,
 /// opened under [anchor] (a pill) or near the top of the window when there is none.
 ///
-/// Returns the chosen id, or null when it was closed without a choice. Unassigned, [unknownCharacterId], is listed
-/// only when [offerUnassigned] says so.
-Future<String?> showCharacterPicker(
+/// Returns the choice, or null when it was closed without one. Unassigned, [unknownCharacterId], is listed only when
+/// [offerUnassigned] says so. With [askMember], an agent with members is followed by a Changes step, the whole agent
+/// and each member, which starts on [currentMember] when the agent is [currentId]'s and on the whole agent otherwise;
+/// closing it answers what it shows. Without it the member is always null.
+Future<CharacterChoice?> showCharacterPicker(
   BuildContext context, {
   required String currentId,
+  String? currentMember,
   bool offerUnassigned = false,
+  bool askMember = false,
   Rect? anchor,
 }) {
   final window = MediaQuery.sizeOf(context);
   final target = anchor ?? Rect.fromLTWH(window.width / 2 - _pickerMinWidth / 2, 96, _pickerMinWidth, 0);
-  return showZenithPopover<String>(
+  return showZenithPopover<CharacterChoice>(
     context,
     target: target,
     builder: (_) => _CharacterPicker(
       currentId: currentId,
+      currentMember: currentMember,
       offerUnassigned: offerUnassigned,
+      askMember: askMember,
       width: math.max(target.width, _pickerMinWidth),
     ),
   );
@@ -123,10 +134,18 @@ Future<String?> showCharacterPicker(
 const double _pickerMinWidth = 320;
 
 class _CharacterPicker extends StatefulWidget {
-  const _CharacterPicker({required this.currentId, required this.offerUnassigned, required this.width});
+  const _CharacterPicker({
+    required this.currentId,
+    required this.currentMember,
+    required this.offerUnassigned,
+    required this.askMember,
+    required this.width,
+  });
 
   final String currentId;
+  final String? currentMember;
   final bool offerUnassigned;
+  final bool askMember;
   final double width;
 
   @override
@@ -141,11 +160,20 @@ class _CharacterPickerState extends State<_CharacterPicker> {
   /// The hot row, as an index into the rows now listed. Null until an arrow key or the pointer picks one.
   int? _hot;
 
+  /// The agent with members picked under [_CharacterPicker.askMember], while the Changes step asks which of them.
+  CharacterData? _asking;
+  final FocusNode _step = FocusNode(debugLabel: 'changes step', skipTraversal: true);
+
   @override
   void dispose() {
     _search.dispose();
+    _step.dispose();
     super.dispose();
   }
+
+  /// What the Changes step starts on, and answers when it is closed: [_CharacterPicker.currentMember] for the
+  /// current agent, else the whole agent.
+  String? get _startMember => _asking?.id == widget.currentId ? _asking?.member(widget.currentMember)?.id : null;
 
   bool _matches(String haystack) => _query.isEmpty || haystack.toLowerCase().contains(_query);
 
@@ -162,7 +190,24 @@ class _CharacterPickerState extends State<_CharacterPicker> {
     ]..sort((a, b) => libraryGroupName(a, loc).toLowerCase().compareTo(libraryGroupName(b, loc).toLowerCase())),
   );
 
-  void _pick(String id) => Navigator.of(context).pop(id);
+  void _pick(String id) {
+    final agent = characterById(id);
+    if (widget.askMember && agent != null && agent.members.isNotEmpty) {
+      setState(() => _asking = agent);
+      // The search is gone, so the keyboard goes to the option the step starts on.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final options = _step.traversalDescendants.toList();
+        final start = _startMember;
+        final index = start == null ? 0 : 1 + agent.members.indexWhere((m) => m.id == start);
+        if (index < options.length) options[index].requestFocus();
+      });
+      return;
+    }
+    _answer((id: id, member: null));
+  }
+
+  void _answer(CharacterChoice choice) => Navigator.of(context).pop(choice);
 
   void _moveHot(int step, int count) {
     if (count == 0) return;
@@ -173,8 +218,84 @@ class _CharacterPickerState extends State<_CharacterPicker> {
     });
   }
 
+  Widget _caption(BuildContext context, String label) => Padding(
+    padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+    child: Text(
+      label.toUpperCase(),
+      style: ZenithType.of(context).caps.copyWith(color: ZenithPalette.of(context).text3),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
+    final asking = _asking;
+    return PopScope<CharacterChoice>(
+      canPop: asking == null,
+      // Closing the Changes step, by Escape or a press outside, answers what it shows.
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && asking != null) _answer((id: asking.id, member: _startMember));
+      },
+      child: asking == null ? _list(context) : _changes(context, asking),
+    );
+  }
+
+  /// The Changes step: the agent, then the whole agent and each member as `MemberChoice`'s row of buttons.
+  Widget _changes(BuildContext context, CharacterData agent) {
+    final loc = context.loc;
+    final palette = ZenithPalette.of(context);
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: loc.t('common.members.changes'),
+      child: ZenithMenuSurface(
+        width: widget.width,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
+              child: Row(
+                spacing: 8,
+                children: [
+                  CharacterTile(
+                    groupId: agent.id,
+                    size: 24,
+                    radius: 6,
+                    initialsStyle: ZenithType.of(context).initialsSmall,
+                  ),
+                  Expanded(
+                    child: Text(
+                      libraryGroupName(agent.id, loc),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: palette.text),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            _caption(context, loc.t('common.members.changes')),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+              child: Focus(
+                focusNode: _step,
+                child: MemberChoice(
+                  agent: agent,
+                  member: _startMember,
+                  onChanged: (member) => _answer((id: agent.id, member: member)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The search over Unassigned, the types and the agents.
+  Widget _list(BuildContext context) {
     final loc = context.loc;
     final palette = ZenithPalette.of(context);
     final rows = _rows(loc);
@@ -202,10 +323,7 @@ class _CharacterPickerState extends State<_CharacterPicker> {
       );
     }
 
-    Widget caption(String label) => Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-      child: Text(label.toUpperCase(), style: ZenithType.of(context).caps.copyWith(color: palette.text3)),
-    );
+    Widget caption(String label) => _caption(context, label);
 
     return Focus(
       onKeyEvent: (node, event) {

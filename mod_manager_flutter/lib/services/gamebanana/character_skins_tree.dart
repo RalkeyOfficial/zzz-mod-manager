@@ -48,6 +48,18 @@ class CharacterSkinsTree {
   /// The member categories under the agent category [agentCategoryId], in GameBanana's order.
   List<GbCategoryNode> memberCategories(int agentCategoryId) => _membersOf[agentCategoryId] ?? const [];
 
+  /// The category of each of [agent]'s members under the agent category [agentCategoryId], by member id, matched by
+  /// name as a filing is. A member GameBanana has no category for is absent. Takes the agent rather than a roster id,
+  /// so it serves any agent it is given.
+  Map<String, int> memberCategoriesOf(CharacterData agent, int agentCategoryId) {
+    final categories = <String, int>{};
+    for (final node in memberCategories(agentCategoryId)) {
+      final member = memberNamedIn(agent.members, node.name);
+      if (member != null) categories.putIfAbsent(member, () => node.idRow);
+    }
+    return categories;
+  }
+
   /// The root category [mod] is of, its type: Character Skins for a mod filed under an agent or a member, else
   /// [GbMod.typeCategoryId]. A member mod's profile names the agent as its parent, not the root.
   int? typeIdOf(GbMod mod) =>

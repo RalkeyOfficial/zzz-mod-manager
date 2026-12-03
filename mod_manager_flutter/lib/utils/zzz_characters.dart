@@ -779,9 +779,14 @@ String? storedMember(String? characterId, String? memberId) => memberOf(characte
 
 /// The member of [characterId] that a GameBanana category name (`<member> <agent>`) names whole-word,
 /// or null when it names none of them or more than one.
-String? memberForCategoryName(String characterId, String? categoryName) {
+String? memberForCategoryName(String characterId, String? categoryName) =>
+    memberNamedIn(membersOf(characterId), categoryName);
+
+/// The one of [members] that a GameBanana category name names whole-word, or null when it names none of them or
+/// more than one. [members] may be any agent's, the roster's or not.
+String? memberNamedIn(List<CharacterMember> members, String? categoryName) {
   if (categoryName == null) return null;
-  final named = _membersIn(membersOf(characterId), categoryName, wholeWord: true);
+  final named = _membersIn(members, categoryName, wholeWord: true);
   return named.length == 1 ? named.single.member.id : null;
 }
 
@@ -821,15 +826,21 @@ final Map<String, List<_Term>> _termsByMember = {
 
 final List<_Term> _memberTerms = _longestFirst(_termsByMember.values.expand((terms) => terms));
 
-/// The roster members of [members] that [text] names, each with the first of its terms found, as spelled in [text].
+/// The members of [members] that [text] names, each with the first of its terms found, as spelled in [text]. A
+/// member the roster doesn't list is matched by its own terms.
 List<({CharacterMember member, String term})> _membersIn(
   List<CharacterMember> members,
   String text, {
   required bool wholeWord,
 }) => [
   for (final member in members)
-    if (_firstMatch(_termsByMember[member.id] ?? const [], text, wholeWord: wholeWord) case final term?)
+    if (_firstMatch(_termsByMember[member.id] ?? _termsOf(member), text, wholeWord: wholeWord) case final term?)
       (member: member, term: term),
+];
+
+List<_Term> _termsOf(CharacterMember member) => [
+  for (final term in member.detectionTerms)
+    if (term.isNotEmpty) _term(term, ''),
 ];
 
 String? _firstMatch(List<_Term> terms, String text, {required bool wholeWord}) {

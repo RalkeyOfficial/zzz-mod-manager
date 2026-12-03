@@ -112,7 +112,7 @@ void main() {
         onQueue: (mod, files, {required characterId, required characterMember, required intent}) =>
             queued.add(([for (final f in files) f.idRow], characterId, intent, characterMember)),
         onOpenInBrowser: (_) {},
-        pickCharacter: pickCharacter ?? (context, {required currentId}) async => null,
+        pickCharacter: pickCharacter ?? (context, {required currentId, currentMember}) async => null,
         turnOnWriter: turnOnWriter ?? (_) async {},
       ),
       container: container,
@@ -399,9 +399,9 @@ void main() {
       await pumpDetail(
         tester,
         profile: mod(files: const [GbFile(idRow: 11, file: 'only.zip')]),
-        pickCharacter: (context, {required currentId}) async {
+        pickCharacter: (context, {required currentId, currentMember}) async {
           askedWith = currentId;
-          return 'anby';
+          return (id: 'anby', member: null);
         },
       );
       await tester.tap(find.byKey(const ValueKey('install_for')));
@@ -419,7 +419,10 @@ void main() {
 
     testWidgets("picking the category's own character goes back to it", (tester) async {
       var answer = 'anby';
-      await pumpDetail(tester, pickCharacter: (context, {required currentId}) async => answer);
+      await pumpDetail(
+        tester,
+        pickCharacter: (context, {required currentId, currentMember}) async => (id: answer, member: null),
+      );
       await tester.tap(find.byKey(const ValueKey('install_for')));
       await tester.pumpAndSettle();
       answer = 'ellen';
@@ -525,7 +528,7 @@ void main() {
       await pumpDetail(
         tester,
         profile: mod(files: const [GbFile(idRow: 11, file: 'only.zip')]),
-        pickCharacter: (context, {required currentId}) async => unknownCharacterId,
+        pickCharacter: (context, {required currentId, currentMember}) async => (id: unknownCharacterId, member: null),
       );
       await tester.tap(find.byKey(const ValueKey('install_for')));
       await tester.pumpAndSettle();
@@ -546,7 +549,7 @@ void main() {
           builder: (context) => Column(
             children: [
               TextButton(
-                onPressed: () async => picked = await pickInstallTarget(context, currentId: 'ellen'),
+                onPressed: () async => picked = (await pickInstallTarget(context, currentId: 'ellen'))?.id,
                 child: const Text('install'),
               ),
               TextButton(
@@ -585,9 +588,14 @@ void main() {
         expect(find.widgetWithText(ZenithBadge, 'Sunbringer'), findsNothing);
       });
 
-      testWidgets("a member mod's category crumb shows Sunbringer's Eldreda mods", (tester) async {
+      testWidgets("a member mod's crumb names the agent, a tag names the member, and the crumb shows Sunbringer's "
+          'Eldreda mods', (tester) async {
         final container = await pumpDetail(tester, profile: eldreda, extra: [noUpdates, capturedTree]);
-        await tester.tap(crumb('Eldreda Sunbringer'));
+        expect(crumb('Sunbringer'), findsOneWidget);
+        expect(crumb('Eldreda Sunbringer'), findsNothing);
+        expect(find.widgetWithText(ZenithBadge, 'Eldreda'), findsOneWidget);
+        expect(find.widgetWithText(ZenithBadge, 'Eldreda Sunbringer'), findsNothing);
+        await tester.tap(crumb('Sunbringer'));
         await tester.pumpAndSettle();
         final query = container.read(marketplaceQueryProvider);
         expect((query.typeId, query.character?.id, query.member?.categoryId), (kCharacterSkinsCategoryId, 52084, 52085));
@@ -634,32 +642,105 @@ void main() {
         expect(wentBack, isFalse);
       });
 
-      testWidgets("a member mod's page queues its member", (tester) async {
+      testWidgets(
+          "a member mod's page reads Install for Sunbringer · Eldreda, picked from the GameBanana category",
+          (tester) async {
         await pumpDetail(tester, profile: eldreda, extra: [noUpdates, capturedTree]);
-        expect(onCard('Sunbringer'), findsOneWidget);
+        expect(onCard('Sunbringer · Eldreda'), findsOneWidget);
         expect(onCard('Picked from the GameBanana category'), findsOneWidget);
 
         await tester.tap(find.byKey(firstFile));
         await tester.pump();
-        await tester.tap(find.text('Install 1 file'));
+        expect(find.text('It becomes a mod for Eldreda.'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('file_1914877')));
+        await tester.pump();
+        expect(find.text('Each file becomes its own mod for Eldreda.'), findsOneWidget);
+
+        await tester.tap(find.text('Install 2 files'));
         expect(queued.single.$2, 'sunbringer');
         expect(queued.single.$4, 'eldreda');
       });
 
-      testWidgets('a pick through Change sends no member', (tester) async {
+      testWidgets('Change to Lindverne queues Lindverne', (tester) async {
+        (String, String?)? askedWith;
+        var answer = (id: 'sunbringer', member: 'lindverne' as String?);
         await pumpDetail(
           tester,
           profile: eldreda,
           extra: [noUpdates, capturedTree],
-          pickCharacter: (context, {required currentId}) async => 'anby',
+          pickCharacter: (context, {required currentId, currentMember}) async {
+            askedWith = (currentId, currentMember);
+            return answer;
+          },
+        );
+        await tester.tap(find.byKey(const ValueKey('install_for')));
+        await tester.pumpAndSettle();
+        expect(askedWith, ('sunbringer', 'eldreda'));
+        expect(onCard('Sunbringer · Lindverne'), findsOneWidget);
+        expect(onCard('Picked by you'), findsOneWidget);
+        await tester.tap(find.byKey(firstFile));
+        await tester.pump();
+        expect(find.text('It becomes a mod for Lindverne.'), findsOneWidget);
+        await tester.tap(find.text('Install 1 file'));
+        expect(queued.single.$2, 'sunbringer');
+        expect(queued.single.$4, 'lindverne');
+        queued.clear();
+
+        // The whole agent reads as the word for all of them.
+        answer = (id: 'sunbringer', member: null);
+        await tester.tap(find.byKey(const ValueKey('install_for')));
+        await tester.pumpAndSettle();
+        expect(askedWith, ('sunbringer', 'lindverne'));
+        expect(onCard('Sunbringer · all three'), findsOneWidget);
+        expect(find.text('It becomes a mod for all three.'), findsOneWidget);
+        await tester.tap(find.text('Install 1 file'));
+        expect(queued.single.$4, isNull);
+
+        // Eldreda again is the category's own filing.
+        answer = (id: 'sunbringer', member: 'eldreda');
+        await tester.tap(find.byKey(const ValueKey('install_for')));
+        await tester.pumpAndSettle();
+        expect(onCard('Sunbringer · Eldreda'), findsOneWidget);
+        expect(onCard('Picked from the GameBanana category'), findsOneWidget);
+      });
+
+      testWidgets('a pick of another agent through Change sends no member', (tester) async {
+        await pumpDetail(
+          tester,
+          profile: eldreda,
+          extra: [noUpdates, capturedTree],
+          pickCharacter: (context, {required currentId, currentMember}) async => (id: 'anby', member: null),
         );
         await tester.tap(find.byKey(const ValueKey('install_for')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(firstFile));
         await tester.pump();
+        expect(find.text('It becomes a mod under Anby Demara.'), findsOneWidget);
         await tester.tap(find.text('Install 1 file'));
         expect(queued.single.$2, 'anby');
         expect(queued.single.$4, isNull);
+      });
+
+      testWidgets('the install picker asks what an agent with members changes', (tester) async {
+        CharacterChoice? picked;
+        await pumpLocalized(
+          tester,
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => picked = await pickInstallTarget(context, currentId: 'ellen'),
+              child: const Text('install'),
+            ),
+          ),
+        );
+        await tester.tap(find.text('install'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'sunbr');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Sunbringer'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Dracaene'));
+        await tester.pumpAndSettle();
+        expect(picked, (id: 'sunbringer', member: 'dracaene'));
       });
 
       testWidgets('Install for and Install wait for the category tree', (tester) async {
@@ -669,9 +750,9 @@ void main() {
           tester,
           profile: eldreda,
           extra: [noUpdates, characterSkinsTreeProvider.overrideWith((ref) => tree.future)],
-          pickCharacter: (context, {required currentId}) async {
+          pickCharacter: (context, {required currentId, currentMember}) async {
             asked++;
-            return 'anby';
+            return (id: 'anby', member: null);
           },
         );
         await tester.tap(find.byKey(firstFile));
@@ -691,7 +772,7 @@ void main() {
 
         tree.complete(capturedCharacterSkinsTree());
         await tester.pumpAndSettle();
-        expect(onCard('Sunbringer'), findsOneWidget);
+        expect(onCard('Sunbringer · Eldreda'), findsOneWidget);
         await tester.tap(find.text('Install 1 file'));
         expect(queued.single.$2, 'sunbringer');
         expect(queued.single.$4, 'eldreda');
@@ -730,7 +811,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(onCard('Sunbringer'), findsOneWidget);
+        expect(onCard('Sunbringer · Eldreda'), findsOneWidget);
         await tester.tap(find.byKey(firstFile));
         await tester.pump();
         await tester.tap(find.text('Install 1 file'));

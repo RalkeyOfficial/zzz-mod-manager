@@ -152,6 +152,83 @@ void main() {
     });
   });
 
+  group('the install picker', () {
+    CharacterChoice? choice;
+    var answered = false;
+
+    Future<void> openInstall(WidgetTester tester, {bool askMember = true, String? currentMember}) async {
+      choice = null;
+      answered = false;
+      await pumpLocalized(
+        tester,
+        Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              onPressed: () async {
+                choice = await showCharacterPicker(
+                  context,
+                  currentId: 'sunbringer',
+                  currentMember: currentMember,
+                  offerUnassigned: true,
+                  askMember: askMember,
+                );
+                answered = true;
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'sunbr');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sunbringer'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the install picker asks what Sunbringer changes, and closing it picks all three', (tester) async {
+      await openInstall(tester);
+      expect(answered, isFalse, reason: 'an agent with members asks one more thing');
+      expect(find.text('CHANGES'), findsOneWidget);
+      for (final label in ['All three', 'Eldreda', 'Lindverne', 'Dracaene']) {
+        expect(find.text(label), findsOneWidget, reason: label);
+      }
+      expect(find.text('Everything'), findsNothing, reason: 'an install files under one answer');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(answered, isTrue);
+      expect(choice, (id: 'sunbringer', member: null));
+
+      await openInstall(tester);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(choice, (id: 'sunbringer', member: null), reason: 'a click outside closes it the same way');
+    });
+
+    testWidgets('picking a member answers the agent and that member', (tester) async {
+      await openInstall(tester);
+      await tester.tap(find.text('Lindverne'));
+      await tester.pumpAndSettle();
+      expect(choice, (id: 'sunbringer', member: 'lindverne'));
+      expect(find.text('CHANGES'), findsNothing);
+    });
+
+    testWidgets("the step starts on the current member when the agent is the current one", (tester) async {
+      await openInstall(tester, currentMember: 'eldreda');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(choice, (id: 'sunbringer', member: 'eldreda'));
+    });
+
+    testWidgets('without askMember an agent with members is picked at once', (tester) async {
+      await openInstall(tester, askMember: false);
+      expect(choice, (id: 'sunbringer', member: null));
+      expect(find.text('CHANGES'), findsNothing);
+    });
+  });
+
   testWidgets('Arrow Down on the focused pill opens the list', (tester) async {
     await pump(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);

@@ -5,9 +5,12 @@ import 'package:mod_manager_flutter/core/palette.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
 import 'package:mod_manager_flutter/screens/components/character_avatar.dart';
 import 'package:mod_manager_flutter/screens/components/marketplace/gb_character_picker.dart';
+import 'package:mod_manager_flutter/screens/components/marketplace/members_step.dart';
+import 'package:mod_manager_flutter/screens/shell/keycap.dart';
 import 'package:mod_manager_flutter/services/gamebanana/remote_mod_metadata.dart';
 import 'package:mod_manager_flutter/utils/marketplace_providers.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
+import 'package:mod_manager_flutter/utils/zzz_characters.dart';
 
 import 'support/fixtures.dart';
 import 'support/localized_harness.dart';
@@ -26,24 +29,39 @@ void main() {
     MarketplaceQuery initial = const MarketplaceQuery(),
     Map<String, LibraryGroupCounts> counts = const {},
     Size size = const Size(1200, 800),
+    List<GbCategoryNode> Function(int id)? children,
+    ScrollController? page,
   }) async {
     final query = ValueNotifier(initial);
     addTearDown(query.dispose);
-    await pumpLocalized(
-      tester,
-      Padding(
-        padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
-        child: Align(
-          alignment: Alignment.topLeft,
-          child: ValueListenableBuilder(
-            valueListenable: query,
-            builder: (context, q, _) => GbCharacterPicker(query: q, onChanged: (next) => query.value = next),
+    final picker = Padding(
+      padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: ValueListenableBuilder(
+          valueListenable: query,
+          builder: (context, q, _) => GbCharacterPicker(
+            query: q,
+            onChanged: (next) {
+              query.value = next;
+              // As Browse does: a new query is read from the top.
+              if (page != null && page.hasClients) page.jumpTo(0);
+            },
           ),
         ),
       ),
+    );
+    await pumpLocalized(
+      tester,
+      page == null
+          ? picker
+          : SingleChildScrollView(
+              controller: page,
+              child: Column(children: [const SizedBox(height: 200), picker, const SizedBox(height: 2000)]),
+            ),
       overrides: [
         categoryChildrenProvider.overrideWith(
-          (ref, id) async => id == kCharacterSkinsCategoryId ? roster : <GbCategoryNode>[],
+          (ref, id) async => children?.call(id) ?? (id == kCharacterSkinsCategoryId ? roster : <GbCategoryNode>[]),
         ),
         libraryGroupCountsProvider.overrideWithValue(counts),
       ],
@@ -327,6 +345,286 @@ void main() {
       expect(rowMates, greaterThan(1));
       final cell = find.ancestor(of: tile(sorted[0]), matching: find.byType(SizedBox)).first;
       expect(tester.getSize(cell).width, greaterThanOrEqualTo(76));
+    });
+  });
+
+  group('an agent with members', () {
+    Finder step() => find.byType(MembersStep);
+    Finder option(String label) => find.descendant(of: step(), matching: find.text(label));
+    Finder onChip(String text) => find.descendant(
+      of: find.byType(GbCharacterPicker),
+      matching: find.byWidgetPredicate((w) => w is Text && w.data == text && w.maxLines == 1),
+    );
+    bool stepHasFocus() =>
+        FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<MembersStep>() != null;
+
+    Future<ValueNotifier<MarketplaceQuery>> pickSunbringer(WidgetTester tester) async {
+      final query = await pumpPicker(tester, children: capturedCategoryChildren);
+      await open(tester);
+      await type(tester, 'sunbr');
+      await tester.tap(tile('Sunbringer'));
+      await tester.pumpAndSettle();
+      return query;
+    }
+
+    testWidgets('clicking Sunbringer picks it and offers Everything, All three and each of them', (tester) async {
+      final query = await pickSunbringer(tester);
+      expect(query.value.character, const MarketplaceCharacter(52084, 'Sunbringer'));
+      expect(query.value.typeId, kCharacterSkinsCategoryId);
+      expect(query.value.member, isNull, reason: 'Everything is set at once');
+      expect(popover(), findsOneWidget, reason: 'the picker stays open on the step');
+
+      expect(find.text('Show Sunbringer mods for'), findsOneWidget);
+      const labels = ['Everything', 'All three', 'Eldreda', 'Lindverne', 'Dracaene'];
+      // In reading order, whether or not the row wraps.
+      final places = [for (final label in labels) tester.getTopLeft(option(label))];
+      for (var i = 1; i < places.length; i++) {
+        final (before, after) = (places[i - 1], places[i]);
+        expect(after.dy > before.dy || (after.dy == before.dy && after.dx > before.dx), isTrue, reason: labels[i]);
+      }
+      expect(stepHasFocus(), isTrue);
+      expect(find.textContaining('move', findRichText: true), findsOneWidget);
+      expect(find.textContaining('picks the first', findRichText: true), findsNothing);
+      final group = find.descendant(of: step(), matching: find.byIcon(Icons.group_rounded));
+      expect(group, findsOneWidget, reason: "the whole agent's option carries the group mark");
+    });
+
+    testWidgets('picking Eldreda closes the picker and the pill reads Sunbringer · Eldreda', (tester) async {
+      final query = await pickSunbringer(tester);
+      await tester.tap(option('Eldreda'));
+      await tester.pumpAndSettle();
+      expect(popover(), findsNothing);
+      expect(query.value.character?.id, 52084);
+      expect(query.value.member, const MarketplaceMember(52085, 'Eldreda'));
+      expect(onChip('Sunbringer · Eldreda'), findsOneWidget);
+
+      // Reopened, the step shows again with the field focused, and the whole agent is one more pick.
+      await open(tester);
+      expect(step(), findsOneWidget);
+      expect(stepHasFocus(), isFalse);
+      await tester.tap(option('All three'));
+      await tester.pumpAndSettle();
+      expect(query.value.member, const MarketplaceMember(null, ''));
+      expect(query.value.wholeAgentOnly, isTrue);
+      expect(onChip('Sunbringer · all three'), findsOneWidget);
+    });
+
+    testWidgets('the page going back to the top on the pick moves the popover with the chip', (tester) async {
+      final page = ScrollController();
+      addTearDown(page.dispose);
+      final query = await pumpPicker(
+        tester,
+        children: capturedCategoryChildren,
+        page: page,
+        size: const Size(1200, 1000),
+      );
+      page.jumpTo(150);
+      await tester.pump();
+      await open(tester);
+      await type(tester, 'sunbr');
+      await tester.tap(tile('Sunbringer'));
+      await tester.pumpAndSettle();
+
+      expect(page.offset, 0);
+      expect(query.value.character?.id, 52084);
+      expect(popover(), findsOneWidget);
+      final chip = tester.getRect(find.byType(GbCharacterPicker));
+      expect(tester.getRect(popover()).top, chip.bottom + 6);
+      expect(tester.getSize(popover()).height, 536, reason: 'the step adds its height');
+
+      // A scroll of the user's own still closes it.
+      page.jumpTo(100);
+      await tester.pumpAndSettle();
+      expect(popover(), findsNothing);
+    });
+
+    testWidgets('clicking away keeps Everything', (tester) async {
+      final query = await pickSunbringer(tester);
+      await tester.tapAt(const Offset(1100, 760));
+      await tester.pumpAndSettle();
+      expect(popover(), findsNothing);
+      expect(query.value.character?.id, 52084);
+      expect(query.value.member, isNull);
+      expect(onChip('Sunbringer'), findsOneWidget);
+    });
+
+    testWidgets('arrow keys move and Enter picks', (tester) async {
+      final query = await pickSunbringer(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      expect(popover(), findsOneWidget, reason: 'moving picks nothing yet');
+      expect(query.value.member, isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(popover(), findsNothing);
+      expect(query.value.member, const MarketplaceMember(52085, 'Eldreda'));
+    });
+
+    testWidgets('← from Everything wraps round to the last option', (tester) async {
+      final query = await pickSunbringer(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(popover(), findsNothing);
+      expect(query.value.member?.label, 'Dracaene');
+    });
+
+    testWidgets('Enter in the search on Sunbringer picks it with Everything and opens the step', (tester) async {
+      final query = await pumpPicker(tester, children: capturedCategoryChildren);
+      await open(tester);
+      await type(tester, 'sunbr');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(query.value.character, const MarketplaceCharacter(52084, 'Sunbringer'));
+      expect(query.value.member, isNull, reason: 'Everything is set at once');
+      expect(popover(), findsOneWidget, reason: 'the picker stays open on the step');
+      expect(step(), findsOneWidget);
+      expect(stepHasFocus(), isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(query.value.member, const MarketplaceMember(52085, 'Eldreda'));
+    });
+
+    testWidgets('the search drops its accent border while the step has the keyboard', (tester) async {
+      final palette = ZenithPalette.dark(AccentChoice.violet);
+      Color fieldBorder() {
+        final field = tester.widget<TextField>(find.descendant(of: popover(), matching: find.byType(TextField)));
+        return field.decoration!.enabledBorder!.borderSide.color;
+      }
+
+      await pickSunbringer(tester);
+      expect(stepHasFocus(), isTrue);
+      expect(fieldBorder(), palette.fieldBorder);
+
+      await tester.tap(find.descendant(of: popover(), matching: find.byType(TextField)));
+      await tester.pumpAndSettle();
+      expect(stepHasFocus(), isFalse);
+      expect(fieldBorder(), palette.accent);
+    });
+
+    testWidgets("the step's box is the board's ground, its border the accent mixed into the board's line", (tester) async {
+      await pickSunbringer(tester);
+      BoxDecoration box() => tester
+          .widget<Container>(find.descendant(of: step(), matching: find.byType(Container)).first)
+          .decoration! as BoxDecoration;
+      final accent = ZenithPalette.dark(AccentChoice.violet).accent;
+      expect(box().color, const Color(0xFF111316));
+      expect((box().border! as Border).top.color, accent, reason: 'focused');
+
+      await tester.tap(find.descendant(of: popover(), matching: find.byType(TextField)));
+      await tester.pumpAndSettle();
+      expect((box().border! as Border).top.color, Color.lerp(const Color(0xFF26292F), accent, 0.3));
+    });
+
+    testWidgets('with a member picked the chip sizes to its words, from 200 to 300px', (tester) async {
+      // A short label, since the test font draws every letter a full square wide.
+      const short = MarketplaceMember(52085, 'Ed');
+      await pumpPicker(tester, initial: picked('Sunbringer').withMember(short));
+      expect(onChip('Sunbringer · Ed'), findsOneWidget);
+      final width = tester.getSize(find.byType(GbCharacterPicker)).width;
+      expect(width, greaterThan(200));
+      expect(width, lessThan(300));
+    });
+
+    testWidgets('a member label too short for 200px keeps the chip at 200px', (tester) async {
+      await pumpPicker(tester, initial: picked('S', id: 52084).withMember(const MarketplaceMember(52085, 'E')));
+      expect(onChip('S · E'), findsOneWidget);
+      expect(tester.getSize(find.byType(GbCharacterPicker)).width, 200);
+    });
+
+    testWidgets("the step's hint sets its keys and words 6px apart, and Enter 4px further", (tester) async {
+      await pickSunbringer(tester);
+      Rect key(String label) => tester.getRect(
+        find.descendant(of: step(), matching: find.byWidgetPredicate((w) => w is Keycap && w.label == label)),
+      );
+      Rect word(String text) => tester.getRect(find.descendant(of: step(), matching: find.text(text)));
+      expect(key('→').left - key('←').right, 6);
+      expect(word('move').left - key('→').right, 6);
+      expect(key('Enter').left - word('move').right, 10);
+      expect(word('picks').left - key('Enter').right, 6);
+    });
+
+    testWidgets('a member label too long for 300px stops the chip at 300px', (tester) async {
+      const long = MarketplaceMember(52085, 'Eldreda of the very long and winding member name');
+      await pumpPicker(tester, initial: picked('Sunbringer').withMember(long));
+      expect(tester.getSize(find.byType(GbCharacterPicker)).width, 300);
+    });
+
+    testWidgets('an agent without member categories picks at once', (tester) async {
+      final query = await pumpPicker(
+        tester,
+        children: (id) => id == kCharacterSkinsCategoryId ? roster : const <GbCategoryNode>[],
+      );
+      await open(tester);
+      await type(tester, 'sunbr');
+      await tester.tap(tile('Sunbringer'));
+      await tester.pumpAndSettle();
+      expect(popover(), findsNothing);
+      expect(query.value.character?.id, 52084);
+      expect(query.value.member, isNull);
+
+      // So does an agent without members.
+      await open(tester);
+      expect(step(), findsNothing, reason: 'no member categories, no step');
+      await tester.tap(tile('Ellen Joe'));
+      await tester.pumpAndSettle();
+      expect(popover(), findsNothing);
+      expect(query.value.character?.name, 'Ellen Joe');
+    });
+
+    testWidgets("a five-member agent's step lists Everything, the whole agent and five more", (tester) async {
+      const names = ['Aria', 'Brielle', 'Coda', 'Dulcie', 'Ember'];
+      final quintet = CharacterData(
+        id: 'starling_quintet',
+        briefName: 'Starling Quintet',
+        attribute: AgentAttribute.ether,
+        members: [for (final name in names) CharacterMember(id: name.toLowerCase(), name: name)],
+      );
+      CharacterSkinsTree tree({Set<String> without = const {}}) => CharacterSkinsTree(
+        agents: const [GbCategoryNode(idRow: 900, name: 'Starling Quintet')],
+        membersOf: {
+          900: [
+            for (var i = 0; i < names.length; i++)
+              if (!without.contains(names[i])) GbCategoryNode(idRow: 901 + i, name: '${names[i]} Starling Quintet'),
+          ],
+        },
+      );
+      MarketplaceMember? picked;
+      Future<void> pumpStep(CharacterSkinsTree tree) => pumpLocalized(
+        tester,
+        Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 720,
+            child: MembersStep(
+              agent: quintet,
+              tree: tree,
+              character: const MarketplaceCharacter(900, 'Starling Quintet'),
+              member: null,
+              onPick: (member) => picked = member,
+            ),
+          ),
+        ),
+      );
+
+      await pumpStep(tree());
+      expectBuilt(MembersStep);
+      expect(find.text('Show Starling Quintet mods for'), findsOneWidget);
+      for (final label in ['Everything', 'All five', ...names]) {
+        expect(option(label), findsOneWidget, reason: label);
+      }
+      await tester.tap(option('Coda'));
+      expect(picked, const MarketplaceMember(903, 'Coda'));
+
+      await pumpStep(tree(without: {'Dulcie'}));
+      expect(option('Dulcie'), findsNothing, reason: 'a member GameBanana has no category for is left out');
+      expect(option('Ember'), findsOneWidget);
     });
   });
 }
