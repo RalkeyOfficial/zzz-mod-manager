@@ -11,6 +11,8 @@ import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/components/marketplace/gb_browse_view.dart';
 import 'package:mod_manager_flutter/screens/components/marketplace/gb_creator_view.dart';
 import 'package:mod_manager_flutter/screens/components/marketplace/gb_mod_card.dart';
+import 'package:mod_manager_flutter/screens/components/marketplace/gb_thumbnail.dart';
+import 'package:mod_manager_flutter/screens/components/marketplace/member_marker.dart';
 import 'package:mod_manager_flutter/screens/components/zenith_controls.dart' show OutlinedInitials;
 import 'package:mod_manager_flutter/screens/components/zenith_switch.dart';
 import 'package:mod_manager_flutter/services/gamebanana/content_filter.dart';
@@ -71,6 +73,7 @@ void main() {
       overrides: [
         accentProvider.overrideWith((ref) => accent),
         creatorPageFetcherProvider.overrideWithValue(fetch),
+        categoryChildrenProvider.overrideWith((ref, id) async => capturedCategoryChildren(id)),
         modEnrichmentProvider.overrideWith((ref, key) async => const {}),
         contentFilterProvider.overrideWith((ref) => filter),
         marketplaceHideInstalledProvider.overrideWith((ref) => hideInstalled),
@@ -310,6 +313,50 @@ void main() {
       findsOneWidget,
     );
     expect(find.descendant(of: find.byType(GbModCard).first, matching: find.text('Jane Doe')), findsNothing);
+  });
+
+  testWidgets('the creator grid carries the marker after the byline', (tester) async {
+    // Two of Sunbringer's mods as `Mod/Index` lists them: 749518 under Eldreda Sunbringer, 749447 under the agent.
+    final listing = parseEnvelope(loadGbFixture('mod_index_cat_52084'), GbMod.fromJson);
+    final records = [
+      for (final id in [749518, 749447]) listing.records.singleWhere((m) => m.idRow == id),
+      exce.records.singleWhere((m) => m.idRow == janeMods.first),
+    ];
+    final handle = tester.ensureSemantics();
+    await pumpCreator(
+      tester,
+      fetch: fetcher({1: () => GbPage(records: records, recordCount: records.length, isComplete: true)}),
+    );
+
+    Finder card(int id) => find.byWidgetPredicate((w) => w is GbModCard && w.mod.idRow == id);
+    // A listing names Character Skins as its root, so a member's mod groups under its agent without the tree.
+    expect(find.byKey(const ValueKey('cast_character:sunbringer')), findsOneWidget);
+    expect(tester.widget<GbModCard>(card(749518)).bylineSubject, 'Sunbringer');
+
+    final byline = tester.widget<RichText>(
+      find.ancestor(
+        of: find.descendant(of: card(749518), matching: find.byType(MemberMarker)),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(byline.text.toPlainText(), startsWith('Sunbringer￼ · '), reason: 'the marker right after the name');
+    expect(find.descendant(of: card(749518), matching: find.text('EL')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'^Sunbringer, Eldreda · ')), findsOneWidget);
+
+    expect(find.descendant(of: card(749447), matching: find.byIcon(Icons.group_rounded)), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'^Sunbringer, all three · ')), findsOneWidget);
+    expect(find.descendant(of: card(janeMods.first), matching: find.byType(MemberMarker)), findsNothing);
+    // The cover's badges are drawn in the Stack around the thumbnail, beside it rather than inside it.
+    final cover = find.ancestor(
+      of: find.descendant(of: card(749518), matching: find.byType(GbThumbnail)),
+      matching: find.byType(Stack),
+    );
+    expect(
+      find.descendant(of: cover.first, matching: find.byType(MemberMarker)),
+      findsNothing,
+      reason: 'the cover leaves the character out, and the marker with it',
+    );
+    handle.dispose();
   });
 
   group('Hide installed', () {

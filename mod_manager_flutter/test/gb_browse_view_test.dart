@@ -84,13 +84,24 @@ void main() {
     Size size = const Size(1200, 800),
     bool settle = true,
     List<GbCategoryNode>? rootNodes,
+    bool memberTree = false,
+    Future<List<GbCategoryNode>> Function(int id)? children,
   }) async {
     final container = ProviderContainer(
       overrides: [
         marketplacePageFetcherProvider.overrideWithValue(listing.fetch),
         rootCategoriesProvider.overrideWith((ref) async => rootNodes ?? roots),
         categoryChildrenProvider.overrideWith(
-          (ref, id) async => id == kCharacterSkinsCategoryId ? roster : <GbCategoryNode>[],
+          (ref, id) =>
+              children?.call(id) ??
+              // With Sunbringer's member categories, or with Character Skins' children alone.
+              Future.value(
+                memberTree
+                    ? capturedCategoryChildren(id)
+                    : id == kCharacterSkinsCategoryId
+                    ? roster
+                    : <GbCategoryNode>[],
+              ),
         ),
         topSubsProvider.overrideWith((ref) async => topSubs),
         modEnrichmentProvider.overrideWith((ref, key) async => const {}),
@@ -372,6 +383,65 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('ellen'), findsNothing);
     });
+  });
+
+  testWidgets('the marker stays when a member is picked', (tester) async {
+    // Eldreda Sunbringer's own listing: every record is hers, and every card still says so.
+    final eldreda = parseEnvelope(loadGbFixture('mod_index_cat_52085'), GbMod.fromJson);
+    final container = await pumpBrowse(
+      tester,
+      listing: _Listing({1: GbPage(records: eldreda.records.take(3).toList(), recordCount: 3, isComplete: true)}),
+      memberTree: true,
+    );
+    container.read(marketplaceQueryProvider.notifier).state = container
+        .read(marketplaceQueryProvider)
+        .withCharacter(const MarketplaceCharacter(52084, 'Sunbringer'))
+        .withMember(const MarketplaceMember(52085, 'Eldreda'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(GbModCard), findsNWidgets(3));
+    for (final card in tester.widgetList<GbModCard>(find.byType(GbModCard))) {
+      expect(card.filing, (characterId: 'sunbringer', member: 'eldreda'));
+    }
+    expect(find.text('EL'), findsNWidgets(3));
+  });
+
+  testWidgets('a card carries no marker while the Character Skins tree loads', (tester) async {
+    final eldreda = parseEnvelope(loadGbFixture('mod_index_cat_52085'), GbMod.fromJson);
+    final roster = Completer<List<GbCategoryNode>>();
+    await pumpBrowse(
+      tester,
+      listing: _Listing({1: GbPage(records: eldreda.records.take(1).toList(), recordCount: 1, isComplete: true)}),
+      children: (id) => id == kCharacterSkinsCategoryId ? roster.future : Future.value(<GbCategoryNode>[]),
+      settle: false,
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(tester.widget<GbModCard>(find.byType(GbModCard)).filing, isNull);
+    expect(find.byIcon(Icons.group_rounded), findsNothing, reason: 'without the tree her mod would read as all three');
+    expect(find.text('Eldreda Sunbringer'), findsOneWidget);
+  });
+
+  testWidgets('Refresh asks again for a Character Skins tree that failed, and the markers come back', (tester) async {
+    final eldreda = parseEnvelope(loadGbFixture('mod_index_cat_52085'), GbMod.fromJson);
+    var asked = 0;
+    await pumpBrowse(
+      tester,
+      listing: _Listing({1: GbPage(records: eldreda.records.take(1).toList(), recordCount: 1, isComplete: true)}),
+      children: (id) {
+        if (id != 52084) return Future.value(capturedCategoryChildren(id));
+        // Sunbringer's member categories fail once, as a dropped request would.
+        if (++asked == 1) return Future.error(const GbNetworkException('offline'));
+        return Future.value(capturedCategoryChildren(id));
+      },
+    );
+    expect(find.text('EL'), findsNothing, reason: 'no tree, no marker');
+
+    await tester.tap(find.byIcon(Icons.refresh_rounded));
+    await tester.pumpAndSettle();
+    expect(asked, 2);
+    expect(find.text('EL'), findsOneWidget);
   });
 
   testWidgets('the filter bar stays pinned at the top as the grid scrolls', (tester) async {

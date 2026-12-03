@@ -7,6 +7,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../models/gamebanana/gamebanana.dart';
 import '../../../services/api_service.dart';
 import '../../../services/gamebanana/content_filter.dart';
+import '../../../services/gamebanana/remote_mod_metadata.dart';
 import '../../../services/installed_mods_index.dart';
 import '../../../utils/creator_cast.dart';
 import '../../../utils/marketplace_providers.dart';
@@ -156,7 +157,7 @@ class _GbCreatorViewState extends ConsumerState<GbCreatorView> {
 
     if (shown == null) {
       if (async.hasError) {
-        return GbFailureState(error: async.error!, onRetry: () => ref.invalidate(creatorFeedProvider(listing)));
+        return GbFailureState(error: async.error!, onRetry: () => _retryFirstPage(listing));
       }
       return const Center(child: CircularProgressIndicator());
     }
@@ -264,7 +265,7 @@ class _GbCreatorViewState extends ConsumerState<GbCreatorView> {
         async.hasError
             ? SliverFillRemaining(
                 hasScrollBody: false,
-                child: GbFailureState(error: async.error!, onRetry: () => ref.invalidate(creatorFeedProvider(listing))),
+                child: GbFailureState(error: async.error!, onRetry: () => _retryFirstPage(listing)),
               )
             : const SliverFillRemaining(hasScrollBody: false, child: Center(child: CircularProgressIndicator())),
       );
@@ -288,6 +289,9 @@ class _GbCreatorViewState extends ConsumerState<GbCreatorView> {
         for (final page in feed.pages)
           ...?ref.watch(modEnrichmentProvider(ModIdList([for (final mod in page) mod.idRow]))).valueOrNull,
       };
+      // The marker waits for the tree, without which a member's listing reads as its whole agent. The groups don't:
+      // a listing names Character Skins as its root, so a member's mod groups under its agent by name.
+      final tree = ref.watch(characterSkinsTreeProvider).valueOrNull;
       slivers.add(
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
@@ -304,10 +308,12 @@ class _GbCreatorViewState extends ConsumerState<GbCreatorView> {
                 mod: mod,
                 treatment: treatment,
                 enrichment: enrichment[mod.idRow],
+                filing: tree == null ? null : RemoteModMetadata.filingForMod(mod, tree: tree),
                 installedAs: installed.installsOfMod(mod.idRow),
                 onOpen: () => widget.onOpenMod(mod.idRow),
                 onInstallFile: install == null ? null : (file) => install(mod.idRow, file),
-                // Every card has the same author, so the byline names the character, and the cover leaves it out.
+                // Every card has the same author, so the byline names the character, with the marker after it, and
+                // the cover leaves it out.
                 bylineSubject: _label(loc, creatorGroupOf(mod)),
                 showCategory: false,
               );
@@ -318,10 +324,22 @@ class _GbCreatorViewState extends ConsumerState<GbCreatorView> {
     }
     slivers.add(
       SliverToBoxAdapter(
-        child: _Footer(feed: feed, onRetry: ref.read(creatorFeedProvider(listing).notifier).retry),
+        child: _Footer(
+          feed: feed,
+          onRetry: () {
+            retryFailedTreeFrom(context);
+            ref.read(creatorFeedProvider(listing).notifier).retry();
+          },
+        ),
       ),
     );
     return CustomScrollView(controller: _scroll, slivers: slivers);
+  }
+
+  /// Try again on a failed first page: the page again, and the Character Skins tree if it failed too.
+  void _retryFirstPage(CreatorListing listing) {
+    retryFailedTreeFrom(context);
+    ref.invalidate(creatorFeedProvider(listing));
   }
 
   /// "14 mods for Zenless Zone Zero. 2 of them are in your library.", the second sentence once the library is read.

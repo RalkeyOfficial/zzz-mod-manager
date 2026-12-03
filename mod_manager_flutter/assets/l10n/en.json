@@ -1696,6 +1696,7 @@
       "whole_inline_five": "all five",
       "whole_inline_many": "all {count}",
       "filing": "{character} · {who}",
+      "aria": "{character}, {who}",
       "changes": "Changes"
     }
   },

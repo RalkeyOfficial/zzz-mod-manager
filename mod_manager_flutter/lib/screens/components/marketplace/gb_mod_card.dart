@@ -13,9 +13,12 @@ import '../../../utils/marketplace_providers.dart';
 import '../../../utils/notifications.dart';
 import '../../../utils/relative_age.dart';
 import '../../../utils/state_providers.dart';
+import '../../../utils/zzz_characters.dart';
 import '../../dialogs/mod_update_dialog.dart';
+import '../../shell/keycap.dart' show placeholderSentence;
 import '../zenith_controls.dart';
 import 'gb_thumbnail.dart';
+import 'member_marker.dart';
 
 /// One mod in the results grid, as the Browse artboard's card draws it: a 4:3 cover with its badges, the name and
 /// "author · updated", likes and downloads, and one button.
@@ -30,6 +33,7 @@ class GbModCard extends ConsumerStatefulWidget {
     required this.treatment,
     required this.onOpen,
     this.enrichment,
+    this.filing,
     this.installedAs = const <String>[],
     this.onInstallFile,
     this.bylineSubject,
@@ -45,6 +49,11 @@ class GbModCard extends ConsumerStatefulWidget {
   /// This mod's `Mod/Multi` record — download count, category and files — or null while it loads, when it failed,
   /// or for a mod GameBanana blanked.
   final GbMod? enrichment;
+
+  /// The agent and member the mod is filed under (`RemoteModMetadata.filingForMod`), or null while the Character
+  /// Skins tree loads or for a mod filed under no agent. For an agent with members the character badge names the
+  /// agent and the [MemberMarker] follows it, or follows [bylineSubject] where the cover leaves the badge out.
+  final ModFiling? filing;
 
   /// Mod folders in the local library that came from this remote mod, or empty.
   ///
@@ -89,6 +98,13 @@ enum _CardAction { install, queued, inLibrary, update }
 
 /// The narrowest the character badge is drawn: its padding and a few letters. Below it the badge is left out.
 const double _categoryMinWidth = 48;
+
+/// What the member marker takes from the name's room in the badge: the bubble and its gap, less the end padding it
+/// saves. A badge with a marker needs this much more before it is drawn, so its name keeps as many letters.
+const double _markerWidth = MemberMarker.defaultSize + 5 - 6;
+
+/// The marker in the byline, inside its 17px line.
+const double _bylineMarkerSize = 16;
 
 class _GbModCardState extends ConsumerState<GbModCard> {
   bool _hovered = false;
@@ -144,7 +160,14 @@ class _GbModCardState extends ConsumerState<GbModCard> {
     final loc = context.loc;
     final mod = widget.mod;
     final blurred = widget.treatment == ContentTreatment.blur;
-    final category = widget.showCategory ? mod.displayCategory?.name ?? widget.enrichment?.category?.name : null;
+    final marked = widget.showCategory ? _marked : null;
+    // The badge is ink over the art on either theme, as the bubble is.
+    final overArt = marked == null ? null : ZenithPalette.dark(ref.watch(accentProvider));
+    final category = !widget.showCategory
+        ? null
+        : marked != null
+        ? marked.agent.fullName
+        : mod.displayCategory?.name ?? widget.enrichment?.category?.name;
     final installed = widget.installedAs.isNotEmpty;
 
     return Semantics(
@@ -185,11 +208,22 @@ class _GbModCardState extends ConsumerState<GbModCard> {
                       child: category == null
                           ? const SizedBox.shrink()
                           : LayoutBuilder(
-                              builder: (context, row) => row.maxWidth < _categoryMinWidth
+                              builder: (context, row) =>
+                                  row.maxWidth < _categoryMinWidth + (marked == null ? 0 : _markerWidth)
                                   ? const SizedBox.shrink()
                                   : Align(
                                       alignment: AlignmentDirectional.centerEnd,
-                                      child: _CategoryBadge(label: category, tone: palette.badgeOverArt),
+                                      child: _CategoryBadge(
+                                        label: category,
+                                        tone: palette.badgeOverArt,
+                                        marker: marked == null
+                                            ? null
+                                            : MemberMarker(
+                                                agent: marked.agent,
+                                                member: marked.member,
+                                                palette: overArt,
+                                              ),
+                                      ),
                                     ),
                             ),
                     ),
@@ -230,10 +264,9 @@ class _GbModCardState extends ConsumerState<GbModCard> {
               ),
               Tooltip(
                 message: byline.tooltip ?? '',
-                child: Text(
-                  byline.text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: _bylineText(
+                  loc,
+                  byline.sentence,
                   style: text.bodySmall!.copyWith(color: palette.text3),
                   strutStyle: line(text.bodySmall!),
                 ),
@@ -306,20 +339,74 @@ class _GbModCardState extends ConsumerState<GbModCard> {
 
   Future<void> _update() => updateMarketplaceMod(context, ref, widget.installedAs);
 
-  ({String text, String? tooltip}) _byline(AppLocalizations loc, GbMod mod) {
-    final author = widget.bylineSubject ?? mod.submitter?.name ?? '—';
+  /// The agent of [filing], from the roster, and the member, when that agent has members, which the marker is drawn
+  /// for; else null.
+  ({CharacterData agent, String? member})? get _marked => switch (widget.filing) {
+    (:final characterId, :final member) => switch (characterById(characterId)) {
+      final agent? when agent.members.isNotEmpty => (agent: agent, member: member),
+      _ => null,
+    },
+    null => null,
+  };
+
+  /// The byline as [sentence] words it around its subject. On a creator's page, whose cover leaves the character
+  /// badge out, the marker follows the subject, and a screen reader hears the subject as the marker names it.
+  Widget _bylineText(
+    AppLocalizations loc,
+    String Function(String subject) sentence, {
+    required TextStyle style,
+    required StrutStyle strutStyle,
+  }) {
+    final subject = widget.bylineSubject ?? widget.mod.submitter?.name ?? '—';
+    final marked = widget.showCategory || widget.bylineSubject == null ? null : _marked;
+    if (marked == null) {
+      return Text(
+        sentence(subject),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+        strutStyle: strutStyle,
+      );
+    }
+    return Text.rich(
+      TextSpan(
+        children: placeholderSentence(sentence('{subject}'), {
+          'subject': TextSpan(
+            children: [
+              TextSpan(text: subject),
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 5),
+                  child: MemberMarker(agent: marked.agent, member: marked.member, size: _bylineMarkerSize),
+                ),
+              ),
+            ],
+          ),
+        }),
+      ),
+      semanticsLabel: sentence(MemberMarker.semanticsLabel(loc, marked.agent, marked.member)),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+      strutStyle: strutStyle,
+    );
+  }
+
+  /// The byline's words around a subject, and the absolute date for its tooltip.
+  ({String Function(String subject) sentence, String? tooltip}) _byline(AppLocalizations loc, GbMod mod) {
     final added = mod.dateAdded;
     final updated = mod.dateUpdated;
     // `_tsDateUpdated` is null on a mod never updated, and some records echo the release date there, so a mod
     // reads as updated only when that date is later than its release.
     final hasUpdate = updated != null && (added == null || updated.isAfter(added));
     final date = hasUpdate ? updated : added;
-    if (date == null) return (text: author, tooltip: null);
+    if (date == null) return (sentence: (subject) => subject, tooltip: null);
     final age = relativeAgeLabel(loc, date, DateTime.now().toUtc());
     return (
-      text: loc.t(
+      sentence: (subject) => loc.t(
         hasUpdate ? 'marketplace.card_byline_updated' : 'marketplace.card_byline_added',
-        params: {'author': author, 'age': age},
+        params: {'author': subject, 'age': age},
       ),
       tooltip: loc.t(
         hasUpdate ? 'marketplace.last_updated' : 'marketplace.first_released',
@@ -354,17 +441,28 @@ Future<void> updateMarketplaceMod(BuildContext context, WidgetRef ref, List<Stri
 
 /// The character or category name at the cover's top-right, `ZenithBadge`'s geometry with a label that is cut with an
 /// ellipsis where its box ends. `ZenithBadge` hugs its label and cannot be cut.
+///
+/// A [marker] sits at its end, 2px in from the edge; the label is then left out of the semantics, which the marker's
+/// own label names.
 class _CategoryBadge extends StatelessWidget {
-  const _CategoryBadge({required this.label, required this.tone});
+  const _CategoryBadge({required this.label, required this.tone, this.marker});
 
   final String label;
   final TonePair tone;
+  final Widget? marker;
 
   @override
   Widget build(BuildContext context) {
+    final marker = this.marker;
+    final name = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(color: tone.foreground),
+    );
     return Container(
       height: 22,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: EdgeInsetsDirectional.only(start: 8, end: marker == null ? 8 : 2),
       decoration: BoxDecoration(
         color: tone.background,
         borderRadius: BorderRadius.circular(6),
@@ -373,15 +471,10 @@ class _CategoryBadge extends StatelessWidget {
       // Placed in a box of bounded width, so the label may be flexible and hug or cut as it needs.
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        spacing: 5,
         children: [
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: tone.foreground),
-            ),
-          ),
+          Flexible(child: marker == null ? name : ExcludeSemantics(child: name)),
+          ?marker,
         ],
       ),
     );

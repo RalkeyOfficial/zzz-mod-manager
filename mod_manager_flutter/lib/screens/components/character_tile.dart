@@ -13,7 +13,10 @@ export '../../utils/member_names.dart' show libraryGroupName;
 
 /// The element tile for a row of the character list: the agent's attribute, or [ElementTone.neutral] for a
 /// category, the Proxies, an agent whose attribute is not announced yet and unassigned mods.
-ElementTone elementToneOf(String groupId) => switch (characterById(groupId)?.attribute) {
+ElementTone elementToneOf(String groupId) => elementToneFor(characterById(groupId)?.attribute);
+
+/// The element tile for an agent of [attribute], or [ElementTone.neutral] for none.
+ElementTone elementToneFor(AgentAttribute? attribute) => switch (attribute) {
   AgentAttribute.physical => ElementTone.physical,
   AgentAttribute.fire => ElementTone.fire,
   AgentAttribute.ice => ElementTone.ice,

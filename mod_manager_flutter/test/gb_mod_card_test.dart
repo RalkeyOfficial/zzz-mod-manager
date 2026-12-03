@@ -8,6 +8,7 @@ import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/screens/components/marketplace/gb_mod_card.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/components/marketplace/gb_thumbnail.dart';
+import 'package:mod_manager_flutter/screens/components/marketplace/member_marker.dart';
 import 'package:mod_manager_flutter/screens/dialogs/mod_update_dialog.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
@@ -16,6 +17,7 @@ import 'package:mod_manager_flutter/services/gamebanana/content_filter.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
 import 'package:mod_manager_flutter/utils/marketplace_providers.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
+import 'package:mod_manager_flutter/utils/zzz_characters.dart';
 
 import 'support/all_mods_harness.dart' show loadTableFonts;
 import 'support/fixtures.dart';
@@ -63,6 +65,7 @@ void main() {
     required GbMod card,
     double? height,
     GbMod? enrichment,
+    ModFiling? filing,
     ContentTreatment treatment = ContentTreatment.show,
     List<String> installedAs = const <String>[],
     VoidCallback? onOpen,
@@ -85,6 +88,7 @@ void main() {
               mod: card,
               treatment: treatment,
               enrichment: enrichment,
+              filing: filing,
               onOpen: onOpen ?? () {},
               installedAs: installedAs,
               onInstallFile: onInstallFile,
@@ -552,6 +556,157 @@ void main() {
     });
   });
 
+  group('the member marker', () {
+    const eldredaFiling = (characterId: 'sunbringer', member: 'eldreda');
+
+    testWidgets('a member mod carries its short label, named on hover and to a screen reader', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpCard(
+        tester,
+        width: 300,
+        card: mod(category: 'Eldreda Sunbringer'),
+        filing: eldredaFiling,
+      );
+
+      expect(find.text('EL'), findsOneWidget);
+      expect(find.byTooltip('Eldreda'), findsOneWidget);
+      expect(find.bySemanticsLabel('Sunbringer, Eldreda'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp(r'(^|\n)Sunbringer($|\n)')),
+        findsNothing,
+        reason: "the badge's own name is not read again beside the marker",
+      );
+      expect(find.text('Sunbringer'), findsOneWidget, reason: 'the badge names the agent, and the marker the member');
+      expect(find.text('Eldreda Sunbringer'), findsNothing);
+
+      final bubble = tester.getRect(find.byType(MemberMarker));
+      final name = tester.getRect(find.text('Sunbringer'));
+      expect(bubble.size, const Size(18, 18));
+      expect(bubble.left, moreOrLessEquals(name.right + 5, epsilon: 0.5));
+      expect(bubble.center.dy, moreOrLessEquals(name.center.dy, epsilon: 1));
+      final cover = tester.getRect(find.byType(GbThumbnail));
+      expect(
+        bubble.right,
+        moreOrLessEquals(cover.right - 10 - 1 - 2, epsilon: 0.5),
+        reason: "inside the badge's 1px border and its 2px end padding",
+      );
+
+      final tone = ZenithPalette.dark(AccentChoice.violet).element(ElementTone.genesisFlare);
+      final box = tester.widget<Container>(
+        find.descendant(of: find.byType(MemberMarker), matching: find.byType(Container)).first,
+      );
+      final decoration = box.decoration! as BoxDecoration;
+      expect(decoration.color, tone.background);
+      expect(decoration.border, Border.all(color: tone.foreground.withValues(alpha: 0.35)));
+      expect(tester.widget<Text>(find.text('EL')).style?.color, tone.foreground);
+      handle.dispose();
+    });
+
+    testWidgets('a mod for the whole agent carries the group mark', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpCard(
+        tester,
+        width: 300,
+        card: mod(category: 'Sunbringer'),
+        filing: (characterId: 'sunbringer', member: null),
+      );
+      expect(
+        find.descendant(of: find.byType(MemberMarker), matching: find.byIcon(Icons.group_rounded)),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('All three'), findsOneWidget);
+      expect(find.bySemanticsLabel('Sunbringer, all three'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('a stored member the agent does not list reads as the whole agent', (tester) async {
+      await pumpCard(
+        tester,
+        width: 300,
+        card: mod(category: 'Sunbringer'),
+        filing: (characterId: 'sunbringer', member: 'nobody'),
+      );
+      expect(find.byIcon(Icons.group_rounded), findsOneWidget);
+      expect(find.byTooltip('All three'), findsOneWidget);
+    });
+
+    testWidgets("an ordinary agent's mod carries no marker", (tester) async {
+      await pumpCard(
+        tester,
+        width: 300,
+        card: mod(category: 'Ellen Joe'),
+        filing: (characterId: 'ellen', member: null),
+      );
+      expect(find.byType(MemberMarker), findsNothing);
+      expect(find.text('Ellen Joe'), findsOneWidget, reason: "GameBanana's name, as before");
+    });
+
+    testWidgets('a mod not filed yet names its category and carries no marker', (tester) async {
+      // The grids pass no filing while the Character Skins tree loads: a member's listing would read as the whole
+      // agent without it.
+      await pumpCard(tester, width: 300, card: mod(category: 'Eldreda Sunbringer'));
+      expect(find.byType(MemberMarker), findsNothing);
+      expect(find.text('Eldreda Sunbringer'), findsOneWidget);
+    });
+
+    testWidgets('on paper, the marker on the cover keeps its ink colours', (tester) async {
+      await pumpCard(
+        tester,
+        width: 300,
+        card: mod(category: 'Eldreda Sunbringer'),
+        filing: eldredaFiling,
+        brightness: Brightness.light,
+      );
+      final ink = ZenithPalette.dark(AccentChoice.violet).element(ElementTone.genesisFlare);
+      final box = tester.widget<Container>(
+        find.descendant(of: find.byType(MemberMarker), matching: find.byType(Container)).first,
+      );
+      expect((box.decoration! as BoxDecoration).color, ink.background, reason: 'it sits in an ink badge over the art');
+      expect(tester.widget<Text>(find.text('EL')).style?.color, ink.foreground);
+    });
+
+    testWidgets('the marker on its own draws nothing for an agent without members', (tester) async {
+      await pumpLocalized(tester, Center(child: MemberMarker(agent: characterById('ellen')!, member: null)));
+      expect(tester.getSize(find.byType(MemberMarker)), Size.zero);
+      expect(find.byType(Tooltip), findsNothing);
+    });
+
+    group('for a made-up agent with five members', () {
+      const quintet = CharacterData(
+        id: 'starling_quintet',
+        briefName: 'Starling Quintet',
+        attribute: AgentAttribute.ether,
+        members: [
+          CharacterMember(id: 'aria', name: 'Aria'),
+          CharacterMember(id: 'brielle', name: 'Brielle'),
+          CharacterMember(id: 'coda', name: 'Coda'),
+          CharacterMember(id: 'dulcie', name: 'Dulcie'),
+          CharacterMember(id: 'ember', name: 'Ember'),
+        ],
+      );
+
+      testWidgets("a member's marker shows that member's label on the agent's element", (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpLocalized(tester, const Center(child: MemberMarker(agent: quintet, member: 'coda')));
+        expect(find.text('CO'), findsOneWidget);
+        expect(find.byTooltip('Coda'), findsOneWidget);
+        expect(find.bySemanticsLabel('Starling Quintet, Coda'), findsOneWidget);
+        final ether = ZenithPalette.dark(AccentChoice.violet).element(ElementTone.ether);
+        expect(tester.widget<Text>(find.text('CO')).style?.color, ether.foreground);
+        handle.dispose();
+      });
+
+      testWidgets('its whole-agent marker is the group mark', (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpLocalized(tester, const Center(child: MemberMarker(agent: quintet, member: null)));
+        expect(find.byIcon(Icons.group_rounded), findsOneWidget);
+        expect(find.byTooltip('All five'), findsOneWidget);
+        expect(find.bySemanticsLabel('Starling Quintet, all five'), findsOneWidget);
+        handle.dispose();
+      });
+    });
+  });
+
   testWidgets('relative ages read as words in Ukrainian too', (tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -612,6 +767,41 @@ void main() {
           }
         });
       }
+    }
+
+    for (final (locale, obsoleteLabel, width) in [
+      (const Locale('uk'), 'Застарілий', 230.0),
+      (const Locale('uk'), 'Застарілий', 260.0),
+      (const Locale('uk'), 'Застарілий', 276.0),
+      (const Locale('uk'), 'Застарілий', 400.0),
+      (const Locale('en'), 'Obsolete', 230.0),
+    ]) {
+      testWidgets('with the member marker, ${locale.languageCode}, ${width.toInt()}px', (tester) async {
+        await loadTableFonts(tester);
+        await pumpCard(
+          tester,
+          width: width,
+          card: mod(obsolete: true, category: 'Eldreda Sunbringer'),
+          filing: (characterId: 'sunbringer', member: 'eldreda'),
+          installedAs: const ['Eldreda'],
+          locale: locale,
+        );
+        expect(tester.takeException(), isNull);
+        final cover = tester.getRect(find.byType(GbThumbnail));
+        final obsolete = tester.getRect(
+          find.ancestor(of: find.text(obsoleteLabel), matching: find.byType(Container)).first,
+        );
+        if (find.byType(MemberMarker).evaluate().isNotEmpty) {
+          final bubble = tester.getRect(find.byType(MemberMarker));
+          expect(bubble.left, greaterThan(obsolete.right));
+          expect(bubble.right, lessThanOrEqualTo(cover.right - 10));
+          // Shown at all, the name keeps the room a badge without a marker gets at its narrowest: 48px less the
+          // border and padding.
+          expect(tester.getSize(find.text('Sunbringer')).width, greaterThanOrEqualTo(48 - 2 - 16 - 0.5));
+        } else {
+          expect(width, lessThan(400), reason: 'a 400px cover has room for the character and its marker');
+        }
+      });
     }
   });
 }

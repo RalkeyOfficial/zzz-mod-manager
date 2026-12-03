@@ -11,6 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../models/gamebanana/gamebanana.dart';
 import '../../../services/api_service.dart';
 import '../../../services/gamebanana/content_filter.dart';
+import '../../../services/gamebanana/remote_mod_metadata.dart';
 import '../../../services/installed_mods_index.dart';
 import '../../../utils/marketplace_providers.dart';
 import '../../../utils/state_providers.dart';
@@ -27,6 +28,11 @@ typedef MarketplaceSortWriter = Future<void> Function(GbModSort sort);
 
 /// Persists the Hide installed switch. Defaults to [ApiService.setMarketplaceHideInstalled].
 typedef HideInstalledWriter = Future<void> Function(bool hide);
+
+/// Asks again for the Character Skins tree if it failed, which the grid's cards need for their member markers: a
+/// Refresh or Try again on Browse, or Try again on a creator's page. A tree that loaded is kept.
+void retryFailedTreeFrom(BuildContext context) =>
+    retryFailedCharacterSkinsTree(ProviderScope.containerOf(context, listen: false));
 
 /// The Browse page: the title and search, the "best of" carousel, the filter bar pinned at the top as the page
 /// scrolls, and the grid of mod cards, which loads the next page as the scroll nears its end.
@@ -152,7 +158,13 @@ class _GbBrowseViewState extends ConsumerState<GbBrowseView> {
           error: (error, _) => [
             SliverFillRemaining(
               hasScrollBody: false,
-              child: GbFailureState(error: error, onRetry: () => ref.invalidate(marketplaceFeedProvider)),
+              child: GbFailureState(
+                error: error,
+                onRetry: () {
+                  retryFailedTreeFrom(context);
+                  ref.invalidate(marketplaceFeedProvider);
+                },
+              ),
             ),
           ],
           data: (feed) => _results(context, feed),
@@ -172,6 +184,8 @@ class _GbBrowseViewState extends ConsumerState<GbBrowseView> {
       for (final page in feed.pages)
         ...?ref.watch(modEnrichmentProvider(ModIdList([for (final mod in page) mod.idRow]))).valueOrNull,
     };
+    // Without the tree a member's listing would read as its whole agent, so the cards wait for it to be filed.
+    final tree = ref.watch(characterSkinsTreeProvider).valueOrNull;
 
     // Both filters drop records on the client, so switching either is instant and re-uses the loaded pages.
     final records = feed.records;
@@ -219,6 +233,7 @@ class _GbBrowseViewState extends ConsumerState<GbBrowseView> {
               mod: mod,
               treatment: treatment,
               enrichment: enrichment[mod.idRow],
+              filing: tree == null ? null : RemoteModMetadata.filingForMod(mod, tree: tree),
               installedAs: installed.installsOfMod(mod.idRow),
               onOpen: () => widget.onOpenMod(mod.idRow),
               onInstallFile: widget.onInstallFile == null ? null : (file) => widget.onInstallFile!(mod.idRow, file),
@@ -368,7 +383,10 @@ class _Footer extends ConsumerWidget {
           Text(loc.t('marketplace.load_more_failed'), style: style),
           OutlinedButton(
             style: smallButtonStyle(context),
-            onPressed: () => ref.read(marketplaceFeedProvider.notifier).loadMore(),
+            onPressed: () {
+              retryFailedTreeFrom(context);
+              ref.read(marketplaceFeedProvider.notifier).loadMore();
+            },
             child: Text(loc.t('marketplace.retry')),
           ),
         ],
@@ -955,6 +973,7 @@ class _RefreshButtonState extends ConsumerState<_RefreshButton> with SingleTicke
 
     final stopwatch = Stopwatch()..start();
     var refreshed = false;
+    retryFailedTreeFrom(context);
     try {
       await ref.read(marketplaceFeedProvider.notifier).refresh();
       refreshed = true;

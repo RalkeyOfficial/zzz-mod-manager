@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Hide installed leaves out the mods you already have, and is remembered.
   - Mature content can be shown, blurred, or hidden entirely, from a menu in the filter bar or in Settings.
   - Cards show the author, how long ago the mod was updated ("just now", "3 days ago"), likes and downloads.
+  - A card for a Sunbringer mod marks whether it changes Eldreda, Lindverne, Dracaene or all three, on Browse and on an author's page.
   - A card's Install queues a mod with one file straight away; a mod with several files opens its page to pick one. A mod you have reads In library, or Update ready, with an Update button that opens the update dialog, when this session's update check found a newer file for sure rather than a "Maybe newer" guess.
   - A mod's page shows its screenshots with a grid of thumbnails, its description and tags, the author's update posts, and who made it, when it was updated, its likes and downloads. Its character in the crumbs at the top links back to the grid filtered to that character.
   - The author's name on a mod's page opens the author's page: every Zenless Zone Zero mod they published, how many you have, a row of character tiles that narrows them, Hide installed and a sort of its own. Back returns to the mod you came from, and Escape, Alt+Left or the mouse's back button go back a page anywhere in the Marketplace.
