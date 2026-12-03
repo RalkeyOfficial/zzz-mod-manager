@@ -10,7 +10,7 @@ import '../../l10n/app_localizations.dart';
 import '../../utils/categories.dart';
 import '../../utils/zzz_characters.dart';
 import 'character_tile.dart';
-import 'member_choice.dart';
+import 'member_step_box.dart';
 import 'zenith_menu.dart';
 
 /// The pill that shows which character or type a mod is filed under, and opens [showCharacterPicker] under itself.
@@ -105,9 +105,11 @@ typedef CharacterChoice = ({String id, String? member});
 /// opened under [anchor] (a pill) or near the top of the window when there is none.
 ///
 /// Returns the choice, or null when it was closed without one. Unassigned, [unknownCharacterId], is listed only when
-/// [offerUnassigned] says so. With [askMember], an agent with members is followed by a Changes step, the whole agent
-/// and each member, which starts on [currentMember] when the agent is [currentId]'s and on the whole agent otherwise;
-/// closing it answers what it shows. Without it the member is always null.
+/// [offerUnassigned] says so. With [askMember], while the agent picked is one with members a [InstallMembersStep] shows
+/// under the search: on opening on [currentId] it shows unfocused on [currentMember], and a press on an agent with
+/// members picks it and gives its step the keyboard, starting on the whole agent for a new agent. A pick in the step
+/// answers it; closing after an agent was pressed answers that agent and what its step shows. Without [askMember] the
+/// member is always null.
 Future<CharacterChoice?> showCharacterPicker(
   BuildContext context, {
   required String currentId,
@@ -132,6 +134,10 @@ Future<CharacterChoice?> showCharacterPicker(
 }
 
 const double _pickerMinWidth = 320;
+
+/// How much taller the picker grows while its [InstallMembersStep] shows: a three-member compact step, two rows of
+/// pills at the least width, and its gap, so the list keeps its height.
+const double _stepAllowance = 101;
 
 class _CharacterPicker extends StatefulWidget {
   const _CharacterPicker({
@@ -160,9 +166,9 @@ class _CharacterPickerState extends State<_CharacterPicker> {
   /// The hot row, as an index into the rows now listed. Null until an arrow key or the pointer picks one.
   int? _hot;
 
-  /// The agent with members picked under [_CharacterPicker.askMember], while the Changes step asks which of them.
+  /// The agent with members pressed under [_CharacterPicker.askMember]. Closing the picker then answers it.
   CharacterData? _asking;
-  final FocusNode _step = FocusNode(debugLabel: 'changes step', skipTraversal: true);
+  final FocusNode _step = FocusNode(debugLabel: 'changes step');
 
   @override
   void dispose() {
@@ -171,9 +177,19 @@ class _CharacterPickerState extends State<_CharacterPicker> {
     super.dispose();
   }
 
-  /// What the Changes step starts on, and answers when it is closed: [_CharacterPicker.currentMember] for the
-  /// current agent, else the whole agent.
-  String? get _startMember => _asking?.id == widget.currentId ? _asking?.member(widget.currentMember)?.id : null;
+  /// The roster agent [id] names when picking it asks which of its members: under [_CharacterPicker.askMember], an
+  /// agent with members. Null for any other pick.
+  CharacterData? _askingAgent(String id) {
+    final agent = characterById(id);
+    return widget.askMember && agent != null && agent.members.isNotEmpty ? agent : null;
+  }
+
+  /// The agent whose step shows: the one pressed, else the current one when it gets a step.
+  CharacterData? get _stepAgent => _asking ?? _askingAgent(widget.currentId);
+
+  /// What the step shows, and answers when the picker is closed: [_CharacterPicker.currentMember] for the current
+  /// agent, else the whole agent.
+  String? _stepMember(CharacterData agent) => agent.id == widget.currentId ? agent.member(widget.currentMember)?.id : null;
 
   bool _matches(String haystack) => _query.isEmpty || haystack.toLowerCase().contains(_query);
 
@@ -191,16 +207,16 @@ class _CharacterPickerState extends State<_CharacterPicker> {
   );
 
   void _pick(String id) {
-    final agent = characterById(id);
-    if (widget.askMember && agent != null && agent.members.isNotEmpty) {
-      setState(() => _asking = agent);
-      // The search is gone, so the keyboard goes to the option the step starts on.
+    if (_askingAgent(id) case final agent?) {
+      // As Browse's picker does: the list shows whole again and the step takes the keyboard once it is built.
+      _search.clear();
+      setState(() {
+        _asking = agent;
+        _query = '';
+        _hot = null;
+      });
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        final options = _step.traversalDescendants.toList();
-        final start = _startMember;
-        final index = start == null ? 0 : 1 + agent.members.indexWhere((m) => m.id == start);
-        if (index < options.length) options[index].requestFocus();
+        if (mounted) _step.requestFocus();
       });
       return;
     }
@@ -231,75 +247,22 @@ class _CharacterPickerState extends State<_CharacterPicker> {
     final asking = _asking;
     return PopScope<CharacterChoice>(
       canPop: asking == null,
-      // Closing the Changes step, by Escape or a press outside, answers what it shows.
+      // Closing after an agent with members was pressed, by Escape or a press outside, answers what its step shows.
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && asking != null) _answer((id: asking.id, member: _startMember));
+        if (!didPop && asking != null) _answer((id: asking.id, member: _stepMember(asking)));
       },
-      child: asking == null ? _list(context) : _changes(context, asking),
+      child: _list(context),
     );
   }
 
-  /// The Changes step: the agent, then the whole agent and each member as `MemberChoice`'s row of buttons.
-  Widget _changes(BuildContext context, CharacterData agent) {
-    final loc = context.loc;
-    final palette = ZenithPalette.of(context);
-    return Semantics(
-      scopesRoute: true,
-      namesRoute: true,
-      explicitChildNodes: true,
-      label: loc.t('common.members.changes'),
-      child: ZenithMenuSurface(
-        width: widget.width,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
-              child: Row(
-                spacing: 8,
-                children: [
-                  CharacterTile(
-                    groupId: agent.id,
-                    size: 24,
-                    radius: 6,
-                    initialsStyle: ZenithType.of(context).initialsSmall,
-                  ),
-                  Expanded(
-                    child: Text(
-                      libraryGroupName(agent.id, loc),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: palette.text),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            _caption(context, loc.t('common.members.changes')),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-              child: Focus(
-                focusNode: _step,
-                child: MemberChoice(
-                  agent: agent,
-                  member: _startMember,
-                  onChanged: (member) => _answer((id: agent.id, member: member)),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// The search over Unassigned, the types and the agents.
+  /// The search, the step of the agent with members picked, and Unassigned, the types and the agents.
   Widget _list(BuildContext context) {
     final loc = context.loc;
     final palette = ZenithPalette.of(context);
     final rows = _rows(loc);
     final all = [...rows.unassigned, ...rows.types, ...rows.agents];
+    final picked = _asking?.id ?? widget.currentId;
+    final stepAgent = _stepAgent;
     var index = 0;
 
     Widget row(String id) {
@@ -309,7 +272,7 @@ class _CharacterPickerState extends State<_CharacterPicker> {
         child: ZenithMenuRow(
           label: libraryGroupName(id, loc),
           leading: CharacterTile(groupId: id, size: 24, radius: 6, initialsStyle: ZenithType.of(context).initialsSmall),
-          trailing: id == widget.currentId ? Icon(Icons.check_rounded, size: 14, color: palette.accent) : null,
+          trailing: id == picked ? Icon(Icons.check_rounded, size: 14, color: palette.accent) : null,
           hot: _hot == mine,
           onHover: (inside) => setState(() {
             if (inside) {
@@ -327,7 +290,8 @@ class _CharacterPickerState extends State<_CharacterPicker> {
 
     return Focus(
       onKeyEvent: (node, event) {
-        if (event is KeyUpEvent) return KeyEventResult.ignored;
+        // The list's arrow keys stand aside while the step has the keyboard.
+        if (event is KeyUpEvent || _step.hasFocus) return KeyEventResult.ignored;
         if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
           _moveHot(1, all.length);
         } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
@@ -345,7 +309,7 @@ class _CharacterPickerState extends State<_CharacterPicker> {
         child: ZenithMenuSurface(
           width: widget.width,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 360 - 14),
+            constraints: BoxConstraints(maxHeight: 360 - 14 + (stepAgent == null ? 0 : _stepAllowance)),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -369,6 +333,14 @@ class _CharacterPickerState extends State<_CharacterPicker> {
                   decoration: InputDecoration(hintText: loc.t('mods.dialog.search_category')),
                 ),
                 const SizedBox(height: 6),
+                if (stepAgent != null)
+                  InstallMembersStep(
+                    agent: stepAgent,
+                    member: _stepMember(stepAgent),
+                    onPick: (member) => _answer((id: stepAgent.id, member: member)),
+                    focusNode: _step,
+                    margin: const EdgeInsets.only(bottom: 4),
+                  ),
                 Flexible(
                   child: all.isEmpty
                       ? Padding(
@@ -400,4 +372,36 @@ class _CharacterPickerState extends State<_CharacterPicker> {
       ),
     );
   }
+}
+
+/// The install picker's "Members" step: the whole agent and each of [agent]'s members as a compact [MemberStepBox],
+/// with no Everything, since an install files under one answer (`docs/agent-members.md` §4). [member] is the pick
+/// now, null for the whole agent; a member [agent] doesn't list reads as the whole agent.
+class InstallMembersStep extends StatelessWidget {
+  const InstallMembersStep({
+    super.key,
+    required this.agent,
+    required this.member,
+    required this.onPick,
+    this.focusNode,
+    this.margin = EdgeInsets.zero,
+  });
+
+  /// The agent whose members are offered, given rather than looked up, so any agent can be shown.
+  final CharacterData agent;
+  final String? member;
+  final ValueChanged<String?> onPick;
+  final FocusNode? focusNode;
+  final EdgeInsetsGeometry margin;
+
+  @override
+  Widget build(BuildContext context) => MemberStepBox<String?>(
+    title: context.loc.t('common.members.picker_title'),
+    options: MemberStepBox.agentOptions<String?>(context, agent, whole: null, member: (m) => m.id, compact: true),
+    picked: agent.member(member)?.id,
+    onPick: onPick,
+    focusNode: focusNode,
+    margin: margin,
+    compact: true,
+  );
 }

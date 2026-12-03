@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/core/palette.dart';
@@ -741,6 +742,26 @@ void main() {
         await tester.tap(find.text('Dracaene'));
         await tester.pumpAndSettle();
         expect(picked, (id: 'sunbringer', member: 'dracaene'));
+      });
+
+      testWidgets("Change on a member mod's page shows Eldreda's step at once, and closing it keeps Eldreda",
+          (tester) async {
+        await pumpDetail(tester, profile: eldreda, extra: [noUpdates, capturedTree], pickCharacter: pickInstallTarget);
+        await tester.tap(find.byKey(const ValueKey('install_for')));
+        await tester.pumpAndSettle();
+        expect(find.byType(InstallMembersStep), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(InstallMembersStep), findsNothing);
+        expect(onCard('Sunbringer · Eldreda'), findsOneWidget);
+        expect(onCard('Picked from the GameBanana category'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('install_for')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.descendant(of: find.byType(InstallMembersStep), matching: find.text('Lindverne')));
+        await tester.pumpAndSettle();
+        expect(onCard('Sunbringer · Lindverne'), findsOneWidget, reason: 'one click changes the member');
+        expect(onCard('Picked by you'), findsOneWidget);
       });
 
       testWidgets('Install for and Install wait for the category tree', (tester) async {

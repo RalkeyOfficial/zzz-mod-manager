@@ -6,6 +6,7 @@ import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
 import 'package:mod_manager_flutter/screens/components/character_avatar.dart';
 import 'package:mod_manager_flutter/screens/components/marketplace/gb_character_picker.dart';
 import 'package:mod_manager_flutter/screens/components/marketplace/members_step.dart';
+import 'package:mod_manager_flutter/screens/components/member_step_box.dart';
 import 'package:mod_manager_flutter/screens/shell/keycap.dart';
 import 'package:mod_manager_flutter/services/gamebanana/remote_mod_metadata.dart';
 import 'package:mod_manager_flutter/utils/marketplace_providers.dart';
@@ -506,6 +507,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(stepHasFocus(), isFalse);
       expect(fieldBorder(), palette.accent);
+    });
+
+    testWidgets("the step is the board-sized box, not the install picker's compact one", (tester) async {
+      await pickSunbringer(tester);
+      final box = tester.widget<MemberStepBox<MarketplaceMember?>>(find.byType(MemberStepBox<MarketplaceMember?>));
+      expect(box.compact, isFalse);
     });
 
     testWidgets("the step's box is the board's ground, its border the accent mixed into the board's line", (tester) async {

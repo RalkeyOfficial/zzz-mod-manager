@@ -1827,7 +1827,8 @@
       "whole_inline_many": "усі {count}",
       "filing": "{character} · {who}",
       "aria": "{character}, {who}",
-      "changes": "Змінює"
+      "changes": "Змінює",
+      "picker_title": "Учасники"
     }
   },
   "notifications": {

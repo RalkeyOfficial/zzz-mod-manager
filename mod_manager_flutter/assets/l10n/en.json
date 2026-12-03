@@ -1697,7 +1697,8 @@
       "whole_inline_many": "all {count}",
       "filing": "{character} · {who}",
       "aria": "{character}, {who}",
-      "changes": "Changes"
+      "changes": "Changes",
+      "picker_title": "Members"
     }
   },
   "notifications": {
