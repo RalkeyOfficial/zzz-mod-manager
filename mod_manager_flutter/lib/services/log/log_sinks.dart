@@ -14,6 +14,7 @@
 /// during one is how a recoverable problem becomes a crash.
 library;
 
+import 'dart:async' show Completer;
 import 'dart:io';
 
 import 'log_format.dart';
@@ -138,6 +139,14 @@ class FileLogSink implements LogSink {
   bool _dead = false;
   bool _opened = false;
 
+  /// **An `IOSink` throws on a write while its flush is pending**, so one flush
+  /// runs at a time and lines that arrive meanwhile wait in [_held], to be
+  /// written when it completes. [_flushAgain] says one of them, or a caller of
+  /// [flush], asked for another flush after that.
+  Future<void>? _flushing;
+  final List<String> _held = <String>[];
+  bool _flushAgain = false;
+
   /// The file this session is writing to, once there is one.
   File? get file => _file;
 
@@ -156,16 +165,70 @@ class FileLogSink implements LogSink {
     if (sink == null) return;
 
     if (_written >= maxBytes) {
-      _disable('size cap reached, ${_written ~/ (1024 * 1024)}MB');
+      _stop('size cap reached, ${_written ~/ (1024 * 1024)}MB');
       return;
     }
 
+    final text = '$line$_lineEnding';
+    final flushes = record.level.flushesImmediately;
+    if (_flushing != null) {
+      _held.add(text);
+      _written += text.length;
+      if (flushes) _flushAgain = true;
+      return;
+    }
     try {
-      sink.write('$line$_lineEnding');
-      _written += line.length + _lineEnding.length;
-      if (record.level.flushesImmediately) unawaited(flush());
+      sink.write(text);
+      _written += text.length;
+      if (flushes) unawaited(_requestFlush());
     } catch (error) {
       _disable('write failed: $error');
+    }
+  }
+
+  /// Starts a flush, or joins the one running and asks it for one more after
+  /// the held lines are written.
+  Future<void> _requestFlush() {
+    final sink = _sink;
+    if (sink == null) return Future<void>.value();
+    final running = _flushing;
+    if (running != null) {
+      _flushAgain = true;
+      return running;
+    }
+    final done = Completer<void>();
+    _flushing = done.future;
+    unawaited(_drain(sink, done));
+    return done.future;
+  }
+
+  Future<void> _drain(IOSink sink, Completer<void> done) async {
+    try {
+      await sink.flush();
+      while (identical(_sink, sink) && (_held.isNotEmpty || _flushAgain)) {
+        final again = _flushAgain;
+        _flushAgain = false;
+        if (_held.isNotEmpty) {
+          final text = _held.join();
+          _held.clear();
+          try {
+            sink.write(text);
+          } catch (error) {
+            _disable('write failed: $error');
+            return;
+          }
+        }
+        if (!again) break;
+        await sink.flush();
+      }
+    } catch (error) {
+      _disable('flush failed: $error');
+    } finally {
+      // Cleared in the same step as the last check of [_held], so no line can
+      // be held after the drain has stopped looking.
+      _flushing = null;
+      _flushAgain = false;
+      done.complete();
     }
   }
 
@@ -231,6 +294,7 @@ class FileLogSink implements LogSink {
     // structural guarantee: whatever route reaches here, the report is once.
     if (_dead) return;
     _dead = true;
+    _held.clear();
     final sink = _sink;
     _sink = null;
     try {
@@ -241,26 +305,35 @@ class FileLogSink implements LogSink {
     _onDisabled?.call(reason);
   }
 
-  @override
-  Future<void> flush() async {
-    try {
-      await _sink?.flush();
-    } catch (error) {
-      _disable('flush failed: $error');
-    }
+  /// Takes no more lines, but writes the held ones before closing: unlike a
+  /// failure, the cap is reached on a file that still works.
+  void _stop(String reason) {
+    if (_dead) return;
+    _dead = true;
+    unawaited(_finish());
+    _onDisabled?.call(reason);
   }
 
-  @override
-  Future<void> close() async {
+  Future<void> _finish() async {
+    if (_sink == null) return;
+    await _requestFlush();
     final sink = _sink;
     _sink = null;
-    _dead = true;
     try {
-      await sink?.flush();
       await sink?.close();
     } catch (_) {
       // Nothing useful is left to do about a file that will not close.
     }
+  }
+
+  /// Waits for the held lines too, and for a flush already running.
+  @override
+  Future<void> flush() => _requestFlush();
+
+  @override
+  Future<void> close() async {
+    _dead = true;
+    await _finish();
   }
 }
 
@@ -292,7 +365,8 @@ class MemoryLogSink extends LogSink {
   }
 }
 
-/// `unawaited` without importing `dart:async` for one call.
+/// `unawaited` that also swallows the future's error, so a sink's failure never
+/// surfaces as an uncaught one.
 void unawaited(Future<void> future) {
   future.catchError((Object _) {});
 }

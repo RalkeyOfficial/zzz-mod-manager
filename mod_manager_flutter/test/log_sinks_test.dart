@@ -114,6 +114,166 @@ void main() {
     });
   });
 
+  group('error lines, which flush as they are written', () {
+    // A real `IOSink` throws on a write while its flush is pending, so these
+    // run against a file on disk rather than a fake that would accept it.
+    LogRecord error(String line) => record(line, level: LogLevel.error);
+    LogRecord debug(String line) => record(line, level: LogLevel.debug);
+
+    // The sink opens on the first line, so [recording] is set from then on.
+    late _RecordingSink recording;
+    FileLogSink recorded({
+      bool gated = false,
+      void Function(String)? onDisabled,
+    }) =>
+        sink(
+          openSink: (f) => recording = _RecordingSink(
+            f.openWrite(mode: FileMode.writeOnlyAppend),
+            gated: gated,
+          ),
+          onDisabled: onDisabled,
+        );
+
+    test('two in a row both reach the file, and the sink stays on', () async {
+      final reasons = <String>[];
+      final file = sink(onDisabled: reasons.add);
+
+      file.write(error('first'), 'first');
+      file.write(error('second'), 'second');
+      await file.close();
+
+      expect(reasons, isEmpty);
+      expect(logFiles().single.readAsLinesSync(), ['first', 'second']);
+    });
+
+    test('a burst lands whole and in order', () async {
+      final reasons = <String>[];
+      final file = sink(onDisabled: reasons.add);
+      final expected = <String>[];
+
+      for (var i = 0; i < 50; i++) {
+        file.write(error('error $i'), 'error $i');
+        expected.add('error $i');
+        if (i % 3 == 0) {
+          file.write(record('debug $i', level: LogLevel.debug), 'debug $i');
+          expected.add('debug $i');
+        }
+      }
+      await file.close();
+
+      expect(reasons, isEmpty);
+      expect(logFiles().single.readAsLinesSync(), expected);
+    });
+
+    test('a held error line gets its own flush', () async {
+      final file = recorded();
+
+      file.write(error('first'), 'first');
+      file.write(error('second'), 'second');
+      await recording.flushCalled(2);
+
+      expect(
+        recording.calls,
+        ['write first\n', 'flush', 'write second\n', 'flush'],
+      );
+      await file.close();
+    });
+
+    test('lines held behind a later flush keep their order', () async {
+      final reasons = <String>[];
+      final file = recorded(gated: true, onDisabled: reasons.add);
+
+      file.write(error('e1'), 'e1');
+      file.write(error('e2'), 'e2');
+      recording.release(1);
+      await recording.flushCalled(2);
+      file.write(debug('d3'), 'd3');
+      file.write(error('e4'), 'e4');
+      file.write(debug('d5'), 'd5');
+      recording.release(2);
+      await recording.flushCalled(3);
+      file.write(debug('d6'), 'd6');
+      recording.releaseAll();
+      await file.close();
+
+      expect(reasons, isEmpty);
+      expect(
+        logFiles().single.readAsLinesSync(),
+        ['e1', 'e2', 'd3', 'e4', 'd5', 'd6'],
+      );
+      final held = recording.calls.indexOf('write d3\ne4\nd5\n');
+      expect(held, isNot(-1));
+      expect(recording.calls[held + 1], 'flush',
+          reason: 'e4 asked for a flush of its own');
+    });
+
+    test('a close during a later flush keeps the lines held behind it',
+        () async {
+      final file = recorded(gated: true);
+
+      file.write(error('e1'), 'e1');
+      file.write(error('e2'), 'e2');
+      recording.release(1);
+      await recording.flushCalled(2);
+      file.write(debug('d3'), 'd3');
+      final closing = file.close();
+      recording.releaseAll();
+      await closing;
+
+      expect(logFiles().single.readAsLinesSync(), ['e1', 'e2', 'd3']);
+    });
+
+    test('a flush from outside waits for the held lines too', () async {
+      // Only debug lines are held, so the second flush is the outside one's.
+      final file = recorded();
+
+      file.write(error('e1'), 'e1');
+      file.write(debug('d2'), 'd2');
+      file.write(debug('d3'), 'd3');
+      await file.flush();
+
+      expect(recording.calls.skip(2), ['write d2\nd3\n', 'flush']);
+      expect(logFiles().single.readAsLinesSync(), ['e1', 'd2', 'd3']);
+      await file.close();
+    });
+
+    test('the size cap counts held lines, and keeps the ones under it',
+        () async {
+      final reasons = <String>[];
+      final file = sink(maxBytes: 64, onDisabled: reasons.add);
+      final lines = [for (var i = 0; i < 50; i++) '$i'.padLeft(20, '0')];
+
+      for (final line in lines) {
+        file.write(error(line), line);
+      }
+      await file.close();
+
+      expect(reasons.single, contains('size cap'));
+      expect(logFiles().single.readAsLinesSync(), lines.take(4));
+    });
+
+    test('a flush that fails disables the sink once', () async {
+      final reasons = <String>[];
+      final file = sink(
+        openSink: (f) => _RecordingSink(
+          f.openWrite(mode: FileMode.writeOnlyAppend),
+          failFlush: true,
+        ),
+        onDisabled: reasons.add,
+      );
+
+      for (final line in ['first', 'second', 'third']) {
+        file.write(error(line), line);
+      }
+      await file.flush();
+      file.write(error('fourth'), 'fourth');
+      await file.close();
+
+      expect(reasons, hasLength(1), reason: 'reported once, not per line');
+      expect(reasons.single, contains('flush failed'));
+    });
+  });
+
   group('rotation on the disk', () {
     test('pruning happens at open, so the cap holds after a crash', () async {
       // Eight sessions that each died without closing cleanly.
@@ -331,6 +491,66 @@ class _LateFailingSink implements IOSink {
 
   @override
   Future<void> get done => _done.future;
+
+  @override
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A real file's sink that records the calls it is given. It can fail every
+/// flush the way a full disk does, after the real one completes, and when
+/// [gated] it holds each flush pending until the test releases it.
+class _RecordingSink implements IOSink {
+  _RecordingSink(this._inner, {this.failFlush = false, this.gated = false});
+
+  final IOSink _inner;
+  final bool failFlush;
+  final bool gated;
+  final List<String> calls = <String>[];
+
+  // Keyed by the flush's number, counted from 1, so a test can wait on or
+  // release a flush before it is called.
+  final Map<int, Completer<void>> _called = <int, Completer<void>>{};
+  final Map<int, Completer<void>> _gates = <int, Completer<void>>{};
+  int _flushes = 0;
+  bool _ungated = false;
+
+  Completer<void> _at(Map<int, Completer<void>> map, int n) =>
+      map.putIfAbsent(n, Completer<void>.new);
+
+  /// Completes when flush [n] is called, with the real flush already started.
+  Future<void> flushCalled(int n) => _at(_called, n).future;
+
+  void release(int n) => _at(_gates, n).complete();
+
+  void releaseAll() {
+    _ungated = true;
+    for (final gate in _gates.values) {
+      if (!gate.isCompleted) gate.complete();
+    }
+  }
+
+  @override
+  void write(Object? object) {
+    calls.add('write $object');
+    _inner.write(object);
+  }
+
+  @override
+  Future<void> flush() async {
+    final n = ++_flushes;
+    calls.add('flush');
+    final real = _inner.flush();
+    _at(_called, n).complete();
+    await real;
+    if (gated && !_ungated) await _at(_gates, n).future;
+    if (failFlush) throw const FileSystemException('disk full');
+  }
+
+  @override
+  Future<void> close() => _inner.close();
+
+  @override
+  Future<void> get done => _inner.done;
 
   @override
   noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
