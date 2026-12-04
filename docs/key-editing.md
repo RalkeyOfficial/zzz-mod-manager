@@ -14,6 +14,11 @@ A parsed section carries where it came from: `KeybindInfo.file`, the path inside
 
 Each row has two fields the user edits: a **label** and the **keys**.
 
+**How a combination reads.** The keys field, the details panel and the mod's page draw a combination as keycaps (`keyCaps` in `key_combo.dart`): `VK_` dropped, the first letter upper-cased, and the `no_` tokens (`no_shift`, `NO_XB_LEFT_THUMB`) left out, since they name something that must not be held and so are nothing to press.
+A controller button reads as what the pad prints on it. 3DMigoto spells them `XB_A`, `XB_LEFT_THUMB` and so on (the list is in the comments of ZZMI's `d3dx.ini`), with `XB1_` to `XB4_` for one controller, in any case: `A`, `B`, `X`, `Y`, `LS` and `RS` for the sticks pressed in, `LB`, `RB`, `LT`, `RT`, `D-pad ↑`, `D-pad ↓`, `D-pad ←`, `D-pad →`, `Start`, `Back` and `Guide`. An `XB_` token not in that list keeps its own spelling. Controller buttons are shown, never recorded: pressing the field records the keyboard.
+
+A combination too wide for the field is clipped under a fade at its end instead of overflowing; one that fits has no fade. "was …" keeps its place at the field's right and takes at most half of it, so the keycaps keep the rest.
+
 ## 2. Labels
 
 The label is what the row is called in Edit info, the details panel and the mod's page. It defaults to the section's own name without a leading `Key` (`KeyHair` is "Hair"). A mod's author chose that name for the `.ini`, not for a person, which is why it can be changed.

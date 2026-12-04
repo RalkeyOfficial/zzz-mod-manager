@@ -236,12 +236,42 @@ String normalizeCombo(String raw) {
 /// Whether [a] and [b] are the same combination, however they are spelled.
 bool sameCombo(String a, String b) => normalizeCombo(a) == normalizeCombo(b);
 
-/// The keycaps for a combination: `VK_` dropped, the first letter upper-cased, and the `no_` tokens left out, since
-/// they name a modifier that must not be held and so are nothing to press.
+/// The keycaps for a combination: `VK_` dropped, the first letter upper-cased, a controller button by its pad name,
+/// and the `no_` tokens left out, since they name a key that must not be held (a modifier or a controller button) and
+/// so are nothing to press.
 List<String> keyCaps(String raw) => [
-  for (var token in raw.split(RegExp(r'\s+')))
-    if (token.isNotEmpty && !token.toLowerCase().startsWith('no_'))
-      _cap(token.toLowerCase().startsWith('vk_') ? token.substring(3) : token),
+  for (final token in raw.split(RegExp(r'\s+')))
+    if (token.isNotEmpty && !token.toLowerCase().startsWith('no_')) _keycap(token),
 ];
+
+/// 3DMigoto's controller buttons, `XB_` or `XB1_` to `XB4_` for one controller, by what the pad prints on them.
+const _padButtons = {
+  'a': 'A',
+  'b': 'B',
+  'x': 'X',
+  'y': 'Y',
+  'left_thumb': 'LS',
+  'right_thumb': 'RS',
+  'left_shoulder': 'LB',
+  'right_shoulder': 'RB',
+  'left_trigger': 'LT',
+  'right_trigger': 'RT',
+  'dpad_up': 'D-pad ↑',
+  'dpad_down': 'D-pad ↓',
+  'dpad_left': 'D-pad ←',
+  'dpad_right': 'D-pad →',
+  'start': 'Start',
+  'back': 'Back',
+  'guide': 'Guide',
+};
+
+final _padToken = RegExp(r'^xb[1-4]?_(.+)$');
+
+String _keycap(String token) {
+  final lower = token.toLowerCase();
+  final button = _padButtons[_padToken.firstMatch(lower)?.group(1)];
+  if (button != null) return button;
+  return _cap(lower.startsWith('vk_') ? token.substring(3) : token);
+}
 
 String _cap(String token) => token.length == 1 ? token.toUpperCase() : '${token[0].toUpperCase()}${token.substring(1)}';

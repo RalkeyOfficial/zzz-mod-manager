@@ -519,44 +519,49 @@ class _KeysButtonState extends State<_KeysButton> {
                   height: 36,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Row(
-                      spacing: 4,
-                      children: [
-                        if (recording) ...[
-                          DecoratedBox(
-                            decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
-                            child: const SizedBox(width: 8, height: 8),
-                          ),
-                          Expanded(
-                            child: _unsupported
-                                ? Text(
-                                    loc.t('mods.edit.keys_unsupported'),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: text.labelSmall?.copyWith(
-                                      fontWeight: FontWeight.w400,
-                                      color: palette.redText,
-                                    ),
-                                  )
-                                : Text(
-                                    loc.t('mods.edit.keys_recording'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: text.bodyMedium?.copyWith(color: onField),
-                                  ),
-                          ),
-                        ] else ...[
-                          for (final cap in keyCaps(row.key)) Keycap(cap),
-                          const Spacer(),
-                          if (was != null)
-                            Text(
-                              loc.t('mods.edit.keys_was', params: {'keys': keyCaps(was).join(' ')}),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: text.labelSmall?.copyWith(fontWeight: FontWeight.w400, color: palette.text3),
+                    child: LayoutBuilder(
+                      builder: (context, field) => Row(
+                        spacing: 4,
+                        children: [
+                          if (recording) ...[
+                            DecoratedBox(
+                              decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+                              child: const SizedBox(width: 8, height: 8),
                             ),
+                            Expanded(
+                              child: _unsupported
+                                  ? Text(
+                                      loc.t('mods.edit.keys_unsupported'),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.labelSmall?.copyWith(
+                                        fontWeight: FontWeight.w400,
+                                        color: palette.redText,
+                                      ),
+                                    )
+                                  : Text(
+                                      loc.t('mods.edit.keys_recording'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.bodyMedium?.copyWith(color: onField),
+                                    ),
+                            ),
+                          ] else ...[
+                            Expanded(child: KeycapLine(keyCaps(row.key))),
+                            // At most half the field, so the keycaps keep the rest.
+                            if (was != null)
+                              ConstrainedBox(
+                                constraints: BoxConstraints(maxWidth: field.maxWidth / 2),
+                                child: Text(
+                                  loc.t('mods.edit.keys_was', params: {'keys': keyCaps(was).join(' ')}),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: text.labelSmall?.copyWith(fontWeight: FontWeight.w400, color: palette.text3),
+                                ),
+                              ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),

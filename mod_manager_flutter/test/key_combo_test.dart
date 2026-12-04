@@ -138,6 +138,20 @@ void main() {
       expect(keyCaps(''), isEmpty);
     });
 
+    test('controller keys read as the pad\'s buttons, in any case and for any controller number', () {
+      expect(keyCaps('XB_LEFT_THUMB XB_DPAD_DOWN'), ['LS', 'D-pad ↓']);
+      expect(keyCaps('XB_A XB_RIGHT_SHOULDER XB_LEFT_TRIGGER XB_GUIDE'), ['A', 'RB', 'LT', 'Guide']);
+      expect(keyCaps('xb_dpad_left Xb_Start xb_y'), ['D-pad ←', 'Start', 'Y']);
+      expect(keyCaps('XB2_A xb4_dpad_right XB1_BACK'), ['A', 'D-pad →', 'Back']);
+      expect(keyCaps('ctrl XB_RIGHT_THUMB'), ['Ctrl', 'RS']);
+    });
+
+    test('a controller key with no pad name keeps its token, and NO_XB_ tokens are left out', () {
+      expect(keyCaps('xb_paddle1'), ['Xb_paddle1']);
+      expect(keyCaps('XB5_A'), ['XB5_A']);
+      expect(keyCaps('NO_XB_LEFT_THUMB NO_XB_RIGHT_THUMB XB_DPAD_UP'), ['D-pad ↑']);
+    });
+
     test('what is recorded reads back as the same keycaps', () {
       final combo = record(LogicalKeyboardKey.arrowDown, ctrl: true, alt: true)!;
 

@@ -8,6 +8,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,7 @@ import 'package:mod_manager_flutter/screens/components/tags_field.dart';
 import 'package:mod_manager_flutter/screens/components/zenith_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/edit_mod/edit_mod_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/member_clash_modal.dart';
+import 'package:mod_manager_flutter/screens/shell/keycap.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
 import 'package:mod_manager_flutter/services/gamebanana/remote_mod_metadata.dart';
 import 'package:mod_manager_flutter/utils/marketplace_providers.dart';
@@ -1268,6 +1270,11 @@ void main() {
     Finder keysButton(String section, {String file = 'mod.ini', int occurrence = 0}) =>
         find.byKey(ValueKey('key_${file}_${section}_${occurrence}_null'));
 
+    /// The keycaps' fade in [section]'s key field.
+    RenderTrailingFade fadeOf(WidgetTester tester, String section) => tester.renderObject<RenderTrailingFade>(
+      find.descendant(of: keysButton(section), matching: find.byType(KeycapLine)),
+    );
+
     Future<ProviderContainer> openWithKeys(
       WidgetTester tester, {
       String ini = keyIni,
@@ -1390,6 +1397,38 @@ void main() {
 
       expect(find.text('Press a key combo…'), findsNothing);
       expect(find.bySemanticsLabel('Keys for action 1: Alt 1'), findsOneWidget);
+    });
+
+    testEdit('a combination too wide for the field fades at its end instead of overflowing', (tester) async {
+      await openWithKeys(tester, ini: '[KeyMenu]\nkey = VK_CONTROL VK_SHIFT VK_MENU XB_LEFT_THUMB XB_DPAD_RIGHT\n');
+
+      expect(tester.takeException(), isNull);
+      expect(find.bySemanticsLabel('Keys for action 1: CONTROL SHIFT MENU LS D-pad →'), findsOneWidget);
+      expect(fadeOf(tester, 'KeyMenu').fades, isTrue);
+      expect(tester.layers.whereType<ShaderMaskLayer>(), isNotEmpty, reason: 'the fade is painted');
+    });
+
+    testEdit('a long "was" beside a long combination takes at most half the field, and nothing overflows', (
+      tester,
+    ) async {
+      await openWithKeys(tester, ini: '[KeyMenu]\nkey = VK_CONTROL VK_SHIFT VK_MENU XB_LEFT_THUMB XB_DPAD_RIGHT\n');
+
+      await record(tester, keysButton('KeyMenu'), LogicalKeyboardKey.numpad7, ctrl: true, alt: true);
+
+      expect(tester.takeException(), isNull);
+      final was = find.text('was CONTROL SHIFT MENU LS D-pad →');
+      expect(was, findsOneWidget);
+      expect(tester.getSize(was).width, lessThanOrEqualTo((210 - 20) / 2));
+      expect(fadeOf(tester, 'KeyMenu').fades, isTrue);
+    });
+
+    testEdit('a combination that fits shows whole, with no fade', (tester) async {
+      await openWithKeys(tester, ini: '[KeyMenu]\nkey = NO_XB_LEFT_THUMB NO_XB_RIGHT_THUMB XB_DPAD_RIGHT\n');
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('D-pad →'), findsOneWidget);
+      expect(fadeOf(tester, 'KeyMenu').fades, isFalse);
+      expect(tester.layers.whereType<ShaderMaskLayer>(), isEmpty);
     });
 
     testEdit('a key with no name in an .ini is refused inline and nothing is staged', (tester) async {
