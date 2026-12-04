@@ -115,7 +115,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The Updates column says whether a mod has a newer file, is up to date, is no longer on GameBanana or couldn't be checked, and asks which file you have, which mod a patch went on, or where an untracked mod comes from. Updates sorts the mods that need something first.
   - Pressing a mod opens its page, and right-clicking opens its menu.
   - Ticked mods, with Shift-click for a range, can be turned on or off, checked for updates, marked as current or deleted together. Only the mods the table is showing are acted on.
-  - Turning on two or more ticked mods of one character with One at a time on leaves them all off, and says which characters.
+  - Turning on ticked mods of one character that would turn each other off, with One at a time on, leaves them off, and says which characters.
   - Enable, Disable, Delete and Mark as current skip a ticked mod that is being updated, patched or restored, and the notice names it so it can be done again.
   - Deleting several mods lists them first, with their total size, how many are on and how many saved versions go with them.
   - A link in ZZMI's Mods folder whose mod folder is missing, such as one on an unplugged drive, is listed as Folder missing and left in place.
@@ -141,7 +141,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Claret, Phoenix, Roxy and Severian are in the character list, with portraits, and mods named after them are sorted to them on import.
 - Kafka, Robin and Sunbringer are in the character list, with portraits, and mods named after them are sorted to them on import. Sunbringer's element is Genesis Flare, with a reddish-orange tile.
 - Sunbringer's mods record whether they change Eldreda, Lindverne, Dracaene or all three: a mod from GameBanana takes it from its category, and a mod named after one of them is filed under that one.
-- With One at a time on, Sunbringer's mods for Eldreda, Lindverne and Dracaene can be on together, and turning on a mod that would turn off a mod for another of them asks first, showing what each of them wears now and after.
+- With One at a time on, Sunbringer's mods for Eldreda, Lindverne and Dracaene can be on together, and turning on a mod that would turn off a mod for another of them asks first, showing what each of them wears now and after; Enable on ticked mods and Turn on after installing leave such a mod off and say which.
 - Sunbringer's Library page has a tab for Everything, for all three and for each of them, each saying what that one wears now; dragging a mod onto a tab moves it there, and dropping it on Sunbringer's row in the character list asks whether it is for all three or for one of them.
 - A Sunbringer mod's character reads "Sunbringer · Eldreda" or "Sunbringer · all three" wherever it is named.
 - Edit info and the import window ask what a Sunbringer mod changes: all three, or Eldreda, Lindverne or Dracaene. Files dropped on one of Sunbringer's tabs start on that one.

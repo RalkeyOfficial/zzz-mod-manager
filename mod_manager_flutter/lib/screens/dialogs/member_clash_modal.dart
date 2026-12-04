@@ -42,15 +42,14 @@ Future<MemberClashAnswer> askMemberClash(
   Set<String> switchOff, {
   ModInfo? movedFrom,
 }) async {
-  final switchedOff = modsByIds(library, switchOff);
-  if (!switchOffAsks(mod, switchedOff)) return MemberClashAnswer.noClash;
+  if (!switchOffAsks(mod, library, switchOff)) return MemberClashAnswer.noClash;
   if (context == null || !context.mounted) return MemberClashAnswer.cannotAsk;
   final container = ProviderScope.containerOf(context, listen: false);
   final writesBefore = container.read(modWritesStartedProvider)[mod.id];
   final confirmed = await confirmMemberClash(
     context,
     turningOn: mod,
-    switchOff: switchedOff,
+    switchOff: modsByIds(library, switchOff),
     view: memberClashView(library, mod, switchOff, movedFrom: movedFrom),
     move: movedFrom != null,
   );

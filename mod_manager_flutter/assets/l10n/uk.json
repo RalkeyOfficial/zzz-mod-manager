@@ -1825,7 +1825,7 @@
       "whole_inline_four": "усі четверо",
       "whole_inline_five": "усі п'ятеро",
       "whole_inline_many": "усі {count}",
-      "filing": "{character} · {who}",
+      "filing_member": " · {who}",
       "aria": "{character}, {who}",
       "changes": "Змінює",
       "picker_title": "Учасники"

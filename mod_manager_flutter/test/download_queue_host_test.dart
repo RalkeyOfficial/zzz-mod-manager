@@ -461,7 +461,7 @@ void main() {
       // The new folders are in the library only once the rescan has read them.
       final container = seeded(
         [job(characterId: 'ellen', turnOn: true)],
-        extra: [_rescanReveals([oldEllen], [oldEllen, ellenA, ellenB])],
+        extra: [libraryRevealing([oldEllen], [oldEllen, ellenA, ellenB])],
       );
       await pump(t, container, _installing(const ['Ellen A', 'Ellen B']), enabler());
 
@@ -475,7 +475,7 @@ void main() {
     testWidgets('an enable that fails leaves the mod installed and says so as a warning, not an error', (t) async {
       final container = seeded(
         [job(characterId: 'ellen', turnOn: true)],
-        extra: [_rescanReveals(const [], [ellenA])],
+        extra: [libraryRevealing(const [], [ellenA])],
       );
       await pump(t, container, _installing(const ['Ellen A']), enabler(fails: (_) => true));
 
@@ -494,7 +494,7 @@ void main() {
     testWidgets('a new mod the rescan does not find is named as not turned on', (t) async {
       final container = seeded(
         [job(characterId: 'ellen', turnOn: true)],
-        extra: [_rescanReveals(const [], [ellenA])],
+        extra: [libraryRevealing(const [], [ellenA])],
       );
       await pump(t, container, _installing(const ['Ellen A', 'Ellen Gone']), enabler());
 
@@ -507,7 +507,7 @@ void main() {
     testWidgets('an enable refused for its shader files or a network folder says why, as the Library does', (t) async {
       final container = seeded(
         [job(characterId: 'ellen', turnOn: true)],
-        extra: [_rescanReveals(const [], [ellenA, ellenB])],
+        extra: [libraryRevealing(const [], [ellenA, ellenB])],
       );
       await pump(
         t,
@@ -540,7 +540,7 @@ void main() {
       );
       final container = seeded(
         [job(characterId: 'sunbringer', turnOn: true)],
-        extra: [_rescanReveals([gala], [gala, battle])],
+        extra: [libraryRevealing([gala], [gala, battle])],
       );
       await pump(t, container, _installing(const ['Battle Maid']), enabler());
 
@@ -576,7 +576,7 @@ void main() {
       );
       final container = seeded(
         [job(characterId: 'sunbringer', turnOn: true)],
-        extra: [_rescanReveals([gala], [gala, battle])],
+        extra: [libraryRevealing([gala], [gala, battle])],
       );
       await pump(t, container, _installing(const ['Battle Maid']), enabler());
       final note = container.read(notificationsProvider).singleWhere((n) => n.kind == NotificationKind.note);
@@ -604,7 +604,7 @@ void main() {
     testWidgets('waits for a running bulk action before turning anything on', (t) async {
       final container = seeded(
         [job(characterId: 'ellen', turnOn: true)],
-        extra: [_rescanReveals(const [], [ellenA])],
+        extra: [libraryRevealing(const [], [ellenA])],
       );
       container.read(allModsBulkRunningProvider.notifier).state = true;
       await pump(t, container, _installing(const ['Ellen A']), enabler());
@@ -933,26 +933,6 @@ ArchiveInstaller _installing(List<String> mods, {List<String?>? characters}) {
     characters?.add(job.characterId);
     return InstallEnds(InstallResult.success(mods, characterId: job.characterId));
   };
-}
-
-/// A library that reads [before] until its rescan reads [after], as a real one does once an install has written.
-Override _rescanReveals(List<ModInfo> before, List<ModInfo> after) =>
-    libraryProvider.overrideWith(() => _RevealingLibrary(before, after));
-
-class _RevealingLibrary extends LibraryNotifier {
-  _RevealingLibrary(this._before, this._after);
-
-  final List<ModInfo> _before;
-  final List<ModInfo> _after;
-
-  @override
-  FutureOr<List<ModInfo>> build() => _before;
-
-  @override
-  Future<void> rescan() async {
-    await Future<void>.value();
-    state = AsyncData(_after);
-  }
 }
 
 class _RescanThrows extends LibraryNotifier {

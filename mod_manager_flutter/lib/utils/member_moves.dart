@@ -37,7 +37,7 @@ MemberMove planMemberMove(
     beingWritten: beingWritten,
     agentsDefault: agentsDefault,
   );
-  return (from: mod, moved: moved, switchOff: switchOff, asks: switchOffAsks(moved, modsByIds(library, switchOff)));
+  return (from: mod, moved: moved, switchOff: switchOff, asks: switchOffAsks(moved, library, switchOff));
 }
 
 /// Turns off [move]'s [MemberMove.switchOff], a mod being written through [turnOffDuringWrite] so its write leaves

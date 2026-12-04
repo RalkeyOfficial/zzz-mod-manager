@@ -336,8 +336,8 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
 
   /// Save for a move inside the mod's agent, run as a press of its switch: after a bulk action of the All mods table,
   /// in the mod's turn of [libraryTogglesProvider], with the move planned on the library as it is then. The popup asks
-  /// before anything is written, and Cancel keeps the dialog open; then the save, then the mods it turns off, and the
-  /// library holds the move before the turn ends.
+  /// before anything is written, and Cancel keeps the dialog open; then the mods it turns off, where one that won't
+  /// keeps the dialog open with nothing written; then the save, and the library holds the move before the turn ends.
   Future<EditResult?> _saveMove(
     ProviderContainer container,
     NotificationCenter notify,
@@ -360,13 +360,16 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
             return false;
         }
       }
-      result = await whileWritingMod(container, _mod.id, () => _write(container, notify, loc, tags: tags));
-      // A switch-off that fails reads the library again, which then holds the move as written.
-      if (result != null &&
-          move != null &&
-          (move.switchOff.isEmpty || await applyMemberMoveSwitchOff(container, notify, loc, move))) {
-        putMemberMove(container, notify, loc, move);
+      final switchesOff = move != null && move.switchOff.isNotEmpty;
+      // A switch-off that fails has said so and read the library again; the edits stay for another try.
+      if (switchesOff && !await applyMemberMoveSwitchOff(container, notify, loc, move)) throw const _SaveRefused();
+      try {
+        result = await whileWritingMod(container, _mod.id, () => _write(container, notify, loc, tags: tags));
+      } finally {
+        // Mods turned off for a move that was not written: the library reads which are on.
+        if (result == null && switchesOff) await container.read(libraryProvider.notifier).rescan();
       }
+      if (result != null && move != null) putMemberMove(container, notify, loc, move);
       return true;
     });
     return result;

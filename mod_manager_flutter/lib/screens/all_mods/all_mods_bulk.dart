@@ -57,10 +57,7 @@ BulkEnablePlan planBulkEnable(
   for (final mod in off) {
     if (clashesWithTicked(mod)) {
       (leftOff[libraryGroupOf(mod.characterId)] ??= []).add(mod);
-    } else if (switchOffAsks(
-      mod,
-      modsByIds(library, modsToSwitchOff(library, mod, oneAtATime, agentsDefault: agentsDefault)),
-    )) {
+    } else if (switchOffAsks(mod, library, modsToSwitchOff(library, mod, oneAtATime, agentsDefault: agentsDefault))) {
       asksFirst.add(mod);
     } else {
       enable.add(mod);
@@ -171,7 +168,7 @@ Future<void> bulkEnable(BuildContext context, ProviderContainer container, List<
         }
         final switchOff = switchOffFor(container, library, mod);
         // A mod being written counts here, which the plan could not see.
-        if (switchOffAsks(mod, modsByIds(library, switchOff))) {
+        if (switchOffAsks(mod, library, switchOff)) {
           asksFirst.add(mod);
           continue;
         }

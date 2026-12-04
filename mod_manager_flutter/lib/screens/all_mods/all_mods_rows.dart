@@ -78,15 +78,9 @@ class AllModsContext {
   /// The mod's character as the table names, sorts and searches it: "Sunbringer · Eldreda".
   String characterOf(ModInfo mod) => modCharacterName(mod, loc);
 
-  /// [characterOf] in two for the cell: the character list's name, then what follows it (" · Eldreda"), drawn
-  /// muted. The second is empty for a character without members.
-  ({String character, String member}) characterPartsOf(ModInfo mod) {
-    final whole = characterOf(mod);
-    final character = libraryGroupName(libraryGroupOf(mod.characterId), loc);
-    return whole != character && whole.startsWith(character)
-        ? (character: character, member: whole.substring(character.length))
-        : (character: whole, member: '');
-  }
+  /// [characterOf] in two for the cell, the second drawn muted ([filingParts]).
+  ({String character, String member}) characterPartsOf(ModInfo mod) =>
+      filingParts(loc, mod.characterId, mod.characterMember);
 
   bool hasUpdate(ModInfo mod) => checks[mod.id]?.hasUpdate ?? false;
 

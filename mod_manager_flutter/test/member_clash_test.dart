@@ -57,21 +57,21 @@ void main() {
     test('switching inside one member switches off without asking', () {
       final off = switchOff([battle, maid], maid);
       expect(off, {'battle'});
-      expect(switchOffAsks(maid, [battle]), isFalse);
+      expect(switchOffAsks(maid, [battle, maid], off), isFalse);
     });
 
     test('a mod for all three turning off member mods asks', () {
       final library = [battle, hoodie, lind, gala2];
       final off = switchOff(library, gala2);
       expect(off, {'battle', 'hoodie'});
-      expect(switchOffAsks(gala2, modsByIds(library, off)), isTrue);
+      expect(switchOffAsks(gala2, library, off), isTrue);
     });
 
     test('a member mod turning off a mod for all three asks', () {
       final library = [gala, maid];
       final off = switchOff(library, maid);
       expect(off, {'gala'});
-      expect(switchOffAsks(maid, modsByIds(library, off)), isTrue);
+      expect(switchOffAsks(maid, library, off), isTrue);
     });
 
     test('a Sunbringer mod with no member clashes with every member mod and asks', () {
@@ -81,7 +81,7 @@ void main() {
         expect(modsClash(gala, member), isTrue, reason: member.id);
         final off = switchOff(library, member);
         expect(off, {'gala'}, reason: member.id);
-        expect(switchOffAsks(member, modsByIds(library, off)), isTrue, reason: member.id);
+        expect(switchOffAsks(member, library, off), isTrue, reason: member.id);
       }
     });
 
@@ -89,7 +89,7 @@ void main() {
       final library = [ellen1, ellen2];
       final off = switchOff(library, ellen2);
       expect(off, {'ellen1'});
-      expect(switchOffAsks(ellen2, modsByIds(library, off)), isFalse);
+      expect(switchOffAsks(ellen2, library, off), isFalse);
     });
 
     test('with One at a time off nothing is switched off', () {
@@ -97,7 +97,13 @@ void main() {
       expect(switchOff([battle, hoodie, gala2], gala2, const {'sunbringer': false}), isEmpty);
     });
 
-    test('nothing switched off asks nothing', () => expect(switchOffAsks(gala2, const []), isFalse));
+    test('nothing switched off asks nothing', () => expect(switchOffAsks(gala2, [battle, gala2], const {}), isFalse));
+
+    test('only the mods named are read', () {
+      // Battle Maid covers another member than the mod for all three, but is not among those turned off.
+      expect(switchOffAsks(gala2, [battle, gala, gala2], {'gala'}), isFalse);
+      expect(switchOffAsks(gala2, [battle, gala, gala2], {'gala', 'battle'}), isTrue);
+    });
   });
 
   group('memberClashView', () {

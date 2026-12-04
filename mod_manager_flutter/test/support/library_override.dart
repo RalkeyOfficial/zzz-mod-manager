@@ -55,3 +55,24 @@ class _HeldLibrary extends LibraryNotifier {
     ref.read(libraryScansProvider.notifier).state++;
   }
 }
+
+/// A library that reads [before] until its rescan reads [after], as a real one does once an install has written.
+Override libraryRevealing(List<ModInfo> before, List<ModInfo> after) =>
+    libraryProvider.overrideWith(() => _RevealingLibrary(before, after));
+
+class _RevealingLibrary extends LibraryNotifier {
+  _RevealingLibrary(this._before, this._after);
+
+  final List<ModInfo> _before;
+  final List<ModInfo> _after;
+
+  @override
+  FutureOr<List<ModInfo>> build() => _before;
+
+  @override
+  Future<void> rescan() async {
+    await Future<void>.value();
+    state = AsyncData(_after);
+    ref.read(libraryScansProvider.notifier).state++;
+  }
+}

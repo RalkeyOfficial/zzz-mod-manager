@@ -40,10 +40,18 @@ String memberNames(AppLocalizations loc, CharacterData agent) =>
 /// Eldreda", "Sunbringer · all three" for no member or one the agent doesn't list, or the character list's name
 /// alone for an agent without members, a category or Unassigned.
 String filingName(AppLocalizations loc, String characterId, String? member) {
+  final (:character, member: who) = filingParts(loc, characterId, member);
+  return '$character$who';
+}
+
+/// [filingName] in two, for a cell that draws them apart: the character list's name, then what follows it
+/// (" · Eldreda"), empty for a character without members.
+({String character, String member}) filingParts(AppLocalizations loc, String characterId, String? member) {
   final group = libraryGroupOf(characterId);
   final name = libraryGroupName(group, loc);
-  if (membersOf(group).isEmpty) return name;
-  return loc.t('common.members.filing', params: {'character': name, 'who': filingWho(loc, group, member)});
+  if (membersOf(group).isEmpty) return (character: name, member: '');
+  final who = filingWho(loc, group, member);
+  return (character: name, member: loc.t('common.members.filing_member', params: {'who': who}));
 }
 
 /// Who of an agent with members a mod filed under [characterId] and [member] is for: the member's name, or the word

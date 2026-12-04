@@ -549,6 +549,32 @@ void main() {
         expect(container.read(libraryTogglesProvider), 0);
       });
 
+      testEdit('a mod that will not turn off keeps the dialog open with nothing written', (tester) async {
+        final subject = await sunMod(tester, 'Battle Maid', member: 'eldreda', on: true);
+        await sunMod(tester, 'Dracie Hoodie', member: 'dracaene');
+        // A link into another folder is never removed, so Dracie Hoodie can't be turned off.
+        final elsewhere = Directory(p.join(temp.root.path, 'other', 'Dracie Hoodie'))..createSync(recursive: true);
+        Link(p.join(temp.saveMods.path, 'Dracie Hoodie')).createSync(elsewhere.path);
+        final container = await openEdit(tester, subject, others: others());
+
+        await tester.tap(choice('All three'));
+        await tester.enterText(descriptionField(), 'Frills.');
+        await tester.pump();
+        await pressSave(tester);
+        await tapWithIo(tester, find.widgetWithText(FilledButton, 'Move Battle Maid'));
+        await settleIo(tester);
+
+        expect(find.byType(EditModDialog), findsOneWidget, reason: 'the edits stay for another try');
+        expect(closed, isFalse);
+        expect(picked(tester, 'All three'), isTrue);
+        expect(sidecar('Battle Maid')['character_member'], 'eldreda');
+        expect(sidecar('Battle Maid').containsKey('description'), isFalse, reason: 'nothing is written');
+        expect(linked('Battle Maid'), isTrue);
+        expect(container.read(modsProvider).firstWhere((m) => m.id == 'Battle Maid').characterMember, 'eldreda');
+        expect(container.read(notificationsProvider).map((n) => n.title), ['Mod not moved']);
+        expect(container.read(libraryTogglesProvider), 0);
+      });
+
       testEdit('a dialog closed while Save waits for a bulk action writes nothing and raises nothing', (tester) async {
         final container = await openEdit(tester, await install(tester), others: others());
         container.read(allModsBulkRunningProvider.notifier).state = true;

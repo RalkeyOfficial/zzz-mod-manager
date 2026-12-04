@@ -436,15 +436,15 @@ class _ChipState extends State<_Chip> {
         ? loc.t('marketplace.any_character')
         : member == null
         ? character.name
-        : loc.t(
-            'common.members.filing',
-            params: {
-              'character': character.name,
-              'who': member.categoryId == null
-                  ? wholeAgentLabel(loc, widget.memberCount, inline: true)
-                  : member.label,
-            },
-          );
+        : character.name +
+              loc.t(
+                'common.members.filing_member',
+                params: {
+                  'who': member.categoryId == null
+                      ? wholeAgentLabel(loc, widget.memberCount, inline: true)
+                      : member.label,
+                },
+              );
     const pill = BorderRadius.all(Radius.circular(999));
 
     final chip = MouseRegion(

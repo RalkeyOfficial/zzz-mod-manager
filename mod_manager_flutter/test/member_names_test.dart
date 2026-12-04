@@ -49,6 +49,17 @@ void main() {
     );
   });
 
+  test('the name comes in two: the character, then who of it', () {
+    expect(filingParts(en, 'sunbringer', 'eldreda'), (character: 'Sunbringer', member: ' · Eldreda'));
+    expect(filingParts(en, 'sunbringer', null), (character: 'Sunbringer', member: ' · all three'));
+    expect(filingParts(en, 'ellen', 'eldreda'), (character: 'Ellen Joe', member: ''));
+    expect(filingParts(uk, 'sunbringer', null), (character: 'Sunbringer', member: ' · усі троє'));
+    for (final (loc, member) in [(en, 'lindverne'), (en, null), (uk, 'dracaene')]) {
+      final (:character, member: who) = filingParts(loc, 'sunbringer', member);
+      expect('$character$who', filingName(loc, 'sunbringer', member));
+    }
+  });
+
   test('a stored member the agent does not list reads as the whole agent', () {
     expect(filingName(en, 'sunbringer', 'magus'), 'Sunbringer · all three');
   });

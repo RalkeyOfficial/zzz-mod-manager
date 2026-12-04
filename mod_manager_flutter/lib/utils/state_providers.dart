@@ -330,13 +330,7 @@ enum ShowModResult {
 /// its value, so the error is asked about before the list is: a mod missing from that list may well be there. Takes
 /// a container rather than a ref, since a notification's action outlives the widget that raised it.
 Future<ShowModResult> showModInCharacters(ProviderContainer container, String modId) async {
-  if (container.read(libraryProvider).isLoading) {
-    try {
-      await container.read(libraryProvider.future);
-    } catch (_) {
-      // Read again below, as an error.
-    }
-  }
+  await libraryReadEnded(container);
   final library = container.read(libraryProvider);
   if (library.hasError || !library.hasValue) {
     container.read(openModPageProvider.notifier).state = null;
@@ -479,7 +473,7 @@ final asksFirstProvider = Provider<Set<String>>((ref) {
   final library = ref.watch(modsProvider);
   return {
     for (final mod in ref.watch(currentCharacterSkinsProvider))
-      if (!mod.isActive && switchOffAsks(mod, modsByIds(library, _switchOff(ref.watch, library, mod)))) mod.id,
+      if (!mod.isActive && switchOffAsks(mod, library, _switchOff(ref.watch, library, mod))) mod.id,
   };
 });
 
@@ -601,6 +595,17 @@ Future<void> bulkActionEnded(ProviderContainer container) async {
     await ended.future;
   } finally {
     subscription.close();
+  }
+}
+
+/// Returns once the library's running read, if any, has ended, whether it read or failed. The caller reads
+/// [libraryProvider] after it: a failed read keeps the list from before it as its value.
+Future<void> libraryReadEnded(ProviderContainer container) async {
+  if (!container.read(libraryProvider).isLoading) return;
+  try {
+    await container.read(libraryProvider.future);
+  } catch (_) {
+    // The caller asks the provider about the error.
   }
 }
 

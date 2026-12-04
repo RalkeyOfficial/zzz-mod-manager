@@ -85,8 +85,11 @@ Future<({List<String> failed, List<String> asksFirst})> turnOnNewMods(
   final settled = <String>{};
   try {
     await bulkActionEnded(container);
-    // The new folders are not in the library until it is read again.
-    await library.rescan();
+    // A scan still running, such as the install's own, may be the one that reads the new folders.
+    await libraryReadEnded(container);
+    // A new folder is not in the library until it is read again, and a failed read leaves the list from before it.
+    final known = {for (final mod in container.read(modsProvider)) mod.id};
+    if (container.read(libraryProvider).hasError || !modIds.every(known.contains)) await library.rescan();
     for (final modId in modIds) {
       await container.read(libraryTogglesProvider.notifier).run(modId, () async {
         settled.add(modId);

@@ -17,11 +17,12 @@ bool coversMember(ModInfo mod, String memberId) {
   return member == null || member == memberId;
 }
 
-/// Whether turning [turningOn] on needs the popup: it switches off a mod that covers something else than it does.
-bool switchOffAsks(ModInfo turningOn, Iterable<ModInfo> switchedOff) =>
-    switchedOff.any((other) => other.characterMember != turningOn.characterMember);
+/// Whether turning [turningOn] on needs the popup: one of the mods of [library] it switches off, named by
+/// [switchOff] as `modsToSwitchOff` names them, covers something else than it does.
+bool switchOffAsks(ModInfo turningOn, Iterable<ModInfo> library, Set<String> switchOff) =>
+    library.any((other) => switchOff.contains(other.id) && other.characterMember != turningOn.characterMember);
 
-/// The mods of [library] whose ids are in [ids], in library order: what `modsToSwitchOff` names, for [switchOffAsks].
+/// The mods of [library] whose ids are in [ids], in library order: what `modsToSwitchOff` names, as mods.
 List<ModInfo> modsByIds(Iterable<ModInfo> library, Set<String> ids) => [
   for (final m in library) if (ids.contains(m.id)) m,
 ];

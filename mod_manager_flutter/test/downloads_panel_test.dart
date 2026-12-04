@@ -562,6 +562,49 @@ void main() {
       expect(enabled.single.$2, {'Gala Night'});
     });
 
+    testWidgets('Turn on for a mod the library holds does not read the library again', (t) async {
+      final enabled = <String>[];
+      final container = seeded(
+        [job(state: DownloadJobState.done, outcome: JobOutcome.installed, installed: const ['Ellen Maid'])],
+        library: [ellen],
+      );
+      await pumpPanel(t, container, enabler: (id, {switchOff = const [], whileWritten}) async {
+        enabled.add(id);
+        return true;
+      });
+      final scans = container.read(libraryScansProvider);
+
+      await t.tap(find.text('Turn on'));
+      await t.pumpAndSettle();
+      expect(enabled, ['Ellen Maid']);
+      expect(container.read(libraryScansProvider), scans);
+    });
+
+    testWidgets('Turn on for a mod the library has not read yet reads it, and turns the mod on', (t) async {
+      final enabled = <String>[];
+      final container = ProviderContainer(
+        overrides: [
+          downloadQueueProvider.overrideWith(
+            () => _RecordingQueue([
+              job(state: DownloadJobState.done, outcome: JobOutcome.installed, installed: const ['Ellen Maid']),
+            ]),
+          ),
+          downloadQuestionsProvider.overrideWithValue(_RecordingQuestions()),
+          libraryRevealing(const [], [ellen]),
+        ],
+      );
+      addTearDown(container.dispose);
+      await pumpPanel(t, container, enabler: (id, {switchOff = const [], whileWritten}) async {
+        enabled.add(id);
+        return true;
+      });
+
+      await t.tap(find.text('Turn on'));
+      await t.pumpAndSettle();
+      expect(enabled, ['Ellen Maid']);
+      expect(container.read(notificationsProvider), isEmpty);
+    });
+
     testWidgets('a Turn on that fails says so, naming the mod', (t) async {
       final container = seeded(
         [job(state: DownloadJobState.done, outcome: JobOutcome.installed, installed: const ['Ellen Maid'])],
