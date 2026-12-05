@@ -168,16 +168,18 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
               <span style="flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0">
                 <span style="font-weight: 600">{{p.name}}</span>
                 <span style="font-size: 12px; color: #80858F"><span class="mono">{{p.file}}</span> · uploaded {{p.date}} · by {{p.author}}</span>
+                <sc-if value="{{p.hand}}" hint-placeholder-val="{{false}}"><span style="font-size: 12px; color: #80858F">Copied in by hand, so moving it changes no files</span></sc-if>
               </span>
               <button class="btn btn-ghost btn-sm ibtn" aria-label="Remove {{p.name}} from tracking" onClick="{{p.remove}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"></path></svg></button>
             </li>
           </sc-for>
         </ol>
+        <sc-if value="{{showSwap}}" hint-placeholder-val="{{false}}"><span style="font-size: 12px; color: #A9ADB5">{{swapLine}}</span></sc-if>
       </sc-if>
       <sc-if value="{{canAdd}}" hint-placeholder-val="{{true}}">
         <button class="btn btn-sm" onClick="{{addPatch}}" style="align-self: flex-start"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add a patch from GameBanana</button>
       </sc-if>
-      <span style="font-size: 12px; color: #80858F">This only records what's already in the folder; no files are downloaded or changed.</span>
+      <span style="font-size: 12px; color: #80858F">Adding a patch only records it: no files are downloaded or changed.</span>
     </section>
 
     <label style="display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; border: 1px solid #23262B; background: #121316; cursor: pointer">
@@ -204,7 +206,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 class Component extends DCLogic {
   constructor(props) {
     super(props);
-    this.state = { key: null, picked: [], dk: false, dl: true, patches: [0, 1], moved: false };
+    this.state = { key: null, picked: [], dk: false, dl: true, patches: [0, 1, 2], moved: false };
   }
   renderVals() {
     const record = this.props.record ?? 'Not tracked yet';
@@ -230,10 +232,12 @@ class Component extends DCLogic {
         toggle: () => set({ picked: on ? [] : [i], dk: false })
       };
     });
+    // The first two were installed through the app, so their files are known; the others are added here, so they were copied in by hand.
     const pool = [
-      ['Wet Look', 'WetLook_BeachDay.zip', '1 Oct 2026', 'hydro'],
-      ['Sunhat Recolor', 'Sunhat_Pastel.7z', '9 Oct 2026', 'sugarcube'],
-      ['Tan Lines', 'TanLines_Ellen.zip', '20 Oct 2026', 'hydro']
+      ['Wet Look', 'WetLook_BeachDay.zip', '1 Oct 2026', 'hydro', false],
+      ['Sunhat Recolor', 'Sunhat_Pastel.7z', '9 Oct 2026', 'sugarcube', false],
+      ['Tan Lines', 'TanLines_Ellen.zip', '20 Oct 2026', 'hydro', true],
+      ['Freckles', 'Freckles_Ellen.zip', '2 Nov 2026', 'mirelle', true]
     ];
     const pp = this.state.patches;
     const dragging = !!this.props.patchDrag && pp.length > 1;
@@ -241,13 +245,17 @@ class Component extends DCLogic {
     const order = dragging ? [pp[1], pp[0]].concat(pp.slice(2)) : pp;
     const rows = order.map((idx, i) => ({
       name: pool[idx][0], file: pool[idx][1], date: pool[idx][2], author: pool[idx][3],
+      hand: pool[idx][4],
       pos: String(i + 1),
       cls: dragging && i === 1 ? 'prow lift' : 'prow',
       dropBefore: dragging && i === 1,
       remove: () => this.setState({ patches: pp.filter((x) => x !== idx), moved: true })
     }));
+    // Wet Look and Sunhat Recolor both change Ellen.ini and two textures, so dragging one past the other changes which copy is in place.
+    const swapped = dragging && !pool[order[0]][4] && !pool[order[1]][4];
+    const swapLine = swapped ? `Saving puts ${pool[order[1]][0]}’s version of Ellen.ini and 2 other files in place of ${pool[order[0]][0]}’s.` : '';
     const n = pp.length;
-    const nextPatch = [0, 1, 2].find((x) => !pp.includes(x));
+    const nextPatch = [0, 1, 2, 3].find((x) => !pp.includes(x));
     // A fresh answer is dated today; one on record keeps the day it was given.
     const day = later ? ['NOV', '14', '2026'] : ['DEC', '1', '2026'];
     const changed = !later || !dkOn || p.length > 0 || !!this.state.moved;
@@ -275,6 +283,7 @@ class Component extends DCLogic {
         ? 'No file is recorded, only this date. Anything uploaded after it shows up as an update.'
         : 'Anything uploaded to this page after today shows up as an update. What’s there now counts as what you have.',
       rows,
+      showSwap: swapped, swapLine,
       hasPatches: n > 0,
       canAdd: nextPatch !== undefined,
       addPatch: () => { if (nextPatch !== undefined) this.setState({ patches: pp.concat(nextPatch), moved: true }); },
