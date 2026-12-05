@@ -889,4 +889,207 @@ void main() {
     });
   });
 
+  group('layer uids', () {
+    const origin = ModOrigin(provenance: OriginProvenance.downloaded);
+    final hex8 = matches(RegExp(r'^[0-9a-f]{8}$'));
+
+    ModOrigin parse(List<Map<String, Object?>> downloads) =>
+        ModOrigin.fromJson({'provenance': 'downloaded', 'downloads': downloads})!;
+
+    test('round-trip through the sidecar', () {
+      final stack = origin.copyWith(downloads: const [
+        ModDownload(uid: '3f9a0c2e', modId: 1),
+        ModDownload(role: DownloadRole.patch, uid: '00ff00ff', modId: 2),
+      ]);
+      final json = stack.toJson();
+      expect((json['downloads'] as List).first['uid'], '3f9a0c2e');
+      expect(ModOrigin.fromJson(json), stack);
+    });
+
+    test('a value not shaped like a minted uid is read as none, since it names a directory', () {
+      final parsed = parse([
+        {'uid': '../../etc', 'mod_id': 1},
+        {'uid': 'ABCDEF12', 'mod_id': 2},
+        {'uid': 12345678, 'mod_id': 3},
+        {'uid': 'abc', 'mod_id': 4},
+      ]);
+      expect(parsed.downloads.map((d) => d.uid), everyElement(isNull));
+    });
+
+    test('a uid a lower layer already has is read as none, and parsing mints nothing', () {
+      final parsed = parse([
+        {'uid': '3f9a0c2e', 'mod_id': 1},
+        {'uid': '3f9a0c2e', 'mod_id': 2},
+        {'mod_id': 3},
+      ]);
+      expect(parsed.downloads.map((d) => d.uid), ['3f9a0c2e', null, null]);
+    });
+
+    test('uid is part of equality', () {
+      expect(const ModDownload(uid: '3f9a0c2e'), isNot(const ModDownload(uid: '00ff00ff')));
+      expect(const ModDownload(uid: '3f9a0c2e').hashCode, const ModDownload(uid: '3f9a0c2e').hashCode);
+    });
+
+    test('every rebuild of a layer carries it', () {
+      const layer = ModDownload(uid: '3f9a0c2e', modId: 1, fileId: 10);
+      expect(layer.copyWith(fileId: 11).uid, '3f9a0c2e');
+      expect(layer.boundTo(modId: 2, confidence: OriginConfidence.user).uid, '3f9a0c2e');
+      expect(layer.updatedTo(modId: 1, fileId: 12).uid, '3f9a0c2e');
+      expect(layer.withDateOnly(DateTime.utc(2026)).uid, '3f9a0c2e');
+      expect(layer.withVersionBaseline(OriginConfidence.unknown, null).uid, '3f9a0c2e');
+      expect(layer.withUpdatesUndismissed().uid, '3f9a0c2e');
+      expect(layer.withUid(null).uid, isNull);
+    });
+
+    test('a layer put on top is given one, unique in the stack, and the layers below are left as they are', () {
+      final stack = origin.copyWith(downloads: const [ModDownload(modId: 1)]);
+      final once = stack.withLayerOnTop(const ModDownload(modId: 2));
+      final twice = once.withLayerOnTop(const ModDownload());
+      expect(twice.downloads.first.uid, isNull, reason: 'the base predates uids; the scan names it');
+      expect(twice.downloads[1].uid, hex8);
+      expect(twice.downloads[2].uid, hex8);
+      expect(twice.downloads[1].uid, isNot(twice.downloads[2].uid));
+      expect(twice.downloads[1].uid, once.downloads[1].uid, reason: 'a second patch does not rename the first');
+    });
+
+    test('a layer arriving with a uid keeps it, unless a lower layer has it', () {
+      final stack = origin.copyWith(downloads: const [ModDownload(uid: '3f9a0c2e', modId: 1)]);
+      expect(stack.withLayerOnTop(const ModDownload(uid: '00ff00ff')).downloads.last.uid, '00ff00ff');
+      final clash = stack.withLayerOnTop(const ModDownload(uid: '3f9a0c2e')).downloads.last.uid;
+      expect(clash, allOf(hex8, isNot('3f9a0c2e')));
+    });
+
+    test('a base inserted under a patch is given one, and so is the folder\'s own layer an empty stack gains', () {
+      final named = origin
+          .copyWith(downloads: const [ModDownload(uid: '3f9a0c2e', modId: 2)])
+          .withBaseInserted(const ModDownload(modId: 1));
+      expect(named.downloads.first.uid, hex8);
+      expect(named.downloads.last.uid, '3f9a0c2e');
+
+      final fromEmpty = origin.withBaseInserted(const ModDownload(modId: 1));
+      expect(fromEmpty.downloads.map((d) => d.uid), everyElement(hex8));
+      expect(fromEmpty.downloads.first.uid, isNot(fromEmpty.downloads.last.uid));
+    });
+
+    test('withPatches names the patches it is given and leaves the base alone', () {
+      final stack = origin.copyWith(downloads: const [ModDownload(modId: 1)]);
+      final next = stack.withPatches(const [ModDownload(uid: '00ff00ff', modId: 2), ModDownload(modId: 3)]);
+      expect(next.downloads.first.uid, isNull);
+      expect(next.downloads[1].uid, '00ff00ff');
+      expect(next.downloads[2].uid, hex8);
+    });
+
+    test('withBase keeps the uid of the base it replaces, whatever the replacement carries', () {
+      final stack = origin.copyWith(downloads: const [
+        ModDownload(uid: '3f9a0c2e', modId: 1, fileId: 10),
+        ModDownload(role: DownloadRole.patch, uid: '00ff00ff', modId: 2),
+      ]);
+      final replaced = stack.withBase((_) => const ModDownload(modId: 1, fileId: 11));
+      expect(replaced.downloads.first.uid, '3f9a0c2e');
+      expect(replaced.downloads.first.fileId, 11);
+      expect(stack.withBase((_) => const ModDownload(uid: 'aaaaaaaa')).downloads.first.uid, '3f9a0c2e');
+      expect(stack.withBase((_) => const ModDownload(uid: '00ff00ff')).downloads.first.uid, '3f9a0c2e');
+    });
+
+    test('withBase names the base an empty stack gains, and leaves an unnamed base already there to the scan', () {
+      expect(origin.withBase((d) => d.boundTo(modId: 1, confidence: OriginConfidence.user)).downloads.single.uid, hex8);
+      final unnamed = origin.copyWith(downloads: const [ModDownload(modId: 1)]);
+      expect(unnamed.withBase((d) => d.copyWith(fileId: 10)).downloads.single.uid, isNull);
+    });
+
+    group('no operation leaves two layers with one uid', () {
+      final stack = origin.copyWith(downloads: const [
+        ModDownload(uid: 'aaaaaaaa', modId: 1),
+        ModDownload(role: DownloadRole.patch, uid: 'bbbbbbbb', modId: 2),
+      ]);
+      void unique(ModOrigin o) {
+        final uids = o.downloads.map((d) => d.uid).toList();
+        expect(uids, everyElement(hex8));
+        expect(uids.toSet(), hasLength(uids.length), reason: '$uids');
+      }
+
+      test('a base inserted with the uid a patch holds gets a fresh one, and the patch keeps its own', () {
+        final inserted = stack.withBaseInserted(const ModDownload(uid: 'bbbbbbbb', modId: 9));
+        unique(inserted);
+        expect(inserted.downloads.map((d) => d.uid).skip(1), ['aaaaaaaa', 'bbbbbbbb']);
+      });
+
+      test('a new base with the uid a patch holds gets a fresh one', () {
+        final replaced = stack.withBase((_) => const ModDownload(uid: 'bbbbbbbb', modId: 9));
+        unique(replaced);
+        expect(replaced.downloads.last.uid, 'bbbbbbbb');
+      });
+
+      test('patches given with the base\'s uid, or one uid twice, get fresh ones', () {
+        final next = stack.withPatches(const [
+          ModDownload(uid: 'aaaaaaaa', modId: 2),
+          ModDownload(uid: 'cccccccc', modId: 3),
+          ModDownload(uid: 'cccccccc', modId: 4),
+        ]);
+        unique(next);
+        expect(next.downloads.first.uid, 'aaaaaaaa');
+        expect(next.downloads[2].uid, 'cccccccc', reason: 'the lower of two keeps it');
+      });
+    });
+
+    test('layerByUid and withoutLayer address a layer by its uid, page or no page', () {
+      final stack = origin.copyWith(downloads: const [
+        ModDownload(uid: 'aaaaaaaa', modId: 1),
+        ModDownload(role: DownloadRole.patch, uid: 'bbbbbbbb'),
+        ModDownload(role: DownloadRole.patch, uid: 'cccccccc', modId: 3),
+      ]);
+      expect(stack.layerByUid('bbbbbbbb')?.modId, isNull);
+      expect(stack.layerByUid('dddddddd'), isNull);
+
+      final without = stack.withoutLayer('bbbbbbbb');
+      expect(without.downloads.map((d) => d.uid), ['aaaaaaaa', 'cccccccc']);
+      expect(without.downloads.last.role, DownloadRole.patch);
+      expect(stack.withoutLayer('dddddddd'), stack);
+    });
+
+    group('withPatchOrder', () {
+      final stack = origin.copyWith(downloads: const [
+        ModDownload(uid: 'aaaaaaaa', modId: 1),
+        ModDownload(role: DownloadRole.patch, uid: 'bbbbbbbb', modId: 2),
+        ModDownload(role: DownloadRole.patch, uid: 'cccccccc', modId: 3),
+        ModDownload(role: DownloadRole.patch, uid: 'dddddddd', modId: 4),
+      ]);
+      List<String?> uids(ModOrigin o) => o.downloads.map((d) => d.uid).toList();
+
+      test('puts the patches in the order given, the base staying at the bottom', () {
+        expect(uids(stack.withPatchOrder(['dddddddd', 'bbbbbbbb', 'cccccccc'])),
+            ['aaaaaaaa', 'dddddddd', 'bbbbbbbb', 'cccccccc']);
+      });
+
+      test('moves only the patches it names, in the places they hold', () {
+        expect(uids(stack.withPatchOrder(['dddddddd', 'bbbbbbbb'])), ['aaaaaaaa', 'dddddddd', 'cccccccc', 'bbbbbbbb']);
+      });
+
+      test('ignores the base, unknown uids and repeats', () {
+        expect(uids(stack.withPatchOrder(['aaaaaaaa', 'cccccccc', 'eeeeeeee', 'bbbbbbbb', 'cccccccc'])),
+            ['aaaaaaaa', 'cccccccc', 'bbbbbbbb', 'dddddddd']);
+      });
+
+      test('re-derives the roles from the new positions', () {
+        final moved = stack.withPatchOrder(['dddddddd', 'cccccccc', 'bbbbbbbb']);
+        expect(moved.downloads.first.role, DownloadRole.base);
+        expect(moved.patches.map((d) => d.role), everyElement(DownloadRole.patch));
+      });
+    });
+
+    test('withLayerUids names every unnamed or repeated layer and is the same object when none is', () {
+      final named = origin.copyWith(downloads: const [ModDownload(uid: 'aaaaaaaa', modId: 1)]);
+      expect(identical(named.withLayerUids(), named), isTrue);
+
+      final unnamed = origin.copyWith(downloads: const [
+        ModDownload(modId: 1),
+        ModDownload(role: DownloadRole.patch, uid: 'bbbbbbbb', modId: 2),
+        ModDownload(role: DownloadRole.patch, uid: 'bbbbbbbb', modId: 3),
+      ]);
+      final fixed = unnamed.withLayerUids();
+      expect(fixed.downloads.map((d) => d.uid), everyElement(hex8));
+      expect(fixed.downloads.map((d) => d.uid).toSet(), hasLength(3));
+      expect(fixed.downloads[1].uid, 'bbbbbbbb', reason: 'the lower holder of a repeated uid keeps it');
+    });
+  });
 }

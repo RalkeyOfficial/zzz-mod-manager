@@ -102,6 +102,7 @@ dependency at all: see `test/origin_backfill_test.dart` and
     "downloads": [
       {
         "role": "base",
+        "uid": "3f9a0c2e",
         "mod_id": 123456,
         "mod_id_confidence": "exact",
         "name": "Ellen Swimsuit",
@@ -214,6 +215,7 @@ lives on an entry in `downloads`.
 | On each download | Meaning |
 |---|---|
 | `role` | `base` at index 0, `patch` above it. **Redundant with the position**, which is the authority — see below. |
+| `uid` | **What names the layer within its folder**: 8 lowercase hex characters, unique in the stack, opaque and never parsed. A page id cannot be that name: a patch dragged in from disk has none, and one page can be the base and a patch at once. It stays with the layer through a reorder, an update of that layer and a rebind; a base replaced by its own update keeps the old base's. Given by the ingest and by the stack operation that adds a layer (`withBase`, `withBaseInserted`, `withLayerOnTop`, `withPatches`), which gives a fresh one to an added layer whose uid another layer already has, so no operation leaves two layers with one; and by the scan to a layer read without one. A value that is not 8 to 32 lowercase hex characters, or one a lower layer already has, is read as none and replaced on the next scan. Additive, so `schema_version` stays 2. |
 | `mod_id` / `file_id` | Remote handles. A mod publishes many files, so both are needed to say what is installed. `mod_id` may be absent: a patch written in from a local archive has no page, and the layer is still worth recording. |
 | `name` | The mod page's title as the app last saw it, **for display only**: written by the install, the tracking dialog and every update check, rewritten when the page's title changes, and cleared when the layer is rebound to another mod. Never read to work out which mod a layer is; `mod_id` is that. See [`origin-tracking.md` §10](origin-tracking.md#where-it-is-shown). |
 | `mod_id_confidence` / `version_confidence` | `exact` \| `user` \| `inferred` \| `assumed_latest` \| `unknown`. Identity and version resolve independently, so they carry separate confidences. What each tier means and who may write it: [`origin-tracking.md`](origin-tracking.md#1-two-axes-confidence-and-provenance). |
@@ -815,6 +817,8 @@ Follow this shape for new migrations. Two properties matter: it's **idempotent**
 (re-running is harmless — a mod that already has a uid costs one read) and it's
 **offline** (scans happen on every launch with no network, so a migration must
 never require a request).
+
+**Each layer's `uid` rides with the identity migration, as the safety net.** The ingest and every stack operation give a uid to each layer they add, the backfill's base included, so this names only a layer read without a usable one: a record that predates layer uids, a value not shaped like a minted uid, or one a lower layer already has. On the has-sidecar branch, after the backfill, such a stack is given the missing uids (`ModOrigin.withLayerUids`) and saved under `lockSidecar`, reading the sidecar again first. A folder whose sidecar cannot be written keeps those layers without uids, in memory too, for the same reason the mod's own uid is left out there: nothing can be filed under a name that is not on disk.
 
 ### 4.1 A key that is only read
 

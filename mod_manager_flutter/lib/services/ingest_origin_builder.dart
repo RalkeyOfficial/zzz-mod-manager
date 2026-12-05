@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:path/path.dart' as path;
 
 import '../models/installed_file.dart';
+import '../models/layer_uid.dart';
 import '../models/mod_download.dart';
 import '../models/mod_ingest.dart';
 import '../models/mod_origin.dart';
@@ -112,6 +113,7 @@ class IngestOriginBuilder {
         installedAt: _now().toUtc(),
         downloads: [
           ModDownload(
+            uid: newLayerUid(const {}),
             modId: seed.modId,
             modIdConfidence: seed.modIdConfidence,
             name: seed.name,

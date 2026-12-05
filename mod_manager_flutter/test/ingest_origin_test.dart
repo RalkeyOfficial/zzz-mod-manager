@@ -88,6 +88,8 @@ void main() {
       expect(origin.installedAt, clock);
       expect(origin.installedAtIsProxy, isFalse,
           reason: 'this install was observed, not inferred from mtimes');
+      expect(origin.base?.uid, matches(RegExp(r'^[0-9a-f]{8}$')),
+          reason: 'the one layer an ingest writes is named by it, not left to the scan');
     });
 
     test('a dropped folder has no archive hash', () {

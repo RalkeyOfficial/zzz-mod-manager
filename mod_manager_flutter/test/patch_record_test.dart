@@ -155,6 +155,16 @@ void main() {
         expect(again.downloads.map((d) => d.modId), [6000, 4001]);
       });
 
+      test('a re-import that replaces the base keeps the bottom layer\'s uid', () {
+        // The bottom layer is the same layer, now known to be another mod; its stored copies are filed under the uid.
+        final already = withPatchShape(tracked(), base: base)!;
+        final uid = already.downloads.first.uid;
+        expect(uid, isNotNull);
+        final again = withPatchShape(already, base: const ModDownload(modId: 6000))!;
+        expect(again.downloads.first.uid, uid);
+        expect(again.downloads.last.uid, already.downloads.last.uid);
+      });
+
       test('answering with the mod already on file changes nothing', () {
         final already = withPatchShape(tracked(), base: base)!;
         final again = withPatchShape(already, base: base)!;

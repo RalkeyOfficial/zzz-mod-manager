@@ -333,6 +333,95 @@ void main() {
     }, skip: Platform.isWindows ? 'chmod is POSIX-only' : false);
   });
 
+  group('loadOrMigrate — layer uids', () {
+    final hex8 = matches(RegExp(r'^[0-9a-f]{8}$'));
+
+    Directory stacked(String name, List<Map<String, dynamic>> downloads) {
+      final dir = makeMod(name);
+      File(path.join(dir.path, '.zzz-mod-manager', 'metadata.json'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(jsonEncode({
+          'uid': 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+          'origin': {'provenance': 'downloaded', 'downloads': downloads},
+        }));
+      return dir;
+    }
+
+    List<Object?> savedUids(String name) =>
+        [for (final d in (sidecarOf(name)!['origin']['downloads'] as List)) d['uid']];
+
+    test('a stack read without uids is given them and saved once, the same on every later scan', () async {
+      final dir = stacked('Layered', [
+        {'role': 'base', 'mod_id': 1},
+        {'role': 'patch', 'mod_id': 2, 'files': [{'path': 'Body.dds', 'role': 'replaced'}]},
+      ]);
+
+      final first = await repo.loadOrMigrate('Layered', dir.path);
+      final saved = savedUids('Layered');
+      expect(saved, everyElement(hex8));
+      expect(saved.toSet(), hasLength(2));
+      expect(first.origin!.downloads.map((d) => d.uid), saved);
+
+      final second = await repo.loadOrMigrate('Layered', dir.path);
+      expect(savedUids('Layered'), saved);
+      expect(second.origin!.downloads.map((d) => d.uid), saved);
+    });
+
+    test('a layer whose uid a lower layer has gets its own, and the lower keeps it', () async {
+      final dir = stacked('Repeated', [
+        {'role': 'base', 'uid': '3f9a0c2e', 'mod_id': 1},
+        {'role': 'patch', 'uid': '3f9a0c2e', 'mod_id': 2},
+      ]);
+
+      await repo.loadOrMigrate('Repeated', dir.path);
+
+      final saved = savedUids('Repeated');
+      expect(saved.first, '3f9a0c2e');
+      expect(saved.last, allOf(hex8, isNot('3f9a0c2e')));
+    });
+
+    test('a stack already named is not written again', () async {
+      final dir = stacked('Named', [
+        {'role': 'base', 'uid': '3f9a0c2e', 'mod_id': 1},
+      ]);
+      final sidecar = File(path.join(dir.path, '.zzz-mod-manager', 'metadata.json'));
+      final before = sidecar.readAsStringSync();
+
+      await repo.loadOrMigrate('Named', dir.path);
+
+      expect(sidecar.readAsStringSync(), before);
+    });
+
+    test('roles are left as recorded', () async {
+      // Base-relative roles change what Take out deletes, so they change with the store that relies on them.
+      final dir = stacked('Two Patches', [
+        {'role': 'base', 'mod_id': 1},
+        {'role': 'patch', 'mod_id': 2, 'files': [{'path': 'Body.dds', 'role': 'added'}]},
+        {'role': 'patch', 'mod_id': 3, 'files': [{'path': 'Body.dds', 'role': 'replaced'}]},
+      ]);
+
+      await repo.loadOrMigrate('Two Patches', dir.path);
+
+      final downloads = sidecarOf('Two Patches')!['origin']['downloads'] as List;
+      expect(downloads.last['files'].single['role'], 'replaced');
+    });
+
+    test('a sidecar that cannot be written keeps its layers unnamed, in memory too', () async {
+      final dir = stacked('Locked Layers', [
+        {'role': 'base', 'mod_id': 1},
+      ]);
+      final sidecar = path.join(dir.path, '.zzz-mod-manager', 'metadata.json');
+      Process.runSync('chmod', ['a-w', sidecar]);
+      addTearDown(() => Process.runSync('chmod', ['u+w', sidecar]));
+
+      final meta = await repo.loadOrMigrate('Locked Layers', dir.path);
+
+      expect(meta.origin!.base!.modId, 1);
+      expect(meta.origin!.base!.uid, isNull);
+      expect(savedUids('Locked Layers'), [null]);
+    }, skip: Platform.isWindows ? 'chmod is POSIX-only' : false);
+  });
+
   group('loadOrMigrate — offline origin backfill', () {
     /// A mod that already has a sidecar. That is the *only* branch the backfill
     /// can run on: `source_url` lives in the sidecar, so a mod without one has
@@ -366,6 +455,8 @@ void main() {
       final origin = written['origin'] as Map;
       expect(baseJson(origin)['mod_id'], 531649);
       expect(baseJson(origin)['mod_id_confidence'], 'inferred');
+      expect(baseJson(origin)['uid'], matches(RegExp(r'^[0-9a-f]{8}$')),
+          reason: 'the layer the backfill adds is named in the same write');
       expect(origin['source'], 'gamebanana');
       expect(origin['installed_at_is_proxy'], isTrue,
           reason: 'a derived date must never look observed');
@@ -505,6 +596,7 @@ void main() {
       final meta = await repo.loadOrMigrate('Locked Legacy', dir.path);
 
       expect(meta.origin?.modId, 531649);
+      expect(meta.origin?.base?.uid, isNull, reason: 'a layer uid that is not on disk would differ on the next scan');
       expect(sidecarOf('Locked Legacy')!.containsKey('origin'), isFalse);
     }, skip: Platform.isWindows ? 'chmod is POSIX-only' : false);
 

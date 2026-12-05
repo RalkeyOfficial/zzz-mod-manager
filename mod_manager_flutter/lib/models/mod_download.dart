@@ -101,6 +101,7 @@ class DownloadKey {
 class ModDownload {
   const ModDownload({
     this.role = DownloadRole.base,
+    this.uid,
     this.modId,
     this.modIdConfidence = OriginConfidence.unknown,
     this.name,
@@ -116,6 +117,15 @@ class ModDownload {
 
   /// Redundant with this entry's index — see [DownloadRole].
   final DownloadRole role;
+
+  /// **What names this layer within its folder**, page or no page.
+  ///
+  /// [modId] cannot: a patch dragged in from disk has none, and one page can be the base and a patch at once.
+  /// Opaque lowercase hex from `newLayerUid`, unique in the stack. It stays with the layer through a reorder, an update
+  /// of that layer and a rebind. The ingest and the stack operations give one to every layer they add, so it is null
+  /// only for a layer built and not yet put in a stack, or one read without a usable value (a record that predates
+  /// layer uids, a hand edit, a repeat), which the scan names.
+  final String? uid;
 
   /// The remote mod id, or null when nobody knows which mod this is.
   ///
@@ -190,6 +200,7 @@ class ModDownload {
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'role': role.wire,
+        if (uid != null) 'uid': uid,
         if (modId != null) 'mod_id': modId,
         if (modIdConfidence != OriginConfidence.unknown)
           'mod_id_confidence': modIdConfidence.wire,
@@ -232,6 +243,7 @@ class ModDownload {
     return ModDownload(
       // The index wins, always. See [DownloadRole].
       role: actual,
+      uid: _uid(raw['uid']),
       modId: _int(raw['mod_id']),
       modIdConfidence: OriginConfidence.parse(raw['mod_id_confidence']),
       name: _string(raw['name']),
@@ -248,6 +260,7 @@ class ModDownload {
 
   ModDownload copyWith({
     DownloadRole? role,
+    String? uid,
     int? modId,
     OriginConfidence? modIdConfidence,
     String? name,
@@ -262,6 +275,7 @@ class ModDownload {
   }) =>
       ModDownload(
         role: role ?? this.role,
+        uid: uid ?? this.uid,
         modId: modId ?? this.modId,
         modIdConfidence: modIdConfidence ?? this.modIdConfidence,
         name: name ?? this.name,
@@ -303,6 +317,7 @@ class ModDownload {
     final rebinding = this.modId != null && this.modId != modId;
     return ModDownload(
       role: role,
+      uid: uid,
       modId: modId,
       modIdConfidence: confidence,
       name: name ?? (rebinding ? null : this.name),
@@ -347,6 +362,7 @@ class ModDownload {
   }) =>
       ModDownload(
         role: role,
+        uid: uid,
         modId: modId,
         modIdConfidence: OriginConfidence.exact,
         // The old name only while it is still the same mod's.
@@ -368,6 +384,7 @@ class ModDownload {
   /// and the date would go unused.
   ModDownload withDateOnly(DateTime baseline) => ModDownload(
         role: role,
+        uid: uid,
         modId: modId,
         modIdConfidence: modIdConfidence,
         name: name,
@@ -382,6 +399,7 @@ class ModDownload {
   /// express.
   ModDownload withVersionBaseline(OriginConfidence confidence, DateTime? baseline) => ModDownload(
         role: role,
+        uid: uid,
         modId: modId,
         modIdConfidence: modIdConfidence,
         name: name,
@@ -398,6 +416,7 @@ class ModDownload {
   /// Clears [updatesDismissedUntil], which [copyWith] cannot express.
   ModDownload withUpdatesUndismissed() => ModDownload(
         role: role,
+        uid: uid,
         modId: modId,
         modIdConfidence: modIdConfidence,
         name: name,
@@ -407,6 +426,23 @@ class ModDownload {
         versionConfidence: versionConfidence,
         archiveMd5: archiveMd5,
         baselineRemoteDate: baselineRemoteDate,
+        files: files,
+      );
+
+  /// Sets [uid] to exactly [uid], null included, which [copyWith] cannot express.
+  ModDownload withUid(String? uid) => ModDownload(
+        role: role,
+        uid: uid,
+        modId: modId,
+        modIdConfidence: modIdConfidence,
+        name: name,
+        fileId: fileId,
+        version: version,
+        versionLabel: versionLabel,
+        versionConfidence: versionConfidence,
+        archiveMd5: archiveMd5,
+        baselineRemoteDate: baselineRemoteDate,
+        updatesDismissedUntil: updatesDismissedUntil,
         files: files,
       );
 
@@ -420,6 +456,7 @@ class ModDownload {
   bool operator ==(Object other) =>
       other is ModDownload &&
       other.role == role &&
+      other.uid == uid &&
       other.modId == modId &&
       other.modIdConfidence == modIdConfidence &&
       other.name == name &&
@@ -443,6 +480,7 @@ class ModDownload {
   @override
   int get hashCode => Object.hash(
         role,
+        uid,
         modId,
         modIdConfidence,
         name,
@@ -465,6 +503,12 @@ class ModDownload {
     final trimmed = value.trim();
     return trimmed.isEmpty ? null : trimmed;
   }
+
+  /// A uid names a directory, so only the shape the app mints is read: anything else (a path, a hand edit) is none.
+  static final RegExp _uidShape = RegExp(r'^[0-9a-f]{8,32}$');
+
+  static String? _uid(Object? value) =>
+      value is String && _uidShape.hasMatch(value) ? value : null;
 
   static int? _int(Object? value) {
     if (value is int) return value;

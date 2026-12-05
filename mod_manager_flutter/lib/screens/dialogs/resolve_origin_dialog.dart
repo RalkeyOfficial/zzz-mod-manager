@@ -872,11 +872,16 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
     );
   }
 
-  /// Whether [a] and [b] hold the same layers, by page and file.
+  /// Whether [a] and [b] hold the same layers: by uid where both layers have one, else by page and file.
   static bool _sameLayers(ModOrigin a, ModOrigin b) {
     if (a.downloads.length != b.downloads.length) return false;
     for (var i = 0; i < a.downloads.length; i++) {
-      if (a.downloads[i].modId != b.downloads[i].modId || a.downloads[i].fileId != b.downloads[i].fileId) return false;
+      final (x, y) = (a.downloads[i], b.downloads[i]);
+      if (x.uid != null && y.uid != null) {
+        if (x.uid != y.uid) return false;
+      } else if (x.modId != y.modId || x.fileId != y.fileId) {
+        return false;
+      }
     }
     return true;
   }

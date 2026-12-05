@@ -157,7 +157,9 @@ class ModMetadataRepository {
       if (uid != null) existing = existing.copyWith(uid: uid);
     }
 
-    if (existing != null) return _backfillOrigin(modName, modFolder, existing);
+    if (existing != null) {
+      return _nameLayers(modFolder, await _backfillOrigin(modName, modFolder, existing));
+    }
 
     // No sidecar yet — gather legacy data to migrate. config.json may hold the
     // runtime "unknown" placeholder; that means "untagged", so it migrates to
@@ -204,6 +206,32 @@ class ModMetadataRepository {
     // Unwritable, so the values still come back in memory — without the
     // identity, because nothing could be filed under one that is not on disk.
     return migrated;
+  }
+
+  /// Gives every layer of the stack a uid and saves it, for a record written before layers had one.
+  ///
+  /// After the backfill, so a base it derived is named in the same pass. Read again under the lock, so an edit
+  /// saved meanwhile is kept. A folder that cannot be written keeps its layers unnamed, in memory too: a uid that
+  /// is not on disk would be a different one on the next scan.
+  Future<ModMetadata> _nameLayers(String modFolder, ModMetadata existing) async {
+    final origin = existing.origin;
+    if (origin == null || identical(origin.withLayerUids(), origin)) return existing;
+    try {
+      return await lockSidecar(modFolder, () async {
+        final fresh = await _service.read(modFolder) ?? existing;
+        final stack = fresh.origin;
+        if (stack == null) return existing;
+        final named = stack.withLayerUids();
+        if (identical(named, stack)) return fresh;
+        final updated = fresh.withOrigin(named);
+        if (await _service.write(modFolder, updated)) return updated;
+        _log.warning('could not name the layers of a mod', fields: {'folder': modFolder});
+        return existing;
+      });
+    } catch (e) {
+      _log.warning('could not name the layers of a mod', error: e, fields: {'folder': modFolder});
+      return existing;
+    }
   }
 
   /// Removes one mod's image from the legacy app-data directory, now that the
@@ -322,6 +350,12 @@ class ModMetadataRepository {
         // failing mods pay the walk, measured at 0.51 ms each.
         if (!await _service.write(modFolder, updated)) {
           _backfillWriteFailures.add(modName);
+          // The base's uid stays as it is on disk: one minted for a write that did not land would differ next scan.
+          final unsaved = updated.origin!;
+          return updated.withOrigin(unsaved.copyWith(downloads: [
+            unsaved.downloads.first.withUid(fresh.origin?.base?.uid),
+            ...unsaved.patches,
+          ]));
         }
         return updated;
       });

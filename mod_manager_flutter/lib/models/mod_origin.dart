@@ -1,4 +1,5 @@
 import 'installed_file.dart';
+import 'layer_uid.dart';
 import 'mod_companion.dart';
 import 'mod_download.dart';
 import 'mod_ingest.dart';
@@ -141,6 +142,14 @@ class ModOrigin {
     return -1;
   }
 
+  /// The layer named [uid], or null.
+  ModDownload? layerByUid(String uid) {
+    for (final download in downloads) {
+      if (download.uid == uid) return download;
+    }
+    return null;
+  }
+
   /// Every layer that can be asked about — one with no mod id names no page.
   List<ModDownload> get trackable =>
       [for (final download in downloads) if (download.hasIdentity) download];
@@ -261,14 +270,17 @@ class ModOrigin {
   /// The write for anything that resolves what the folder *is* — the backfill
   /// and the resolve dialog's identity step — where an empty stack is the
   /// ordinary case rather than an error.
-  ModOrigin withBase(ModDownload Function(ModDownload) update) => copyWith(
-        downloads: downloads.isEmpty
-            ? [update(const ModDownload())]
-            : [
-                update(downloads.first).copyWith(role: DownloadRole.base),
-                ...patches,
-              ],
-      );
+  ///
+  /// A replacement keeps the old base's uid whatever it carries: it is the same layer, newer or better known, and its
+  /// store is filed under that uid. The base an empty stack gains is given one, and so is an unnamed base's replacement
+  /// carrying a patch's.
+  ModOrigin withBase(ModDownload Function(ModDownload) update) {
+    if (downloads.isEmpty) return copyWith(downloads: _withUids([update(const ModDownload())], const {0}));
+    final old = downloads.first;
+    var next = update(old).copyWith(role: DownloadRole.base);
+    if (old.uid != null) next = next.withUid(old.uid);
+    return copyWith(downloads: _withUids([next, ...patches], next.uid == null ? const {} : const {0}));
+  }
 
   /// [layer] inserted at the **bottom**, which is what naming the mod a
   /// patch-shaped folder applies to means.
@@ -285,10 +297,13 @@ class ModOrigin {
   /// so the base has something to sit under. Without it the record would read
   /// as "this folder is that mod", which is the one thing it is not.
   ModOrigin withBaseInserted(ModDownload layer) => copyWith(
-        downloads: _reroled([
-          layer,
-          if (downloads.isEmpty) const ModDownload() else ...downloads,
-        ]),
+        downloads: _withUids(
+          _reroled([
+            layer,
+            if (downloads.isEmpty) const ModDownload() else ...downloads,
+          ]),
+          downloads.isEmpty ? const {0, 1} : const {0},
+        ),
       );
 
   /// [layer] added on top, replacing any **patch** that already names the same
@@ -299,14 +314,18 @@ class ModOrigin {
   /// twice. The bottom layer is never dropped, since a page can be the base and
   /// a patch at once ([DownloadKey]). A layer with no id is always additive,
   /// since there is nothing to match it against.
-  ModOrigin withLayerOnTop(ModDownload layer) => copyWith(
-        downloads: _reroled([
-          for (var i = 0; i < downloads.length; i++)
-            if (i == 0 || layer.modId == null || downloads[i].modId != layer.modId)
-              downloads[i],
-          layer,
-        ]),
-      );
+  ///
+  /// This, [withBase], [withBaseInserted] and [withPatches] give a fresh uid to a layer they add without one, or with
+  /// one another layer has, so the uids in a stack stay unique; a layer already in the stack keeps its own.
+  ModOrigin withLayerOnTop(ModDownload layer) {
+    final stack = _reroled([
+      for (var i = 0; i < downloads.length; i++)
+        if (i == 0 || layer.modId == null || downloads[i].modId != layer.modId)
+          downloads[i],
+      layer,
+    ]);
+    return copyWith(downloads: _withUids(stack, {stack.length - 1}));
+  }
 
   /// The stack without the layer [key] names, roles re-derived.
   ///
@@ -324,13 +343,42 @@ class ModOrigin {
     );
   }
 
+  /// The stack without the layer named [uid], roles re-derived. Unchanged when no layer has it.
+  ModOrigin withoutLayer(String uid) => copyWith(
+        downloads: _reroled([
+          for (final download in downloads)
+            if (download.uid != uid) download,
+        ]),
+      );
+
   /// The stack without its bottom layer, roles re-derived: the first patch becomes the base.
   ModOrigin withoutBase() => copyWith(downloads: _reroled(patches));
 
   /// The same base with [patches] over it, in that order, roles re-derived. An empty stack gets an empty base first.
   ModOrigin withPatches(List<ModDownload> patches) => copyWith(
-        downloads: _reroled([downloads.isEmpty ? const ModDownload() : downloads.first, ...patches]),
+        downloads: _withUids(
+          _reroled([downloads.isEmpty ? const ModDownload() : downloads.first, ...patches]),
+          {if (downloads.isEmpty) 0, for (var i = 1; i <= patches.length; i++) i},
+        ),
       );
+
+  /// The patches named in [uids] put in that order, bottom first, in the places those patches hold now.
+  ///
+  /// A patch [uids] leaves out keeps its place, so an order of only some patches (the ones with files) moves
+  /// only those. A uid that names no patch, the base's included, is ignored, and so is a repeat. The rule is
+  /// [orderPatches], which the planner's reorder uses too.
+  ModOrigin withPatchOrder(List<String> uids) =>
+      copyWith(downloads: _reroled(orderPatches(downloads, (download) => download.uid, uids)));
+
+  /// Every layer with a uid, unique in the stack: a layer with none, or with one a lower layer already has,
+  /// is given a fresh one. This same object when nothing was missing, so a caller can tell whether to save.
+  ModOrigin withLayerUids() {
+    final named = _withUids(downloads, {
+      for (var i = 0; i < downloads.length; i++)
+        if (downloads[i].uid == null) i,
+    });
+    return identical(named, downloads) ? this : copyWith(downloads: named);
+  }
 
   /// A dismissal — or its undo, with a null [until] — recorded against **one
   /// layer**.
@@ -361,6 +409,37 @@ class ModOrigin {
         for (var i = 0; i < stack.length; i++)
           stack[i].copyWith(role: DownloadRole.forIndex(i)),
       ];
+
+  /// [stack] with its uids unique, and a uid on every layer at the indexes in [adding]; [stack] itself when it needs
+  /// no change.
+  ///
+  /// A layer already in the stack keeps its uid against an added one, since its store is filed under it; between two
+  /// layers already in it the lower keeps it. Whoever yields gets a fresh one.
+  static List<ModDownload> _withUids(List<ModDownload> stack, Set<int> adding) {
+    final kept = <String>{};
+    final fresh = <int>{};
+    for (var i = 0; i < stack.length; i++) {
+      if (adding.contains(i)) continue;
+      if (stack[i].uid case final uid? when !kept.add(uid)) fresh.add(i);
+    }
+    for (var i = 0; i < stack.length; i++) {
+      if (!adding.contains(i)) continue;
+      final uid = stack[i].uid;
+      if (uid == null || !kept.add(uid)) fresh.add(i);
+    }
+    if (fresh.isEmpty) return stack;
+    final taken = {for (final download in stack) if (download.uid case final uid?) uid};
+    String mint() {
+      final uid = newLayerUid(taken);
+      taken.add(uid);
+      return uid;
+    }
+
+    return [
+      for (var i = 0; i < stack.length; i++)
+        if (fresh.contains(i)) stack[i].withUid(mint()) else stack[i],
+    ];
+  }
 
   /// Emits only what differs from the read-side defaults.
   ///
@@ -429,13 +508,16 @@ class ModOrigin {
     if (raw is! List) return const <ModDownload>[];
     final parsed = <ModDownload>[];
     final patchPages = <int>{};
+    final uids = <String>{};
     for (final entry in raw) {
-      final download = ModDownload.fromJson(entry, index: parsed.length);
+      var download = ModDownload.fromJson(entry, index: parsed.length);
       if (download == null) continue;
       if (parsed.isNotEmpty) {
         if (_recordsFileBelow(parsed, download)) continue;
         if (download.modId case final id? when !patchPages.add(id)) continue;
       }
+      // A uid a lower layer already has is read as none; parsing never mints, the scan does.
+      if (download.uid case final uid? when !uids.add(uid)) download = download.withUid(null);
       parsed.add(download);
     }
     return parsed;
