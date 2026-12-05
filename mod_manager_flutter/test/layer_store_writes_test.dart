@@ -8,6 +8,7 @@ import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
 import 'package:mod_manager_flutter/services/folder_contents.dart';
+import 'package:mod_manager_flutter/services/layer_moves.dart' show LayerFolder;
 import 'package:mod_manager_flutter/services/layer_store.dart';
 import 'package:mod_manager_flutter/services/mod_metadata_service.dart';
 import 'package:mod_manager_flutter/services/patch_placement.dart';
@@ -23,6 +24,37 @@ class _NoActivation implements ModActivationPort {
 
   @override
   Future<bool> deactivate(String modName) async => true;
+}
+
+/// On until a write turns it off, recording each turn.
+class _RecordedActivation implements ModActivationPort {
+  final List<String> calls = [];
+  bool active = true;
+
+  @override
+  Future<bool> isActive(String modName) async => active;
+
+  @override
+  Future<bool> activate(String modName) async {
+    calls.add('on');
+    active = true;
+    return true;
+  }
+
+  @override
+  Future<bool> deactivate(String modName) async {
+    calls.add('off');
+    active = false;
+    return true;
+  }
+}
+
+/// A store whose read of the folder and the stores fails, as one a file locked after the snapshot would.
+class _UnreadableStore extends LayerStore {
+  const _UnreadableStore();
+
+  @override
+  Future<LayerFolder?> readFolder(Directory modFolder) async => null;
 }
 
 /// Takes snapshots that lose [lost] from their files right after they are taken.
@@ -407,6 +439,41 @@ void main() {
       expect(snapshotCount(), 0, reason: 'a refused restore spends no retention slot');
       expect(read('Body.dds'), 'newer');
       expect(await store.held(folder), {(baseUid, 'body.dds')});
+    });
+  });
+
+  group('a folder that cannot be read whole after the snapshot', () {
+    final lower = layer(lowerUid, 111, ['Body.dds']);
+    late _RecordedActivation activation;
+
+    setUp(() async {
+      write(folder, 'Body.dds', 'lower');
+      keep(baseUid, 'Body.dds', 'base');
+      await record([lower]);
+      activation = _RecordedActivation();
+      applier = UpdateApplier(snapshots: snapshots, activation: activation, store: const _UnreadableStore());
+    });
+
+    test('stops a patch placement with nothing written, its snapshot kept and the mod back on', () async {
+      final result = await placePatch({'Body.dds': 'new'});
+
+      expect(result.failure, UpdateApplyFailure.unreadable);
+      expect(result.snapshot, isNotNull);
+      expect(snapshotCount(), 1);
+      expect(read('Body.dds'), 'lower');
+      expect(kept(baseUid, 'Body.dds'), 'base');
+      expect(activation.calls, ['off', 'on']);
+    });
+
+    test('stops a Take out with nothing changed, its snapshot kept and the mod back on', () async {
+      final result = await takeOut(lower);
+
+      expect(result.failure, UpdateApplyFailure.unreadable);
+      expect(result.snapshot, isNotNull);
+      expect(snapshotCount(), 1);
+      expect(read('Body.dds'), 'lower');
+      expect(kept(baseUid, 'Body.dds'), 'base');
+      expect(activation.calls, ['off', 'on']);
     });
   });
 }

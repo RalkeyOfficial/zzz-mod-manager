@@ -18,6 +18,7 @@ import '../layer_records.dart';
 import '../layer_store.dart';
 import '../log/logger.dart';
 import '../mod_uid.dart';
+import '../origin_write.dart';
 import '../patch_removal.dart';
 import '../ini_parser_service.dart';
 import '../ini_resources.dart';
@@ -53,7 +54,7 @@ class UpdateApplier {
     ModUid? uids,
     this.staysOff,
   })  : uids = uids ?? ModUid(),
-        layers = layers ?? LayerRecords();
+        layers = layers ?? LayerRecords(store: store);
 
   final SnapshotService snapshots;
   final ModActivationPort activation;
@@ -84,6 +85,39 @@ class UpdateApplier {
     if (!(staysOff?.call(modName) ?? false)) _report(onStep, UpdateWriteStep.linking);
     return activation.activate(modName);
   }
+
+  /// [LayerRecords.ready] for a write about to change [modFolder]'s files, and whether the mod was turned off for it.
+  ///
+  /// A reorder's journal means files to put back first, and the game holds a mod's files open on Windows, so the mod is
+  /// turned off before that as before any write. When they still can't be put back it stays off, since the folder is
+  /// part in one order and part in the other; a sidecar that can't be written turns it back on. A caller given
+  /// `turnedOff` turns the mod back on at its end as if it had turned it off itself. A finished journal of a reorder
+  /// that started with the mod on, which that reorder left off, counts as turned off here, so it comes back on too.
+  Future<({LayersReady ready, bool turnedOff})> readyLayers(
+    String modName,
+    Directory modFolder, {
+    bool underPatch = false,
+  }) async {
+    final turnedOff = await store.hasJournal(modFolder) && await activation.isActive(modName);
+    if (turnedOff) await activation.deactivate(modName);
+    final ready = await layers.ready(modFolder, underPatch: underPatch);
+    final leftOff = ready.turnBackOn && !turnedOff && !await activation.isActive(modName);
+    if (ready.failure == LayersNotReady.sidecar && (turnedOff || leftOff)) {
+      await activation.activate(modName);
+      return (ready: ready, turnedOff: false);
+    }
+    if (ready.failure == LayersNotReady.reorderLeft && turnedOff) {
+      _log.warning('mod left off, a reorder that stopped part-way could not be finished', fields: {'mod': modName});
+    }
+    return (ready: ready, turnedOff: turnedOff || leftOff);
+  }
+
+  /// The failure a write reports when [LayerRecords.ready] stopped it. A record that cannot be brought into line is a
+  /// sidecar that cannot be written, so no snapshot could be filed either.
+  static UpdateApplyFailure _notReady(LayersNotReady failure) => switch (failure) {
+        LayersNotReady.sidecar => UpdateApplyFailure.snapshot,
+        LayersNotReady.reorderLeft => UpdateApplyFailure.reorderLeft,
+      };
 
   /// The mod folder's identity, which is what its snapshots are filed under.
   ///
@@ -267,9 +301,8 @@ class UpdateApplier {
     if (!await modFolder.exists()) {
       return UpdateApplyResult.failed(UpdateApplyFailure.modMissing);
     }
-    // A record that cannot be brought into line is a sidecar that cannot be written: no snapshot could be filed either.
-    final ready = await layers.ready(modFolder);
-    if (ready == null) return UpdateApplyResult.failed(UpdateApplyFailure.snapshot);
+    final (:ready, :turnedOff) = await readyLayers(modName, modFolder);
+    if (ready.failure case final failure?) return UpdateApplyResult.failed(_notReady(failure));
 
     // **Resolved before the folder is touched at all**, because a placement that
     // cannot be settled has to stop this *now*: past the wipe below there is a
@@ -284,11 +317,12 @@ class UpdateApplier {
             target: preview.incoming.files,
           );
     if (placement.needsChoice) {
+      await _reactivate(modName, wasActive: turnedOff, onStep: onStep);
       return UpdateApplyResult.failed(UpdateApplyFailure.layout);
     }
 
-    final wasActive = await activation.isActive(modName);
-    if (wasActive) await activation.deactivate(modName);
+    final wasActive = turnedOff || await activation.isActive(modName);
+    if (wasActive && !turnedOff) await activation.deactivate(modName);
 
     _report(onStep, UpdateWriteStep.savingSnapshot);
     final attempt = await _snapshot(
@@ -572,19 +606,20 @@ class UpdateApplier {
       return UpdateApplyResult.failed(UpdateApplyFailure.modMissing);
     }
     // A new layer needs one under it to keep what it writes over under, so a folder with none gains an unnamed base.
-    final ready = await layers.ready(modFolder, underPatch: layer == null);
-    if (ready == null) return UpdateApplyResult.failed(UpdateApplyFailure.snapshot);
+    final (:ready, :turnedOff) = await readyLayers(modName, modFolder, underPatch: layer == null);
+    if (ready.failure case final failure?) return UpdateApplyResult.failed(_notReady(failure));
     final origin = ready.origin ?? const ModOrigin(provenance: OriginProvenance.importedFolder);
     final own = layer == null ? null : origin.downloadOf(layer);
     // An update to a layer the record no longer has, or one its key cannot tell from another patch of its page, writes
     // nothing: guessing would put the new version over another layer's files.
     if (layer != null && (own?.uid == null || origin.namesTwoLayers(layer))) {
+      await _reactivate(modName, wasActive: turnedOff, onStep: onStep);
       return UpdateApplyResult.failed(UpdateApplyFailure.layout, error: 'the layer to update is not one layer of the record');
     }
     final uid = own?.uid ?? newLayerUid({for (final download in origin.downloads) ?download.uid});
 
-    final wasActive = await activation.isActive(modName);
-    if (wasActive) await activation.deactivate(modName);
+    final wasActive = turnedOff || await activation.isActive(modName);
+    if (wasActive && !turnedOff) await activation.deactivate(modName);
 
     _report(onStep, UpdateWriteStep.savingSnapshot);
     final attempt = await _snapshot(
@@ -605,9 +640,13 @@ class UpdateApplier {
     );
 
     await store.discardUnnamed(modFolder, _uidsOf(origin)..add(uid));
-    final onDisk = await readFolderContents(modFolder);
-    final facts = LayerFacts.of(origin, held: await store.held(modFolder), onDisk: onDisk) ??
-        LayerFacts(stack: const [], onDisk: onDisk);
+    final read = await store.readFolder(modFolder);
+    if (read == null) {
+      await _reactivate(modName, wasActive: wasActive, onStep: onStep);
+      return UpdateApplyResult.failed(UpdateApplyFailure.unreadable, snapshot: snapshot);
+    }
+    final onDisk = read.onDisk;
+    final facts = LayerFacts.ofFolder(origin, read) ?? LayerFacts(stack: const [], onDisk: onDisk);
     // Each incoming file by the normalised path it goes to, read from its spelling in the archive.
     final sources = <String, String>{};
     final targets = <String>[];
@@ -768,14 +807,17 @@ class UpdateApplier {
     if (!await modFolder.exists()) {
       return const PatchRemovalResult(failure: UpdateApplyFailure.modMissing);
     }
-    final ready = await layers.ready(modFolder);
-    if (ready == null) return const PatchRemovalResult(failure: UpdateApplyFailure.snapshot);
+    final (:ready, :turnedOff) = await readyLayers(modName, modFolder);
+    if (ready.failure case final failure?) return PatchRemovalResult(failure: _notReady(failure));
     final origin = ready.origin;
     final uid = origin == null ? null : layerIn(origin, patch)?.uid;
-    if (origin == null || uid == null) return const PatchRemovalResult.layerGone();
+    if (origin == null || uid == null) {
+      if (turnedOff) await activation.activate(modName);
+      return const PatchRemovalResult.layerGone();
+    }
 
-    final wasActive = await activation.isActive(modName);
-    if (wasActive) await activation.deactivate(modName);
+    final wasActive = turnedOff || await activation.isActive(modName);
+    if (wasActive && !turnedOff) await activation.deactivate(modName);
 
     final attempt = await _snapshot(
       modName: modName,
@@ -792,7 +834,12 @@ class UpdateApplier {
     final deleted = <String>[];
     final failed = <String>[];
 
-    final facts = LayerFacts.of(origin, held: await store.held(modFolder), onDisk: await readFolderContents(modFolder));
+    final read = await store.readFolder(modFolder);
+    if (read == null) {
+      if (wasActive) await activation.activate(modName);
+      return PatchRemovalResult(failure: UpdateApplyFailure.unreadable, snapshot: snapshot);
+    }
+    final facts = LayerFacts.ofFolder(origin, read);
     final plan = facts == null ? LayerMovePlan.nothing : planTakeOut(facts, uid);
     for (final move in plan.moves) {
       final relative = move.path;
@@ -821,6 +868,77 @@ class UpdateApplier {
       failed: failed,
       reactivated: reactivated,
     );
+  }
+
+  /// **Moves the files of a reorder**, [plan] from `planReorder`, then writes the record through [record].
+  ///
+  /// The one write here with no snapshot: each path's old top's file is renamed into its store and the new top's renamed
+  /// out of its store, so nothing is destroyed and dragging back undoes it (`docs/applying-updates.md` §5). The mod is
+  /// turned off for it and back on after, [turnedOff] when [readyLayers] already did. A journal written before the first
+  /// rename says what is moving; a rename that fails, or a record that is not written, puts back every path already
+  /// moved, and the journal goes once the record is written or everything is back. A path that could not be put back
+  /// leaves the journal for the next write's `LayerRecords.ready`, and the mod off until that write finishes it and turns
+  /// the mod back on if it was on.
+  Future<LayerMoveResult> moveLayers({
+    required String modName,
+    required Directory modFolder,
+    required LayerMovePlan plan,
+    required Future<OriginWriteResult> Function() record,
+    bool turnedOff = false,
+  }) async {
+    final pairs = [
+      for (final swap in plan.swaps)
+        for (final path in swap.paths) (path: path, from: swap.was, to: swap.now),
+    ];
+    final wasActive = turnedOff || await activation.isActive(modName);
+    if (wasActive && !turnedOff) await activation.deactivate(modName);
+
+    if (!await store.writeJournal(modFolder, LayerJournal(pairs: pairs, wasOn: wasActive))) {
+      await _reactivate(modName, wasActive: wasActive, onStep: null);
+      return const LayerMoveResult(moveFailed: true);
+    }
+
+    final moved = <({String path, String from, String to})>[];
+    var failed = false;
+    for (final pair in pairs) {
+      if (!await store.stash(modFolder: modFolder, uid: pair.from, relativePath: pair.path)) {
+        failed = true;
+        break;
+      }
+      // Stashed and not yet raised is a state `putBack` undoes too, so the pair counts from here.
+      moved.add(pair);
+      if (!await store.raise(modFolder: modFolder, uid: pair.to, relativePath: pair.path)) {
+        failed = true;
+        break;
+      }
+    }
+
+    OriginWriteResult? written;
+    if (!failed) {
+      try {
+        written = await record();
+      } catch (e) {
+        _log.warning('the record of a reorder could not be written', error: e, fields: {'mod': modName});
+        written = OriginWriteResult.writeFailed;
+      }
+    }
+    var notPutBack = 0;
+    if (failed || written != OriginWriteResult.written) {
+      for (final pair in moved.reversed) {
+        if (!await store.putBack(modFolder: modFolder, relativePath: pair.path, was: pair.from, now: pair.to)) {
+          notPutBack++;
+        }
+      }
+    }
+    if (notPutBack > 0) {
+      // Left off: the game would load the folder part in one order and part in the other.
+      _log.warning('a reorder stopped part-way and left files it could not put back, the mod is left off',
+          fields: {'mod': modName, 'files': notPutBack});
+      return LayerMoveResult(record: written, moveFailed: failed, notPutBack: notPutBack);
+    }
+    await store.deleteJournal(modFolder);
+    await _reactivate(modName, wasActive: wasActive, onStep: null);
+    return LayerMoveResult(record: written, moveFailed: failed);
   }
 
   /// Puts a snapshot back over the mod folder.
@@ -1076,6 +1194,13 @@ enum UpdateApplyFailure {
 
   /// The copy itself failed part-way. The snapshot is the recovery.
   copy,
+
+  /// A reorder of the patches that stopped part-way earlier left files that still could not be put back, so nothing
+  /// was written and the mod is left off.
+  reorderLeft,
+
+  /// The folder or its layers' stores could not be read whole, so nothing was written.
+  unreadable,
 }
 
 /// The patch's files, out of the folder and safe in the snapshot.
@@ -1272,6 +1397,21 @@ class PatchRemovalResult {
   final SnapshotNoRoom? snapshotNoRoom;
 
   bool get success => failure == null;
+}
+
+/// What [UpdateApplier.moveLayers] did.
+class LayerMoveResult {
+  const LayerMoveResult({this.record, this.moveFailed = false, this.notPutBack = 0});
+
+  /// How the record write ended, or null when every file did not move and it was not tried.
+  final OriginWriteResult? record;
+
+  /// A file could not be moved, or the journal could not be written first.
+  final bool moveFailed;
+
+  /// Paths left as the reorder had them because putting them back failed too; the journal stays for the next write,
+  /// and the mod stays off.
+  final int notPutBack;
 }
 
 /// The activation half of `ModManagerService`, narrowed to what an update needs.

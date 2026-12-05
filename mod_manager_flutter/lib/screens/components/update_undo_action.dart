@@ -71,7 +71,12 @@ Future<void> undoUpdate(ProviderContainer container, int seq, String modId) asyn
 
   final _Refusal? refusal;
   try {
-    refusal = await whileWritingMod(container, folderId, () => _write(container, jobNow, record, modId, markBack: markBack));
+    refusal = await whileWritingMod(
+      container,
+      folderId,
+      kind: record.takeOut == null ? ModWriteKind.restore : ModWriteKind.takeOut,
+      () => _write(container, jobNow, record, modId, markBack: markBack),
+    );
   } catch (error, stack) {
     // The mark itself was not taken, so nothing was written.
     return refused((problem: UpdateUndoProblem.notRead, error: error, stack: stack));
@@ -226,4 +231,6 @@ UpdateUndoProblem? _problemOf(UpdateApplyFailure? failure, {bool partial = false
       UpdateApplyFailure.snapshot => UpdateUndoProblem.notSaved,
       UpdateApplyFailure.modMissing => UpdateUndoProblem.folderGone,
       UpdateApplyFailure.copy || UpdateApplyFailure.layout => UpdateUndoProblem.partWay,
+      UpdateApplyFailure.reorderLeft => UpdateUndoProblem.reorderLeft,
+      UpdateApplyFailure.unreadable => UpdateUndoProblem.notRead,
     };

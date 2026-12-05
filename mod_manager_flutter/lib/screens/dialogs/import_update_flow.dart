@@ -93,6 +93,7 @@ Future<({List<String> updated, List<NotificationLines> failures})> updateFromDro
       final outcome = await whileWritingMod(
         container,
         mod.id,
+        kind: ModWriteKind.update,
         () => applyLocalUpdate(
           applier: applier,
           amend: service.updateModOrigin,

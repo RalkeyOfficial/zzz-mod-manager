@@ -972,6 +972,21 @@ void main() {
         expect(temp.snapshotsOf(modName), hasLength(2), reason: 'the folder was saved before the copy failed');
       });
 
+      test("a patch put on top in a folder that can't be read whole: nothing was changed", () async {
+        await installed(modName);
+        await run(patchJob(), answers: {modName: const PlaceAsPatch(modName)});
+        await offered(modName);
+        final locked = Directory(p.join(temp.modFolder(modName).path, 'Locked'))..createSync();
+        Process.runSync('chmod', ['000', locked.path]);
+        addTearDown(() => Process.runSync('chmod', ['755', locked.path]));
+
+        await undoUpdate(container, 1, modName);
+
+        expect(job().resultFor(modName)!.undoProblem, UpdateUndoProblem.notRead);
+        expect(temp.read(modName, 'Ellen.ini'), patchIni, reason: 'the patch stays');
+        expect(temp.snapshotsOf(modName), hasLength(1), reason: 'stopped before the Take out saved the folder');
+      });
+
       test("a patch's record that could not be removed, when its files were gone already: no file moved", () async {
         await installed(modName);
         await installed('Miyabi', modId: 200);

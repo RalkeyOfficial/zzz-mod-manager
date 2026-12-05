@@ -174,6 +174,7 @@ Future<UpdateReport> _writeFolders(
     // Every member takes the same file off the same list, so a pick below the newest is the same passed-over release for each of them.
     dismissUntil: request.reinstall ? null : dismissalAfterTaking(request.file, request.published),
     keepDismissal: request.reinstall,
+    kind: request.reinstall ? ModWriteKind.reinstall : ModWriteKind.update,
     targets: targets,
     modsPath: request.modsPath,
     remoteModId: request.remoteModId,
@@ -214,6 +215,7 @@ Future<void> _writeAll({
   /// What the dismissal becomes on every record written (`dismissalAfterTaking`), unless [keepDismissal] keeps the one each layer holds.
   required DateTime? dismissUntil,
   required bool keepDismissal,
+  required ModWriteKind kind,
   required List<UpdateTarget> targets,
   required String modsPath,
   required int remoteModId,
@@ -235,6 +237,7 @@ Future<void> _writeAll({
       final (result, writesStarted) = await whileWritingModCounted(
         container,
         target.mod.id,
+        kind: kind,
         () => applier.applyBaseThenPatch(
           modName: target.mod.id,
           modFolder: Directory(path.join(modsPath, target.mod.id)),
@@ -295,7 +298,8 @@ Future<UpdateReport> _writePatch(
       skipped: [mod],
     );
   }
-  final (result, writesStarted) = await whileWritingModCounted(container, mod.id, () => _placeLayer(
+  final kind = request.reinstall ? ModWriteKind.reinstall : ModWriteKind.update;
+  final (result, writesStarted) = await whileWritingModCounted(container, mod.id, kind: kind, () => _placeLayer(
     services.applier,
     mod: mod,
     folder: request.modFolder,
@@ -435,7 +439,7 @@ Future<AppliedUpdate> placeUpdateAsPatch(
         versionLabel: file.description,
         archiveMd5: prepared.unpacked.archiveMd5,
       );
-      final (result, writesStarted) = await whileWritingModCounted(container, into.id, () async {
+      final (result, writesStarted) = await whileWritingModCounted(container, into.id, kind: ModWriteKind.patchInstall, () async {
         final applied = await _placeLayer(
           services.applier,
           mod: into,

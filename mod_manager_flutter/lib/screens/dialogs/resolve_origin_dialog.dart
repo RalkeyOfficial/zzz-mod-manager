@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as path;
 
 import '../../core/palette.dart';
 import '../../l10n/app_localizations.dart';
@@ -10,13 +13,17 @@ import '../../models/mod_ingest.dart';
 import '../../models/mod_origin.dart';
 import '../../models/origin_enums.dart';
 import '../../services/installed_record.dart';
+import '../../services/layer_moves.dart';
+import '../../services/layer_store.dart';
 import '../../services/mod_manager_service.dart';
 import '../../services/origin_write.dart';
+import '../../services/patch_order.dart';
+import '../../services/update_apply/mod_activation_port.dart';
+import '../../services/update_apply/update_applier.dart';
 import '../../utils/member_names.dart' show modCharacterName;
 import '../../utils/notifications.dart';
 import '../../services/gamebanana/file_selection.dart';
 import '../../services/gamebanana/remote_mod_metadata.dart';
-import '../../services/ini_resources.dart' show normalizeIniPath;
 import '../../services/log/logger.dart';
 import '../../services/origin_resolution.dart';
 import '../../services/origin_summary.dart';
@@ -33,6 +40,8 @@ import '../components/zenith_controls.dart';
 import '../components/zenith_dialog.dart';
 import 'companion_resolve_dialog.dart';
 import 'resolve_origin_view.dart';
+
+final Logger _log = Logger('metadata');
 
 /// Binds one library folder to one remote mod and file.
 ///
@@ -89,9 +98,61 @@ class ResolveOriginResult {
 /// recorder stands in for the whole local side, so a widget test that mounts
 /// this dialog reaches no library at all.
 class ResolveOriginGateway {
-  const ResolveOriginGateway(this._service);
+  const ResolveOriginGateway(this._service, {ProviderContainer? container}) : _container = container;
 
   final Future<ModManagerService> _service;
+
+  /// What a save that moves files reads the mod's state through and invalidates after it.
+  final ProviderContainer? _container;
+
+  Future<Directory?> _folderOf(String modId) async {
+    final modsPath = (await _service).modsPath;
+    if (modsPath == null || modsPath.isEmpty) return null;
+    return Directory(path.join(modsPath, modId));
+  }
+
+  /// The copies the layers' stores hold and the folder as it stands, for planning a reorder in the dialog: `read` is
+  /// null when the folder can't be found or read whole, and when `pending`, a reorder that stopped part-way left files
+  /// that the next save puts back before it plans.
+  Future<({LayerFolder? read, bool pending})> layerFacts(String modId) async {
+    final folder = await _folderOf(modId);
+    if (folder == null || !await folder.exists()) return (read: null, pending: false);
+    const store = LayerStore();
+    if (await store.hasJournal(folder)) return (read: null, pending: true);
+    return (read: await store.readFolder(folder), pending: false);
+  }
+
+  /// Saves a new order of the patches with files, [order], moving the files it changes ([writePatchOrder]), with
+  /// [update] as the record's transform; [opened] names the layers the dialog opened on. Runs inside the caller's
+  /// write mark.
+  Future<PatchOrderResult> writeOrder(
+    String modId,
+    ModOrigin? Function(ModOrigin? current) update, {
+    required List<String> opened,
+    required List<String> order,
+  }) async {
+    final mods = await _service;
+    final folder = await _folderOf(modId);
+    final container = _container;
+    if (folder == null || container == null) return const PatchOrderResult(PatchOrderOutcome.folderMissing);
+    final result = await writePatchOrder(
+      applier: UpdateApplier(
+        snapshots: container.read(snapshotServiceProvider),
+        activation: ModManagerActivationPort(mods, leaveOff: (m) => leftOffAfterWrite(container, m)),
+      ),
+      modName: modId,
+      modFolder: folder,
+      opened: opened,
+      order: order,
+      record: () => mods.updateModOrigin(modId, update),
+    );
+    if (result.movedFiles) {
+      // Read again whatever the stamp says: a rename keeps a file's times.
+      mods.invalidateKeybinds(modId);
+      container.invalidate(libraryProvider);
+    }
+    return result;
+  }
 
   /// The oldest file in the mod folder, when the sidecar records no install
   /// date of its own.
@@ -156,7 +217,10 @@ class ResolveOriginDialog extends ConsumerStatefulWidget {
 
 class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   late final ResolveOriginGateway _gateway = widget.gateway ??
-      ResolveOriginGateway(ref.read(modManagerServiceProvider.future));
+      ResolveOriginGateway(
+        ref.read(modManagerServiceProvider.future),
+        container: ProviderScope.containerOf(context, listen: false),
+      );
 
   /// The identity currently on the table — from the sidecar, or whatever the
   /// user has since picked. Null puts step 1 in its search state, which
@@ -200,6 +264,15 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   /// Why the last move in step 3 was refused, until the next one.
   String? _orderNote;
 
+  /// The stores and the folder as the dialog opened, which step 3's moves are planned against.
+  /// Null until read, and when they can't be or a reorder left part-way waits to be put back: a save that moves files
+  /// then plans at the write alone.
+  LayerFacts? _facts;
+
+  /// Whether another write is changing this mod's files now, and what it said it is, as of the last build.
+  bool _modBeingWritten = false;
+  ModWriteKind? _runningWrite;
+
   /// "This is just one mod after all", staged in a patch-shaped folder with a base named and written with Save.
   bool _oneModAfterAll = false;
 
@@ -222,6 +295,39 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
     if (_modId case final id?) _loadRecord(id);
     if (_installedAt == null) _probeInstallDate();
     _lookUpPatchPages();
+    if (filePatchOrder(_origin).length > 1) _readLayerFacts();
+  }
+
+  /// Reads what step 3's moves are planned against. A failure, or a reorder left part-way, leaves [_facts] null.
+  /// A move made before they arrived, or one they no longer allow, snaps back with its reason, as it would have when made.
+  Future<void> _readLayerFacts() async {
+    try {
+      final (:read, :pending) = await _gateway.layerFacts(widget.mod.id);
+      final origin = _origin;
+      if (!mounted || origin == null) return;
+      if (pending || read == null) {
+        // Planned against the record, a folder left part-way would refuse the very save that finishes it.
+        setState(() => _facts = null);
+        return;
+      }
+      setState(() {
+        _facts = LayerFacts.ofFolder(origin, read);
+        if (_plan?.refused.firstOrNull case final refusal?) {
+          _order = _withFilePatchesAsRecorded(_order);
+          _orderNote = _refusalNote(refusal, ref.read(knownModPagesProvider));
+        }
+      });
+    } catch (e) {
+      _log.warning('could not read the stores for the tracking dialog', error: e, fields: {'mod': widget.mod.id});
+    }
+  }
+
+  /// [order] with the recorded patches with files back in their recorded order, each other row where it is.
+  List<Object> _withFilePatchesAsRecorded(List<Object> order) {
+    bool hasFiles(Object id) => id is int && _origin!.downloads[id].hasFileRecord;
+    final recorded = [for (final id in order) if (hasFiles(id)) id as int]..sort();
+    var next = 0;
+    return [for (final id in order) hasFiles(id) ? recorded[next++] : id];
   }
 
   AppLocalizations get loc => context.loc;
@@ -351,6 +457,50 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   }
 
   bool get _hasLayerChange => _stagedAdds.isNotEmpty || _removed.isNotEmpty || !_inRecordedOrder;
+
+  /// The uids of the recorded patches with files in step 3's order, or null when one has no uid.
+  List<String>? get _stagedFileOrder {
+    final origin = _origin;
+    if (origin == null) return null;
+    final order = <String>[];
+    for (final id in _order) {
+      if (id is! int || !origin.downloads[id].hasFileRecord) continue;
+      final uid = origin.downloads[id].uid;
+      if (uid == null) return null;
+      order.add(uid);
+    }
+    return order;
+  }
+
+  /// The uid of every layer the dialog opened on, or null when one has none.
+  List<String>? get _openedUids {
+    final uids = [for (final download in _origin?.downloads ?? const <ModDownload>[]) download.uid];
+    return uids.contains(null) ? null : uids.cast<String>();
+  }
+
+  /// Whether step 3 puts the recorded patches with files in a new order. Such a save always goes through the write
+  /// that moves files, which plans against the folder as it is then and records the order alone when nothing moves.
+  bool get _fileOrderChanged {
+    final origin = _origin;
+    if (origin == null) return false;
+    final staged = [for (final id in _order) if (id is int && origin.downloads[id].hasFileRecord) id];
+    for (var i = 1; i < staged.length; i++) {
+      if (staged[i] < staged[i - 1]) return true;
+    }
+    return false;
+  }
+
+  /// What saving step 3's order would move, from the stores as the dialog opened, for the line under the list and the
+  /// snap-back: null while they are unread or unreadable, and when the patches with files are in their recorded order.
+  LayerMovePlan? get _plan {
+    final facts = _facts;
+    final order = _stagedFileOrder;
+    if (facts == null || order == null || !_fileOrderChanged) return null;
+    return planReorder(facts, order);
+  }
+
+  /// Whether Save waits for another write: a save that changes the order of the patches with files does.
+  bool get _blockedByWrite => _modBeingWritten && _fileOrderChanged;
 
   /// Whether [patch] is the one `ingest.patch_files` belongs to, the list from before each layer had its own.
   /// Such a record holds one patch, the one directly on the base. A layer named by hand in step 3 never wrote files,
@@ -515,19 +665,31 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   /// Live when there is something to write. With no page loaded, only step 3's changes can be written,
   /// and only while step 1 still names the page on record: a × on a record needs no network.
   bool get _canSave {
-    if (_saving || _modId == null) return false;
+    if (_saving || _modId == null || _blockedByWrite) return false;
     if (_record == null) return (_hasLayerChange || _oneModAfterAll) && _modId == _origin?.base?.modId;
     if (_startWaitsForFile) return false;
     return _hasSomethingToSave;
   }
 
-  /// The footer's line. "I don't know which file" names the date updates are found after.
+  /// The footer's line. While another write holds back a save that moves files, it names that write.
+  /// "I don't know which file" names the date updates are found after.
   /// Otherwise it asks for a file while a loaded page waits for one: on a new mod until step 2 is answered,
   /// on a tracked one while none is on record and nothing else is staged.
   /// It says that tracked mods are checked while there is something to save or the answers are complete,
   /// and nothing while the page loads or failed to.
   /// With "This is just one mod after all" staged, steps 1 and 2 are not written, so their answer is not named.
   String? get _status {
+    if (_blockedByWrite && !_saving) {
+      return loc.t(switch (_runningWrite) {
+        ModWriteKind.update => 'mods.resolve.step3_busy_update',
+        ModWriteKind.reinstall => 'mods.resolve.step3_busy_reinstall',
+        ModWriteKind.patchInstall => 'mods.resolve.step3_busy_patch_install',
+        ModWriteKind.takeOut => 'mods.resolve.step3_busy_take_out',
+        ModWriteKind.restore => 'mods.resolve.step3_busy_restore',
+        ModWriteKind.reorder => 'mods.resolve.step3_busy_reorder',
+        null => 'mods.resolve.step3_busy',
+      });
+    }
     if (_dontKnow && !_oneModAfterAll) {
       return switch (_datedDate) {
         final date? => loc.t('mods.resolve.status_dated', params: {'date': formatResolveDate(date)}),
@@ -593,7 +755,8 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   ///
   /// The removals go first, so a file a removed patch held is free for [answer] to pick;
   /// then the answer; then the patches in step 3's order, the added ones among them.
-  /// Record-only: a patch added here records no files, and moving one moves no file on disk.
+  /// A patch added here records no files. A new order that changes which patch's file is in place moves those files
+  /// first ([ResolveOriginGateway.writeOrder]), with this transform as its record.
   /// [baseUnder] is the mod a patch with no base named applies to,
   /// inserted under the folder's own layer once the answer is on it.
   /// "This is just one mod after all" takes the base off last,
@@ -609,7 +772,10 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
     final order = [..._order];
     final dropBase = _oneModAfterAll;
     final restack = layered || dropBase || baseUnder != null;
-    return _write(fillMetadata: fillMetadata && !dropBase, outcome: outcome ?? _boundOutcome, (current) {
+    return _write(
+        fillMetadata: fillMetadata && !dropBase,
+        outcome: outcome ?? _boundOutcome,
+        movesFiles: _fileOrderChanged, (current) {
       if (!restack) return answer(current);
       if (!_stackUnchanged(current)) return null;
       final kept = [for (final id in order) if (id is int) current!.downloads[id]];
@@ -679,14 +845,49 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   /// [fillMetadata] gates the optional fill on top of the checkbox:
   /// only the answers that *endorse* the mod page may pull data from it.
   /// [outcome] is what the dialog answers its caller once the write lands.
+  /// [movesFiles] is a save that changes the order of the patches with files: it runs as the write that moves files,
+  /// which no other write of the mod may be running beside, checked again here, and which names its layers by uid,
+  /// so a stack the dialog holds without them declines.
   Future<void> _write(
     ModOrigin? Function(ModOrigin? current) update, {
     bool fillMetadata = true,
     ResolveOriginResult outcome = const ResolveOriginResult(),
+    bool movesFiles = false,
   }) async {
-    setState(() => _saving = true);
     final container = ProviderScope.containerOf(context, listen: false);
-    final result = await whileWritingMod(container, widget.mod.id, () => _gateway.writeOrigin(widget.mod.id, update));
+    final opened = _openedUids;
+    final fileOrder = movesFiles ? _stagedFileOrder : null;
+    // Nothing awaits between this read and the write's mark, so no other write can start in between.
+    if (movesFiles && container.read(modWritesInProgressProvider).contains(widget.mod.id)) {
+      setState(() {
+        _modBeingWritten = true;
+        _runningWrite = container.read(modWriteKindsProvider)[widget.mod.id]?.lastOrNull;
+      });
+      return;
+    }
+    if (movesFiles && (fileOrder == null || opened == null)) {
+      context.notify.error(
+        loc.t('mods.resolve.save_failed_title'),
+        body: loc.t('mods.resolve.save_declined', params: {'mod': widget.mod.name}),
+        characterId: widget.mod.characterId,
+      );
+      return;
+    }
+    setState(() => _saving = true);
+    final ({bool ok, String? failure, String? partWay}) result;
+    if (fileOrder == null || opened == null) {
+      final written =
+          await whileWritingMod(container, widget.mod.id, () => _gateway.writeOrigin(widget.mod.id, update));
+      result = (ok: written.ok, failure: _failureOf(written), partWay: null);
+    } else {
+      final written = await whileWritingMod(
+        container,
+        widget.mod.id,
+        kind: ModWriteKind.reorder,
+        () => _gateway.writeOrder(widget.mod.id, update, opened: opened, order: fileOrder),
+      );
+      result = (ok: written.ok, failure: _orderFailureOf(written), partWay: _orderPartWay(written));
+    }
     final ok = result.ok;
 
     if (ok && fillMetadata && _alsoFillMetadata && _record != null) {
@@ -707,8 +908,7 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
           RemoteModMetadata.fromMod(profile, tree: await characterSkinsTreeOrEmpty(container)),
         );
       } catch (e) {
-        Logger('metadata').warning('could not fill from the mod page',
-            error: e);
+        _log.warning('could not fill from the mod page', error: e, fields: {'mod': widget.mod.id});
       }
     }
 
@@ -724,22 +924,73 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
     if (!mounted) return;
     if (!ok) {
       setState(() => _saving = false);
-      final reason = switch (result) {
-        OriginWriteResult.declined => 'mods.resolve.save_declined',
-        OriginWriteResult.folderMissing => 'mods.resolve.save_missing',
-        OriginWriteResult.writeFailed ||
-        OriginWriteResult.written =>
-          'mods.resolve.save_failed',
-      };
+      // Files may have moved and come back, or a copy gone: the next move is planned on the folder as it is.
+      if (fileOrder != null) _readLayerFacts();
+      // Some files are where the new order puts them, so this is the change happening in part.
+      if (result.partWay case final body?) {
+        context.notify.warning(
+          loc.t('mods.resolve.save_order_partial_title'),
+          body: body,
+          characterId: widget.mod.characterId,
+        );
+        return;
+      }
       context.notify.error(
         loc.t('mods.resolve.save_failed_title'),
-        body: loc.t(reason, params: {'mod': widget.mod.name}),
+        body: result.failure ?? loc.t('mods.resolve.save_failed', params: {'mod': widget.mod.name}),
         characterId: widget.mod.characterId,
       );
       return;
     }
     Navigator.of(context).pop(outcome);
   }
+
+  /// The failure card's body for a write of the record alone.
+  String? _failureOf(OriginWriteResult result) => switch (result) {
+        OriginWriteResult.written => null,
+        OriginWriteResult.declined => loc.t('mods.resolve.save_declined', params: {'mod': widget.mod.name}),
+        OriginWriteResult.folderMissing => loc.t('mods.resolve.save_missing', params: {'mod': widget.mod.name}),
+        OriginWriteResult.writeFailed => loc.t('mods.resolve.save_failed', params: {'mod': widget.mod.name}),
+      };
+
+  /// The failure card's body for a save that moves files; one that stopped part-way has a warning of its own.
+  String? _orderFailureOf(PatchOrderResult result) {
+    final mod = widget.mod.name;
+    return switch (result.outcome) {
+      PatchOrderOutcome.written || PatchOrderOutcome.partial || PatchOrderOutcome.unfinished => null,
+      PatchOrderOutcome.declined => loc.t('mods.resolve.save_declined', params: {'mod': mod}),
+      PatchOrderOutcome.folderMissing => loc.t('mods.resolve.save_missing', params: {'mod': mod}),
+      PatchOrderOutcome.writeFailed => loc.t('mods.resolve.save_failed', params: {'mod': mod}),
+      PatchOrderOutcome.failed => loc.t('mods.resolve.save_order_failed', params: {'mod': mod}),
+      PatchOrderOutcome.unreadable => loc.t('mods.resolve.save_order_unreadable', params: {'mod': mod}),
+      PatchOrderOutcome.refused => loc.t('mods.resolve.save_order_missing', params: {
+          'mod': mod,
+          'a': _layerName(result.refusal!.uid, ref.read(knownModPagesProvider)),
+          'file': _fileName(result.refusal!.path),
+        }),
+    };
+  }
+
+  /// The warning's body for a save that moves files and left some where the new order puts them: this one stopped
+  /// part-way, or an earlier one still could not be finished. Either way the mod is left off.
+  String? _orderPartWay(PatchOrderResult result) => switch (result.outcome) {
+        PatchOrderOutcome.partial => loc.plural('mods.resolve.save_order_partial', result.notPutBack,
+            params: {'mod': widget.mod.name, 'count': '${result.notPutBack}'}),
+        PatchOrderOutcome.unfinished => loc.t('mods.resolve.save_order_unfinished', params: {'mod': widget.mod.name}),
+        _ => null,
+      };
+
+  /// [uid]'s layer as step 3 names it, with its file when another layer is from the same page, as its row shows it.
+  String _layerName(String uid, Map<int, GbMod> pages) {
+    final download = _origin?.layerByUid(uid);
+    if (download == null) return uid;
+    final page = pages[download.modId];
+    final name = downloadName(loc, download, folderName: widget.mod.name, fetched: page?.name);
+    return layerLine(name, sharedPageFile(_origin, download, page: page));
+  }
+
+  /// [relativePath]'s file name, without its folders.
+  static String _fileName(String relativePath) => relativePath.split('/').last;
 
   // ---------------------------------------------------------------- step 2
 
@@ -791,33 +1042,46 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
         }
       });
 
-  /// The paths [download] records, as the loader compares them.
-  static Set<String> _paths(ModDownload download) => {for (final file in download.files) normalizeIniPath(file.path)};
-
-  /// Moves step 3's row at [from] to [to],
-  /// unless that changes the order of two patches whose recorded files share a path:
-  /// the folder holds the upper one's version of that file,
-  /// and taking a patch out relies on the record's order being the order the files were placed in.
-  /// The rows stay as they were, with a note that says why.
+  /// Moves step 3's row at [from] to [to], unless the new order needs a copy of a file no store holds:
+  /// then the rows stay as they were, with a line that says which copy is missing.
   void _movePatch(int from, int to, Map<int, GbMod> pages) {
-    final patches = _patches;
-    final moved = patches[from];
-    final paths = _paths(moved.download);
-    final passed = from < to ? patches.sublist(from + 1, to + 1) : patches.sublist(to, from);
-    for (final other in passed) {
-      if (paths.isEmpty || !_paths(other.download).any(paths.contains)) continue;
-      String name(ModDownload download) =>
-          downloadName(loc, download, folderName: widget.mod.name, fetched: pages[download.modId]?.name);
-      setState(() => _orderNote = loc.t('mods.resolve.step3_order_kept', params: {
-            'a': name(moved.download),
-            'b': name(other.download),
-          }));
-      return;
-    }
+    final before = [..._order];
+    _order.insert(to, _order.removeAt(from));
+    final refusal = _plan?.refused.firstOrNull;
     setState(() {
-      _orderNote = null;
-      _order.insert(to, _order.removeAt(from));
+      if (refusal == null) {
+        _orderNote = null;
+        return;
+      }
+      _order = before;
+      _orderNote = _refusalNote(refusal, pages);
     });
+  }
+
+  /// The line that says why a move snapped back.
+  String _refusalNote(LayerRefusal refusal, Map<int, GbMod> pages) => loc.t('mods.resolve.step3_order_refused', params: {
+        'a': _layerName(refusal.uid, pages),
+        'file': _fileName(refusal.path),
+        'b': _layerName(refusal.over, pages),
+      });
+
+  /// What Save will swap, for the line under step 3's list, or null when the staged order changes no file in place.
+  String? _swapLine(Map<int, GbMod> pages) {
+    final swaps = _plan?.swaps ?? const <LayerSwap>[];
+    if (swaps.isEmpty) return null;
+    if (swaps.length > 1) {
+      final count = swaps.fold(0, (sum, swap) => sum + swap.paths.length);
+      return loc.plural('mods.resolve.step3_swaps', count, params: {'count': '$count'});
+    }
+    final swap = swaps.single;
+    final params = {
+      'a': _layerName(swap.now, pages),
+      'b': _layerName(swap.was, pages),
+      'file': _fileName(swap.paths.firstWhere((path) => path.toLowerCase().endsWith('.ini'), orElse: () => swap.paths.first)),
+    };
+    if (swap.paths.length == 1) return loc.t('mods.resolve.step3_swap', params: params);
+    final others = swap.paths.length - 1;
+    return loc.plural('mods.resolve.step3_swap_more', others, params: {...params, 'count': '$others'});
   }
 
   /// Stages "This is just one mod after all", and puts steps 1 and 2 back to what is on record,
@@ -896,6 +1160,8 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   Widget build(BuildContext context) {
     final palette = ZenithPalette.of(context);
     final text = Theme.of(context).textTheme;
+    _modBeingWritten = ref.watch(modWritesInProgressProvider).contains(widget.mod.id);
+    _runningWrite = ref.watch(modWriteKindsProvider)[widget.mod.id]?.lastOrNull;
     final off = _origin?.tracking == OriginTracking.off;
     final tracked = _origin?.base?.modId != null;
     final character = modCharacterName(widget.mod, loc);
@@ -1151,7 +1417,9 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
             itemBuilder: (context, i, place, grip, lifted) =>
                 _patchRow(rows[i], pages, position: place + 1, grip: grip, lifted: lifted),
           ),
-          if (_orderNote case final note?) Text(note, style: _note),
+          // A refusal takes the swap line's place until the next move.
+          if (_orderNote ?? _swapLine(pages) case final line?)
+            Text(line, style: _note?.copyWith(color: ZenithPalette.of(context).text2)),
         ],
         if (_baseUnderPatch) _oneModAfterAllControl(pages),
         Align(
@@ -1175,16 +1443,20 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
     final (:page, :file) = downloadRecord(download, pages);
     final staged = patch.staged;
     final shownFile = staged?.file ?? file;
-    // The note says why a recorded patch has no ×. The folder's own layer has neither, under a base named or not.
+    // The note says why a recorded patch has no ×, or that a patch copied in by hand moves no file.
+    // The folder's own layer has neither, under a base named or not.
+    final byHand = loc.t('mods.resolve.step3_by_hand');
     final (String? note, bool removable) = staged != null
-        ? (null, true)
+        ? (byHand, true)
         : patch.index == 0
             ? (null, false)
             : removablePatches(_origin).contains(download)
                 ? (loc.t('mods.resolve.step3_installed'), false)
                 : _holdsOlderFileList(patch)
                     ? (loc.t('mods.resolve.step3_older_list'), false)
-                    : (null, !(_baseUnderPatch && patch.index == 1));
+                    : _baseUnderPatch && patch.index == 1
+                        ? (null, false)
+                        : (byHand, true);
     return ResolvePatchRow(
       characterId: widget.mod.characterId,
       download: download,

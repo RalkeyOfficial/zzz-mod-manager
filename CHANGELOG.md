@@ -54,7 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Mod cards show how well each mod is set up for update checking: "Which file?" or "Base unknown" in blue when there is something to sort out, "Dated only" or "Not tracked" in grey, and "Local" for a mod you marked as your own. A Needs attention filter narrows a character's mods to the ones to sort out.
   - "Update tracking…" in a mod's right-click menu links it to its GameBanana page and records which file you have.
   - That dialog can settle for the install date instead, or stop asking if the mod isn't from GameBanana.
-  - Update tracking can record patches copied in from other GameBanana pages by hand, and the order they go on; it changes no files.
+  - Update tracking can record patches copied in from other GameBanana pages by hand, and sets the order the patches go on: where two patches Zenith installed change the same file, the one you drag on top is the one in the folder.
   - "Mark N as current" in All mods settles the ticked mods that ask "Which file?", using the date each mod was added. It lists them first, each with a box to untick.
   - After a library check, one screen confirms mod pages and fills in versions, and the Updates page opens it again.
 - Mods can be checked for updates, one at a time, the ones ticked in All mods, or the whole library, and only when you press it. An amber "Newer file" badge shows what has something newer, or "Maybe newer" when that rests on a guess.

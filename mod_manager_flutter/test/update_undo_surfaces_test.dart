@@ -39,6 +39,10 @@ const _storedReasons = [
   (UpdateUndoProblem.recordNotRemoved, "the patch's files were already gone and its record couldn't be removed; no file was moved"),
   (UpdateUndoProblem.recordKept, "the patch's files were taken out, but its record couldn't be saved, so the mod still lists it"),
   (UpdateUndoProblem.partWay, 'it stopped part-way and the folder is not as it was; History has its saved versions'),
+  (
+    UpdateUndoProblem.reorderLeft,
+    "files from an earlier change to the patch order couldn't be put back, so nothing was changed and the mod is left off",
+  ),
 ];
 
 /// What the finished rows of an update run say and offer (`docs/update-runs.md` §5, §8, §10): Undo while the rule offers it,

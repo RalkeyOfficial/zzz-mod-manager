@@ -48,7 +48,7 @@ void main() {
 
     final ready = await LayerRecords().ready(folder);
 
-    final origin = ready!.origin!;
+    final origin = ready.origin!;
     expect(origin.downloads.map((layer) => layer.uid), everyElement(isNotNull));
     expect(origin.downloads.map((layer) => layer.uid).toSet(), hasLength(3));
     expect(origin.patches.last.files.single.role, InstalledFileRole.replaced,
@@ -60,20 +60,22 @@ void main() {
 
   test('a record already in line is returned as it is', () async {
     await sidecars.write(folder.path, const ModMetadata(origin: unnamed));
-    final first = (await LayerRecords().ready(folder))!.origin!;
+    final first = (await LayerRecords().ready(folder)).origin!;
 
-    final again = (await LayerRecords().ready(folder))!.origin!;
+    final again = (await LayerRecords().ready(folder)).origin!;
 
     expect(again.downloads.map((layer) => layer.uid), first.downloads.map((layer) => layer.uid));
   });
 
   test('a folder with no record gets nothing written, unless a patch is going on top, which gives it an unnamed base', () async {
-    expect((await LayerRecords().ready(folder))!.origin, isNull);
+    final none = await LayerRecords().ready(folder);
+    expect(none.ok, isTrue);
+    expect(none.origin, isNull);
     expect(await sidecars.hasSidecar(folder.path), isFalse);
 
     final ready = await LayerRecords().ready(folder, underPatch: true);
 
-    final base = ready!.origin!.downloads.single;
+    final base = ready.origin!.downloads.single;
     expect(base.uid, isNotNull);
     expect(base.modId, isNull, reason: 'a layer for the files already there, with no page');
     expect(ready.origin!.provenance, OriginProvenance.importedFolder);
@@ -84,7 +86,7 @@ void main() {
     await sidecars.write(folder.path, const ModMetadata(origin: unnamed));
     Process.runSync('chmod', ['444', sidecars.metadataFile(folder.path)]);
 
-    expect(await LayerRecords().ready(folder), isNull);
+    expect((await LayerRecords().ready(folder)).failure, LayersNotReady.sidecar);
     expect((await sidecars.read(folder.path))!.origin!.downloads.first.uid, isNull, reason: 'nothing was saved');
   });
 }

@@ -12,7 +12,6 @@ import '../models/character_info.dart';
 import '../models/mod_download.dart';
 import '../utils/state_providers.dart';
 import 'backup/snapshot_service.dart';
-import 'folder_contents.dart';
 import 'mod_manager_service.dart';
 import 'patch_record.dart';
 import 'patch_removal.dart';
@@ -66,6 +65,7 @@ Future<UpdateApplyResult> restoreSnapshotFiles(
     final result = await whileWritingMod(
       container,
       mod.id,
+      kind: ModWriteKind.restore,
       () => applier.restore(modName: mod.id, modFolder: Directory(path.join(modsPath, mod.id)), snapshot: snapshot),
     );
 
@@ -102,7 +102,8 @@ class PatchRemoval {
 }
 
 /// Reads [mod]'s folder and the stores and plans the removal of [patch], one of [mod]'s layers.
-/// Null when no library folder is set.
+/// Null when no library folder is set. Throws when the folder or the stores can't be read whole, since a file left
+/// unlisted would plan as one already gone.
 Future<PatchRemoval?> preparePatchRemoval(
   ProviderContainer container, {
   required ModInfo mod,
@@ -112,24 +113,21 @@ Future<PatchRemoval?> preparePatchRemoval(
   final modsPath = mods.modsPath;
   if (modsPath == null) return null;
   final modFolder = Directory(path.join(modsPath, mod.id));
+  final read = await const LayerStore().readFolder(modFolder);
+  if (read == null) throw FileSystemException('the mod folder could not be read whole', modFolder.path);
 
   return PatchRemoval._(
     mods: mods,
     mod: mod,
     patch: patch,
     modFolder: modFolder,
-    plan: planPatchRemoval(
-      origin: mod.origin,
-      patch: patch,
-      onDisk: await readFolderContents(modFolder),
-      held: await const LayerStore().held(modFolder),
-    ),
+    plan: planPatchRemoval(origin: mod.origin, patch: patch, onDisk: read.onDisk, held: read.held),
   );
 }
 
 /// Drops the patch's record from a folder that no longer holds it, and the folder's verdict with it. True when the record went.
 Future<bool> forgetPatchRecord(ProviderContainer container, PatchRemoval removal) async {
-  final removed = await whileWritingMod(container, removal.mod.id, () => _forget(removal.mods, removal.mod, removal.patch));
+  final removed = await whileWritingMod(container, removal.mod.id, kind: ModWriteKind.takeOut, () => _forget(removal.mods, removal.mod, removal.patch));
   if (removed) forgetUpdateCheck(container, removal.mod.id);
   return removed;
 }
@@ -154,6 +152,7 @@ Future<PatchRemovalResult> writePatchRemoval(
       () => whileWritingMod(
         container,
         mod.id,
+        kind: ModWriteKind.takeOut,
         () => applier.removePatch(modName: mod.id, modFolder: modFolder, patch: patch),
       ),
     );
@@ -171,7 +170,8 @@ Future<PatchRemovalResult> writePatchRemoval(
     // **The record goes even when some files could not be moved.** What it claims is that this folder holds that patch, and after this it does not — the leftovers are named on screen rather than kept as a claim that would go on offering to update a patch that has been taken out.
     // A record that could not be written is said too: the folder then still lists a patch whose files are gone.
     if (!result.success) return result;
-    return result.withRecordWritten(await whileWritingMod(container, mod.id, () => _forget(mods, mod, patch)));
+    return result.withRecordWritten(
+        await whileWritingMod(container, mod.id, kind: ModWriteKind.takeOut, () => _forget(mods, mod, patch)));
   });
 
   // The folder's verdict can name the patch's layer, which is gone.

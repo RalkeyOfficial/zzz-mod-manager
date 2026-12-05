@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as path;
@@ -6,7 +7,9 @@ import '../core/constants.dart';
 import '../models/installed_file.dart';
 import '../models/mod_origin.dart';
 import '../utils/directory_copy.dart';
+import 'folder_contents.dart';
 import 'ini_resources.dart';
+import 'layer_moves.dart';
 import 'log/logger.dart';
 
 final Logger _log = Logger('patch.store');
@@ -26,6 +29,8 @@ final Logger _files = Logger('fileops');
 ///
 /// A stored copy is found case-insensitively, since the loader compares paths that way and a record's spelling can
 /// differ from the one the copy was stored under.
+///
+/// A reorder's journal ([LayerJournal]) sits beside the stores as `layers/moving.json`.
 class LayerStore {
   /// [rename] is the one rename every move tries first, a seam for a test that refuses it.
   const LayerStore({Future<void> Function(File source, String target) rename = _renameFile}) : _rename = rename;
@@ -38,6 +43,9 @@ class LayerStore {
   static const String _partSuffix = '.zenith-moving';
 
   static const String _dirName = 'layers';
+
+  /// The reorder's journal, beside the stores; no uid can be this name.
+  static const String _journalName = 'moving.json';
 
   /// The store of development builds, keyed by the patch that displaced a file. Only [convertLegacy], [discardAll] and [matchTo] touch it.
   static const String _legacyDirName = 'replaced';
@@ -107,6 +115,149 @@ class LayerStore {
     return moved;
   }
 
+  /// Puts [relativePath] back to [was]'s version after a reorder that set out to raise [now]'s over it, from whichever
+  /// state the reorder left it in: not started (nothing to do), [was]'s file stashed (it is raised back), or both moves
+  /// done ([now]'s file goes back into its store first). Also removes a half-made copy either move's copy fallback
+  /// left. False when a move it needs fails.
+  ///
+  /// The copy fallback can stop after its target is whole and before its source is deleted, so a file on disk with
+  /// both copies held is told apart by its bytes: the same as [now]'s copy is a raise that finished, the same as
+  /// [was]'s a stash that never left the disk.
+  Future<bool> putBack({
+    required Directory modFolder,
+    required String relativePath,
+    required String was,
+    required String now,
+  }) async {
+    await removeHalfMadeCopies(modFolder, relativePath, [was, now]);
+    final live = _live(modFolder, relativePath);
+    final nowCopy = await _lookUp('put back', modFolder, now, relativePath);
+    final wasCopy = await _lookUp('put back', modFolder, was, relativePath);
+    if (!nowCopy.read || !wasCopy.read) return false;
+    final onDisk = await live.exists();
+    if (nowCopy.file case final nowFile? when onDisk) {
+      final wasFile = wasCopy.file;
+      if (wasFile == null) return true;
+      try {
+        if (!await _sameBytes(live, nowFile)) {
+          if (await _sameBytes(live, wasFile)) {
+            return await drop(modFolder: modFolder, uid: was, relativePath: relativePath);
+          }
+          _log.warning('a reorder left a file that matches neither stored copy',
+              fields: {'mod': modFolder.path, 'file': relativePath, 'was': was, 'now': now});
+          return true;
+        }
+      } catch (e) {
+        _log.warning('could not compare a file with its stored copies', error: e, fields: {'file': relativePath});
+        return false;
+      }
+    }
+    if (wasCopy.file == null) {
+      // Nothing to bring back, so the file on disk stays rather than leave a hole.
+      _log.warning('a reorder left a path with no copy to put back',
+          fields: {'mod': modFolder.path, 'file': relativePath, 'layer': was});
+      return true;
+    }
+    if (onDisk && !await stash(modFolder: modFolder, uid: now, relativePath: relativePath)) return false;
+    return raise(modFolder: modFolder, uid: was, relativePath: relativePath);
+  }
+
+  /// Whether [a] and [b] hold the same bytes, read a chunk at a time.
+  static Future<bool> _sameBytes(File a, File b) async {
+    if (await a.length() != await b.length()) return false;
+    final (left, right) = (await a.open(), await b.open());
+    try {
+      while (true) {
+        final (x, y) = (await left.read(1 << 20), await right.read(1 << 20));
+        if (x.length != y.length) return false;
+        if (x.isEmpty) return true;
+        for (var i = 0; i < x.length; i++) {
+          if (x[i] != y[i]) return false;
+        }
+      }
+    } finally {
+      await left.close();
+      await right.close();
+    }
+  }
+
+  /// Deletes the `.zenith-moving` copies a crash in [_copyThenDelete] can leave beside [relativePath] on disk and in
+  /// [owners]' stores.
+  Future<void> removeHalfMadeCopies(Directory modFolder, String relativePath, List<String> owners) async {
+    final targets = <File>[
+      _live(modFolder, relativePath),
+      for (final uid in owners) ...[
+        _exact(modFolder, uid, relativePath),
+        if ((await _lookUp('put back', modFolder, uid, relativePath)).file case final found?) found,
+      ],
+    ];
+    for (final target in targets) {
+      final part = File('${target.path}$_partSuffix');
+      try {
+        if (!await part.exists()) continue;
+        await part.delete();
+        _files.debug('removed a half-made copy', fields: {'file': part.path});
+      } catch (e) {
+        _log.warning('could not remove a half-made copy', error: e, fields: {'file': part.path});
+      }
+    }
+  }
+
+  static File _journalOf(Directory modFolder) => File(path.join(rootOf(modFolder).path, _journalName));
+
+  /// Whether a reorder left a journal in [modFolder]. False when that can't be told; the journal is then read, and
+  /// fails, inside the write.
+  Future<bool> hasJournal(Directory modFolder) async {
+    try {
+      return await _journalOf(modFolder).exists();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Writes [journal] for a reorder about to start. False when it could not be written, and then nothing may move.
+  Future<bool> writeJournal(Directory modFolder, LayerJournal journal) async {
+    final file = _journalOf(modFolder);
+    try {
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode(journal.toJson()), flush: true);
+      _files.debug('wrote the reorder journal', fields: {'file': file.path, 'paths': journal.pairs.length});
+      return true;
+    } catch (e) {
+      _log.warning('could not write the reorder journal', error: e, fields: {'mod': modFolder.path});
+      return false;
+    }
+  }
+
+  /// The journal a reorder left, or null when there is none. One that cannot be parsed was cut short as it was written,
+  /// before anything moved, so it reads as none and is deleted. Throws when the file is there and cannot be read.
+  Future<LayerJournal?> readJournal(Directory modFolder) async {
+    final file = _journalOf(modFolder);
+    if (!await file.exists()) return null;
+    final text = await file.readAsString();
+    try {
+      return LayerJournal.fromJson(jsonDecode(text) as Map<String, dynamic>);
+    } catch (e) {
+      _log.warning('dropped a reorder journal that could not be parsed', error: e, fields: {'file': file.path});
+      await deleteJournal(modFolder);
+      return null;
+    }
+  }
+
+  /// Deletes the journal. True when none is left.
+  Future<bool> deleteJournal(Directory modFolder) async {
+    final file = _journalOf(modFolder);
+    try {
+      if (!await file.exists()) return true;
+      await file.delete();
+      _files.debug('removed the reorder journal', fields: {'file': file.path});
+      return true;
+    } catch (e) {
+      _log.warning('could not remove the reorder journal', error: e, fields: {'file': file.path});
+      return false;
+    }
+  }
+
   /// Removes [uid]'s whole store.
   Future<void> discardLayer(Directory modFolder, String uid) => _deleteTree(directoryFor(modFolder, uid), uid);
 
@@ -132,15 +283,32 @@ class LayerStore {
   }
 
   /// Every `(uid, normalised path)` a store holds a copy of. Empty when there is no store or it cannot be read.
-  Future<Set<(String, String)>> held(Directory modFolder) async {
+  Future<Set<(String, String)>> held(Directory modFolder) async => await _heldOrNull(modFolder) ?? <(String, String)>{};
+
+  /// [held], or null when the stores cannot be read.
+  Future<Set<(String, String)>?> _heldOrNull(Directory modFolder) async {
     try {
       return {
         for (final copy in await _copiesIn(rootOf(modFolder))) (copy.owner, normalizeIniPath(copy.relative)),
       };
     } catch (e) {
       _log.warning('could not list the stored copies', error: e, fields: {'mod': modFolder.path});
-      return <(String, String)>{};
+      return null;
     }
+  }
+
+  /// What every plan of [modFolder] is made against (`LayerFacts`): the copies the stores hold and the folder as it
+  /// stands. Null when either could not be read whole, since a file left unlisted would read as deleted and a copy left
+  /// unlisted as lost.
+  Future<LayerFolder?> readFolder(Directory modFolder) async {
+    final copies = await _heldOrNull(modFolder);
+    if (copies == null) return null;
+    final onDisk = await readWholeFolderContents(modFolder);
+    if (onDisk == null) {
+      _log.warning('could not list the files of a mod folder', fields: {'mod': modFolder.path});
+      return null;
+    }
+    return (held: copies, onDisk: onDisk);
   }
 
   /// Every `<owner>/<relative>.orig` under [root]: the owner directory's name, the path without the suffix, and the file.
@@ -401,6 +569,37 @@ class LayerStore {
       if (await dir.list().isEmpty) await dir.delete();
     }
   }
+}
+
+/// What a reorder is about to move, written before its first rename (`layers/moving.json`), so the next write in the
+/// folder can finish putting the files back when the reorder could not.
+class LayerJournal {
+  const LayerJournal({required this.pairs, this.wasOn = false});
+
+  factory LayerJournal.fromJson(Map<String, dynamic> json) => LayerJournal(
+        pairs: [
+          for (final pair in json['pairs'] as List)
+            (
+              path: (pair as Map<String, dynamic>)['path'] as String,
+              from: pair['from'] as String,
+              to: pair['to'] as String,
+            ),
+        ],
+        wasOn: json['was_on'] == true,
+      );
+
+  /// Each path whose top changes, spelled as on disk, from the layer on top before to the one on top after.
+  final List<({String path, String from, String to})> pairs;
+
+  /// Whether the mod was on when the reorder started, so the write that finishes it turns the mod back on.
+  final bool wasOn;
+
+  Map<String, dynamic> toJson() => {
+        'pairs': [
+          for (final pair in pairs) {'path': pair.path, 'from': pair.from, 'to': pair.to},
+        ],
+        'was_on': wasOn,
+      };
 }
 
 /// One stored copy in a development build's `replaced/<page id>/<path>.orig`.

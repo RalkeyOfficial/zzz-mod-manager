@@ -142,7 +142,12 @@ const int _maxIniBytes = 2 * 1024 * 1024;
 
 /// Walks [directory], returning nothing rather than throwing on any failure —
 /// an unreadable folder must not take down the update flow that called it.
-Future<FolderContents> readFolderContents(Directory directory) async {
+Future<FolderContents> readFolderContents(Directory directory) async =>
+    await readWholeFolderContents(directory) ?? FolderContents.empty;
+
+/// Walks [directory], or null when the walk could not be finished: for a caller to whom a file left unlisted would
+/// read as one the user deleted. A folder that is not there is empty.
+Future<FolderContents?> readWholeFolderContents(Directory directory) async {
   try {
     if (!await directory.exists()) return FolderContents.empty;
 
@@ -187,7 +192,7 @@ Future<FolderContents> readFolderContents(Directory directory) async {
       actualPaths: actualPaths,
     );
   } catch (_) {
-    return FolderContents.empty;
+    return null;
   }
 }
 

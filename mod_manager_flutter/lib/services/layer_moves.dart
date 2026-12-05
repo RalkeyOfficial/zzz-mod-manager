@@ -51,6 +51,9 @@ class LayerView {
   final Map<String, InstalledFile> files;
 }
 
+/// The copies a folder's stores hold and the folder as it stands, read whole (`LayerStore.readFolder`).
+typedef LayerFolder = ({Set<(String, String)> held, FolderContents onDisk});
+
 /// The stack and the folder a plan is made against.
 class LayerFacts {
   const LayerFacts({
@@ -73,6 +76,10 @@ class LayerFacts {
     }
     return LayerFacts(stack: stack, held: held, onDisk: onDisk);
   }
+
+  /// [of], with [folder] as read.
+  static LayerFacts? ofFolder(ModOrigin origin, LayerFolder folder) =>
+      of(origin, held: folder.held, onDisk: folder.onDisk);
 
   /// Bottom first; index 0 is the base.
   final List<LayerView> stack;

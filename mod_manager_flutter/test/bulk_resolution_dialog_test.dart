@@ -12,7 +12,9 @@ import 'package:mod_manager_flutter/services/bulk_update_check.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_endpoints.dart';
 import 'package:mod_manager_flutter/services/gamebanana/remote_mod_metadata.dart';
+import 'package:mod_manager_flutter/services/layer_moves.dart' show LayerFolder;
 import 'package:mod_manager_flutter/services/origin_write.dart';
+import 'package:mod_manager_flutter/services/patch_order.dart';
 import 'package:mod_manager_flutter/screens/components/resolve/file_choice_panel.dart';
 import 'package:mod_manager_flutter/screens/components/resolve/identity_search_panel.dart';
 import 'package:mod_manager_flutter/screens/dialogs/bulk_resolution_dialog.dart';
@@ -53,6 +55,18 @@ class _FakeGateway implements ResolveOriginGateway {
 
   @override
   Future<void> fillMetadata(String modId, RemoteModMetadata remote) async {}
+
+  @override
+  Future<({LayerFolder? read, bool pending})> layerFacts(String modId) async => (read: null, pending: false);
+
+  @override
+  Future<PatchOrderResult> writeOrder(
+    String modId,
+    ModOrigin? Function(ModOrigin? current) update, {
+    required List<String> opened,
+    required List<String> order,
+  }) =>
+      throw UnimplementedError('the bulk screen saves no patch order');
 }
 
 /// The bulk results/resolution screen.

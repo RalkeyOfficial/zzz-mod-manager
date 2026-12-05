@@ -1397,11 +1397,18 @@ final modBackupsProvider = FutureProvider<Set<String>>((ref) async {
   return ref.read(snapshotServiceProvider).uidsWithSnapshots();
 });
 
-/// The mods, by folder id, whose folders an update, a reinstall, a patch installed or taken out, or a restore is changing right now,
+/// The mods, by folder id, whose folders an update, a reinstall, a patch installed or taken out, a restore or a reorder of its patches is changing right now,
 /// or whose sidecar a write is changing: an Ignore, a marking or its Undo, the tracking screen, a character change by dropping its card on a row.
 /// The History tab of the mod's page holds its buttons while its mod is here: nothing else on screen shows the write is running,
 /// and a second write into the same folder would snapshot it half done. A switch press on the mod waits for it ([LibraryToggles]).
 final modWritesInProgressProvider = StateProvider<Set<String>>((ref) => const {});
+
+/// What a write that changes a mod's files is, so a screen waiting on it can say what is running.
+enum ModWriteKind { update, reinstall, patchInstall, takeOut, restore, reorder }
+
+/// The kinds of the named writes running on each mod in [modWritesInProgressProvider], oldest first. A write that
+/// names no kind is in the set alone.
+final modWriteKindsProvider = StateProvider<Map<String, List<ModWriteKind>>>((ref) => const {});
 
 /// How many writes are running on each mod in [modWritesInProgressProvider], so a mod stays there until its last one
 /// ends.
@@ -1412,24 +1419,35 @@ final _modWriteCountsProvider = StateProvider<Map<String, int>>((ref) => const {
 final modWritesStartedProvider = StateProvider<Map<String, int>>((ref) => const {});
 
 /// Runs [write] with [modId] in [modWritesInProgressProvider], counted in [modWritesStartedProvider] and in [WritesInFlight.shared], which closing the app waits for.
+/// [kind] names it in [modWriteKindsProvider] while it runs.
 ///
 /// [WritesInFlight.track] is outermost, so a write that closing holds back marks nothing and leaves no mod waiting on it.
-Future<T> whileWritingMod<T>(ProviderContainer container, String modId, Future<T> Function() write) =>
+Future<T> whileWritingMod<T>(ProviderContainer container, String modId, Future<T> Function() write, {ModWriteKind? kind}) =>
     WritesInFlight.shared.track(() async {
       final counts = container.read(_modWriteCountsProvider.notifier);
       final busy = container.read(modWritesInProgressProvider.notifier);
+      final kinds = container.read(modWriteKindsProvider.notifier);
       void add(int delta) {
         final count = (counts.state[modId] ?? 0) + delta;
         counts.state = {...counts.state, modId: count}..removeWhere((_, n) => n <= 0);
         busy.state = counts.state.keys.toSet();
       }
 
+      void name(bool running) {
+        if (kind == null) return;
+        final named = [...?kinds.state[modId]];
+        running ? named.add(kind) : named.remove(kind);
+        kinds.state = {...kinds.state, modId: named}..removeWhere((_, list) => list.isEmpty);
+      }
+
       final started = container.read(modWritesStartedProvider.notifier);
       started.state = {...started.state, modId: (started.state[modId] ?? 0) + 1};
+      name(true);
       add(1);
       try {
         return await write();
       } finally {
+        name(false);
         add(-1);
         if (!busy.state.contains(modId)) {
           final marked = container.read(_turnedOffDuringWriteProvider.notifier);
@@ -1443,8 +1461,13 @@ int modWritesRunning(ProviderContainer container, String modId) => container.rea
 
 /// [whileWritingMod], with [modId]'s write counter ([modWritesStartedProvider]) as this write started, its own count included,
 /// or null when another write was running on the folder then: what an update run's Undo compares the counter against later.
-Future<(T, int?)> whileWritingModCounted<T>(ProviderContainer container, String modId, Future<T> Function() write) =>
-    whileWritingMod(container, modId, () async {
+Future<(T, int?)> whileWritingModCounted<T>(
+  ProviderContainer container,
+  String modId,
+  Future<T> Function() write, {
+  ModWriteKind? kind,
+}) =>
+    whileWritingMod(container, modId, kind: kind, () async {
       final started = modWritesRunning(container, modId) == 1 ? container.read(modWritesStartedProvider)[modId] : null;
       return (await write(), started);
     });

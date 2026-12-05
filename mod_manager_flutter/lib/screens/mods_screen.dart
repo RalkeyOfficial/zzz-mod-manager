@@ -1600,7 +1600,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           amend: modManagerService.updateModOrigin,
           onPatched: modManagerService.invalidateKeybinds,
           onPatchedInto: (modId) => forgetUpdateCheck(container, modId),
-          whileWriting: (modId, write) => whileWritingMod(container, modId, write),
+          whileWriting: (modId, write) => whileWritingMod(container, modId, write, kind: ModWriteKind.patchInstall),
           // Naming what a patch patches installs that mod into the folder, the
           // same as it does for a download from the Marketplace.
           installBase: (modName, base, baseFile) {

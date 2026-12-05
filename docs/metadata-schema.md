@@ -341,6 +341,7 @@ Not part of `metadata.json`, but it lives in the same directory and the sidecar'
 
 Why it is in the mod folder rather than beside the snapshots, why every stored file is renamed, which version is where, and when a store no layer names is swept away are all in [`applying-updates.md` §5](applying-updates.md#every-layers-own-version-is-kept-in-the-folder).
 Development builds kept a `replaced/<page id>/` here instead; the scan converts it ([`migrations.md`](migrations.md)).
+Beside the stores, `layers/moving.json` exists while a reorder of the patches moves files, after one that stopped part-way, and after one whose delete of it failed: each path whose top changes (`pairs`, each `path` as spelled on disk with the uids of the layer on top before, `from`, and after, `to`), and whether the mod was on when the reorder started (`was_on`, false when missing). The next write that moves files in the folder reads it first, deletes it once nothing is left to put back, and then turns the mod back on when `was_on` is true ([`applying-updates.md` §5](applying-updates.md#every-layers-own-version-is-kept-in-the-folder)).
 
 **No `schema_version` bump for any of this.** `origin` itself has not shipped, and
 the rule in [§4](#4-versioning-and-migration) is that the whole unreleased cycle

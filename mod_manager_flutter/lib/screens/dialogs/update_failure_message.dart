@@ -3,7 +3,8 @@ import '../../models/app_notification.dart';
 import '../../models/character_info.dart';
 import '../../services/update_apply/update_applier.dart';
 
-/// What a write that did not land says, by how it failed: the snapshot, a mod gone, the copy, or a layout that could not be settled.
+/// What a write that did not land says, by how it failed: the snapshot, a mod gone, the copy, a reorder left part-way,
+/// a folder that could not be read, or a layout that could not be settled.
 /// A drop's Update it and the base a dropped patch names say it on a card.
 NotificationLines updateFailureMessage(
   AppLocalizations loc,
@@ -27,6 +28,16 @@ NotificationLines updateFailureMessage(
             'mods.update_apply.copy_failed',
             params: {'mod': mod.name, 'message': result.error ?? ''},
           ),
+          kind: NotificationKind.error,
+        ),
+      UpdateApplyFailure.reorderLeft => NotificationLines(
+          loc.t('mods.update_apply.reorder_left_title'),
+          loc.t('mods.update_apply.reorder_left', params: {'mod': mod.name}),
+          kind: NotificationKind.error,
+        ),
+      UpdateApplyFailure.unreadable => NotificationLines(
+          loc.t('mods.update_apply.unreadable_title'),
+          loc.t('mods.update_apply.unreadable', params: {'mod': mod.name}),
           kind: NotificationKind.error,
         ),
       _ => NotificationLines(

@@ -475,6 +475,29 @@ void main() {
     expect(library.originOf(modName)!.patches, hasLength(1));
   });
 
+  testWidgets("a folder that can't be read whole asks nothing, changes nothing and says so", (tester) async {
+    final origin = await patchedFolder(tester);
+    final locked = Directory(p.join(library.modFolder(modName).path, 'Locked'))..createSync();
+    Process.runSync('chmod', ['000', locked.path]);
+    addTearDown(() => Process.runSync('chmod', ['755', locked.path]));
+    final container = ProviderContainer(overrides: library.overrides);
+    addTearDown(container.dispose);
+
+    await press(tester, origin, container: container);
+    await untilDone(tester);
+
+    final card = container.read(notificationsProvider).single;
+    expect((card.kind, card.title, card.body), (
+      NotificationKind.error,
+      'Could not remove the patch',
+      "The mod folder couldn't be read whole, so nothing was changed.",
+    ));
+    expect(find.text('Remove patch'), findsNothing, reason: 'no question is asked');
+    expect(changed, isFalse);
+    expect(library.read(modName, 'Ellen.ini'), 'the patch');
+    expect(library.snapshotsOf(modName), isEmpty);
+  });
+
   testWidgets("the mod's keys are dropped even when the record can't be written",
       (tester) async {
     // The files have moved by then, and the record is the last step.

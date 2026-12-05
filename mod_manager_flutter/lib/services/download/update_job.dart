@@ -219,6 +219,13 @@ enum UpdateFailureKind {
   /// The file is for a patch, and two patches from its page are in the folder, so which one it updates is not known.
   twoPatchesOfPage,
 
+  /// A reorder of the folder's patches that stopped part-way earlier still could not be finished, so nothing was
+  /// written and the mod is left off.
+  reorderLeft,
+
+  /// The folder or its layers' stores could not be read whole at the write, so nothing was written.
+  unreadable,
+
   /// Anything else before the write. Nothing was written.
   other,
 }
@@ -331,6 +338,10 @@ enum UpdateUndoProblem {
 
   /// The restore or the Take out stopped part-way, so the folder is not as it was.
   partWay,
+
+  /// A reorder of the folder's patches that stopped part-way earlier still could not be finished, so nothing was
+  /// changed and the mod is left off.
+  reorderLeft,
 }
 
 /// What an ended update job came to for one of its mods.

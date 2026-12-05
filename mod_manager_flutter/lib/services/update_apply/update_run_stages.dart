@@ -885,6 +885,8 @@ UpdateFailure updateFailureOf(UpdateApplyResult result) => switch (result.failur
         },
       UpdateApplyFailure.copy => UpdateFailure(UpdateFailureKind.writtenPartway, cause: result.error),
       UpdateApplyFailure.layout => UpdateFailure(UpdateFailureKind.refused, cause: result.error),
+      UpdateApplyFailure.reorderLeft => UpdateFailure(UpdateFailureKind.reorderLeft, cause: result.error),
+      UpdateApplyFailure.unreadable => UpdateFailure(UpdateFailureKind.unreadable, cause: result.error),
       UpdateApplyFailure.modMissing || null => UpdateFailure(UpdateFailureKind.other, cause: result.error),
     };
 

@@ -8,12 +8,15 @@ import '../../l10n/app_localizations.dart';
 import '../../models/character_info.dart';
 import '../../models/mod_download.dart';
 import '../../services/log/confirmations.dart';
+import '../../services/log/logger.dart';
 import '../../services/mod_rollback.dart';
 import '../../services/patch_removal.dart';
 import '../../services/update_apply/update_applier.dart';
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
 import 'restore_snapshot_flow.dart';
+
+final Logger _log = Logger('patch.store');
 
 /// **Taking a patch out of a mod folder**, from the question to the write.
 ///
@@ -48,7 +51,17 @@ Future<bool> removePatchFlow(
   // The layer by its uid, and its page when it has one: a dragged patch has none.
   final logged = {'patch': patch.uid, 'page': ?patch.modId};
 
-  final removal = await preparePatchRemoval(container, mod: mod, patch: patch);
+  final PatchRemoval? removal;
+  try {
+    removal = await preparePatchRemoval(container, mod: mod, patch: patch);
+  } catch (e) {
+    _log.warning('patch removal not planned', error: e, fields: {'mod': mod.id});
+    if (context.mounted) {
+      notify.error(loc.t('mods.remove_patch.failed_title'),
+          body: loc.t('mods.remove_patch.failed_unreadable'), characterId: mod.characterId);
+    }
+    return false;
+  }
   if (removal == null) return false;
   final plan = removal.plan;
 
@@ -106,6 +119,8 @@ Future<bool> removePatchFlow(
             loc.t('mods.remove_patch.failed_snapshot'),
           UpdateApplyFailure.modMissing =>
             loc.t('mods.remove_patch.failed_missing'),
+          UpdateApplyFailure.reorderLeft => loc.t('mods.remove_patch.failed_reorder_left'),
+          UpdateApplyFailure.unreadable => loc.t('mods.remove_patch.failed_unreadable'),
           _ => mod.name,
         },
       );

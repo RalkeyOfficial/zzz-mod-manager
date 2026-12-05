@@ -163,7 +163,7 @@ Future<void> undoSnapshotWrite(
     await _untilFree(container, mod.id);
     // Marked from here rather than from the write, so a press on History between the checks and the write is held
     // too. The write marks it again, and the marks are counted.
-    final outcome = await whileWritingMod<({bool ok, String? body})>(container, mod.id, () async {
+    final outcome = await whileWritingMod<({bool ok, String? body})>(container, mod.id, kind: ModWriteKind.restore, () async {
       // Pruned to make room, or deleted from the list of previous versions. Restoring from it would still take a
       // safety copy and then fail.
       if (!await Directory(path.join(snapshot.directory.path, 'files')).exists()) return (ok: false, body: wording.gone);

@@ -15,7 +15,10 @@ import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
+import 'package:mod_manager_flutter/services/folder_contents.dart';
+import 'package:mod_manager_flutter/services/layer_moves.dart' show LayerFolder, LayerRefusal;
 import 'package:mod_manager_flutter/services/origin_write.dart';
+import 'package:mod_manager_flutter/services/patch_order.dart';
 import 'package:mod_manager_flutter/screens/components/character_tile.dart' show CharacterGroundTile;
 import 'package:mod_manager_flutter/screens/components/mod_detail_parts.dart' show LayerRow, LayerRowLook;
 import 'package:mod_manager_flutter/screens/components/question_parts.dart'
@@ -54,7 +57,26 @@ class _FakeGateway implements ResolveOriginGateway {
     this.probe,
     this.result = OriginWriteResult.written,
     this.current,
+    this.facts,
+    this.orderResult,
   });
+
+  /// What the stores and the folder hold, for the dialog's plan of a reorder; null reads as unreadable. A test sets it
+  /// again to stand in for the folder changing while the dialog is open.
+  ({Set<(String, String)> held, FolderContents onDisk})? facts;
+
+  /// Whether a reorder that stopped part-way left files to put back, which the dialog then plans nothing against.
+  bool pending = false;
+
+  /// What a save that moves files answers when it fails; null runs the record write and answers by it. A test sets it
+  /// again to stand in for what the write finds in the folder.
+  PatchOrderResult? orderResult;
+
+  /// The writes in the order they ran: `files` for a save that moves files, `record` for each record write.
+  final List<String> events = [];
+
+  /// The new order of each save that moved files, and the layers it was opened on.
+  final List<({List<String> order, List<String> opened})> orders = [];
 
   final DateTime? probe;
 
@@ -85,6 +107,7 @@ class _FakeGateway implements ResolveOriginGateway {
     ModOrigin? Function(ModOrigin? current) update,
   ) async {
     writes++;
+    events.add('record');
     written = update(current);
     abandoned = written == null;
     return abandoned ? OriginWriteResult.declined : result;
@@ -94,6 +117,26 @@ class _FakeGateway implements ResolveOriginGateway {
   Future<void> fillMetadata(String modId, RemoteModMetadata remote) async {
     filled.add(modId);
     fills.add(remote);
+  }
+
+  @override
+  Future<({LayerFolder? read, bool pending})> layerFacts(String modId) async => (read: facts, pending: pending);
+
+  @override
+  Future<PatchOrderResult> writeOrder(
+    String modId,
+    ModOrigin? Function(ModOrigin? current) update, {
+    required List<String> opened,
+    required List<String> order,
+  }) async {
+    events.add('files');
+    orders.add((order: order, opened: opened));
+    if (orderResult case final failed?) return failed;
+    final recorded = await writeOrigin(modId, update);
+    return PatchOrderResult(
+      recorded == OriginWriteResult.written ? PatchOrderOutcome.written : PatchOrderOutcome.declined,
+      movedFiles: true,
+    );
   }
 }
 
@@ -108,6 +151,16 @@ class _HeldGateway extends _FakeGateway {
     await release.future;
     return super.writeOrigin(modId, update);
   }
+}
+
+/// A gateway whose read of the stores and the folder answers only once [late] does, so a test can move a row first.
+class _LateGateway extends _FakeGateway {
+  _LateGateway({super.current, required this.late});
+
+  final Future<({Set<(String, String)> held, FolderContents onDisk})?> late;
+
+  @override
+  Future<({LayerFolder? read, bool pending})> layerFacts(String modId) async => (read: await late, pending: false);
 }
 
 /// A transport whose answers wait for [release], so a test can look at the dialog while a page loads.
@@ -2245,50 +2298,549 @@ void main() {
       expect(gateway.written!.downloads.map((d) => d.modId), [531649, thirdModId, otherModId]);
     });
 
-    testWidgets('two patches whose files share a path keep the order they were put in, and the note says why',
+    /// [origin]'s stores and folder: every recorded path on disk, and each patch's copy of a path a patch above it
+    /// shares held, except the `(uid, path)`s in [missing].
+    ({Set<(String, String)> held, FolderContents onDisk}) factsOf(ModOrigin origin, {Set<(String, String)> missing = const {}}) {
+      final paths = {for (final patch in origin.patches) for (final file in patch.files) file.path};
+      final held = <(String, String)>{};
+      for (var i = 0; i < origin.patches.length; i++) {
+        for (final file in origin.patches[i].files) {
+          final covered = origin.patches.skip(i + 1).any((above) => above.files.any((f) => f.path == file.path));
+          final key = (origin.patches[i].uid!, file.path.toLowerCase());
+          if (covered && !missing.contains(key)) held.add(key);
+        }
+      }
+      return (
+        held: held,
+        onDisk: FolderContents(
+          files: {for (final path in paths) path.toLowerCase()},
+          actualPaths: {for (final path in paths) path.toLowerCase(): path},
+        ),
+      );
+    }
+
+    /// Two installed patches that both change Ellen.ini and two textures, the upper one Wet.ini too, each layer named.
+    ModOrigin contested({bool oneFile = false}) {
+      final shared = [
+        const InstalledFile(path: 'Textures/Body.dds'),
+        const InstalledFile(path: 'Ellen.ini'),
+        if (!oneFile) const InstalledFile(path: 'Textures/Hair.dds'),
+      ];
+      return twoPatches(lower: shared, upper: [...shared, const InstalledFile(path: 'Wet.ini')]).withLayerUids();
+    }
+
+    Future<void> moveLastUp(WidgetTester tester) async {
+      Focus.of(tester.element(grips.last)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+    }
+
+    List<int?> rowIds(WidgetTester tester) =>
+        [for (final row in tester.widgetList<ResolvePatchRow>(find.byType(ResolvePatchRow))) row.download.modId];
+
+    testWidgets('two patches sharing files may be reordered: the line names the swap, and Save moves files, then records',
         (tester) async {
-      const shared = InstalledFile(path: 'Textures/Body.dds');
-      final gateway = await pumpDialog(
+      final opened = contested();
+      final gateway = _FakeGateway(current: opened, facts: factsOf(opened));
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Saving '), findsNothing, reason: 'no line while the order is as recorded');
+
+      await moveLastUp(tester);
+      expect(rowIds(tester), [thirdModId, otherModId], reason: 'the move stands');
+      // The first .ini among the paths, though the record lists a texture first.
+      expect(find.text("Saving puts $otherModName's version of Ellen.ini and 2 other files in place of $thirdModName's."),
+          findsOneWidget);
+      expect(gateway.events, isEmpty);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(gateway.events, ['files', 'record'], reason: 'one write of the files, which records once they moved');
+      final [_, lower, upper] = opened.downloads;
+      expect(gateway.orders.single.order, [upper.uid, lower.uid]);
+      expect(gateway.orders.single.opened, [for (final download in opened.downloads) download.uid]);
+      expect(gateway.written!.patches.map((d) => d.uid), [upper.uid, lower.uid]);
+      expect(find.byType(ResolveOriginDialog), findsNothing);
+    });
+
+    testWidgets('one shared file is named alone, and moving back takes the line away', (tester) async {
+      final opened = contested(oneFile: true);
+      await pumpDialog(
         tester,
-        target: mod(origin: twoPatches(lower: const [shared], upper: const [shared, InstalledFile(path: 'Wet.ini')])),
+        target: mod(origin: opened),
         transport: threePages(),
+        gateway: _FakeGateway(current: opened, facts: factsOf(opened)),
+      );
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      expect(find.text("Saving puts $otherModName's version of Ellen.ini and 1 other file in place of $thirdModName's."),
+          findsOneWidget);
+
+      final single = twoPatches(
+        lower: const [InstalledFile(path: 'Textures/Body.dds')],
+        upper: const [InstalledFile(path: 'Textures/Body.dds'), InstalledFile(path: 'Wet.ini')],
+      ).withLayerUids();
+      await tester.pumpWidget(const SizedBox());
+      await pumpDialog(
+        tester,
+        target: mod(origin: single),
+        transport: threePages(),
+        gateway: _FakeGateway(current: single, facts: factsOf(single)),
+      );
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      expect(find.text("Saving puts $otherModName's version of Body.dds in place of $thirdModName's."), findsOneWidget);
+
+      Focus.of(tester.element(grips.first)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(rowIds(tester), [otherModId, thirdModId]);
+      expect(find.textContaining('Saving '), findsNothing);
+    });
+
+    testWidgets('a move changing several pairs counts the files', (tester) async {
+      final own = tracked(modIdConfidence: OriginConfidence.exact, fileId: 1732269, versionConfidence: OriginConfidence.exact);
+      final opened = own.copyWith(downloads: [
+        own.base!,
+        patchFixture(modId: otherModId, fileId: 1462303, files: const [InstalledFile(path: 'A.ini')]),
+        patchFixture(modId: thirdModId, fileId: 7, files: const [InstalledFile(path: 'B.dds')]),
+        patchFixture(fileId: 8, files: const [InstalledFile(path: 'A.ini'), InstalledFile(path: 'B.dds')]),
+      ]).withLayerUids();
+      await pumpDialog(
+        tester,
+        target: mod(origin: opened),
+        transport: threePages(),
+        gateway: _FakeGateway(current: opened, facts: factsOf(opened)),
       );
       await tester.pumpAndSettle();
       Focus.of(tester.element(grips.last)).requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
 
-      final names = [for (final row in tester.widgetList<ResolvePatchRow>(find.byType(ResolvePatchRow))) row.download.modId];
-      expect(names, [otherModId, thirdModId], reason: 'the move snapped back');
-      expect(find.text('$thirdModName and $otherModName change the same files, so they stay in the order Zenith put them in.'),
-          findsOneWidget);
-
-      // A save writes the stack in the order it was recorded.
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pumpAndSettle();
-      expect(gateway.written!.patches.map((d) => d.modId), [otherModId, thirdModId]);
+      expect(find.text('Saving changes 2 files to match this order.'), findsOneWidget);
     });
 
-    testWidgets('patches with file lists that share no path may be reordered', (tester) async {
+    testWidgets("a move needing a copy that isn't saved snaps back and says which", (tester) async {
+      final opened = contested();
+      final lower = opened.patches.first.uid!;
+      final gateway = _FakeGateway(current: opened, facts: factsOf(opened, missing: {(lower, 'ellen.ini')}));
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+
+      await moveLastUp(tester);
+      expect(rowIds(tester), [otherModId, thirdModId], reason: 'the move snapped back');
+      expect(
+        find.text("$otherModName's copy of Ellen.ini isn't saved, so it can't go on top of $thirdModName. "
+            'Take $otherModName out and install it again to fix this.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Saving puts'), findsNothing);
+    });
+
+    testWidgets('a patch copied in by hand moves with its note, no line, and a save of the record alone', (tester) async {
+      final opened = twoPatches(lower: const [InstalledFile(path: 'Ellen.ini')]).withLayerUids();
+      final gateway = _FakeGateway(current: opened, facts: factsOf(opened));
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      expect(find.text('Copied in by hand, so moving it changes no files'), findsOneWidget);
+
+      await moveLastUp(tester);
+      expect(rowIds(tester), [thirdModId, otherModId]);
+      expect(find.textContaining('Saving '), findsNothing);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(gateway.events, ['record']);
+      expect(gateway.written!.patches.map((d) => d.modId), [thirdModId, otherModId]);
+    });
+
+    testWidgets('while another write changes the mod, a save that moves files waits and the footer names the write',
+        (tester) async {
+      final opened = contested();
+      final gateway = _FakeGateway(current: opened, facts: factsOf(opened));
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      final save = find.widgetWithText(FilledButton, 'Save');
+      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+
+      final container = ProviderScope.containerOf(tester.element(find.byType(ResolveOriginDialog)));
+      final update = Completer<void>();
+      unawaited(whileWritingMod(container, 'RabbitFX', kind: ModWriteKind.update, () => update.future));
+      await tester.pump();
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      expect(find.text('Zenith is updating this mod. Save works again once that\'s done.'), findsOneWidget);
+
+      update.complete();
+      await tester.pump();
+      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+
+      // A write that names nothing is said in general terms.
+      final other = Completer<void>();
+      unawaited(whileWritingMod(container, 'RabbitFX', () => other.future));
+      await tester.pump();
+      expect(find.text("Zenith is changing this mod's files. Save works again once that's done."), findsOneWidget);
+      other.complete();
+      await tester.pump();
+      expect(gateway.events, isEmpty);
+    });
+
+    testWidgets('while another write runs, a reorder that moves no file still saves', (tester) async {
+      final opened = twoPatches(lower: const [InstalledFile(path: 'Ellen.ini')]).withLayerUids();
+      final gateway = _FakeGateway(current: opened, facts: factsOf(opened));
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      final container = ProviderScope.containerOf(tester.element(find.byType(ResolveOriginDialog)));
+      final update = Completer<void>();
+      unawaited(whileWritingMod(container, 'RabbitFX', kind: ModWriteKind.update, () => update.future));
+      await tester.pump();
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(gateway.events, ['record']);
+      update.complete();
+      await tester.pump();
+    });
+
+    testWidgets('Cancel after a staged move writes nothing', (tester) async {
+      final opened = contested();
+      final gateway = _FakeGateway(current: opened, facts: factsOf(opened));
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(gateway.events, isEmpty);
+      expect(find.byType(ResolveOriginDialog), findsNothing);
+    });
+
+    testWidgets('a reorder that stopped part-way stays open with a warning that Save tries again', (tester) async {
+      final opened = contested();
+      final gateway = _FakeGateway(
+        current: opened,
+        facts: factsOf(opened),
+        orderResult: const PatchOrderResult(PatchOrderOutcome.partial, notPutBack: 2, movedFiles: true),
+      );
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ResolveOriginDialog), findsOneWidget);
+      expect(find.text('Patch order partly changed'), findsOneWidget);
+      expect(
+          find.text('"RabbitFX" — it stopped part-way and 2 files couldn\'t be put back, so the mod is left off. '
+              'Press Save to try again.'),
+          findsOneWidget);
+      expect(rowIds(tester), [thirdModId, otherModId], reason: 'the staged order stays');
+    });
+
+    testWidgets('the Save that warning asks for moves files again, though the path it left is missing from the folder',
+        (tester) async {
+      final opened = twoPatches(
+        lower: const [InstalledFile(path: 'Ellen.ini')],
+        upper: const [InstalledFile(path: 'Ellen.ini'), InstalledFile(path: 'Wet.ini')],
+      ).withLayerUids();
+      final [_, lower, upper] = opened.downloads;
+      final gateway = _FakeGateway(
+        current: opened,
+        facts: factsOf(opened),
+        orderResult: const PatchOrderResult(PatchOrderOutcome.partial, notPutBack: 1, movedFiles: true),
+      );
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      // What the reorder leaves: Ellen.ini stashed and not raised, both copies held, so the dialog's plan swaps nothing.
+      gateway.facts = (
+        held: {(lower.uid!, 'ellen.ini'), (upper.uid!, 'ellen.ini')},
+        onDisk: const FolderContents(files: {'wet.ini'}, actualPaths: {'wet.ini': 'Wet.ini'}),
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Patch order partly changed'), findsOneWidget);
+      expect(find.textContaining('Saving puts'), findsNothing);
+
+      gateway.orderResult = null;
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(gateway.events, ['files', 'files', 'record'], reason: 'never the record alone, which would leave the hole');
+    });
+
+    /// What a reorder that stopped part-way leaves when a pair was moved whole and its put-back failed: the lower
+    /// patch's Ellen.ini on disk, the upper's in its store and nothing in the lower's. Planned against the record, which
+    /// still has the upper patch on top, that refuses the move.
+    LayerFolder leftPartWay(ModOrigin opened) => (
+          held: {(opened.downloads.last.uid!, 'ellen.ini')},
+          onDisk: const FolderContents(
+            files: {'ellen.ini', 'wet.ini'},
+            actualPaths: {'ellen.ini': 'Ellen.ini', 'wet.ini': 'Wet.ini'},
+          ),
+        );
+
+    ModOrigin sharingEllenIni() => twoPatches(
+          lower: const [InstalledFile(path: 'Ellen.ini')],
+          upper: const [InstalledFile(path: 'Ellen.ini'), InstalledFile(path: 'Wet.ini')],
+        ).withLayerUids();
+
+    testWidgets('after a reorder that stopped part-way, the staged order stays and Save tries again', (tester) async {
+      final opened = sharingEllenIni();
+      final gateway = _FakeGateway(
+        current: opened,
+        facts: factsOf(opened),
+        orderResult: const PatchOrderResult(PatchOrderOutcome.partial, notPutBack: 1, movedFiles: true),
+      );
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      gateway
+        ..facts = leftPartWay(opened)
+        ..pending = true;
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Patch order partly changed'), findsOneWidget);
+      expect(rowIds(tester), [thirdModId, otherModId], reason: 'the staged order stays');
+      expect(find.textContaining("isn't saved, so it can't go on top"), findsNothing);
+
+      gateway.orderResult = null;
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(gateway.events, ['files', 'files', 'record']);
+      expect(gateway.orders.last.order, [opened.downloads.last.uid, opened.downloads[1].uid]);
+      expect(find.byType(ResolveOriginDialog), findsNothing);
+    });
+
+    testWidgets('opened on a folder a reorder left part-way, it plans nothing and Save puts it right at the write',
+        (tester) async {
+      final opened = sharingEllenIni();
+      final gateway = _FakeGateway(current: opened, facts: leftPartWay(opened))..pending = true;
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+
+      expect(rowIds(tester), [thirdModId, otherModId], reason: 'nothing snaps back');
+      expect(find.textContaining("isn't saved, so it can't go on top"), findsNothing);
+      expect(find.textContaining('Saving '), findsNothing);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(gateway.events, ['files', 'record']);
+    });
+
+    testWidgets('an earlier reorder that still cannot be finished keeps the warning, not "a file couldn\'t be moved"',
+        (tester) async {
+      final opened = contested();
+      final gateway = _FakeGateway(
+        current: opened,
+        facts: factsOf(opened),
+        orderResult: const PatchOrderResult(PatchOrderOutcome.unfinished, movedFiles: true),
+      );
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Patch order partly changed'), findsOneWidget);
+      expect(
+          find.text('"RabbitFX" — files from an earlier change to the patch order still couldn\'t be put back, '
+              'so the mod is left off. Press Save to try again.'),
+          findsOneWidget);
+      expect(find.textContaining("a file couldn't be moved"), findsNothing);
+    });
+
+    testWidgets('a folder that cannot be read whole is said, and the order stays as it was', (tester) async {
+      final opened = contested();
+      final gateway = _FakeGateway(
+        current: opened,
+        facts: factsOf(opened),
+        orderResult: const PatchOrderResult(PatchOrderOutcome.unreadable),
+      );
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('"RabbitFX" — its folder couldn\'t be read, so the patches stay in their old order.'), findsOneWidget);
+    });
+
+    testWidgets('a move made before the stores are read, which they refuse, snaps back with its reason when they arrive',
+        (tester) async {
+      final opened = contested(oneFile: true);
+      final lower = opened.patches.first.uid!;
+      final late = Completer<({Set<(String, String)> held, FolderContents onDisk})?>();
+      final gateway = _LateGateway(current: opened, late: late.future);
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      expect(rowIds(tester), [thirdModId, otherModId], reason: 'nothing to check it against yet');
+
+      late.complete(factsOf(opened, missing: {(lower, 'ellen.ini')}));
+      await tester.pumpAndSettle();
+
+      expect(rowIds(tester), [otherModId, thirdModId]);
+      expect(
+        find.text("$otherModName's copy of Ellen.ini isn't saved, so it can't go on top of $thirdModName. "
+            'Take $otherModName out and install it again to fix this.'),
+        findsOneWidget,
+      );
+      expect(gateway.events, isEmpty);
+    });
+
+    testWidgets('a new order the dialog sees no swap in is planned again at the write, on the folder as it is then',
+        (tester) async {
+      final opened = twoPatches(
+        lower: const [InstalledFile(path: 'Textures/Body.dds')],
+        upper: const [InstalledFile(path: 'Wet.ini')],
+      ).withLayerUids();
+      final [_, lower, upper] = opened.downloads;
+      final gateway = _FakeGateway(current: opened, facts: factsOf(opened));
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      expect(find.textContaining('Saving '), findsNothing);
+
+      // The lower patch was updated in place since the dialog opened, now with a Wet.ini of its own and no copy kept.
+      gateway.orderResult = PatchOrderResult(
+        PatchOrderOutcome.refused,
+        refusal: LayerRefusal(uid: lower.uid!, path: 'Wet.ini', over: upper.uid!),
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(gateway.events, ['files']);
+      expect(find.text("\"RabbitFX\" — $otherModName's copy of Wet.ini isn't saved any more, so the patches stay in their old order."),
+          findsOneWidget);
+    });
+
+    testWidgets('while another write runs, a new order of patches with files waits even when it swaps nothing',
+        (tester) async {
+      final opened = twoPatches(
+        lower: const [InstalledFile(path: 'Textures/Body.dds')],
+        upper: const [InstalledFile(path: 'Wet.ini')],
+      ).withLayerUids();
+      final gateway = _FakeGateway(current: opened, facts: factsOf(opened));
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      final container = ProviderScope.containerOf(tester.element(find.byType(ResolveOriginDialog)));
+      final update = Completer<void>();
+      unawaited(whileWritingMod(container, 'RabbitFX', kind: ModWriteKind.update, () => update.future));
+      await tester.pump();
+
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save')).onPressed, isNull);
+      expect(find.text('Zenith is updating this mod. Save works again once that\'s done.'), findsOneWidget);
+      update.complete();
+      await tester.pump();
+      expect(gateway.events, isEmpty);
+    });
+
+    testWidgets('a Save pressed as another write starts writes nothing and says what is running', (tester) async {
+      final opened = contested();
+      final gateway = _FakeGateway(current: opened, facts: factsOf(opened));
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      final container = ProviderScope.containerOf(tester.element(find.byType(ResolveOriginDialog)));
+      final takeOut = Completer<void>();
+      unawaited(whileWritingMod(container, 'RabbitFX', kind: ModWriteKind.takeOut, () => takeOut.future));
+      // No frame between the write's start and the press, so the button is still live.
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pump();
+
+      expect(gateway.events, isEmpty);
+      expect(find.text('Zenith is taking a patch out of this mod. Save works again once that\'s done.'), findsOneWidget);
+      takeOut.complete();
+      await tester.pump();
+    });
+
+    testWidgets('two patches of one page are told apart by their files in the line', (tester) async {
+      final own = tracked(modIdConfidence: OriginConfidence.exact, fileId: 1732269, versionConfidence: OriginConfidence.exact);
+      final opened = own.copyWith(downloads: [
+        own.base!,
+        patchFixture(modId: otherModId, fileId: 1462303, versionLabel: 'Dry', files: const [InstalledFile(path: 'Ellen.ini')]),
+        patchFixture(modId: otherModId, fileId: 99, versionLabel: 'Wet', files: const [InstalledFile(path: 'Ellen.ini')]),
+      ]).withLayerUids();
+      await pumpDialog(
+        tester,
+        target: mod(origin: opened),
+        transport: threePages(),
+        gateway: _FakeGateway(current: opened, facts: factsOf(opened)),
+      );
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+
+      expect(find.textContaining('Saving puts $otherModName · '), findsOneWidget);
+      final line = tester.widget<Text>(find.textContaining('Saving puts')).data!;
+      expect(line, isNot(contains("in place of $otherModName's")), reason: 'the two names differ');
+    });
+
+    testWidgets('a copy gone since the dialog opened refuses the save and names it', (tester) async {
+      final opened = contested();
+      final lower = opened.patches.first.uid!;
+      final gateway = _FakeGateway(
+        current: opened,
+        facts: factsOf(opened),
+        orderResult: PatchOrderResult(
+          PatchOrderOutcome.refused,
+          refusal: LayerRefusal(uid: lower, path: 'Textures/Hair.dds', over: opened.patches.last.uid!),
+        ),
+      );
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Update tracking not saved'), findsOneWidget);
+      expect(find.text("\"RabbitFX\" — $otherModName's copy of Hair.dds isn't saved any more, so the patches stay in their old order."),
+          findsOneWidget);
+    });
+
+    testWidgets('patches with file lists that share no path may be reordered, through the write that moves files',
+        (tester) async {
+      final opened = twoPatches(
+        lower: const [InstalledFile(path: 'Textures/Body.dds')],
+        upper: const [InstalledFile(path: 'Wet.ini')],
+      ).withLayerUids();
+      final gateway = _FakeGateway(current: opened, facts: factsOf(opened));
+      await pumpDialog(tester, target: mod(origin: opened), transport: threePages(), gateway: gateway);
+      await tester.pumpAndSettle();
+      await moveLastUp(tester);
+      expect(find.textContaining('Saving '), findsNothing, reason: 'nothing to swap');
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(gateway.events, ['files', 'record'], reason: 'which plans again at the write and records alone');
+      expect(gateway.written!.patches.map((d) => d.modId), [thirdModId, otherModId]);
+      expect(gateway.written!.patches.first.files.single.path, 'Wet.ini', reason: 'each layer keeps its own files');
+    });
+
+    testWidgets('patches with files and no names for their layers decline a new order rather than record it alone',
+        (tester) async {
       final gateway = await pumpDialog(
         tester,
         target: mod(origin: twoPatches(
           lower: const [InstalledFile(path: 'Textures/Body.dds')],
-          upper: const [InstalledFile(path: 'Wet.ini')],
+          upper: const [InstalledFile(path: 'Textures/Body.dds')],
         )),
         transport: threePages(),
       );
       await tester.pumpAndSettle();
-      Focus.of(tester.element(grips.last)).requestFocus();
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-      await tester.pumpAndSettle();
+      await moveLastUp(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Save'));
       await tester.pumpAndSettle();
 
-      expect(gateway.written!.patches.map((d) => d.modId), [thirdModId, otherModId]);
-      expect(gateway.written!.patches.first.files.single.path, 'Wet.ini', reason: 'each layer keeps its own files');
+      expect(gateway.events, isEmpty);
+      expect(find.text('Update tracking not saved'), findsOneWidget);
+      expect(find.byType(ResolveOriginDialog), findsOneWidget);
     });
 
     testWidgets("a patch-shaped folder's own patch stays first: it has no handle and nothing goes under it",

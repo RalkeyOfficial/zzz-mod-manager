@@ -573,7 +573,7 @@ Future<InstallResult> _finish(BuildContext context, WidgetRef ref, DownloadJob j
       amend: modManager.updateModOrigin,
       onPatched: modManager.invalidateKeybinds,
       onPatchedInto: (modId) => forgetUpdateCheck(container, modId),
-      whileWriting: (modId, write) => whileWritingMod(container, modId, write),
+      whileWriting: (modId, write) => whileWritingMod(container, modId, write, kind: ModWriteKind.patchInstall),
       // Naming what a patch patches is an instruction to install that mod into the folder, not just a note about
       // it. Its download keeps its window, since the user asked for it in the answer a moment before.
       installBase: (modName, base, baseFile) => installNamedBase(
