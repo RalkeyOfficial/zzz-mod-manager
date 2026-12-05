@@ -44,7 +44,6 @@ class UpdateRequest {
     required this.remoteModId,
     required this.file,
     this.patchFiles = const <String>[],
-    this.patchModId,
     this.asCompanion = false,
     this.flattensPatch = false,
     this.published = const <GbFile>[],
@@ -66,9 +65,6 @@ class UpdateRequest {
 
   /// The folder's recorded patch files, set aside and placed back when this replaces the base (`UpdateWriteRoute.patchFiles`).
   final List<String> patchFiles;
-
-  /// Whose store of displaced originals to rebuild as the patch goes back (`UpdateWriteRoute.patchModId`).
-  final int? patchModId;
 
   /// Whether [remoteModId] is a companion of the folder rather than its own identity, which decides the record the installed file is written against.
   final bool asCompanion;
@@ -381,7 +377,6 @@ Future<UpdatePrepareResult> prepareUpdate(
     mod: request.mod,
     preview: preview,
     patchFiles: request.patchFiles,
-    patchModId: request.patchModId,
     flattensPatch: request.flattensPatch,
     refusal: [for (final refused in group.refused) if (refused.mod.id == request.mod.id) refused.reason].firstOrNull,
   );
@@ -463,7 +458,6 @@ Future<UpdateSiblings> _previewSiblings({
         ingest: sibling.mod.origin?.ingest,
       ),
       patchFiles: sibling.route.patchFiles,
-      patchModId: sibling.route.patchModId,
       flattensPatch: sibling.route.flattensPatch,
     ));
   }

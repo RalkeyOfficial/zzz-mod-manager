@@ -37,6 +37,7 @@ const _storedReasons = [
   (UpdateUndoProblem.notRead, "the folder couldn't be read, so nothing was changed"),
   (UpdateUndoProblem.notSaved, "the folder couldn't be saved as a snapshot first, so nothing was changed"),
   (UpdateUndoProblem.recordNotRemoved, "the patch's files were already gone and its record couldn't be removed; no file was moved"),
+  (UpdateUndoProblem.recordKept, "the patch's files were taken out, but its record couldn't be saved, so the mod still lists it"),
   (UpdateUndoProblem.partWay, 'it stopped part-way and the folder is not as it was; History has its saved versions'),
 ];
 
@@ -114,7 +115,7 @@ void main() {
         undo: {
           'mod1': takenOut
               ? UpdateUndoRecord(
-                  folderId: 'mod2', snapshot: undo.snapshot, writesStarted: 1, takeOut: const DownloadKey.patch(1))
+                  folderId: 'mod2', snapshot: undo.snapshot, writesStarted: 1, takeOut: '0000aaaa')
               : undo,
         },
       ),

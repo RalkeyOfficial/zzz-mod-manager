@@ -269,7 +269,7 @@ LayerMovePlan planReorder(LayerFacts facts, List<String> order) {
 ///
 /// Where it is on top, the copy of the layer under it is raised out of that layer's store, or the file is deleted when
 /// no layer is under it. Where a layer above records the path, nothing on disk changes. The patch's own store is
-/// not in the moves: it goes whole once they all worked (`LayerStore.discardLayer`). The base is never taken out, so
+/// not in the moves: it goes whole after them (`LayerStore.discardUnnamed`). The base is never taken out, so
 /// it, or a uid not in the stack, plans nothing.
 LayerMovePlan planTakeOut(LayerFacts facts, String uid) {
   final index = facts.indexOf(uid);
@@ -291,7 +291,9 @@ LayerMovePlan planTakeOut(LayerFacts facts, String uid) {
 /// own copy leaves its store.
 ///
 /// A path already on disk is spelled as the folder spells it, so a write in another case replaces that file rather than
-/// adding a second beside it; the caller matches each move to its incoming file by normalised path.
+/// adding a second beside it, and a new file's folders that exist are spelled as the folder spells them, so it lands
+/// in that folder rather than in a second one the loader would not find it in on Linux. The caller matches each move to
+/// its incoming file by normalised path.
 LayerMovePlan planPlacement(
   LayerFacts facts,
   String uid,
@@ -305,7 +307,7 @@ LayerMovePlan planPlacement(
   final writes = <LayerMove>[];
   for (final path in incoming) {
     final key = normalizeIniPath(path);
-    final spelled = facts.onDisk.actualPaths[key] ?? path;
+    final spelled = facts.onDisk.actualPaths[key] ?? _inFoldersOnDisk(facts.onDisk, path);
     if (above.any((layer) => layer.files.containsKey(key))) {
       writes.add(Put(uid, spelled));
       continue;
@@ -332,6 +334,10 @@ LayerMovePlan planPlacement(
     gone: takeOut.gone,
   );
 }
+
+/// [origin] as every plan reads it: each layer named ([ModOrigin.withLayerUids]) and roles base-relative
+/// ([withBaseRelativeRoles]). The same object when neither changes anything, so a caller can tell whether to save.
+ModOrigin withLayersInLine(ModOrigin origin) => withBaseRelativeRoles(origin.withLayerUids());
 
 /// [origin] with base-relative roles: every patch recording a path takes the role of the lowest patch recording it.
 ///
@@ -380,11 +386,12 @@ class _TakeOut {
       return;
     }
     final owners = ownersAt(facts.stack, key);
+    // -1 for the base when no patch replaces its file; with no owner at all nothing is under it, and the file is deleted.
     final at = owners.indexOf(uid);
     if (at < owners.length - 1) {
       _covered.add(path);
       if (dropOwnCovered && facts.holds(uid, key)) _drops.add(Drop(uid, path));
-    } else if (at == 0) {
+    } else if (at <= 0) {
       _deletes.add(Delete(path));
     } else if (facts.holds(owners[at - 1], key)) {
       _raises.add(Raise(owners[at - 1], path));
@@ -417,6 +424,16 @@ Iterable<String> _patchPaths(List<LayerView> stack) {
         for (final key in layer.files.keys)
           if (seen.add(key)) key,
   ];
+}
+
+/// [path], a file not on disk, with its longest leading folder that is on disk spelled as the disk spells it.
+String _inFoldersOnDisk(FolderContents onDisk, String path) {
+  final segments = path.split('/');
+  for (var i = segments.length - 1; i > 0; i--) {
+    final folder = onDisk.actualPaths[normalizeIniPath(segments.take(i).join('/'))];
+    if (folder != null) return [folder, ...segments.skip(i)].join('/');
+  }
+  return path;
 }
 
 /// [key] as spelled on disk, else as the topmost layer recording it spells it.

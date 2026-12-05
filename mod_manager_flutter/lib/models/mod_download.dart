@@ -55,10 +55,12 @@ enum DownloadRole {
 /// **Which layer of a folder**: its mod page and its place.
 ///
 /// A page can be the base and a patch at once (a lone `.ini` fix on the base's
-/// own page), but never two patches, so the pair names one layer where a mod id
-/// alone would reach both. An update leaves a layer where it is, so the key
-/// survives a newer file; it changes only when a base is named under a patch or
-/// the bottom layer is removed.
+/// own page), so the pair names a layer where a mod id alone would reach both.
+/// A page can also be two patches, and then the key names both: an update by
+/// the key is refused, an Ignore writes both, and a write that adds or takes out
+/// a layer names it by its `uid` instead. An update
+/// leaves a layer where it is, so the key survives a newer file; it changes only
+/// when a base is named under a patch or the bottom layer is removed.
 class DownloadKey {
   const DownloadKey(this.modId, this.role);
 

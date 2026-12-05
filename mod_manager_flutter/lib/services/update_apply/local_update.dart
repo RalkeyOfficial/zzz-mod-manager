@@ -19,7 +19,6 @@ import '../../models/origin_enums.dart';
 import '../log/logger.dart';
 import '../origin_write.dart';
 import '../patch_record.dart';
-import '../patch_removal.dart' show patchStoreToRebuild;
 import 'update_applier.dart';
 import 'update_layout.dart';
 
@@ -43,6 +42,8 @@ class LocalUpdateResult {
 /// [folders] maps each dropped source folder to the subfolder of the mod it goes into, empty for the mod itself.
 /// [seed] says what the bytes came from: an archive, with its md5, or a folder. The caller marks the mod as being
 /// written around this whole call (`whileWritingMod`), so the folder reads as busy until the record is down too.
+/// [readOrigin] reads the mod's record from disk, inside that mark, so a change made since the library was last read
+/// is what the patches are put back by; without one, [mod]'s is used.
 Future<LocalUpdateResult> applyLocalUpdate({
   required UpdateApplier applier,
   required OriginWriter amend,
@@ -50,17 +51,17 @@ Future<LocalUpdateResult> applyLocalUpdate({
   required String modsPath,
   required Map<String, String> folders,
   required ModOriginSeed seed,
+  Future<ModOrigin?> Function(String modId)? readOrigin,
   DateTime? now,
 }) async {
   final preview = await applier.previewDropped(folders);
-  final origin = mod.origin;
+  final origin = readOrigin == null ? mod.origin : await readOrigin(mod.id);
   final patchFiles = origin?.ingest?.patchFiles ?? const <String>[];
   final result = await applier.applyBaseThenPatch(
     modName: mod.id,
     modFolder: Directory(path.join(modsPath, mod.id)),
     preview: preview,
     patchFiles: patchFiles,
-    patchModId: patchStoreToRebuild(origin),
     previousVersion: origin?.base?.version,
     previousVersionLabel: origin?.base?.versionLabel,
   );

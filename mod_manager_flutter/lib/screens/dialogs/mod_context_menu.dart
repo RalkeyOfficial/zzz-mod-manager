@@ -8,7 +8,7 @@ import '../../models/mod_origin.dart';
 import '../../models/origin_enums.dart';
 import '../../services/patch_removal.dart';
 import '../../utils/member_names.dart' show modCharacterName;
-import '../components/folder_downloads_summary.dart' show layerLine, sharedPageFile;
+import '../components/folder_downloads_summary.dart' show downloadName, layerLine, sharedPageFile;
 import '../components/zenith_menu.dart';
 import 'reinstall_flow.dart' show canReinstall;
 
@@ -51,7 +51,7 @@ void showModContextMenu(
   Offset position,
   ModMenuActions actions, {
   /// Names for the patches in this folder, by mod id, used only when there is more than one to tell apart.
-  /// Nothing is fetched to fill this: the entry falls back to the id.
+  /// Nothing is fetched to fill this: the entry falls back to the id. A patch with no page is named as it was dropped.
   Map<int, String> patchNames = const <int, String>{},
 }) {
   final loc = context.loc;
@@ -118,16 +118,22 @@ void showModContextMenu(
       ),
       if (actions.makePatch case final makePatch?)
         ZenithMenuEntry(label: loc.t('mods.menu.make_patch'), icon: Icons.layers_outlined, onSelected: makePatch),
-      // Only a patch this folder can take back out, which is one the app installed and recorded the files of; one
-      // entry per patch, named when there are several.
+      // Only a patch this folder can take back out, which is one the app installed and recorded the files of, from a
+      // page or dragged in; one entry per patch, named when there are several.
       for (final patch in patches)
         ZenithMenuEntry(
           label: patches.length > 1
               ? loc.t(
                   'mods.context_menu.remove_patch_named',
                   params: {
-                    // "<page> · <file>" for a patch from its base's own page.
-                    'patch': layerLine(patchNames[patch.modId] ?? '#${patch.modId}', sharedPageFile(origin, patch)),
+                    // "<page> · <file>" for a patch from its base's own page; a dragged one by what it was dropped as.
+                    'patch': layerLine(
+                      switch (patch.modId) {
+                        final id? => patchNames[id] ?? '#$id',
+                        null => downloadName(loc, patch, folderName: mod.name),
+                      },
+                      sharedPageFile(origin, patch),
+                    ),
                   },
                 )
               : loc.t('mods.context_menu.remove_patch'),

@@ -468,7 +468,7 @@ void main() {
       expect(temp.read(modName, 'Ellen.ini'), patchIni);
       expect((await service.readModOrigin(modName))!.downloads.first.updatesDismissedUntil, isNotNull);
       final record = updateUndoRecordOf(done, modName)!;
-      expect(record.takeOut, const DownloadKey.patch(100));
+      expect(record.takeOut, (await service.readModOrigin(modName))!.patches.single.uid, reason: 'the layer by its uid');
       container.read(notificationsProvider.notifier).done('Patch added to Ellen',
           body: 'Your files stay.', repeat: NotificationRepeat(kUpdatesPatchRepeat, subjects: ['Ellen']));
       expect(await offered(modName), isNull);
@@ -491,13 +491,13 @@ void main() {
       container.read(modUpdateChecksProvider.notifier).state = {modName: mark(100)};
       await run(patchJob(), answers: {modName: const PlaceAsPatch(modName)});
       expect(await offered(modName), isNull);
-      // Past the Take out's snapshot, the place of the mod's own file is a folder, so that file cannot come back.
+      // Past the Take out's snapshot, the mod's folder refuses new entries, so the mod's own file cannot come back.
+      final folder = temp.modFolder(modName);
       snapshots.onTaken = (name, reason) {
         if (reason != SnapshotReason.beforePatchRemoval) return;
-        final file = File(p.join(temp.modFolder(modName).path, 'Ellen.ini'))..deleteSync();
-        Directory(file.path).createSync();
-        File(p.join(file.path, 'keep')).writeAsStringSync('x');
+        Process.runSync('chmod', ['555', folder.path]);
       };
+      addTearDown(() => Process.runSync('chmod', ['755', folder.path]));
 
       await undoUpdate(container, 1, modName);
 
@@ -521,7 +521,7 @@ void main() {
       expect(temp.read('Miyabi', 'Ellen.ini'), patchIni);
       final record = updateUndoRecordOf(done, modName)!;
       expect(record.folderId, 'Miyabi', reason: 'the folder the patch went into');
-      expect(record.takeOut, const DownloadKey.patch(100));
+      expect(record.takeOut, (await service.readModOrigin('Miyabi'))!.patches.single.uid);
       expect(record.baseDismissal, isNull, reason: "the mod's own layer was not dismissed");
       expect(await offered(modName), isNull);
 
@@ -535,7 +535,7 @@ void main() {
       expect(container.read(modUpdateChecksProvider)[modName]?.hasUpdate, isTrue, reason: 'it kept its mark throughout');
     });
 
-    test("a patch placed over the same patch's earlier version is restored, not taken out, so the earlier version comes back", () async {
+    test("a patch placed over the same page's earlier patch goes on top of it, and Take out brings the earlier one back", () async {
       await installed(modName);
       temp.write('Miyabi', 'Ellen.ini', '$ini; earlier patch\n');
       temp.write('Miyabi', 'Body.dds', 'm1');
@@ -550,14 +550,17 @@ void main() {
       );
       final done = await run(patchJob(), answers: {modName: const PlaceAsPatch('Miyabi')});
       expect(temp.read('Miyabi', 'Ellen.ini'), patchIni);
+      final placed = (await service.readModOrigin('Miyabi'))!;
+      expect(placed.patches.map((patch) => (patch.modId, patch.fileId)), [(100, 1), (100, 2)],
+          reason: 'the earlier patch stays, under the new one');
       final record = updateUndoRecordOf(done, modName)!;
-      expect(record.takeOut, isNull, reason: 'Take out would remove the earlier version too');
+      expect(record.takeOut, placed.patches.last.uid, reason: 'Take out of the new layer alone, by its uid');
       expect(await offered(modName), isNull);
 
       await undoUpdate(container, 1, modName);
 
       expect(temp.read('Miyabi', 'Ellen.ini'), '$ini; earlier patch\n');
-      expect((await service.readModOrigin('Miyabi'))!.downloads.last.fileId, 1, reason: 'the earlier version is on record again');
+      expect((await service.readModOrigin('Miyabi'))!.downloads.last.fileId, 1, reason: 'the earlier version is on top again');
       expect(job().resultFor(modName)!.undone, isTrue);
     });
 
@@ -637,15 +640,17 @@ void main() {
       expect((await service.getModsInfo()).singleWhere((m) => m.id == modName).characterId, 'ellen', reason: 'the tag stays');
     });
 
-    test('a patch put into a folder with no record is restored, not taken out: it became that folder\'s base', () async {
+    test('a patch put into a folder with no record goes on an unnamed layer for the folder, and Undo takes it out', () async {
       await installed(modName);
       // A folder made by hand: no sidecar, so nothing records what it holds.
       temp.write('Miyabi', 'Ellen.ini', ini);
       temp.write('Miyabi', 'Body.dds', 'm1');
       final done = await run(patchJob(), answers: {modName: const PlaceAsPatch('Miyabi')});
       expect(temp.read('Miyabi', 'Ellen.ini'), patchIni);
+      final placed = (await service.readModOrigin('Miyabi'))!;
+      expect(placed.base!.modId, isNull, reason: "the folder's own files are a layer nobody named");
       final record = updateUndoRecordOf(done, modName)!;
-      expect(record.takeOut, isNull, reason: 'the patch is the bottom of that stack, which Take out cannot remove');
+      expect(record.takeOut, placed.patches.single.uid);
       expect(await offered(modName), isNull);
 
       await undoUpdate(container, 1, modName);
@@ -980,6 +985,37 @@ void main() {
 
         expect(job().resultFor(modName)!.undoProblem, UpdateUndoProblem.recordNotRemoved);
         expect(temp.read('Miyabi', 'Body.dds'), 'v1');
+      });
+
+      test("a patch's record whose write threw, when its files were gone already, says the same", () async {
+        await installed(modName);
+        await installed('Miyabi', modId: 200);
+        temp.write('Miyabi', 'Ellen.ini', ini);
+        await run(patchJob(), answers: {modName: const PlaceAsPatch('Miyabi')});
+        await offered(modName);
+        File(p.join(temp.modFolder('Miyabi').path, 'Ellen.ini')).deleteSync();
+        service.originWriteError = StateError('the record write threw');
+
+        await undoUpdate(container, 1, modName);
+
+        expect(job().resultFor(modName)!.undoProblem, UpdateUndoProblem.recordNotRemoved);
+      });
+
+      test("a patch's files taken out whose record could not be written: the row says the mod still lists it", () async {
+        await installed(modName);
+        await installed('Miyabi', modId: 200);
+        temp.write('Miyabi', 'Ellen.ini', ini);
+        await run(patchJob(), answers: {modName: const PlaceAsPatch('Miyabi')});
+        await offered(modName);
+        service.failOriginWrites = true;
+
+        await undoUpdate(container, 1, modName);
+
+        expect(job().resultFor(modName)!.undoProblem, UpdateUndoProblem.recordKept);
+        expect(job().resultFor(modName)!.undone, isFalse);
+        expect(temp.read('Miyabi', 'Ellen.ini'), ini, reason: 'the files did move');
+        service.failOriginWrites = false;
+        expect((await service.readModOrigin('Miyabi'))!.downloads, hasLength(2), reason: 'the record still lists the patch');
       });
     });
 

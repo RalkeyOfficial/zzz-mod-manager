@@ -81,8 +81,8 @@ dependency at all: see `test/origin_backfill_test.dart` and
     ├── thumbnails/                  ← card-sized copies, never listed in `images`
     │   ├── 01.png
     │   └── 02.png
-    └── replaced/                    ← §5
-        └── 605460/
+    └── layers/                      ← §5
+        └── 3f9a0c2e/
             └── Textures/Body.dds.orig
 ```
 
@@ -296,8 +296,7 @@ indistinguishable from an ordinary one — and it is recorded rather than
 re-downloaded because a patch's mod page can be gone by the time the base updates.
 
 **Per download, on the layer that wrote it.** One flat list on the folder cannot
-say whose a file is, and a folder can legitimately hold two patches — which is
-why `withLayerOnTop` deduplicates by mod id among the patches, never touching the base, whose page can be a patch's too ([`origin-tracking.md`](origin-tracking.md#two-layers-of-one-page)).
+say whose a file is, and a folder can legitimately hold two patches, two from one page included ([`origin-tracking.md`](origin-tracking.md#two-layers-of-one-page)).
 Without the attribution, only "remove every patch" is expressible.
 
 Three fields, and each earns its place:
@@ -305,7 +304,7 @@ Three fields, and each earns its place:
 | Field | Means |
 |---|---|
 | `path` | Relative to the mod folder root, `/`-separated, **on-disk spelling**. These paths open and delete files; a lower-cased one deletes nothing on Linux and leaves a second copy behind. Normalise at the point of comparison instead. |
-| `role` | `added` — nothing was at this path, so it goes when the download does. `replaced` — the download wrote over something, which has to come back. |
+| `role` | `added` — nothing was at this path, so it goes when the download does. `replaced` — the download wrote over something, which has to come back. On a patch it is relative to the base: `replaced` means the base has a version of this path, and every patch recording one path carries the same role, that of the lowest of them. A patch placed over another patch's `added` file records `added` too, since taking both out leaves nothing there. The scan and every write that moves files bring a record that disagrees into line. |
 | `bytes` | Size when written. Absent when it could not be read, which is **not** the same as an empty file: this exists so a folder's downloads can be weighed, never so a file can be verified. |
 
 **An unrecognised `role` reads as `replaced`, which inverts the usual rule and
@@ -323,6 +322,7 @@ per-download objects there would see *no* patch files and flatten the patch away
 on the next base update. New code never reads it as the source of truth, and a
 folder with no per-layer registries is left with whatever `patch_files` it
 already had rather than having it rebuilt to nothing.
+Taking out the last patch that lists its files empties it, since what it named left with that patch (`withoutPatchLayer`, `services/patch_record.dart`); a hand-written list beside patches that list no files of their own is kept.
 
 Two things follow from all of it, and both bite:
 
@@ -335,15 +335,12 @@ Two things follow from all of it, and both bite:
 
 See [`applying-updates.md` §6](applying-updates.md#which-files-are-the-patchs).
 
-### `.zzz-mod-manager/replaced/` — the mod's own files a patch wrote over
+### `.zzz-mod-manager/layers/` — each layer's own version of a shared file
 
-Not part of `metadata.json`, but it lives in the same directory and the sidecar's
-registry is what explains it: one folder per patch mod id, holding the files that
-patch displaced, each under its real path with a **`.orig`** suffix.
+Not part of `metadata.json`, but it lives in the same directory and the sidecar's registry is what explains it: one folder per layer `uid`, holding that layer's version of each file another layer is on top of, under its real path with a **`.orig`** suffix.
 
-Why it is in the mod folder rather than beside the snapshots, why every stored
-file is renamed, and the single reconciliation it still needs on ingest are all
-in [`applying-updates.md` §5](applying-updates.md#5-snapshots).
+Why it is in the mod folder rather than beside the snapshots, why every stored file is renamed, which version is where, and when a store no layer names is swept away are all in [`applying-updates.md` §5](applying-updates.md#every-layers-own-version-is-kept-in-the-folder).
+Development builds kept a `replaced/<page id>/` here instead; the scan converts it ([`migrations.md`](migrations.md)).
 
 **No `schema_version` bump for any of this.** `origin` itself has not shipped, and
 the rule in [§4](#4-versioning-and-migration) is that the whole unreleased cycle

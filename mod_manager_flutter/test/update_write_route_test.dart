@@ -44,6 +44,18 @@ void main() {
         ],
       );
 
+  test('two patches of one page refuse an update by their key, saying why, and leave the base writable', () {
+    final twoOfPage = mixed().withLayerOnTop(const ModDownload(modId: 5100, fileId: 2));
+
+    final route = updateWriteRoute(origin: twoOfPage, subject: const DownloadKey.patch(5100));
+
+    expect(route.kind, UpdateWriteKind.none);
+    expect(route.samePageTwice, isTrue);
+    expect(updateWriteRoute(origin: twoOfPage, subject: const DownloadKey.base(7100)).kind, UpdateWriteKind.base);
+    expect(updateWriteRoute(origin: mixed(), subject: const DownloadKey.patch(9)).samePageTwice, isFalse,
+        reason: 'a layer that is not there is refused for that, not this');
+  });
+
   group('a folder that holds a mod and a patch', () {
     test('the bottom layer writes by layout, with the patch set aside', () {
       final route = updateWriteRoute(origin: mixed(), subject: const DownloadKey.base(7100));
@@ -51,8 +63,6 @@ void main() {
       expect(route.kind, UpdateWriteKind.base);
       expect(route.asCompanion, isFalse);
       expect(route.patchFiles, ['Textures/Body.dds']);
-      expect(route.patchModId, 5100,
-          reason: 'whose displaced originals get rebuilt as it goes back');
     });
 
     test('the layer above is placed over what is below it', () {
@@ -112,74 +122,34 @@ void main() {
 
       final base = updateWriteRoute(origin: samePage, subject: const DownloadKey.base(7100));
       expect(base.kind, UpdateWriteKind.base);
-      expect(base.patchModId, 7100, reason: "the patch's store is keyed by its page");
       expect(
         updateWriteRoute(origin: samePage, subject: const DownloadKey.patch(7100)).kind,
         UpdateWriteKind.patch,
       );
     });
 
-    test('with two installed patches, the topmost one is the one whose store is rebuilt', () {
-      final deep = mixed().withLayerOnTop(const ModDownload(
-        modId: 9000,
-        modIdConfidence: OriginConfidence.exact,
-        files: [InstalledFile(path: 'Textures/Face.dds')],
-      ));
-
-      expect(
-        updateWriteRoute(origin: deep, subject: const DownloadKey.base(7100)).patchModId,
-        9000,
-      );
-    });
-
-    test('a record-only patch on top leaves the store with the installed patch below it', () {
-      // What step 3's Add writes: a page and a file, and no list of its files.
-      // Taking it out is impossible, so its store would never be read,
-      // and rebuilding it would leave the installed patch's store holding the old base's files.
-      final installed = mixed().withDownload(
-        const DownloadKey.patch(5100),
-        (patch) => patch.copyWith(files: const [InstalledFile(path: 'Textures/Body.dds')]),
-      );
-      final recordOnTop = installed.withLayerOnTop(const ModDownload(
-        modId: 9000,
-        modIdConfidence: OriginConfidence.user,
-        fileId: 9001,
-        versionConfidence: OriginConfidence.user,
-      ));
-
-      expect(
-        updateWriteRoute(origin: recordOnTop, subject: const DownloadKey.base(7100)).patchModId,
-        5100,
-      );
-    });
-
-    test('an older record rebuilds the store of the patch the update gives the files to', () {
-      // Only the folder-wide list names the patch's files. The update puts them back and the single patch takes
-      // them all, which makes it removable, so its store has to be rebuilt with them.
-      final route = updateWriteRoute(origin: mixed(), subject: const DownloadKey.base(7100));
+    test('an older record gives the update\'s files to its single patch, which makes it removable', () {
+      // Only the folder-wide list names the patch's files. The update puts them back and the single patch takes them all.
       final after = withPlacedPatches(mixed(), {
         'textures/body.dds': const InstalledFile(path: 'Textures/Body.dds', role: InstalledFileRole.replaced),
       });
 
-      expect(route.patchModId, 5100);
-      expect(removablePatches(after).map((patch) => patch.modId), [route.patchModId]);
+      expect(removablePatches(after).map((patch) => patch.modId), [5100]);
     });
 
-    test('no patch the update gives files to means no store at all', () {
-      // Two patches with no lists of their own: the folder-wide list cannot say whose each file is,
-      // so the update gives none of them files and none becomes removable.
+    test('two patches with no lists of their own still have the folder-wide list put back', () {
+      // The folder-wide list cannot say whose each file is, so the update gives none of them files.
       final twoRecordOnly = mixed().withLayerOnTop(const ModDownload(
         modId: 9000,
         modIdConfidence: OriginConfidence.user,
       ));
       final route = updateWriteRoute(origin: twoRecordOnly, subject: const DownloadKey.base(7100));
 
-      expect(route.patchModId, isNull);
       expect(route.patchFiles, ['Textures/Body.dds'],
           reason: 'the folder-wide list is still set aside and put back');
       expect(
-        updateWriteRoute(origin: mixed(ingest: const ModIngest()), subject: const DownloadKey.base(7100)).patchModId,
-        isNull,
+        updateWriteRoute(origin: mixed(ingest: const ModIngest()), subject: const DownloadKey.base(7100)).patchFiles,
+        isEmpty,
         reason: 'with no folder-wide list either, nothing is put back',
       );
     });
@@ -203,7 +173,6 @@ void main() {
           reason: 'nothing in it is recorded as a patch, so there is nothing '
               'to set aside — and this is the ordinary overwrite');
       expect(route.flattensPatch, isFalse);
-      expect(route.patchModId, isNull);
     });
 
     test('a patch with no identity of its own is still set aside', () {
@@ -226,8 +195,6 @@ void main() {
 
       expect(route.kind, UpdateWriteKind.base);
       expect(route.patchFiles, ['Textures/Body.dds']);
-      expect(route.patchModId, isNull,
-          reason: 'no page means no store to key by, and no removal either');
       expect(route.flattensPatch, isFalse,
           reason: 'the files are on record, so it can be put back');
     });

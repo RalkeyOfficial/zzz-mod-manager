@@ -349,7 +349,7 @@ void main() {
       expect(origin.patches.single.role, DownloadRole.patch);
     });
 
-    test('a second patch of one page is dropped, and the lower one kept', () {
+    test('a second patch of one page is kept on top of the first', () {
       final origin = ModOrigin.fromJson({
         'provenance': 'downloaded',
         'downloads': [
@@ -359,7 +359,8 @@ void main() {
         ],
       })!;
 
-      expect(origin.downloads.map((d) => d.fileId), [10, 20]);
+      expect(origin.downloads.map((d) => d.fileId), [10, 20, 30]);
+      expect(origin.downloadOf(const DownloadKey.patch(2))!.fileId, 20, reason: 'the page key reaches the lower one');
     });
 
     test('a layer recording the same page and file as one below it is dropped', () {
@@ -376,6 +377,33 @@ void main() {
 
       expect(origin.downloads.map((d) => d.fileId), [10, 30],
           reason: 'the duplicate goes, and the next patch of the page is the first one');
+    });
+
+    test('a layer with a uid is kept though it records the same page and file as one below it', () {
+      // The same file installed twice is two layers, each with its own uid and copies, and it reads back as written.
+      const patch = ModDownload(role: DownloadRole.patch, uid: 'a0000001', modId: 2, fileId: 20);
+      final written = const ModOrigin(provenance: OriginProvenance.downloaded, downloads: [ModDownload(uid: 'b0000001', modId: 1)])
+          .withLayerOnTop(patch)
+          .withLayerOnTop(patch.withUid(null));
+
+      final reread = ModOrigin.fromJson(written.toJson())!;
+
+      expect(reread, written);
+      expect(reread.downloads.map((d) => d.uid).toSet(), hasLength(3));
+    });
+
+    test('a key that reaches two patches of one page is known to', () {
+      final origin = ModOrigin(provenance: OriginProvenance.downloaded, downloads: const [
+        ModDownload(modId: 1, fileId: 10),
+        ModDownload(role: DownloadRole.patch, modId: 1, fileId: 20),
+        ModDownload(role: DownloadRole.patch, modId: 2, fileId: 30),
+        ModDownload(role: DownloadRole.patch, modId: 2, fileId: 40),
+      ]);
+
+      expect(origin.namesTwoLayers(const DownloadKey.base(1)), isFalse);
+      expect(origin.namesTwoLayers(const DownloadKey.patch(1)), isFalse, reason: 'a base and a patch of one page');
+      expect(origin.namesTwoLayers(const DownloadKey.patch(2)), isTrue);
+      expect(origin.namesTwoLayers(const DownloadKey.patch(9)), isFalse);
     });
 
     test('a stack of one layer per page round-trips unchanged', () {
@@ -487,9 +515,8 @@ void main() {
       expect(named.needsBase, isFalse);
     });
 
-    test('withLayerOnTop replaces a layer naming the same mod', () {
-      // One folder can hold two different patches, and re-applying the same one
-      // must not list it twice.
+    test('withLayerOnTop adds a second patch of a page on top of the first', () {
+      // One page often carries several different patches, and nothing tells a newer version of one from another.
       final once = patchFolder().withLayerOnTop(const ModDownload(
         modId: 700,
         version: '1.0',
@@ -499,8 +526,9 @@ void main() {
         version: '1.1',
       ));
 
-      expect(twice.downloads.map((d) => d.modId), [605460, 700]);
-      expect(twice.patches.single.version, '1.1');
+      expect(twice.downloads.map((d) => d.modId), [605460, 700, 700]);
+      expect(twice.patches.map((d) => d.version), ['1.0', '1.1']);
+      expect(twice.patches.first, once.patches.single, reason: 'the first keeps its uid, and so its store');
     });
 
     test('withLayerOnTop never drops the base, even of the same page', () {
@@ -514,9 +542,9 @@ void main() {
       expect(patched.downloads.map((d) => d.fileId), [1, 2]);
       expect(patched.base!.fileId, 1);
 
-      // A second fix from that page replaces the first, never the base.
+      // A second fix from that page goes on top of the first.
       final again = patched.withLayerOnTop(const ModDownload(modId: 700, fileId: 3));
-      expect(again.downloads.map((d) => d.fileId), [1, 3]);
+      expect(again.downloads.map((d) => d.fileId), [1, 2, 3]);
     });
 
     test('a layer with no id is always additive', () {
@@ -598,6 +626,24 @@ void main() {
 
         expect(amended.patches.single.updatesDismissedUntil, until);
         expect(amended.base!.updatesDismissedUntil, isNull);
+      });
+
+      test('dates both of two patches of one page, which share the key and the verdict', () {
+        final twoOfPage = ModOrigin(
+          provenance: OriginProvenance.downloaded,
+          downloads: const [
+            ModDownload(modId: 1),
+            ModDownload(role: DownloadRole.patch, modId: 7, fileId: 20),
+            ModDownload(role: DownloadRole.patch, modId: 7, fileId: 30),
+          ],
+        );
+        final until = DateTime.utc(2026, 5, 1);
+        final amended = twoOfPage.withDismissal(subject: const DownloadKey.patch(7), until: until);
+
+        expect(amended.patches.map((p) => p.updatesDismissedUntil), [until, until]);
+        expect(amended.base!.updatesDismissedUntil, isNull);
+        expect(amended.withDismissal(subject: const DownloadKey.patch(7), until: null).patches.map((p) => p.updatesDismissedUntil),
+            [null, null]);
       });
 
       test('a null cutoff is the undo', () {

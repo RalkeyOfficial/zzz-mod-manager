@@ -348,11 +348,8 @@ class _PatchRow extends StatelessWidget {
       if (tracked) loc.t('library.history.tracked') else if (!patch.hasIdentity) loc.t('library.history.local_file'),
     ].join(' · ');
 
-    final String? why = removable
-        ? null
-        : !patch.hasFileRecord
-        ? loc.t('library.history.cant_take_out_files')
-        : loc.t('library.history.cant_take_out_page');
+    // Any patch with a list of its files comes out, from a page or dragged in.
+    final String? why = removable ? null : loc.t('library.history.cant_take_out_files');
 
     return LayerRow(
       characterId: mod.characterId,

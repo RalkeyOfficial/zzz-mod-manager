@@ -32,8 +32,12 @@ class RecordingService extends ModManagerService {
   /// While set, turning a mod on waits for it.
   Completer<void>? holdActivation;
 
-  /// Whether a write to a mod's origin throws, as a sidecar on a read-only disk does.
+  /// Whether a write to a mod's origin answers [OriginWriteResult.writeFailed], as the service does when the sidecar
+  /// cannot be written, a read-only disk's included.
   bool failOriginWrites = false;
+
+  /// While set, a write to a mod's origin throws it: an error nothing expects, which stops a write after its files.
+  Object? originWriteError;
 
   /// While set, a write to a mod's origin waits for it.
   Completer<void>? holdOriginWrites;
@@ -77,7 +81,8 @@ class RecordingService extends ModManagerService {
 
   @override
   Future<OriginWriteResult> updateModOrigin(String modName, ModOrigin? Function(ModOrigin? current) update) async {
-    if (failOriginWrites) throw StateError('origin write refused');
+    if (originWriteError case final error?) throw error;
+    if (failOriginWrites) return OriginWriteResult.writeFailed;
     await holdOriginWrites?.future;
     return super.updateModOrigin(modName, update);
   }

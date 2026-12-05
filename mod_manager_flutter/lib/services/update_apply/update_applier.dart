@@ -5,14 +5,20 @@ import 'package:path/path.dart' as path;
 import '../../core/constants.dart';
 import '../../models/installed_file.dart';
 import '../../models/keybind_info.dart';
+import '../../models/layer_uid.dart';
+import '../../models/mod_download.dart';
 import '../../models/mod_ingest.dart';
+import '../../models/mod_origin.dart';
+import '../../models/origin_enums.dart';
 import '../../utils/directory_copy.dart';
 import '../backup/snapshot_service.dart';
 import '../folder_contents.dart';
+import '../layer_moves.dart';
+import '../layer_records.dart';
+import '../layer_store.dart';
 import '../log/logger.dart';
 import '../mod_uid.dart';
 import '../patch_removal.dart';
-import '../patch_store.dart';
 import '../ini_parser_service.dart';
 import '../ini_resources.dart';
 import '../patch_detection.dart';
@@ -36,15 +42,18 @@ import 'update_layout.dart';
 /// One tag with a `phase` field, rather than a tag per phase: the five places this can fail are five stages of one operation,
 /// and a reader wants them together.
 final Logger _log = Logger('update.apply');
+final Logger _files = Logger('fileops');
 
 class UpdateApplier {
   UpdateApplier({
     required this.snapshots,
     required this.activation,
-    this.store = const PatchStore(),
+    this.store = const LayerStore(),
+    LayerRecords? layers,
     ModUid? uids,
     this.staysOff,
-  }) : uids = uids ?? ModUid();
+  })  : uids = uids ?? ModUid(),
+        layers = layers ?? LayerRecords();
 
   final SnapshotService snapshots;
   final ModActivationPort activation;
@@ -84,13 +93,14 @@ class UpdateApplier {
   /// default rather than an injected dependency.
   final ModUid uids;
 
-  /// The mod's own files a patch wrote over, kept inside the mod folder.
+  /// Each layer's own version of the files it shares with another, kept inside the mod folder.
   ///
-  /// Not a seam for testing — it needs none, being pure filesystem work under a
-  /// directory the caller already supplies — but a field so the one place that
-  /// decides where displaced files live stays [PatchStore] rather than being
-  /// spelled out here.
-  final PatchStore store;
+  /// A field so the one place that decides where those copies live stays [LayerStore] rather than being spelled out
+  /// here, and a seam for a test that refuses its renames.
+  final LayerStore store;
+
+  /// The record every write that moves files plans against, made ready before its snapshot, as [uids] is.
+  final LayerRecords layers;
 
   final IniParserService _iniParser = IniParserService();
 
@@ -221,15 +231,13 @@ class UpdateApplier {
   /// on-disk spelling. Empty means nothing is known to be the patch, and this
   /// degrades to exactly [apply] — the caller is the one that has to have told the
   /// user that.
-  /// [patchModId] is whose store of displaced originals to rebuild as the patch
-  /// goes back — see [UpdateWriteRoute.patchModId]. Null leaves any store alone.
+  /// The layers' stores follow the put-back ([_putPatchBack]), read from the record as it is on disk at the write.
   /// [onStep] is told which part of the write is starting, see [UpdateWriteStep].
   Future<UpdateApplyResult> applyBaseThenPatch({
     required String modName,
     required Directory modFolder,
     required UpdatePreview preview,
     required Iterable<String> patchFiles,
-    int? patchModId,
     String? previousVersion,
     String? previousVersionLabel,
     void Function(UpdateWriteStep step)? onStep,
@@ -241,7 +249,6 @@ class UpdateApplier {
         previousVersion: previousVersion,
         previousVersionLabel: previousVersionLabel,
         patchFiles: patchFiles,
-        patchModId: patchModId,
         onStep: onStep,
       );
 
@@ -250,7 +257,6 @@ class UpdateApplier {
     required Directory modFolder,
     required UpdatePreview preview,
     required Iterable<String> patchFiles,
-    int? patchModId,
     String? previousVersion,
     String? previousVersionLabel,
     void Function(UpdateWriteStep step)? onStep,
@@ -261,6 +267,9 @@ class UpdateApplier {
     if (!await modFolder.exists()) {
       return UpdateApplyResult.failed(UpdateApplyFailure.modMissing);
     }
+    // A record that cannot be brought into line is a sidecar that cannot be written: no snapshot could be filed either.
+    final ready = await layers.ready(modFolder);
+    if (ready == null) return UpdateApplyResult.failed(UpdateApplyFailure.snapshot);
 
     // **Resolved before the folder is touched at all**, because a placement that
     // cannot be settled has to stop this *now*: past the wipe below there is a
@@ -297,6 +306,7 @@ class UpdateApplier {
       await _reactivate(modName, wasActive: wasActive, onStep: onStep);
       return UpdateApplyResult.failed(UpdateApplyFailure.snapshot, snapshotNoRoom: attempt.noRoom);
     }
+    await store.discardUnnamed(modFolder, _uidsOf(ready.origin));
 
     // Read *before* the copy: after it, the folder's keybinds are the new
     // version's. This is the whole of what survived the rejected "re-apply the
@@ -357,12 +367,12 @@ class UpdateApplier {
       );
     }
 
-    final placedFrom = await _putPatchBack(
+    final (placed: placedFrom, :notPutBack) = await _putPatchBack(
       modFolder: modFolder,
       snapshot: snapshot,
       aside: aside,
       placement: placement,
-      patchModId: patchModId,
+      origin: ready.origin,
     );
     final placed = placedFrom.values.toList();
     final reactivated = await _reactivate(modName, wasActive: wasActive, onStep: onStep);
@@ -387,7 +397,7 @@ class UpdateApplier {
       patchFiles: [for (final file in placed) file.path],
       placedPatchFiles: placed,
       placedFrom: placedFrom,
-      missingPatchFiles: aside.missing,
+      missingPatchFiles: [...aside.missing, ...notPutBack],
       // A **diff**, computed after the copy. Reporting every keybind the mod
       // used to have is unreadable and appears whether anything moved or not;
       // reporting only what differs makes the section self-explanatory, and
@@ -440,28 +450,36 @@ class UpdateApplier {
   /// Returns where each file now is, sized and marked, for the caller to record
   /// — the paths are frequently not the ones it started from.
   ///
-  /// **The store of displaced originals is rebuilt as this runs**, and it has to
-  /// be: it held the *old* base's files, and taking the patch out later must
-  /// give back the version of the mod that is in the folder now. So the old
-  /// store is dropped and each newly-displaced file is kept before the patch
-  /// goes over it. With no [patchModId] there is no store, and nothing here
-  /// changes that.
-  Future<Map<String, InstalledFile>> _putPatchBack({
+  /// **The stores follow the new base** (`docs/applying-updates.md` §6). Only the base's store is emptied, since it
+  /// held the old base's files, which the snapshot has; where the new base wrote a file at a path a patch records, that
+  /// file is renamed into the base's store before the patch's goes back over it, so a Take out later gives back the
+  /// version of the mod that is in the folder now. Each patch's own copies stay: they do not depend on the base. Where
+  /// the new layout moves a path, the copies other patches hold of it follow, and where the patch's file was already
+  /// gone, they go. Each path's role is set against the new base, the same for every layer recording it.
+  Future<({Map<String, InstalledFile> placed, List<String> notPutBack})> _putPatchBack({
     required Directory modFolder,
     required ModSnapshot snapshot,
     required _PatchAside aside,
     required PatchPlacement placement,
-    int? patchModId,
+    required ModOrigin? origin,
   }) async {
-    if (aside.taken.isEmpty) return const <String, InstalledFile>{};
-
-    if (patchModId != null) {
-      await store.discard(modFolder: modFolder, patchModId: patchModId);
+    final stack = origin == null ? const <LayerView>[] : LayerFacts.of(origin)?.stack ?? const <LayerView>[];
+    final base = stack.isEmpty ? null : stack.first.uid;
+    if (base != null) await store.discardLayer(modFolder, base);
+    if (aside.taken.isEmpty && aside.missing.isEmpty) {
+      return (placed: const <String, InstalledFile>{}, notPutBack: const <String>[]);
     }
+
+    // The patches recording [key], bottom first; the last is the one whose file is put back.
+    List<String> recordersOf(String key) => [
+          for (final layer in stack.skip(1))
+            if (layer.files.containsKey(key)) layer.uid,
+        ];
 
     final source = Directory(path.join(snapshot.directory.path, 'files'));
     final after = await readFolderContents(modFolder);
     final placed = <String, InstalledFile>{};
+    final notPutBack = <String>[];
     for (final entry in aside.taken.entries) {
       final target = placement.mapping[entry.key] ?? entry.key;
       // A file the base does not have keeps its own path, and keeps the spelling
@@ -469,17 +487,14 @@ class UpdateApplier {
       // for a path the walk has never seen.
       final onDisk =
           target == entry.key ? entry.value : after.onDisk(target);
+      var stashed = false;
       try {
         final destination = File(path.join(modFolder.path, onDisk));
         // Asked before the copy, and it answers a real question here: the new
         // base may not ship the file this patch replaced in the old one.
         final occupied = await destination.exists();
-        if (occupied && patchModId != null) {
-          await store.keep(
-            modFolder: modFolder,
-            patchModId: patchModId,
-            relativePath: onDisk,
-          );
+        if (occupied && base != null) {
+          stashed = await store.stash(modFolder: modFolder, uid: base, relativePath: onDisk);
         }
         await destination.parent.create(recursive: true);
         final copied = await copyKeepingTime(
@@ -492,12 +507,27 @@ class UpdateApplier {
           role:
               occupied ? InstalledFileRole.replaced : InstalledFileRole.added,
         );
+        if (onDisk != entry.value) {
+          final recorders = recordersOf(entry.key);
+          for (final uid in recorders.take(recorders.isEmpty ? 0 : recorders.length - 1)) {
+            await store.rename(modFolder: modFolder, uid: uid, from: entry.value, to: onDisk);
+          }
+        }
       } catch (e) {
         _log.error('could not put a patch file back',
             error: e, fields: {'file': onDisk, 'phase': 'place'});
+        // The new base's file goes back where it was, so the path is the new version's rather than empty.
+        if (stashed) await store.raise(modFolder: modFolder, uid: base!, relativePath: onDisk);
+        notPutBack.add(entry.value);
       }
     }
-    return placed;
+    // No patch's file is at these paths any more, so no layer's copy of one is wanted.
+    for (final missing in [...aside.missing, ...notPutBack]) {
+      for (final uid in recordersOf(normalizeIniPath(missing))) {
+        await store.drop(modFolder: modFolder, uid: uid, relativePath: missing);
+      }
+    }
+    return (placed: placed, notPutBack: notPutBack);
   }
 
   /// Writes a **patch** into a mod folder that already works.
@@ -518,17 +548,12 @@ class UpdateApplier {
   /// of [source], never [source] itself, so an extraction folder invented for a
   /// rootless archive cannot end up nested inside the target — which would leave
   /// a second live `.ini` whose paths resolve beside itself.
-  /// [patchModId] is the patch's own mod page, when it has one. Given, the mod's
-  /// displaced files are kept under it so the patch can be taken back out later.
-  /// **Null for a patch dragged off a disk**: there is no id to key a store by,
-  /// nothing to check for updates, and nothing that could put it back — the
-  /// write still happens and the snapshot is still the way back.
-  /// [recorded] is what this same patch laid down last time, when this is an
-  /// **update** to it rather than a first install. What it names and the new
-  /// version does not place is taken back out: the mod's own file returns where
-  /// this patch had written over one, and the patch's own additions go.
-  /// [claimedAbove] is any path a layer sitting over this one records, which is
-  /// not this one's to touch.
+  /// [layer] names the layer this is an **update** to, which keeps its uid and its place; null puts the files on top as
+  /// a new layer, with a uid of its own ([UpdateApplyResult.layerUid]), whatever page it is from. Each file goes where
+  /// the planner puts it (`planPlacement`): into the layer's own store where a layer above records the path, else onto
+  /// disk, the file there first kept under the layer it belongs to. What the layer recorded and the new version does not
+  /// place comes out the way Take out takes it, except a file the new version's `.ini` still names, and what stays is
+  /// kept in [UpdateApplyResult.writtenFiles], the layer's whole new record.
   /// [onStep] is told which part of the write is starting, see [UpdateWriteStep].
   Future<UpdateApplyResult> applyPatchInto({
     required String modName,
@@ -537,9 +562,7 @@ class UpdateApplier {
     required FolderContents incoming,
     required FolderContents existing,
     required PatchPlacement placement,
-    int? patchModId,
-    List<InstalledFile> recorded = const <InstalledFile>[],
-    Iterable<String> claimedAbove = const <String>[],
+    DownloadKey? layer,
     void Function(UpdateWriteStep step)? onStep,
   }) async {
     if (placement.needsChoice) {
@@ -548,6 +571,17 @@ class UpdateApplier {
     if (!await modFolder.exists()) {
       return UpdateApplyResult.failed(UpdateApplyFailure.modMissing);
     }
+    // A new layer needs one under it to keep what it writes over under, so a folder with none gains an unnamed base.
+    final ready = await layers.ready(modFolder, underPatch: layer == null);
+    if (ready == null) return UpdateApplyResult.failed(UpdateApplyFailure.snapshot);
+    final origin = ready.origin ?? const ModOrigin(provenance: OriginProvenance.importedFolder);
+    final own = layer == null ? null : origin.downloadOf(layer);
+    // An update to a layer the record no longer has, or one its key cannot tell from another patch of its page, writes
+    // nothing: guessing would put the new version over another layer's files.
+    if (layer != null && (own?.uid == null || origin.namesTwoLayers(layer))) {
+      return UpdateApplyResult.failed(UpdateApplyFailure.layout, error: 'the layer to update is not one layer of the record');
+    }
+    final uid = own?.uid ?? newLayerUid({for (final download in origin.downloads) ?download.uid});
 
     final wasActive = await activation.isActive(modName);
     if (wasActive) await activation.deactivate(modName);
@@ -570,52 +604,85 @@ class UpdateApplier {
       modName,
     );
 
+    await store.discardUnnamed(modFolder, _uidsOf(origin)..add(uid));
+    final onDisk = await readFolderContents(modFolder);
+    final facts = LayerFacts.of(origin, held: await store.held(modFolder), onDisk: onDisk) ??
+        LayerFacts(stack: const [], onDisk: onDisk);
+    // Each incoming file by the normalised path it goes to, read from its spelling in the archive.
+    final sources = <String, String>{};
+    final targets = <String>[];
+    for (final entry in placement.mapping.entries) {
+      if (_isSidecar(entry.key)) continue;
+      // Real on-disk spelling on both sides. The placement is computed over
+      // normalised paths so that a case-insensitive loader's `Body.dds` and
+      // `body.dds` are one file; the copy needs what is actually there.
+      final from = incoming.actualPaths[entry.key] ?? entry.key;
+      // **A file that replaces nothing keeps the name its author gave it.**
+      // The normalised key is lower-cased, so falling back to it would write
+      // `glow.dds` where the archive shipped `Glow.dds`, and record that as
+      // the on-disk name every removal afterwards works from.
+      final to = existing.actualPaths[entry.value] ?? (entry.value == entry.key ? from : entry.value);
+      sources[normalizeIniPath(to)] = from;
+      targets.add(to);
+    }
+    // **Worked out from the record and the placement, not from the folder.**
+    final dropped = planDroppedFiles(
+      recorded: own?.files ?? const <InstalledFile>[],
+      incoming: sources.keys.toSet(),
+      onDisk: onDisk.files,
+      // Lifted onto the folder's layout, because the patch's `.ini` names paths
+      // in the *patch author's* layout and the placement is what reconciles the
+      // two.
+      incomingReferences: {
+        for (final reference in incoming.references.paths)
+          placement.mapping[reference] ?? reference,
+      },
+    );
+    final plan = planPlacement(facts, uid, targets, dropped: dropped.takeOut);
+
     final placed = <InstalledFile>[];
+    final restored = <String>[];
+    final deleted = <String>[];
+    // Dropped paths whose file is still the layer's: they stay in its record.
+    final stays = <String>{
+      for (final path in [...dropped.stillNeeded, ...plan.unrecoverable]) normalizeIniPath(path),
+    };
     _report(onStep, UpdateWriteStep.replacingFiles);
     try {
-      for (final entry in placement.mapping.entries) {
-        // Real on-disk spelling on both sides. The placement is computed over
-        // normalised paths so that a case-insensitive loader's `Body.dds` and
-        // `body.dds` are one file; the copy needs what is actually there.
-        final from = incoming.actualPaths[entry.key] ?? entry.key;
-        // **A file that replaces nothing keeps the name its author gave it.**
-        // The folder has no spelling to offer for a path it does not hold, and
-        // the normalised key is lower-cased — so falling back to it would write
-        // `glow.dds` where the archive shipped `Glow.dds`, and record that as
-        // the on-disk name every removal afterwards works from.
-        final to = existing.actualPaths[entry.value] ??
-            (entry.value == entry.key ? from : entry.value);
-        if (_isSidecar(entry.key)) continue;
-
-        final target = File(path.join(modFolder.path, to));
-        // **Asked before the copy**, or every path reports itself occupied by
-        // the file just written.
-        final occupied = await target.exists();
-        // Best-effort, and deliberately not gating the role below. A store that
-        // could not be written loses the cheap way back, not the write: the
-        // snapshot is still the recovery, and the removal asks the store what it
-        // actually holds rather than trusting the record to have succeeded.
-        if (occupied && patchModId != null) {
-          await store.keep(
-            modFolder: modFolder,
-            patchModId: patchModId,
-            relativePath: to,
-          );
+      for (final move in plan.moves) {
+        final relative = move.path;
+        final key = normalizeIniPath(relative);
+        switch (move) {
+          // Best-effort: a copy that could not be kept loses the cheap way back, not the write, and every plan asks
+          // the stores what they hold rather than trusting the record.
+          case Keep():
+            await store.keep(modFolder: modFolder, uid: move.uid!, relativePath: relative);
+          case Put():
+            final from = File(path.join(source.path, sources[key]!));
+            await store.put(modFolder: modFolder, uid: move.uid!, relativePath: relative, source: from);
+            placed.add(InstalledFile(path: relative, bytes: await _fileSize(from), role: _roleAt(facts, key)));
+          case Write():
+            final target = File(path.join(modFolder.path, relative));
+            await target.parent.create(recursive: true);
+            final copied = await copyKeepingTime(File(path.join(source.path, sources[key]!)), target.path);
+            placed.add(InstalledFile(path: relative, bytes: await _fileSize(copied), role: _roleAt(facts, key)));
+          case Raise():
+            if (await store.raise(modFolder: modFolder, uid: move.uid!, relativePath: relative)) {
+              restored.add(relative);
+            } else {
+              stays.add(key);
+            }
+          case Delete():
+            if (await _deleteFile(modFolder, relative)) {
+              deleted.add(relative);
+            } else {
+              stays.add(key);
+            }
+          case Drop():
+            await store.drop(modFolder: modFolder, uid: move.uid!, relativePath: relative);
+          case Stash():
+            break;
         }
-        await target.parent.create(recursive: true);
-        final copied = await copyKeepingTime(
-          File(path.join(source.path, from)),
-          target.path,
-        );
-        placed.add(InstalledFile(
-          path: to,
-          bytes: await _fileSize(copied),
-          // **A fact about the write, never about the store.** `added` is what
-          // licenses a delete, so it is claimed only where the path was empty —
-          // a displaced file we failed to keep stays `replaced` and is reported
-          // as unrecoverable instead of being deleted as if it were ours.
-          role: occupied ? InstalledFileRole.replaced : InstalledFileRole.added,
-        ));
       }
     } catch (e) {
       _log.error('patch write failed',
@@ -628,54 +695,48 @@ class UpdateApplier {
       );
     }
 
-    // **Worked out from the record and the placement, not from the folder**,
-    // and after the copy for the same reason the base path does it there: a
-    // write that failed part-way leaves the old version's files where they are.
-    final dropped = planDroppedFiles(
-      recorded: recorded,
-      incoming: placement.mapping.values.toSet(),
-      onDisk: existing.files,
-      claimedByOthers: claimedAbove,
-      // Lifted onto the folder's layout, because the patch's `.ini` names paths
-      // in the *patch author's* layout and the placement is what reconciles the
-      // two. Compared unmapped, this would ask about files the folder does not
-      // have.
-      incomingReferences: {
-        for (final reference in incoming.references.paths)
-          placement.mapping[reference] ?? reference,
-      },
-      storedOriginals:
-          await _storedOriginals(modFolder, patchModId, recorded),
-      keepsDisplaced: patchModId != null,
-    );
-    final restored = await _restoreUnderneath(
-      modFolder: modFolder,
-      patchModId: patchModId,
-      paths: dropped.restore,
-    );
-    final droppedFiles = await _removeDropped(
-      modFolder: modFolder,
-      dropped: dropped,
-      spelling: existing,
-    );
+    await _pruneEmptyParents(modFolder, _parentsOf(deleted));
 
     final reactivated = await _reactivate(modName, wasActive: wasActive, onStep: onStep);
 
     return UpdateApplyResult(
       snapshot: snapshot,
       filesWritten: placed.length,
-      droppedFiles: droppedFiles,
+      droppedFiles: deleted,
       restoredFiles: restored,
       // Where the patch now is, for the caller to record — the paths are the
       // *target's*, not the ones the archive shipped, and that is the point.
       patchFiles: [for (final file in placed) file.path],
-      writtenFiles: placed,
+      // A dropped path left in place stays recorded, so the folder never holds a file no layer accounts for.
+      writtenFiles: [
+        ...placed,
+        for (final file in own?.files ?? const <InstalledFile>[])
+          if (stays.contains(normalizeIniPath(file.path))) file,
+      ],
+      layerUid: uid,
       keybindChanges: keybindChanges(
         before: keybindsBefore,
         after: await _keybindsIn(modFolder, modName),
       ),
       reactivated: reactivated,
     );
+  }
+
+  /// The role a layer placed at [key] records: that of the patches already there, else whether a file was.
+  static InstalledFileRole _roleAt(LayerFacts facts, String key) =>
+      roleAt(facts.stack, key, occupied: facts.onDisk.files.contains(key));
+
+  /// Deletes one file of the mod; false when it is there and could not be deleted.
+  Future<bool> _deleteFile(Directory modFolder, String relative) async {
+    try {
+      final file = File(path.joinAll([modFolder.path, ...relative.split('/')]));
+      if (await file.exists()) await file.delete();
+      _files.debug('deleted a layer\'s file', fields: {'mod': modFolder.path, 'file': relative});
+      return true;
+    } catch (e) {
+      _log.warning('could not remove a layer\'s file', error: e, fields: {'file': relative, 'phase': 'remove'});
+      return false;
+    }
   }
 
   /// **Takes a patch back out**, putting the mod's own files back under it.
@@ -686,26 +747,32 @@ class UpdateApplier {
   /// cheap, permanent route back; the snapshot is what covers this operation
   /// itself going wrong halfway.
   ///
-  /// [plan] is decided before this is called (`planPatchRemoval`), against the
-  /// folder as it stands, so a recorded file that is gone never reaches here.
+  /// It plans against the record and the stores as they are once the snapshot is taken (`planTakeOut`), so what
+  /// changed since the confirmation was worked out is planned for, and a recorded file that is gone is left alone.
+  /// [patch] is found in that record by its uid.
   ///
-  /// **Restores run before deletes.** Both orders leave the same folder when
-  /// every step works; this one is better when they do not, because a restore
-  /// that fails leaves the patch's file in place — recoverable — while a delete
-  /// that runs first and a restore that then fails leaves a hole.
+  /// **Copies come back before anything is deleted.** Both orders leave the same folder when every step works; this
+  /// one is better when they do not, because a copy that could not come back leaves the patch's file in place —
+  /// recoverable — while a delete that runs first and a copy that then fails to come back leaves a hole. A copy comes
+  /// back by a rename out of its store, so one that fails is still held.
   ///
-  /// The store is dropped only once the folder no longer needs it, and the
-  /// registry it belongs to is the **caller's** to rewrite: this owns the files,
+  /// The patch's store goes after the moves, with any other store no layer of the record names, whatever failed: a copy
+  /// that could not come back is still in the lower layer's store. A patch the record no longer has is refused before
+  /// the snapshot ([PatchRemovalResult.layerGone]). The registry is the **caller's** to rewrite: this owns the files,
   /// not the sidecar.
   Future<PatchRemovalResult> removePatch({
     required String modName,
     required Directory modFolder,
-    required int patchModId,
-    required PatchRemovalPlan plan,
+    required ModDownload patch,
   }) async {
     if (!await modFolder.exists()) {
       return const PatchRemovalResult(failure: UpdateApplyFailure.modMissing);
     }
+    final ready = await layers.ready(modFolder);
+    if (ready == null) return const PatchRemovalResult(failure: UpdateApplyFailure.snapshot);
+    final origin = ready.origin;
+    final uid = origin == null ? null : layerIn(origin, patch)?.uid;
+    if (origin == null || uid == null) return const PatchRemovalResult.layerGone();
 
     final wasActive = await activation.isActive(modName);
     if (wasActive) await activation.deactivate(modName);
@@ -725,34 +792,25 @@ class UpdateApplier {
     final deleted = <String>[];
     final failed = <String>[];
 
-    for (final relative in plan.restore) {
-      final ok = await store.restore(
-        modFolder: modFolder,
-        patchModId: patchModId,
-        relativePath: relative,
-      );
-      (ok ? restored : failed).add(relative);
-    }
-
-    for (final relative in plan.delete) {
-      try {
-        final file =
-            File(path.joinAll([modFolder.path, ...relative.split('/')]));
-        if (await file.exists()) await file.delete();
-        deleted.add(relative);
-      } catch (e) {
-        _log.warning('could not remove a patch file',
-            error: e, fields: {'file': relative, 'phase': 'remove'});
-        failed.add(relative);
+    final facts = LayerFacts.of(origin, held: await store.held(modFolder), onDisk: await readFolderContents(modFolder));
+    final plan = facts == null ? LayerMovePlan.nothing : planTakeOut(facts, uid);
+    for (final move in plan.moves) {
+      final relative = move.path;
+      switch (move) {
+        case Raise():
+          final ok = await store.raise(modFolder: modFolder, uid: move.uid!, relativePath: relative);
+          (ok ? restored : failed).add(relative);
+        case Delete():
+          (await _deleteFile(modFolder, relative) ? deleted : failed).add(relative);
+        case Keep() || Stash() || Put() || Write() || Drop():
+          break;
       }
     }
+    await _pruneEmptyParents(modFolder, _parentsOf(deleted));
 
-    // **Only when there is nothing left that needs it.** A file we could not put
-    // back still has its original in here, and dropping the store would turn a
-    // retryable failure into a permanent one.
-    if (failed.isEmpty) {
-      await store.discard(modFolder: modFolder, patchModId: patchModId);
-    }
+    // The record goes whatever failed, and a copy that could not come back is still in the lower layer's store, so the
+    // patch's own store has nothing left to give.
+    await store.discardUnnamed(modFolder, _uidsOf(origin)..remove(uid));
 
     final reactivated = wasActive && await activation.activate(modName);
 
@@ -777,6 +835,9 @@ class UpdateApplier {
     required Directory modFolder,
     required ModSnapshot snapshot,
   }) async {
+    // Before the safety copy, so a refused restore takes none and prunes nothing.
+    if (!await snapshots.isWhole(snapshot)) return UpdateApplyResult.failed(UpdateApplyFailure.copy);
+
     final wasActive = await activation.isActive(modName);
     if (wasActive) await activation.deactivate(modName);
 
@@ -804,12 +865,14 @@ class UpdateApplier {
       );
     }
 
+    // The record came back with the copy, so the stores are made to name exactly what it names.
+    await store.matchTo(modFolder, Directory(path.join(snapshot.directory.path, 'files')));
     final droppedFiles = await _removeDropped(
       modFolder: modFolder,
-      dropped: DroppedFiles(remove: [
+      remove: [
         for (final file in current.files)
           if (!restoring.files.contains(file)) current.onDisk(file),
-      ]),
+      ],
       spelling: current,
     );
 
@@ -849,99 +912,48 @@ class UpdateApplier {
     );
   }
 
-  /// Which of [recorded]'s paths the store really holds an original for.
-  ///
-  /// **Asked of the store rather than read off the record.** A `replaced` entry
-  /// says the write displaced something and not that keeping it succeeded, and
-  /// the difference decides between putting a file back and leaving one alone.
-  Future<Set<String>> _storedOriginals(
-    Directory modFolder,
-    int? patchModId,
-    List<InstalledFile> recorded,
-  ) async {
-    if (patchModId == null || recorded.isEmpty) return const <String>{};
-    return {
-      for (final file in recorded)
-        if (await store.holds(
-          modFolder: modFolder,
-          patchModId: patchModId,
-          relativePath: file.path,
-        ))
-          file.path,
-    };
-  }
-
-  /// Puts the mod's own files back where a patch version that no longer wants
-  /// them had written over them.
-  ///
-  /// **The stored copy is deliberately left in place.** The path is one this
-  /// patch has stopped touching, so nothing needs it now; and if a later
-  /// version reaches for it again, `PatchStore.keep` finds an original already
-  /// on hand and keeps that one — which is the mod's, not the patch's.
-  Future<List<String>> _restoreUnderneath({
-    required Directory modFolder,
-    required int? patchModId,
-    required List<String> paths,
-  }) async {
-    if (patchModId == null || paths.isEmpty) return const <String>[];
-    final restored = <String>[];
-    for (final relative in paths) {
-      final ok = await store.restore(
-        modFolder: modFolder,
-        patchModId: patchModId,
-        relativePath: relative,
-      );
-      if (ok) {
-        restored.add(relative);
-      } else {
-        _log.warning('could not put back what a patch had replaced',
-            fields: {'file': relative, 'phase': 'restore'});
-      }
-    }
-    return restored;
-  }
-
-  /// Deletes the files the new version no longer ships, and the directories
+  /// Deletes the files a restore's snapshot does not have, and the directories
   /// that held nothing else.
   ///
-  /// **Not offered as a choice.** A file the new version has no name for is exactly what "update this mod" means to remove,
-  /// and the snapshot taken above is the way back.
-  ///
-  /// A path that cannot be deleted is logged and skipped: it is the old
-  /// version's file, so leaving it is the state the app was already in before
-  /// this existed, and failing the update over it would be worse.
+  /// A path that cannot be deleted is logged and skipped: failing the restore over a leftover would be worse.
   Future<List<String>> _removeDropped({
     required Directory modFolder,
-    required DroppedFiles dropped,
+    required List<String> remove,
     required FolderContents spelling,
   }) async {
-    if (dropped.remove.isEmpty) return const <String>[];
+    if (remove.isEmpty) return const <String>[];
     final removed = <String>[];
-    final parents = <String>{};
-    for (final relative in dropped.remove) {
+    for (final relative in remove) {
       // The walk's spelling when it has one, and **the record's own otherwise**
       // — never `onDisk`'s fallback, which hands back the lower-cased
       // comparison key and would delete nothing on Linux while reporting a
       // file the user does not have.
       final onDisk =
           spelling.actualPaths[normalizeIniPath(relative)] ?? relative;
-      final segments = onDisk.split('/');
       try {
-        final file = File(path.joinAll([modFolder.path, ...segments]));
+        final file = File(path.joinAll([modFolder.path, ...onDisk.split('/')]));
         if (!await file.exists()) continue;
         await file.delete();
         removed.add(onDisk);
-        if (segments.length > 1) {
-          parents.add(segments.sublist(0, segments.length - 1).join('/'));
-        }
       } catch (e) {
         _log.warning('could not remove a file the new version dropped',
             error: e, fields: {'file': onDisk, 'phase': 'remove'});
       }
     }
-    await _pruneEmptyParents(modFolder, parents);
+    await _pruneEmptyParents(modFolder, _parentsOf(removed));
     return removed;
   }
+
+  /// The folders [paths], mod-folder-relative files, are in; the mod folder itself is not one.
+  static Set<String> _parentsOf(Iterable<String> paths) => {
+        for (final relative in paths)
+          if (relative.contains('/')) relative.substring(0, relative.lastIndexOf('/')),
+      };
+
+  /// The uids of [origin]'s layers: the stores a write keeps.
+  static Set<String> _uidsOf(ModOrigin? origin) => {
+        for (final download in origin?.downloads ?? const <ModDownload>[]) ?download.uid,
+      };
 
   /// Removes a directory a removal has just emptied, and its parents up to — but
   /// never including — the mod folder.
@@ -1096,6 +1108,7 @@ class UpdateApplyResult {
     this.placedFrom = const <String, InstalledFile>{},
     this.patchFiles = const <String>[],
     this.missingPatchFiles = const <String>[],
+    this.layerUid,
     this.snapshotNoRoom,
   });
 
@@ -1139,12 +1152,13 @@ class UpdateApplyResult {
   /// On-disk spelling. A report of what happened, never an input to it.
   final List<String> droppedFiles;
 
-  /// **The mod's own files, back where a patch had written over them** — paths
-  /// the patch's new version has stopped touching.
-  ///
-  /// Only ever from a layer that keeps what it displaces. The bottom layer has
-  /// nothing underneath it, so an update to it never puts anything back.
+  /// **The version under a patch's file, back where the patch had written over it** — paths the patch's new version
+  /// has stopped touching. The bottom layer has nothing underneath it, so an update to it never puts anything back.
   final List<String> restoredFiles;
+
+  /// The layer [UpdateApplier.applyPatchInto] wrote: the one it updated, or the uid it gave a new one, which the
+  /// caller records it under.
+  final String? layerUid;
 
   /// The keys this update moved or removed — **empty when it moved none**.
   ///
@@ -1180,9 +1194,10 @@ class UpdateApplyResult {
   /// several records only its own.
   final Map<String, InstalledFile> placedFrom;
 
-  /// Recorded patch files that were not in the folder any more.
+  /// Recorded patch files that were not put back: not in the folder any more, or their copy failed, which leaves the
+  /// new version's file at that path when it has one.
   ///
-  /// Skipped rather than restored from the snapshot: the record says what the app
+  /// A missing one is skipped rather than restored from the snapshot: the record says what the app
   /// wrote, and the user deleting one of those files afterwards is an edit, not
   /// corruption. Named so the caller can say what it could not put back.
   final List<String> missingPatchFiles;
@@ -1208,21 +1223,44 @@ class PatchRemovalResult {
     this.reactivated = false,
     this.failure,
     this.snapshotNoRoom,
+    this.recordWritten = true,
+    this.layerGone = false,
   });
+
+  /// Refused because the record read at the write no longer has the patch: nothing was snapshotted or moved.
+  const PatchRemovalResult.layerGone()
+      : this(failure: UpdateApplyFailure.layout, layerGone: true);
 
   /// Taken before anything changed. Present even on a partial failure — that is
   /// exactly when it matters.
   final ModSnapshot? snapshot;
 
-  /// The mod's own files, back where they were.
+  /// The version under the patch's file, back where it was.
   final List<String> restored;
 
   /// The patch's own files, gone.
   final List<String> deleted;
 
-  /// Files this could not restore or could not delete. **The store is kept when
-  /// this is non-empty**, so the operation can be tried again.
+  /// Files this could not bring back or could not delete. A copy that did not come back stays in its layer's store.
   final List<String> failed;
+
+  /// False when the files were taken out and the record still lists the patch, because it could not be written.
+  final bool recordWritten;
+
+  /// See [PatchRemovalResult.layerGone].
+  final bool layerGone;
+
+  PatchRemovalResult withRecordWritten(bool written) => PatchRemovalResult(
+        snapshot: snapshot,
+        restored: restored,
+        deleted: deleted,
+        failed: failed,
+        reactivated: reactivated,
+        failure: failure,
+        snapshotNoRoom: snapshotNoRoom,
+        recordWritten: written,
+        layerGone: layerGone,
+      );
 
   final bool reactivated;
 

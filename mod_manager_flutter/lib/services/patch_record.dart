@@ -29,7 +29,7 @@ import 'ini_resources.dart';
 /// The patch's **own** remote identity, for the writes that have one: a patch installed from the Marketplace, and an update's patch-shaped file placed into a mod.
 ///
 /// A Marketplace download knows exactly which mod page and file it is, and that is what gets recorded against the mod it is written into.
-/// A folder dragged off a disk has no page at all, so its layer records only the files it wrote and cannot be checked for updates.
+/// A folder dragged off a disk has no page at all, so its layer records only its name and the files it wrote, and cannot be checked for updates.
 /// The write is the same operation either way; only the bookkeeping differs.
 class PatchIdentity {
   const PatchIdentity({
@@ -112,8 +112,10 @@ ModOrigin? withPatchShape(ModOrigin? current, {ModDownload? base}) {
 /// hand-assembled.
 ///
 /// **A patch with no mod id is still recorded.** The install knows exactly which files it laid down even when it cannot say which mod they are,
-/// and that is enough to set the layer aside on a base update.
-/// What it cannot do is be checked for updates or be taken back out: both need a page, the second because the store of displaced files is keyed by it.
+/// and that is enough to set the layer aside on a base update and to take it back out, by the uid its kept copies are filed under.
+/// What it cannot do is be checked for updates, which needs a page.
+///
+/// Always a new layer on top, a second patch of a page already on the folder included ([ModOrigin.withLayerOnTop]).
 ModOrigin withAppliedPatch(ModOrigin? current, ModDownload patch) {
   final base =
       current ?? const ModOrigin(provenance: OriginProvenance.importedFolder);
@@ -196,4 +198,20 @@ ModOrigin withRebuiltPatchFiles(ModOrigin origin) {
   return origin.copyWith(
     ingest: (origin.ingest ?? const ModIngest()).copyWith(patchFiles: derived),
   );
+}
+
+/// [origin] without the layer named [uid], with `ingest.patch_files` rebuilt from what is left.
+///
+/// **Taking out the last patch that lists its files empties the list.** The list was derived from that patch's files,
+/// so [withRebuiltPatchFiles] would leave it naming them, and every later base update would put the old files back
+/// over the new version's. A layer with no list of its own leaves the list as it is: it may be the patch an older
+/// hand-written `patch_files` belongs to.
+ModOrigin withoutPatchLayer(ModOrigin origin, String uid) {
+  final removed = origin.layerByUid(uid);
+  final next = origin.withoutLayer(uid);
+  final ingest = next.ingest;
+  if (removed == null || removed.files.isEmpty || ingest == null || derivedPatchFiles(next).isNotEmpty) {
+    return withRebuiltPatchFiles(next);
+  }
+  return next.copyWith(ingest: ingest.copyWith(patchFiles: const <String>[]));
 }

@@ -258,7 +258,8 @@ void main() {
           reason: 'so a base update still sets it aside');
     });
 
-    test('applying the same patch again does not list it twice', () {
+    test('a second patch from the same page goes on top of the first as a layer of its own', () {
+      // One page often carries several different patches, and nothing tells a newer version of one from another.
       const newer = ModDownload(
         role: DownloadRole.patch,
         modId: 5100,
@@ -269,8 +270,8 @@ void main() {
       final amended =
           withAppliedPatch(withAppliedPatch(tracked(), patch), newer);
 
-      expect(amended.patches.map((d) => d.version), ['1.3'],
-          reason: 'the same mod, at whatever version arrived last');
+      expect(amended.patches.map((d) => d.version), [patch.version, '1.3']);
+      expect(amended.patches.map((d) => d.uid).toSet(), hasLength(2), reason: 'each has a uid of its own');
     });
 
     test('a second, different patch goes on top of the first', () {

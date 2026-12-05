@@ -775,11 +775,11 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
   ///
   /// Through [removablePatches] rather than its own test, so "which patches can
   /// come out" is one rule: the context menu and this offer the same set, and a
-  /// layer with no file registry is excluded by both.
+  /// layer with no file registry is excluded by both. The section's own layer is
+  /// looked for, since two patches of one page share a page.
   bool _removablePatch(_Section section) {
     if (!section.isPatch) return false;
-    return removablePatches(widget.mod.origin)
-        .any((patch) => patch.modId == section.download.modId);
+    return removablePatches(widget.mod.origin).contains(section.download);
   }
 
   // --------------------------------------------------------------------- view
@@ -1087,19 +1087,30 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
   Widget _layerActions(_Section section) {
     final check = section.check;
     final installable = _fileToInstall(section);
-    return Wrap(
+    // No Update where the key cannot tell this patch from another of its page; the line says why instead.
+    final twoOfPage = updateWriteRoute(origin: widget.mod.origin, subject: section.key).samePageTwice;
+    final actions = Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 8,
       runSpacing: 8,
       children: [
         _ignoreButton(section, check) ?? const SizedBox.shrink(),
-        if (check.newerFiles.isNotEmpty)
+        if (check.newerFiles.isNotEmpty && !twoOfPage)
           FilledButton(
             key: ValueKey('update_apply_${section.key?.role.name}'),
             onPressed: _busy || installable == null ? null : () => _applyUpdate(section, installable),
             child: Text(loc.t('mods.update_apply.action')),
           ),
+      ],
+    );
+    if (!twoOfPage || check.newerFiles.isEmpty) return actions;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        UpdateHint(loc.t('mods.update.two_patches_of_page'), key: const ValueKey('update_two_patches_of_page')),
+        const SizedBox(height: 8),
+        actions,
       ],
     );
   }

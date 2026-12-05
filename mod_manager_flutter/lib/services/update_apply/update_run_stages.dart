@@ -12,7 +12,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
 import '../../models/character_info.dart';
-import '../../models/mod_download.dart';
 import '../../utils/state_providers.dart';
 import '../api_service.dart';
 import '../archive_service.dart';
@@ -352,14 +351,15 @@ UpdateUndoRecord? _undoRecordFor(UpdateMod mod, UpdateModResult? result, UpdateR
   final snapshot = written.result.snapshot;
   final writesStarted = written.writesStarted;
   if (snapshot == null || writesStarted == null) return null;
-  if (!identical(written, report.placed[mod.modId]) || !written.newLayer) {
+  final layerUid = written.result.layerUid;
+  if (!identical(written, report.placed[mod.modId]) || !written.newLayer || layerUid == null) {
     return UpdateUndoRecord(folderId: folderId, snapshot: snapshot, writesStarted: writesStarted);
   }
   return UpdateUndoRecord(
     folderId: folderId,
     snapshot: snapshot,
     writesStarted: writesStarted,
-    takeOut: DownloadKey.patch(mod.layer.modId),
+    takeOut: layerUid,
     // Put on top of its own folder, the placement wrote the dismissal Ignore would have on the mod's own layer.
     baseDismissal: folderId == mod.modId && mod.dismissUpTo != null ? (layer: mod.layer, until: mod.heldDismissedUntil) : null,
   );
@@ -587,7 +587,8 @@ Future<_Lookup> _found(ProviderContainer container, DownloadJob job, {bool quiet
   final remoteModId = pick.layer.modId;
   final route = updateWriteRoute(origin: mod.origin, subject: pick.layer);
   if (route.kind == UpdateWriteKind.none) {
-    return const _Unfound(UpdateStageFailed(UpdateFailure(UpdateFailureKind.refused)));
+    return _Unfound(UpdateStageFailed(
+        UpdateFailure(route.samePageTwice ? UpdateFailureKind.twoPatchesOfPage : UpdateFailureKind.refused)));
   }
   final reinstall = job.isReinstall;
   final kept = job.updateKept ?? const UpdateRunKept();
@@ -599,7 +600,6 @@ Future<_Lookup> _found(ProviderContainer container, DownloadJob job, {bool quiet
       remoteModId: remoteModId,
       file: job.file,
       patchFiles: route.patchFiles,
-      patchModId: route.patchModId,
       asCompanion: route.asCompanion,
       flattensPatch: route.flattensPatch,
       published: task.published,

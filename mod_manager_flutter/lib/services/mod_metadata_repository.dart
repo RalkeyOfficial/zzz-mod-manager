@@ -8,6 +8,8 @@ import '../utils/shipped_preview.dart';
 import '../utils/zzz_characters.dart';
 import 'gamebanana/remote_mod_metadata.dart';
 import 'http/image_fetcher.dart';
+import 'layer_moves.dart';
+import 'layer_store.dart';
 import 'log/logger.dart';
 import 'metadata_autofill.dart';
 import 'mod_metadata_service.dart';
@@ -208,20 +210,32 @@ class ModMetadataRepository {
     return migrated;
   }
 
-  /// Gives every layer of the stack a uid and saves it, for a record written before layers had one.
+  /// Gives every layer of the stack a uid and every patch base-relative roles, and saves that, for a record written
+  /// before layers had them; then converts a development build's `replaced/` stores onto those uids.
   ///
   /// After the backfill, so a base it derived is named in the same pass. Read again under the lock, so an edit
   /// saved meanwhile is kept. A folder that cannot be written keeps its layers unnamed, in memory too: a uid that
-  /// is not on disk would be a different one on the next scan.
+  /// is not on disk would be a different one on the next scan. The conversion runs outside the lock and only when
+  /// `replaced/` is there, one `stat` per mod per scan.
   Future<ModMetadata> _nameLayers(String modFolder, ModMetadata existing) async {
+    final named = await _namedLayers(modFolder, existing);
+    if (named.origin case final origin?) {
+      if (await LayerStore.legacyRootOf(Directory(modFolder)).exists()) {
+        await const LayerStore().convertLegacy(Directory(modFolder), origin);
+      }
+    }
+    return named;
+  }
+
+  Future<ModMetadata> _namedLayers(String modFolder, ModMetadata existing) async {
     final origin = existing.origin;
-    if (origin == null || identical(origin.withLayerUids(), origin)) return existing;
+    if (origin == null || identical(withLayersInLine(origin), origin)) return existing;
     try {
       return await lockSidecar(modFolder, () async {
         final fresh = await _service.read(modFolder) ?? existing;
         final stack = fresh.origin;
         if (stack == null) return existing;
-        final named = stack.withLayerUids();
+        final named = withLayersInLine(stack);
         if (identical(named, stack)) return fresh;
         final updated = fresh.withOrigin(named);
         if (await _service.write(modFolder, updated)) return updated;

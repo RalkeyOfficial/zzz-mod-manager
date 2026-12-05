@@ -126,11 +126,19 @@ class ModOrigin {
     return null;
   }
 
-  /// The layer [key] names, or null. A page has at most one base and one patch
-  /// (see [DownloadKey]), so there is at most one.
+  /// The layer [key] names, or null: the lowest, for a page with two patches (see [DownloadKey]).
   ModDownload? downloadOf(DownloadKey key) {
     final index = indexOf(key);
     return index < 0 ? null : downloads[index];
+  }
+
+  /// Whether [key] names more than one layer, which only two patches from one page do. A write by the key refuses then.
+  bool namesTwoLayers(DownloadKey key) {
+    var found = 0;
+    for (var i = 0; i < downloads.length; i++) {
+      if (keyAt(i) == key && ++found > 1) return true;
+    }
+    return false;
   }
 
   /// This layer's index, or -1. The address of a layer for anything that has to
@@ -306,24 +314,15 @@ class ModOrigin {
         ),
       );
 
-  /// [layer] added on top, replacing any **patch** that already names the same
-  /// mod.
+  /// [layer] added on top, with every layer under it kept, a patch from the same page included.
   ///
-  /// **Deduplicated by mod id among the patches**: one folder can legitimately
-  /// hold two different patches, and re-applying the same one must not list it
-  /// twice. The bottom layer is never dropped, since a page can be the base and
-  /// a patch at once ([DownloadKey]). A layer with no id is always additive,
-  /// since there is nothing to match it against.
+  /// One page often carries several different patches, and nothing tells a newer version of one from another, so an
+  /// install is always a layer of its own; the one under it keeps its place, its files and its store.
   ///
   /// This, [withBase], [withBaseInserted] and [withPatches] give a fresh uid to a layer they add without one, or with
   /// one another layer has, so the uids in a stack stay unique; a layer already in the stack keeps its own.
   ModOrigin withLayerOnTop(ModDownload layer) {
-    final stack = _reroled([
-      for (var i = 0; i < downloads.length; i++)
-        if (i == 0 || layer.modId == null || downloads[i].modId != layer.modId)
-          downloads[i],
-      layer,
-    ]);
+    final stack = _reroled([...downloads, layer]);
     return copyWith(downloads: _withUids(stack, {stack.length - 1}));
   }
 
@@ -393,16 +392,19 @@ class ModOrigin {
   /// the bottom layer would dismiss the wrong mod's releases, and a verdict
   /// computed against a block that has since moved on is exactly when that
   /// happens.
+  ///
+  /// Two patches from one page share the key ([namesTwoLayers]) and the verdict, so both are written.
   ModOrigin withDismissal({
     required DownloadKey subject,
     required DateTime? until,
   }) =>
-      withDownload(
-        subject,
-        (download) => until == null
-            ? download.withUpdatesUndismissed()
-            : download.copyWith(updatesDismissedUntil: until),
-      );
+      copyWith(downloads: [
+        for (var i = 0; i < downloads.length; i++)
+          if (keyAt(i) == subject)
+            until == null ? downloads[i].withUpdatesUndismissed() : downloads[i].copyWith(updatesDismissedUntil: until)
+          else
+            downloads[i],
+      ]);
 
   /// Roles taken from the positions the list now has.
   static List<ModDownload> _reroled(List<ModDownload> stack) => [
@@ -493,10 +495,12 @@ class ModOrigin {
   /// - **An unusable entry goes and the list survives.** A sidecar can arrive
   ///   from a stranger holding anything; one bad entry must not cost the others,
   ///   and none of them may cost the folder's own facts.
-  /// - **A second patch of one page is dropped, and so is a layer that records
-  ///   the same page and file as one below it.** The lower layer is kept: it is
-  ///   the one whose files the upper would have overwritten. A base and a patch
-  ///   of one page are two layers ([DownloadKey]) and both stay.
+  /// - **A layer with no uid that records the same page and file as one below
+  ///   it is dropped.** The lower layer is kept: it is the one whose files the
+  ///   upper would have overwritten. A layer with a uid is kept whatever it
+  ///   records, since every install the app makes is one, the same file
+  ///   installed twice included. A base and a patch of one page are two layers
+  ///   ([DownloadKey]), and so are two patches of one page.
   /// - **An entry that knows nothing is still kept**, and that is the one rule
   ///   here that would be wrong in the old shape. A companion with no identity
   ///   was worthless, because a companion *was* an identity. A layer with no
@@ -507,15 +511,11 @@ class ModOrigin {
   static List<ModDownload> _stack(Object? raw) {
     if (raw is! List) return const <ModDownload>[];
     final parsed = <ModDownload>[];
-    final patchPages = <int>{};
     final uids = <String>{};
     for (final entry in raw) {
       var download = ModDownload.fromJson(entry, index: parsed.length);
       if (download == null) continue;
-      if (parsed.isNotEmpty) {
-        if (_recordsFileBelow(parsed, download)) continue;
-        if (download.modId case final id? when !patchPages.add(id)) continue;
-      }
+      if (parsed.isNotEmpty && _recordsFileBelow(parsed, download)) continue;
       // A uid a lower layer already has is read as none; parsing never mints, the scan does.
       if (download.uid case final uid? when !uids.add(uid)) download = download.withUid(null);
       parsed.add(download);
@@ -524,7 +524,7 @@ class ModOrigin {
   }
 
   static bool _recordsFileBelow(List<ModDownload> below, ModDownload layer) {
-    if (layer.modId == null || layer.fileId == null) return false;
+    if (layer.uid != null || layer.modId == null || layer.fileId == null) return false;
     return below.any(
       (download) =>
           download.modId == layer.modId && download.fileId == layer.fileId,

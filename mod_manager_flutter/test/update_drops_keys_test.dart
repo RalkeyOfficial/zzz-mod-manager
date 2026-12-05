@@ -77,7 +77,7 @@ void main() {
     return ModInfo(id: modName, name: modName, characterId: 'ellen', isActive: false, origin: origin);
   }
 
-  /// Writes [file] as [mod]'s base from a button, with every origin write refused once it starts, and waits for it to end.
+  /// Writes [file] as [mod]'s base from a button, with every origin write throwing once it starts, and waits for it to end.
   Future<bool?> runFailingAtTheRecord(WidgetTester tester, ModInfo mod, GbFile file) async {
     bool? changed;
     final container = ProviderContainer(overrides: [
@@ -113,7 +113,7 @@ void main() {
       container: container,
     );
     expectBuilt(ElevatedButton);
-    service.failOriginWrites = true;
+    service.originWriteError = StateError('the record write threw');
 
     // The download's progress window spins until the flow ends, so the frames are pumped by hand.
     await tester.runAsync(() => tester.tap(find.text('install')));

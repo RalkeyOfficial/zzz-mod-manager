@@ -45,9 +45,8 @@ Future<bool> removePatchFlow(
   final loc = context.loc;
   final notify = context.notify;
   final container = ProviderScope.containerOf(context, listen: false);
-  // Guaranteed by `removablePatches`, which is the only way in: a layer with no
-  // page has no store keyed by one and no update to check.
-  final patchModId = patch.modId!;
+  // The layer by its uid, and its page when it has one: a dragged patch has none.
+  final logged = {'patch': patch.uid, 'page': ?patch.modId};
 
   final removal = await preparePatchRemoval(container, mod: mod, patch: patch);
   if (removal == null) return false;
@@ -61,11 +60,11 @@ Future<bool> removePatchFlow(
   if (!removal.touchesFolder) {
     final removed = await forgetPatchRecord(container, removal);
     if (!context.mounted) return removed;
-    notify.note(
-      loc.t('mods.remove_patch.already_gone_title'),
-      body: patchName,
-      characterId: mod.characterId,
-    );
+    if (removed) {
+      notify.note(loc.t('mods.remove_patch.already_gone_title'), body: patchName, characterId: mod.characterId);
+    } else {
+      notify.error(loc.t('mods.remove_patch.failed_title'), body: patchName, characterId: mod.characterId);
+    }
     return removed;
   }
 
@@ -79,7 +78,7 @@ Future<bool> removePatchFlow(
     'patch.remove',
     accepted: accepted,
     subject: mod.name,
-    fields: {'patch': patchModId, 'files': plan.delete.length},
+    fields: {...logged, 'files': plan.delete.length},
   );
   if (!accepted || !context.mounted) return false;
 
@@ -92,6 +91,12 @@ Future<bool> removePatchFlow(
   try {
     final result = await writePatchRemoval(container, removal, work: work);
 
+    // Taken out or forgotten by another write since the question: nothing was done.
+    if (result.layerGone) {
+      card.update(kind: NotificationKind.note, title: loc.t('mods.remove_patch.already_gone_title'));
+      ended = true;
+      return false;
+    }
     if (!result.success) {
       card.update(
         kind: NotificationKind.error,
@@ -132,7 +137,14 @@ Future<bool> removePatchFlow(
           )),
         ),
     ];
-    if (result.failed.isEmpty) {
+    if (!result.recordWritten) {
+      card.update(
+        kind: NotificationKind.warning,
+        title: loc.t('mods.remove_patch.record_kept_title'),
+        body: loc.t('mods.remove_patch.record_kept_body'),
+        actions: undo,
+      );
+    } else if (result.failed.isEmpty) {
       card.update(
         kind: NotificationKind.done,
         title: loc.t('mods.remove_patch.done_title'),
@@ -211,6 +223,12 @@ Future<bool> showRemovePatchConfirmation(
                   plan.unrecoverable.length,
                 ),
                 emphasis: true,
+              ),
+            if (plan.covered.isNotEmpty)
+              _line(
+                context,
+                Icons.layers_outlined,
+                _counted(loc, 'mods.remove_patch.covered', plan.covered.length),
               ),
             if (plan.gone.isNotEmpty)
               _line(

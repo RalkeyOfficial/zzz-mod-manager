@@ -16,7 +16,7 @@ import 'folder_contents.dart';
 import 'mod_manager_service.dart';
 import 'patch_record.dart';
 import 'patch_removal.dart';
-import 'patch_store.dart';
+import 'layer_store.dart';
 import 'update_apply/mod_activation_port.dart';
 import 'update_apply/update_applier.dart';
 import 'writes_in_flight.dart';
@@ -96,34 +96,22 @@ class PatchRemoval {
   final Directory modFolder;
   final PatchRemovalPlan plan;
 
-  /// Whether the removal moves or leaves any file; when not, only the record goes.
-  bool get touchesFolder => plan.touchesFiles || plan.leavesPatchBehind;
+  /// Whether the removal moves, leaves or drops a copy of any file; when not, only the record goes.
+  /// A patch whose files are all covered by patches above changes nothing on disk, but its copies still go.
+  bool get touchesFolder => plan.touchesFiles || plan.leavesPatchBehind || plan.covered.isNotEmpty;
 }
 
-/// Reads [mod]'s folder and the patch's kept originals and plans the removal of [patch], whose layer has a page.
+/// Reads [mod]'s folder and the stores and plans the removal of [patch], one of [mod]'s layers.
 /// Null when no library folder is set.
 Future<PatchRemoval?> preparePatchRemoval(
   ProviderContainer container, {
   required ModInfo mod,
   required ModDownload patch,
 }) async {
-  final patchModId = patch.modId!;
   final mods = await container.read(modManagerServiceProvider.future);
   final modsPath = mods.modsPath;
   if (modsPath == null) return null;
   final modFolder = Directory(path.join(modsPath, mod.id));
-
-  final onDisk = await readFolderContents(modFolder);
-  const store = PatchStore();
-  final stored = <String>{
-    for (final file in patch.files)
-      if (await store.holds(
-        modFolder: modFolder,
-        patchModId: patchModId,
-        relativePath: file.path,
-      ))
-        file.path,
-  };
 
   return PatchRemoval._(
     mods: mods,
@@ -132,9 +120,9 @@ Future<PatchRemoval?> preparePatchRemoval(
     modFolder: modFolder,
     plan: planPatchRemoval(
       origin: mod.origin,
-      patchModId: patchModId,
-      onDisk: onDisk,
-      storedOriginals: stored,
+      patch: patch,
+      onDisk: await readFolderContents(modFolder),
+      held: await const LayerStore().held(modFolder),
     ),
   );
 }
@@ -166,12 +154,7 @@ Future<PatchRemovalResult> writePatchRemoval(
       () => whileWritingMod(
         container,
         mod.id,
-        () => applier.removePatch(
-          modName: mod.id,
-          modFolder: modFolder,
-          patchModId: patch.modId!,
-          plan: plan,
-        ),
+        () => applier.removePatch(modName: mod.id, modFolder: modFolder, patch: patch),
       ),
     );
 
@@ -186,12 +169,13 @@ Future<PatchRemovalResult> writePatchRemoval(
     mods.invalidateKeybinds(mod.id);
 
     // **The record goes even when some files could not be moved.** What it claims is that this folder holds that patch, and after this it does not — the leftovers are named on screen rather than kept as a claim that would go on offering to update a patch that has been taken out.
-    if (result.success) await whileWritingMod(container, mod.id, () => _forget(mods, mod, patch));
-    return result;
+    // A record that could not be written is said too: the folder then still lists a patch whose files are gone.
+    if (!result.success) return result;
+    return result.withRecordWritten(await whileWritingMod(container, mod.id, () => _forget(mods, mod, patch)));
   });
 
   // The folder's verdict can name the patch's layer, which is gone.
-  if (result.success) forgetUpdateCheck(container, mod.id);
+  if (result.success && result.recordWritten) forgetUpdateCheck(container, mod.id);
   // Pruning already ran with the snapshot, and the keys were dropped, above.
   container.invalidate(modBackupsProvider);
   container.invalidate(libraryProvider);
@@ -206,12 +190,13 @@ Future<bool> _forget(
   ModInfo mod,
   ModDownload patch,
 ) async {
-  final result = await mods.updateModOrigin(
-    mod.id,
-    (current) => current == null
-        ? null
-        // The patch of that page, never its base: one page can be both.
-        : withRebuiltPatchFiles(current.withoutDownload(DownloadKey.patch(patch.modId!))),
-  );
+  final result = await mods.updateModOrigin(mod.id, (current) {
+    if (current == null) return null;
+    // By its uid: one page can be the base and a patch, or two patches.
+    final layer = layerIn(current, patch);
+    if (layer == null) return current;
+    final uid = layer.uid;
+    return uid == null ? null : withoutPatchLayer(current, uid);
+  });
   return result.ok;
 }

@@ -766,22 +766,31 @@ patch.
 A patch whose file comes from its base's own page is a patch like any other.
 About one in twelve of the 150 most-downloaded ZZZ character pages carries one, usually a lone `.ini` fix or a texture overwrite.
 
-**A layer is named by its page and its place** (`DownloadKey` in `models/mod_download.dart`: the mod id plus the `DownloadRole`).
-A page can be the base and a patch at once, but never two patches, so the pair names one layer.
-Every write, dismissal and verdict finds its layer by this key (`ModOrigin.downloadOf`, `withDownload`, `withoutDownload`, `withDismissal`); a mod id alone would reach both layers.
+**A layer is named by its page and its place** (`DownloadKey` in `models/mod_download.dart`: the mod id plus the `DownloadRole`), and by its `uid`.
+A page can be the base and a patch at once, and it can be two patches too: one page often carries several different patches, and nothing tells a newer version of one from another, so each install from that page goes on top as a layer of its own.
+Dismissals and verdicts find their layer by the key (`ModOrigin.downloadOf`, `withDownload`, `withDismissal`); a mod id alone would reach both the base and a patch. The writes that add or take out a layer name it by its `uid` instead: Take out, and Undo of a patch an update run added.
+
+**Two patches of one page share a key, so anything keyed by it fails closed.** The check folds both layers' findings under the one key, and nothing says which layer a newer file is for, so writing it into either could put one patch's new version over the other's files. While both are in the folder (`ModOrigin.namesTwoLayers`):
+
+- **An update of either is refused.** The write route refuses it (`UpdateWriteRoute.twoPatchesOfPage`), so the update window shows no Update for those patches and says instead "Two patches from this page are in this mod, so Zenith can't tell which one to update. Take one out to update it.", Update N leaves the mod out, and a run that reaches it ends with the same line. The applier refuses too, against the record it reads at the write, so a second patch put in after the press stops the write rather than being guessed at.
+- **Ignore and Stop ignoring write both layers**, since the verdict is the key's.
+- **Take out acts on the layer itself**, by uid, and the update window offers it per layer.
+- What only reads by the key stays as it is: the update window shows the one folded verdict under both patches, and History shows it on both rows. That is a label, never a write.
+
+No real mod has been seen to need two patches of one page in one folder, so keying every update path by uid instead is not built; taking one of the two out is the way to update the other.
 An update leaves a layer where it is, so the key survives a newer file.
 It changes only when a base is named under a patch or the bottom layer is removed, and both of those writes drop the folder's verdict.
 
-- **Read:** a second patch of one page is dropped, and so is a layer that records the same page and file as one below it. The lower layer is kept, and no other layer is ever dropped for sharing a page.
-- **Putting a patch in** replaces the patch from the same page, never the base (`withLayerOnTop`). The base's own file is refused.
+- **Read:** a layer with no `uid` that records the same page and file as one below it is dropped, the lower kept. A layer with a `uid` is kept whatever it records, so the same file installed twice reads back as the two layers the install wrote, and no other layer is ever dropped for sharing a page.
+- **Putting a patch in** adds it on top (`withLayerOnTop`), beside any patch from the same page, which keeps its place, its files and its copies. The base's own file is refused.
 - **Update checks:** the page is fetched once and each layer compares its own file ([`update-checks.md`](update-checks.md) §2). Two kinds of file are dropped from a layer's candidates. One is a file another layer of the folder records, because it is installed. The other is a file carrying another same-page layer's variant label and not this layer's, because the author named it that layer's. Any other newer file is listed under both layers, which is the safe direction. The fold is unchanged.
-- **Ignore** is written on the layer the key names. The date stays on that layer's own entry, so nothing on disk changes shape. An Ignore on the whole folder (the Updates page's row) also dates every other layer of the page whose finding lists the same files, since otherwise that layer wins the fold with the file just ignored ([`update-checks.md`](update-checks.md) §4). The update dialog's and History's Ignore act on one layer.
+- **Ignore** is written on the layer the key names. The date stays on that layer's own entry, so nothing on disk changes shape. An Ignore on the whole folder (the Updates page's row) also dates every other layer of the page whose finding lists the same files, since otherwise that layer wins the fold with the file just ignored ([`update-checks.md`](update-checks.md) §4). The update dialog's and History's Ignore act on the layers the key names: one, or both of two patches of one page.
 - **Refused:** only a file the folder already holds, never a page. That row in the tracking screen's file pickers, the patch prompt and the Updates page's Which file? list is greyed, with "Already in this folder" under it or beside it, and it is never suggested or preselected. The writes refuse it too: `OriginResolution.pickFile` and `inferFile` write nothing when a patch on the base records that file, so no path records it on the base as well.
 - **Shown:** both rows carry the same page name, so each names its file: the filename, with its variant text in grey beneath ([`update-checks.md`](update-checks.md) §7), never a tag. Where there is room for one line (a menu, a notification, the Take out confirmation), it reads "<page> · <file>".
 
 Three cases are settled by the same rule rather than by a case of their own.
-A newer unlabelled file on the shared page shows under both layers. The Updates page's Ignore covers every same-page layer that lists the same files, while the update dialog's and History's Ignore act on one layer ([`update-checks.md`](update-checks.md) §4).
-Two different fix files from one page in one folder: the second replaces the first, as for a patch from any page.
+A newer unlabelled file on the shared page shows under both layers. The Updates page's Ignore covers every same-page layer that lists the same files, while the update dialog's and History's Ignore act on the layers the key names ([`update-checks.md`](update-checks.md) §4).
+Two different fix files from one page in one folder: the second goes on top of the first as a layer of its own, the first keeps its files and its copies, and neither can be updated while both are there.
 No file name is saved on the layer: the Base or Patch badge, the saved variant text and a fetched page are enough to tell the two apart.
 
 ### It lives inside `origin`, and that is what keeps it additive
@@ -813,8 +822,8 @@ list:
   disagreement is logged. An unrecognised role loses the same way.
 - **One bad entry costs only itself.** The rest of the list and the folder's own
   facts survive it.
-- **A second patch of one page is dropped, and so is a layer that records the same page and file as one below it** ([above](#two-layers-of-one-page)).
-  The lower layer is kept: it is the one whose files the upper would have overwritten. A base and a patch of one page are two layers, and both stay.
+- **A layer with no `uid` that records the same page and file as one below it is dropped** ([above](#two-layers-of-one-page)).
+  The lower layer is kept: it is the one whose files the upper would have overwritten. A layer with a `uid` is one the app wrote and always stays. A base and a patch of one page are two layers, and so are two patches of one page; all of them stay.
 - **No nesting.** A layer carries no stack of its own.
 - Absent from the json when empty, which is every sidecar that records only how
   the folder got here.
@@ -971,7 +980,7 @@ What an added layer may hold:
 What the step refuses, before anything is staged:
 
 - **A file any layer holds, both ways.** The add step greys the base's file, the one picked in step 2 or else the one on record, and every patch's; step 2 greys every patch's file, the staged ones included. `pickFile` would otherwise decline the whole save with the wrong message.
-- **A page already recorded as a patch**, greyed with "Already added", and a pasted link to it says so. Adding it would go through `withLayerOnTop`, which replaces the patch of the same page and wipes its file list and `exact` record with it.
+- **A page already recorded as a patch**, greyed with "Already added", and a pasted link to it says so. A patch added here only records, and the two would share the page's key, so neither could be updated ([above](#two-layers-of-one-page)).
 - **Never two patches of one page:** a base page may be added as a patch of itself ([above](#two-layers-of-one-page)), but never as two patches.
 - **Anything, in a folder recorded as a patch with no base named.** Add a patch from GameBanana is disabled with "Name the mod this patches first": in the record the bottom layer is the base, so a layer added on top would make the stack read the patch as the base.
 
@@ -984,8 +993,7 @@ The transform runs only on the stack the dialog opened on: a layer added meanwhi
 Such a record does not protect the patch's files the way an installed patch's does: a base update cannot put them back, since nothing says which files are the patch's. While no patch in the folder has a file list and no older `ingest.patch_files` names them, the update asks first ([`applying-updates.md`](applying-updates.md#which-files-are-the-patchs)), and step 3 says that updating the mod under such patches takes their files out of the folder and the saved copy keeps them. Taking the last of them off the record takes that question away; beside a patch with a file list it is never asked.
 **A patch whose files Zenith knows has no ×.** The record is what sets the patch aside on a base update and puts it back; forgetting it while the files stay is worse than doing nothing. Its note says where it can be taken out:
 
-- **With a page and a list of its files**, it says to take it out from the History tab, which removes the files and the record together ([below](#taking-a-patch-out)).
-- **With a list and no page**, a patch dragged in from disk, it says that with no GameBanana page on record it can't be taken out here or from the History tab, which says the same.
+- **With a list of its files**, from GameBanana or dragged in from disk, it says to take it out from the History tab, which removes the files and the record together ([below](#taking-a-patch-out)).
 - **Installed before each layer listed its files**, it has no list of its own, and the folder's `ingest.patch_files` names them. That list belongs to the patch directly on the base, the one patch such a record holds, so that patch counts as one whose files are known, and its note says, as the History tab does, that which files are its wasn't recorded, so it can't be taken out here or from the History tab. Taking it off would leave `patch_files` naming files no layer records, which the next base update sets aside and puts back for nobody; clearing the list with it instead would let the next base update take that patch's files, still in the folder, out without asking.
   A layer named by hand in step 3 (`mod_id` at `user`, in a folder that is not patch-shaped) is never that patch, wherever it sits: it wrote no files, so it is only a record and keeps its ×.
 
@@ -996,13 +1004,9 @@ The tracking dialog never runs that removal itself: a dialog about tracking does
 Step 3 lists the patches in the order they go on, bottom first, each with its place in the order, and the user changes it by dragging a row's handle or with ↑ and ↓ on a focused handle. The order is staged with the rest of step 3 and written by Save; Cancel discards it.
 **Reordering the record moves no file.** The folder holds whatever was copied in last, and the order says what the user states that to be.
 
-What the order changes:
+What the order changes is **which patch's version of a shared file is the one in the folder.** At a path two patches with a list of their files both record, the folder holds the upper one's version and keeps the lower one's in that patch's store ([`applying-updates.md` §5](applying-updates.md#every-layers-own-version-is-kept-in-the-folder)), and every write that moves files, Take out and a base update included, reads the order to know which is which.
 
-- **Which patch counts as on top.** Take out lists the patches topmost first (`removablePatches`), and each puts back the originals its own layer displaced, so taking out a lower patch whose files a higher one overwrote would put the mod's originals back over the higher patch.
-- **Whose store of displaced originals a base update rebuilds.** A base update sets aside the folder's recorded patch files, writes the new version and puts those files back by path, in one set, so the put-back itself does not depend on the order; the store it rebuilds as they go back is that of the topmost patch that can be taken out, one with a page and a list of its files (`patchStoreToRebuild`, the same test as `removablePatches`, for an update from GameBanana and one from a dropped folder alike). A patch added in step 3 has no list of its files, so it never takes the rebuild from an installed patch under it.
-  With no such patch, it is the patch the update gives the files to: a single patch with a page in a folder whose `ingest.patch_files` is not empty, a record from before each layer listed its files. The update hands that patch every file it puts back, which makes it one Take out offers, so its store is rebuilt with them. Otherwise no store is rebuilt.
-
-So a move is refused when it would change the relative order of two patches that both have a list of their files and share at least one path: the folder holds the upper one's version of that file, and Take out relies on the record's order being the order the files were placed in. The rows snap back and a line under the list says "{a} and {b} change the same files, so they stay in the order Zenith put them in." Every other move is allowed: a patch with no list of its files was copied in by hand, and its place in the order is the user's own statement.
+So a move is refused when it would change the relative order of two patches that both have a list of their files and share at least one path: the record would then name the lower patch's version as the one in the folder, while the folder holds the upper one's. The rows snap back and a line under the list says "{a} and {b} change the same files, so they stay in the order Zenith put them in." Every other move is allowed: a patch with no list of its files was copied in by hand, and its place in the order is the user's own statement.
 
 The first row stays first, with no handle and nothing dropped above it, in two cases, both because the layer is known by being the one directly on the base: the folder's own patch in a patch-shaped folder with a base named ("This is just one mod after all" takes the layer under it off, and the folder's own layer has to be the one left), and the patch the older `ingest.patch_files` belongs to. The base itself is not in the list, and in a folder recorded as a patch with no base named the one layer has no handle either.
 The transform runs only on the stack the dialog opened on, as for adds and removals, since step 3's rows name the recorded layers by their place in it.
@@ -1018,8 +1022,8 @@ the folder's headline through `foldDownloads`
 ([`update-checks.md`](update-checks.md)), and the updates dialog offers to write
 files back that the user removed on purpose.
 
-**Remove patch… in the right-click menu, Take out on the History tab and the update dialog's patch section run the real removal**, [`removePatchFlow`](applying-updates.md#taking-a-patch-back-out): it deletes what the patch added, puts the mod's own files back, and snapshots first.
-All three offer it only for a patch with a page and a list of its files (`removablePatches`), since without the list nothing says which of the folder's files are the patch's, and guessing would delete the mod's.
+**Remove patch… in the right-click menu, Take out on the History tab and the update dialog's patch section run the real removal**, [`removePatchFlow`](applying-updates.md#taking-a-patch-back-out): it deletes what the patch added, puts back the version under each file it replaced, and snapshots first.
+All three offer it for any patch with a list of its files (`removablePatches`), wherever it sits in the order and whether it has a page or was dragged in; without the list nothing says which of the folder's files are the patch's, and guessing would delete the mod's.
 
 **Forgetting the record of an installed patch while its files stay is worse than doing nothing**, so no surface offers it. The record is what makes the next base update set the patch aside instead of writing over it, and with a second patch recorded the derived `patch_files` would be rebuilt without the forgotten one, so the next base update would flatten it with no warning at all.
 A patch with no list of its files, and none in an older `ingest.patch_files`, is only a record; the tracking dialog's × takes it off ([above](#adding-a-patch-by-hand)).
@@ -1029,7 +1033,7 @@ What the removal does, by what is in the folder:
 | The recorded files are | What happens |
 |---|---|
 | **gone from the folder** | The record is dropped, with a note that the patch was already gone. There is nothing else to do, and the record was a lie. |
-| **there, and the registry knows them** | The real removal: `added` files deleted, `replaced` files restored from the store. |
+| **there, and the registry knows them** | The real removal: `added` files with nothing under them deleted, the rest put back to the version under the patch, and files a patch above also changes left as they are. |
 
 The removal is confirmed rather than immediate, and the confirmation states counts
 — what goes, what comes back, and what it cannot put back — because a delete
@@ -1096,13 +1100,7 @@ is empty (nowhere to install into). Both say why rather than hiding the control.
 (`patch_install_flow.dart`) — one decision before either path's copy, one set of
 writes after it. What differs is only what can be *recorded*: a Marketplace
 download knows which mod page and file it is, and a folder dragged off a disk has
-none — so the layer written for the second carries **no `mod_id`**. It is still
-written: a layer with no identity is a download nobody can name, and its *files*
-are known, which is enough to set it aside on a base update.
-What it cannot do is be checked for updates or be taken back out: both need a page,
-the second because the mod's displaced files are kept under the patch's id. The install
-itself — the placement, the snapshot, the refusals, the warnings — is the same
-operation either way.
+none — so the layer written for the second carries **no `mod_id`**, and is named after the archive or folder it was dropped as, so two of them read apart in the menu and on the History tab. It is still written, with a `uid` like every layer: its *files* are known, which is enough to set it aside on a base update, keep its versions of shared files and take it back out. What it cannot do is be checked for updates, which needs a page. The install itself — the placement, the snapshot, the refusals, the warnings — is the same operation either way.
 
 **With no identity the card stays quiet, and that ordering is deliberate.**
 `untracked` outranks `secondIdentityUnknown` in `modOriginStatus`, so a hand-dragged patch shows the quiet informational mark rather than the blue "Base unknown" — there is no page to watch for *either* half of the folder yet, so the blue state's offer ("name the other mod and get a real answer about it") has nothing to be an offer about.
@@ -1150,6 +1148,12 @@ when the base keeps its textures in a subfolder, a file lands *beside* the mod
 rather than over it: every reference still resolves to the original and nothing
 changes in the game, with no error anywhere.
 
+**A folder with no record gets an unnamed base first.**
+The patch's layer keeps the version under each file it writes over, so it needs a layer below it to keep them under: before the snapshot, a folder with no origin block, or one with no layer, gains a base layer with a `uid` and no page, saved on its own (`LayerRecords.ready` with `underPatch`).
+That base reads exactly as no record does: the mod is still untracked, the backfill reads it as before, and the tracking dialog names its page into that same layer.
+A write that stops after it, a snapshot that could not be taken included, leaves the unnamed base in place, which is harmless for the same reason.
+Taking the patch out later leaves the base too.
+
 Two placements are **refused rather than guessed**. The download becomes an
 ordinary new mod, nothing is written to the folder that was picked, and each
 refusal names its own cause — because they ask different things of the user:
@@ -1193,4 +1197,4 @@ An update run asks the same question when the file picked for a mod's base is sh
 | Put it on top of the mod the update is for | A layer on top with the file's page and id at `exact`, the files it placed, and the dismissal any write of a layer takes for the files listed above the pick. Below it, the base layer keeps its file and gains a dismissal up to the newest file the check listed, the value Ignore writes, so the same files are not offered again. The page is often the base's own: a base and a patch of one page are two layers ([above](#two-layers-of-one-page)). |
 | Add it to a different mod you have | The same layer on top of that mod's folder, which is marked as being written while it lands. The mod the update was for records nothing and keeps its update. |
 
-A patch already on the folder from the same page is that layer's last version, and is replaced as any patch from one page replaces another. Both folders' session verdicts that a layer changed are dropped, since a verdict names the layers it read.
+A patch already on the folder from the same page stays where it is, and the new one goes on top of it as a layer of its own, as any patch installed from that page does. Both folders' session verdicts that a layer changed are dropped, since a verdict names the layers it read.

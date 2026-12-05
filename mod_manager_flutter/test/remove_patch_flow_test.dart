@@ -11,7 +11,10 @@ import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/dialogs/remove_patch_flow.dart';
 import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
-import 'package:mod_manager_flutter/services/patch_store.dart';
+import 'package:mod_manager_flutter/services/layer_store.dart';
+import 'package:mod_manager_flutter/services/patch_record.dart';
+import 'package:mod_manager_flutter/services/update_apply/update_applier.dart';
+import 'package:mod_manager_flutter/services/update_apply/update_write_route.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
@@ -37,6 +40,18 @@ class _RefusingSnapshots extends SnapshotService {
     DateTime? now,
   }) async =>
       const SnapshotAttempt.refused(SnapshotNoRoom(requiredBytes: 2, availableBytes: 1));
+}
+
+/// A mod that is off and stays off.
+class _Off implements ModActivationPort {
+  @override
+  Future<bool> isActive(String modName) async => false;
+
+  @override
+  Future<bool> activate(String modName) async => true;
+
+  @override
+  Future<bool> deactivate(String modName) async => true;
 }
 
 /// An empty library held in memory that tells [onRead] each time it is read.
@@ -68,7 +83,7 @@ class _CountedLibrary extends LibraryNotifier {
 void main() {
   const modName = 'Ellen Swimsuit';
   const patchId = 605460;
-  const store = PatchStore();
+  const store = LayerStore();
 
   late TempLibrary library;
   bool? changed;
@@ -78,13 +93,14 @@ void main() {
     changed = null;
   });
 
-  /// One layer over the mod, recording both kinds of file a patch writes.
-  ModOrigin patchRecord({bool ini = true, bool added = true}) => originFixture(
+  /// One layer over the mod, recording both kinds of file a patch writes, every layer named as the scan names them,
+  /// and the folder's `patch_files` derived from it as an install writes it.
+  ModOrigin patchRecord({bool ini = true, bool added = true, int? page = patchId}) => withRebuiltPatchFiles(originFixture(
         modId: 100,
         modIdConfidence: OriginConfidence.exact,
         patches: [
           patchFixture(
-            modId: patchId,
+            modId: page,
             files: [
               if (ini)
                 const InstalledFile(
@@ -95,7 +111,7 @@ void main() {
             ],
           ),
         ],
-      );
+      ).withLayerUids());
 
   /// The folder as it is after installing a patch over a mod: one of the mod's
   /// own files written over with the original kept, and one file the patch added.
@@ -105,15 +121,16 @@ void main() {
   Future<ModOrigin> patchedFolder(
     WidgetTester tester, {
     bool keepOriginal = true,
+    int? page = patchId,
   }) async {
     library.createMod(modName);
     library.write(modName, 'Ellen.ini', 'the mod');
-    final origin = patchRecord();
+    final origin = patchRecord(page: page);
     await tester.runAsync(() async {
       if (keepOriginal) {
         await store.keep(
           modFolder: library.modFolder(modName),
-          patchModId: patchId,
+          uid: origin.base!.uid!,
           relativePath: 'Ellen.ini',
         );
       }
@@ -159,8 +176,22 @@ void main() {
     await tapWithIo(tester, find.text('open'));
   }
 
-  Future<void> confirm(WidgetTester tester) =>
-      tapWithIo(tester, find.text('Remove patch'));
+  /// Waits on the real event loop until the flow has returned, as [undo] waits for its card: a fixed wait would read
+  /// the card before a slow write has turned it into its result.
+  Future<void> untilDone(WidgetTester tester) async {
+    for (var i = 0; i < 100 && changed == null; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+    }
+    expect(changed, isNotNull, reason: 'the flow never ended');
+    await tester.pumpAndSettle();
+  }
+
+  /// Presses Remove patch and waits until the flow has returned.
+  Future<void> confirm(WidgetTester tester) async {
+    await tester.runAsync(() => tester.tap(find.text('Remove patch')));
+    await untilDone(tester);
+  }
 
   /// A container over the temp library, and every Working card its stack
   /// raises from now on, as each first appeared.
@@ -239,11 +270,11 @@ void main() {
     expect(library.read(modName, 'Ellen.ini'), 'the patch');
     expect(library.read(modName, 'Textures/Patch.dds'), 'the patch');
     expect(library.originOf(modName)!.patches.single.modId, patchId);
-    late Set<int> kept;
+    late Set<(String, String)> kept;
     await tester.runAsync(() async {
-      kept = await PatchStore.idsIn(library.modFolder(modName));
+      kept = await store.held(library.modFolder(modName));
     });
-    expect(kept, {patchId},
+    expect(kept, {(origin.base!.uid!, 'ellen.ini')},
         reason: 'the mod\'s own files are kept again, for the next removal');
   });
 
@@ -272,6 +303,7 @@ void main() {
   testWidgets('confirming puts the mod back and takes the patch away',
       (tester) async {
     final origin = await patchedFolder(tester);
+    expect(origin.ingest!.patchFiles, ['Ellen.ini', 'Textures/Patch.dds']);
     await press(tester, origin);
 
     // The plan reached the screen before anything was touched.
@@ -295,6 +327,32 @@ void main() {
     expect(onDisk.ingest?.patchFiles ?? const <String>[], isEmpty);
   });
 
+  testWidgets("a base update after the last patch is out keeps the new version's files", (tester) async {
+    final origin = await patchedFolder(tester);
+    await press(tester, origin);
+    await confirm(tester);
+
+    final after = library.originOf(modName);
+    final route = updateWriteRoute(origin: after, subject: const DownloadKey.base(100));
+    expect(route.patchFiles, isEmpty, reason: 'no patch is left to set aside');
+    final applier = UpdateApplier(snapshots: library.snapshots, activation: _Off());
+    final source = Directory(p.join(library.root.path, 'extract', 'v2'))..createSync(recursive: true);
+    File(p.join(source.path, 'Ellen.ini')).writeAsStringSync('the mod v2');
+    late UpdateApplyResult result;
+    await tester.runAsync(() async {
+      final preview = await applier.preview(modFolder: library.modFolder(modName), incomingFolders: [source.path]);
+      result = await applier.applyBaseThenPatch(
+        modName: modName,
+        modFolder: library.modFolder(modName),
+        preview: preview,
+        patchFiles: route.patchFiles,
+      );
+    });
+
+    expect(result.success, isTrue);
+    expect(library.read(modName, 'Ellen.ini'), 'the mod v2', reason: "the old mod's file is not put back over it");
+  });
+
   testWidgets('the displaced originals are dropped once they are back',
       (tester) async {
     final origin = await patchedFolder(tester);
@@ -304,9 +362,9 @@ void main() {
     // Nothing may be left in the folder that no record explains — an
     // unreferenced store is dead weight forever, and on a re-import there is
     // nothing left to say which patch it belonged to.
-    late Set<int> remaining;
+    late Set<(String, String)> remaining;
     await tester.runAsync(() async {
-      remaining = await PatchStore.idsIn(library.modFolder(modName));
+      remaining = await store.held(library.modFolder(modName));
     });
     expect(remaining, isEmpty);
   });
@@ -399,43 +457,37 @@ void main() {
     expect(library.originOf(modName)!.patches, isEmpty);
   });
 
+  testWidgets("a patch whose files are gone and whose record can't be written says it couldn't remove it", (tester) async {
+    final origin = await patchedFolder(tester);
+    library.deleteMod(modName);
+    library.createMod(modName);
+    await tester.runAsync(() => library.writeOrigin(modName, origin));
+    final service = RecordingService(library)..failOriginWrites = true;
+    final container = ProviderContainer(overrides: service.overrides);
+    addTearDown(container.dispose);
+
+    await press(tester, origin, container: container);
+    await untilDone(tester);
+
+    final card = container.read(notificationsProvider).single;
+    expect((card.kind, card.title), (NotificationKind.error, 'Could not remove the patch'));
+    expect(changed, isFalse);
+    expect(library.originOf(modName)!.patches, hasLength(1));
+  });
+
   testWidgets("the mod's keys are dropped even when the record can't be written",
       (tester) async {
     // The files have moved by then, and the record is the last step.
     final origin = await patchedFolder(tester);
     final service = RecordingService(library)..failOriginWrites = true;
-    Object? thrown;
-    await pumpLocalized(
-      tester,
-      Consumer(
-        builder: (context, ref, _) => ElevatedButton(
-          onPressed: () async {
-            try {
-              await removePatchFlow(
-                context,
-                mod: ModInfo(
-                  id: modName,
-                  name: modName,
-                  characterId: 'ellen',
-                  isActive: false,
-                  origin: origin,
-                ),
-                patch: origin.patches.single,
-                patchName: 'Ellen Fix',
-              );
-            } catch (e) {
-              thrown = e;
-            }
-          },
-          child: const Text('open'),
-        ),
-      ),
-      overrides: service.overrides,
-    );
-    await tapWithIo(tester, find.text('open'));
+    final container = ProviderContainer(overrides: service.overrides);
+    addTearDown(container.dispose);
+
+    await press(tester, origin, container: container);
     await confirm(tester);
 
-    expect(thrown, isNotNull, reason: 'the record write failed');
+    expect(changed, isTrue);
+    expect(library.originOf(modName)!.patches, hasLength(1), reason: 'the record write failed');
     expect(library.read(modName, 'Ellen.ini'), 'the mod');
     expect(service.keysDropped, [modName]);
   });
@@ -485,7 +537,7 @@ void main() {
 
     // The one loss on this screen is stated while it can still be declined.
     expect(
-      find.textContaining("the mod's original was never saved"),
+      find.textContaining('the version under it was never saved'),
       findsOneWidget,
     );
 
@@ -494,5 +546,87 @@ void main() {
     expect(library.read(modName, 'Ellen.ini'), 'the patch',
         reason: "deleting this would take the mod's own file with the patch");
     expect(library.originOf(modName)!.patches, isEmpty);
+  });
+
+  testWidgets('a patch dragged in with no page comes out the same way', (tester) async {
+    final origin = await patchedFolder(tester, page: null);
+    expect(origin.patches.single.modId, isNull);
+
+    await press(tester, origin);
+    await confirm(tester);
+
+    expect(changed, isTrue);
+    expect(library.read(modName, 'Ellen.ini'), 'the mod');
+    expect(library.has(modName, 'Textures/Patch.dds'), isFalse);
+    expect(library.originOf(modName)!.patches, isEmpty);
+  });
+
+  testWidgets('a middle patch whose files are all covered asks first, changes no file, and drops its copies',
+      (tester) async {
+    library.createMod(modName);
+    library.write(modName, 'Ellen.ini', 'the upper patch');
+    final origin = originFixture(
+      modId: 100,
+      modIdConfidence: OriginConfidence.exact,
+      patches: [
+        patchFixture(modId: patchId, files: const [InstalledFile(path: 'Ellen.ini', role: InstalledFileRole.replaced)]),
+        patchFixture(modId: 611203, files: const [InstalledFile(path: 'Ellen.ini', role: InstalledFileRole.replaced)]),
+      ],
+    ).withLayerUids();
+    final middle = origin.patches.first;
+    final folder = library.modFolder(modName);
+    await tester.runAsync(() async {
+      for (final (uid, text) in [(origin.base!.uid!, 'the mod'), (middle.uid!, 'the lower patch')]) {
+        final kept = File(p.join(LayerStore.directoryFor(folder, uid).path, 'Ellen.ini${LayerStore.suffix}'));
+        await kept.parent.create(recursive: true);
+        await kept.writeAsString(text);
+      }
+      await library.writeOrigin(modName, origin);
+    });
+
+    await pumpLocalized(
+      tester,
+      Consumer(
+        builder: (context, ref, _) => ElevatedButton(
+          onPressed: () async {
+            changed = await removePatchFlow(
+              context,
+              mod: ModInfo(id: modName, name: modName, characterId: 'ellen', isActive: false, origin: origin),
+              patch: middle,
+              patchName: 'Ellen Fix',
+            );
+          },
+          child: const Text('open'),
+        ),
+      ),
+      overrides: library.overrides,
+    );
+    await tapWithIo(tester, find.text('open'));
+
+    expect(find.text('Remove this patch?'), findsOneWidget, reason: 'it is not "already gone"');
+    expect(find.textContaining('also replaced by a patch above this one'), findsOneWidget);
+    await confirm(tester);
+
+    expect(changed, isTrue);
+    expect(library.read(modName, 'Ellen.ini'), 'the upper patch');
+    late Set<(String, String)> held;
+    await tester.runAsync(() async => held = await store.held(folder));
+    expect(held, {(origin.base!.uid!, 'ellen.ini')});
+    expect(library.originOf(modName)!.patches.single.modId, 611203);
+  });
+
+  testWidgets('a record that cannot be saved after the files are out is said, not reported as done', (tester) async {
+    final origin = await patchedFolder(tester);
+    final service = RecordingService(library)..failOriginWrites = true;
+    final container = ProviderContainer(overrides: service.overrides);
+    addTearDown(container.dispose);
+
+    await press(tester, origin, container: container);
+    await confirm(tester);
+
+    expect(library.read(modName, 'Ellen.ini'), 'the mod', reason: 'the files moved');
+    final card = container.read(notificationsProvider).single;
+    expect((card.kind, card.title), (NotificationKind.warning, 'Patch taken out, but still listed'));
+    expect(library.originOf(modName)!.patches, hasLength(1));
   });
 }

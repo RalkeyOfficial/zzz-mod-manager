@@ -76,26 +76,17 @@ back from the snapshot after the base lands and placed onto its layout
 ([§6](#base-first-then-patch--for-both-halves-of-a-mixed-folder)). A recorded file
 that was already gone is named, not restored: the user deleting it was an edit.
 
-**A patch's own update is the exception, because it sits over a base that stays.**
-`UpdateApplier.applyPatchInto` cannot wipe — taking the base with it is the
-destruction the layer exists to avoid — so it writes file by file and then removes
-what the last patch version recorded and the new one does not place
-(`services/update_apply/dropped_files.dart`, a set difference against the record,
-never an inference). Where the old patch had written over one of the mod's own
-files, that file comes back from the store ([§5](#a-patchs-displaced-files-are-kept-separately-and-in-the-folder));
-what the patch had merely added is deleted. Four things it refuses to touch:
+**A patch's own update is the exception, because it sits over a base that stays.** `UpdateApplier.applyPatchInto` cannot wipe — taking the base with it is the destruction the layer exists to avoid — so it writes file by file and then takes out what the last patch version recorded and the new one does not place (`services/update_apply/dropped_files.dart`, a set difference against the record, never an inference).
+Each file goes where the patch's version belongs: on disk where the patch is the topmost layer recording that path, and into the patch's own store where a layer above records it too, so updating a lower patch never writes over the patch on top of it ([§5](#every-layers-own-version-is-kept-in-the-folder)).
+A dropped path comes out the way Take out takes it ([§6](#taking-a-patch-back-out)): where the patch was on top, the version under it comes back, and what nothing is under is deleted; where a layer above records the path, the file there is that layer's and stays, and only the patch's own copy leaves its store. Three things it refuses to touch:
 
 | What | Why |
 |---|---|
-| a path a download **above** this one records | the file there now is that download's |
 | a file **the new patch's own `.ini` still names** and the archive did not carry | removing it would break a working mod on the update meant to improve it |
 | a recorded file that is **already gone** | the user deleting it since is an edit rather than damage |
-| a **displaced original that was never kept** | deleting it would leave a hole where the mod's file used to be |
+| a path where **the version under it was never kept** | deleting it would leave a hole where the mod's file used to be |
 
-The stored copy is deliberately left where it is after a restore: the path is one
-the patch no longer touches, and if a later version reaches for it again
-`PatchStore.keep` finds an original already on hand — the mod's, which is the one
-that has to survive.
+A path left in place for the first or the last reason stays in the patch's record, so the folder never holds a file no layer accounts for.
 
 One caveat worth knowing rather than discovering:
 
@@ -554,65 +545,44 @@ History, retention and the Storage figure skip it; it goes when its mod's saved 
 A manifest that is there but cannot be read still lists the snapshot (below), since its presence means the copy before it finished.
 Deleting a snapshot removes its manifest first, so a delete that stops part-way also leaves a directory that is not listed, rather than a manifest beside half its files.
 
-### A patch's displaced files are kept separately, and in the folder
+### Every layer's own version is kept, in the folder
 
-A snapshot answers "put this mod back as it was". Taking a patch out asks
-something narrower and needs to answer it **years later**: give me back the
-handful of the mod's own files this patch wrote over. A snapshot cannot be relied
-on for that, because retention will eventually eat it — only the *newest* per mod
-is protected whatever the count, so the pre-patch one is prunable the moment
-enough later snapshots exist.
+A snapshot answers "put this mod back as it was". Taking a patch out, or updating one that sits under another, asks something narrower and needs to answer it **years later**: give me back this layer's own version of these few files. A snapshot cannot be relied on for that, because retention will eventually eat it — only the *newest* per mod is protected whatever the count, so the one from before a patch went in is prunable the moment enough later snapshots exist.
 
-So `applyPatchInto` keeps each displaced file on its own, under the mod folder:
+So every layer of the folder's stack, the base included, has a `uid` in the record ([`metadata-schema.md`](metadata-schema.md)), and the folder keeps each layer's version of the files it shares with another layer under that uid:
 
 ```
-<mod>/.zzz-mod-manager/replaced/<patch mod id>/Textures/Body.dds.orig
+<mod>/.zzz-mod-manager/layers/<layer uid>/Textures/Body.dds.orig
 ```
 
-**In the mod folder, and that is the decision worth stating.** The filesystem is
-then the bookkeeping: rename the mod, move the library to another drive, delete
-the folder, zip it and send it — each is handled by the operation that already
-handles the folder. `<appData>` keyed by folder name is what the snapshots do,
-and that shape **already leaks**: `renameMod` and `deleteMod` do not touch
-`<appData>/backups/`, and `planRetention` protects the newest snapshot of each
-mod *name* unconditionally, so a stranded group is both unreachable from "Restore
-a previous version…" and permanently exempt from pruning. A second store keyed
-the same way would inherit that on day one. It also lands on the right side of
-the sidecar's own split rule ([`metadata-schema.md` §1](metadata-schema.md)):
-which files this patch displaced is intrinsic to the folder, not to this
-installation.
+**One rule says where every version is.** For every path a patch records, the topmost layer recording it has its version on disk, and every other layer recording it has its version in its own store; the base counts as recording a path when the patches there say `replaced`. The copy on disk is the one that counts, since it carries whatever the user changed in it, `;zenith:` key edits included. Every write that changes which layer is on top at a path moves files to keep that true, and one pure planner (`services/layer_moves.dart`) decides the moves for all of them; `services/layer_store.dart` performs them:
 
-**Every stored file is suffixed, because the objection below is real.** A patch
-replacing the base's `.ini` is the common case, so this store holds exactly the
-file that would cause a duplicate-hotkey failure. `.orig` takes it out of any
-`*.ini` glob, the true path lives in the registry rather than on disk, and an
-asset no `.ini` references is inert on its own.
+| Write | What moves |
+|---|---|
+| A patch installed on top | the file under each path it places is kept under its owner, then the new file is written |
+| A patch's own update | a path a layer above records is written into the patch's store; any other goes to disk, keeping what was there under its owner when the path is new to the patch |
+| Take out | where the patch was on top, the copy of the layer under it comes up out of that layer's store, or the file is deleted when nothing is under it; elsewhere only the patch's copy goes |
+| A base update | the new base's file at a shared path goes into the base's store and the top patch's file comes back from the snapshot ([§6](#base-first-then-patch--for-both-halves-of-a-mixed-folder)) |
 
-**The loader selects by extension.** ZZMI's `d3dx.ini` pulls in the whole tree
-with `include_recursive = Mods`, describes what that covers as "every .ini
-file", and excludes only `DISABLED*` and `desktop.ini` — a named `.ini`, which a
-looser matcher would not have needed spelled out. Mods in the wild depend on the
-same behaviour: authors ship `Belle.ini.back` and `Yidhari.ini.bak` beside the
-live `.ini` and load normally. The basis is that configuration and those mods,
-not a read of 3DMigoto's source, so a loader that globbed more loosely would
-break this — with doubled hotkeys on a patched mod as the symptom.
+**Keyed by the layer, not by the patch that displaced the file.** A copy keyed by whoever wrote over it means "what was under this patch when it landed", which is only right until the order changes, a lower patch updates, or the base updates under several patches: each of those makes a positional copy name the wrong file, and some leave a patch's own version nowhere but in a snapshot. A copy keyed by its owner means "this layer's version", which no update of another layer can make wrong. Keyed by uid rather than page id, because a patch dragged in from disk has no page, and it gets a store and a Take out like any other, and because one folder can hold two patches from one page.
 
-Three rules keep it honest:
+**In the mod folder, and that is the decision worth stating.** The filesystem is then the bookkeeping: rename the mod, move the library to another drive, delete the folder, zip it and send it — each is handled by the operation that already handles the folder. `<appData>` keyed by folder name is what the snapshots do, and that shape **already leaks**: `renameMod` and `deleteMod` do not touch `<appData>/backups/`, and `planRetention` protects the newest snapshot of each mod *name* unconditionally, so a stranded group is both unreachable from "Restore a previous version…" and permanently exempt from pruning. A second store keyed the same way would inherit that on day one. It also lands on the right side of the sidecar's own split rule ([`metadata-schema.md` §1](metadata-schema.md)): which version of a file belongs to which layer is intrinsic to the folder, not to this installation.
 
-- **The first displacement wins.** Updating a patch overwrites the *previous
-  patch's* files, not the mod's, so a second keep at the same path would replace
-  the base's original with a patch file — and removing the patch would then
-  restore the patch. A path the new version reaches for the first time is still
-  kept.
-- **A store that cannot be written does not stop the install.** What is lost is
-  the cheap permanent route, not the write; the snapshot is still the recovery,
-  and the removal asks the store what it *holds* rather than trusting the record
-  to have succeeded.
-- **A store nothing accounts for is deleted at ingest.** `copyDirectory` carries
-  `.zzz-mod-manager/` wholesale while the inbound `origin` block is always
-  dropped, so an imported folder can arrive holding originals with nothing left
-  saying which patch they belong to. This is the *only* reconciliation in-folder
-  storage needs — against four hooks and a sweep for the alternative.
+**Every stored file is suffixed, because the objection below is real.** A patch replacing the base's `.ini` is the common case, so the stores hold exactly the file that would cause a duplicate-hotkey failure. `.orig` takes it out of any `*.ini` glob, the true path lives in the record rather than on disk, and an asset no `.ini` references is inert on its own.
+
+**The loader selects by extension.** ZZMI's `d3dx.ini` pulls in the whole tree with `include_recursive = Mods`, describes what that covers as "every .ini file", and excludes only `DISABLED*` and `desktop.ini` — a named `.ini`, which a looser matcher would not have needed spelled out. Mods in the wild depend on the same behaviour: authors ship `Belle.ini.back` and `Yidhari.ini.bak` beside the live `.ini` and load normally. The basis is that configuration and those mods, not a read of 3DMigoto's source, so a loader that globbed more loosely would break this — with doubled hotkeys on a patched mod as the symptom.
+
+The rules that keep it honest:
+
+- **A keep replaces what the owner already had.** The owner's current version is by definition the one on disk, so the copy taken as a layer goes on over it is the one to keep.
+- **A copy coming back onto disk is a rename out of its store**, so it leaves the store only once it is in place, and one that fails is still held. A keep, and a patch's file written into its own store, are copies, so the file they copy stays where it is. All of these are inside a write that took a snapshot first.
+- **A store that cannot be written does not stop an install.** What is lost is the cheap permanent route, not the write; the snapshot is still the recovery, and every plan asks the stores what they *hold* rather than trusting the record to say a copy was kept.
+- **A move that needs a copy the folder doesn't hold is never invented, and never re-downloaded.** A Take out leaves that file as the patch left it and says so in its question. Nothing inside a write reaches the network, for the reason the record exists at all ([§6](#which-files-are-the-patchs)).
+- **A file the user deleted stays deleted.** No move puts back a path that is not in the folder: the record says what the app wrote, and a gone file is an edit.
+- **A new file goes into the folders the mod already has, in whatever case they are spelled.** The loader matches paths without regard to case and Linux does not, so a patch shipping `textures/New.dds` into a mod with `Textures/` writes `Textures/New.dds`; a second `textures/` beside it would hold a file the game under Wine does not find.
+- **Stores nothing accounts for are deleted at ingest.** `copyDirectory` carries `.zzz-mod-manager/` wholesale while the inbound `origin` block is always dropped, so an imported folder can arrive holding copies with nothing left saying whose they are. Every write that takes a snapshot sweeps the same way once its snapshot is taken (`LayerStore.discardUnnamed`), which drops a store a Take out of already-gone files or a write that stopped before its record left behind ([§6](#taking-a-patch-back-out)).
+
+**A restore makes the stores match the copy it brings back.** The sidecar comes back with the snapshot, so the record names exactly the stores the snapshot holds; entries under `layers/` the snapshot lacks are deleted after the copy. A snapshot without its manifest is refused rather than restored, since the half-written copy a failed delete leaves would make this delete stores the folder still needs. It is refused before the restore's own safety snapshot, so a refusal saves nothing and prunes nothing.
 
 ### Snapshots live outside `modsPath`
 
@@ -953,10 +923,7 @@ has a predecessor. Nothing else can distinguish them afterwards.
   since the new layout often moves it. A patch records the files placed from its own paths, so one whose files were
   all missing records none. A folder with a single patch gives it every file placed, which also gives a record that
   predates the per-layer registries its first.
-- **One store is rebuilt as the files go back** (`patchStoreToRebuild`): that of the topmost patch with a page and a
-  list of its files, the one Take out offers first. With none, that of the single patch with a page in a folder whose
-  `ingest.patch_files` is not empty, since the write gives it every file placed and so makes it removable. Otherwise
-  none: a patch recorded without its files has no store Take out could read.
+- **Each layer's copies survive the base update.** Only the base's store is emptied, since the old base's files are in the snapshot and nothing refers to them; the new base's file at every path a patch records goes into the base's store, and the topmost patch's file comes back from the snapshot onto disk. A patch's own version of a file does not depend on the base, so every patch store is kept, and where the new layout moves a path its entries are renamed to follow. Each path's role is set against the new base: `replaced` where it wrote a file there, `added` where it didn't. A path whose topmost patch's file was gone from the folder leaves every patch's record, and the copies other patches held of it go with it. So does a path whose patch file could not be copied back: the new base's file goes back on disk from the base's store, and the path is logged as not put back; the update still reads as done.
 - **It is re-written after every write that moves the patch**, which
   `applyBaseThenPatch` does by design. `ingestAfterUpdate` carries it — and
   `patch_shaped` — across an ordinary update for the same reason: rebuilt from
@@ -971,59 +938,38 @@ because the loss is invisible otherwise.
 
 ### Taking a patch back out
 
-The reverse operation, and the same order: **deactivate, snapshot, change,
-reactivate**, with no snapshot meaning no write. `planPatchRemoval`
-(`services/patch_removal.dart`) is pure and decides it; `UpdateApplier.removePatch`
-performs it.
+The reverse operation, and the same order: **deactivate, snapshot, change, reactivate**, with no snapshot meaning no write. `planPatchRemoval` (`services/patch_removal.dart`) decides it through the planner of [§5](#every-layers-own-version-is-kept-in-the-folder); `UpdateApplier.removePatch` performs it.
 
-Four outcomes per recorded file, and the split between the first two is the whole
-point — only what the patch *brought* is the patch's to delete:
+Five outcomes per recorded file:
 
 | | |
 |---|---|
-| `added`, still there | **deleted** |
-| `replaced`, original stored | **restored** from §5's store |
-| recorded, not in the folder | **left alone** and named — an edit, not damage |
-| `replaced`, nothing stored | **left as the patch made it**, and said on the confirmation before it is answered |
+| the patch is on top there, and a layer under it has a copy | **that copy comes back** — another patch's, or the mod's own |
+| the patch is on top there, and nothing is under it (`added`, no patch below records it) | **deleted** |
+| the patch is on top there, and the copy under it was never kept | **left as the patch made it**, and said on the confirmation before it is answered |
+| a patch above it records the path too | **left alone**: the file there is that patch's; only this patch's copy leaves its store |
+| not in the folder | **left alone** and named — an edit, not damage |
 
-**Restores run before deletes.** Both orders leave the same folder when every
-step works; this one is better when they do not, because a failed restore leaves
-the patch's file in place, while a delete that ran first and a restore that then
-failed leaves a hole.
+**Copies come back before anything is deleted.** Both orders leave the same folder when every step works; this one is better when they do not, because a copy that could not come back leaves the patch's file in place, while a delete that ran first and a copy that then failed to come back leaves a hole. A copy comes back by a rename out of its store, so one that fails is still held.
 
-**The store is dropped only when nothing failed.** A file that could not be put
-back still has its original in there, and discarding it would turn a retryable
-failure into a permanent one.
+**The patch's store is dropped after the moves, whatever failed**, since its record goes too (below). It holds only the patch's own versions of files a patch above covers, and those go with the patch. A copy that could not come back is still in the lower layer's store, since it moves by a rename.
+A patch the record no longer has when the Take out reads it is refused before the snapshot, and says the patch is not in the folder any more rather than "Patch removed".
 
-**The record goes even when some files could not be moved.** What it claims is
-that the folder holds that patch, and afterwards it does not — a record kept
-"until the files are sorted out" would go on offering to update a patch that has
-been taken out. The leftovers are named on screen instead.
+**A store no layer of the record names is dropped by the next write that takes a snapshot** (`LayerStore.discardUnnamed`): a base update, a placement, a patch layer's update or a Take out. One is left when a Take out finds the patch's files already gone, which takes no snapshot and so moves no file, or when a write stopped before its record was saved.
 
-**Never the bottom layer.** Removing what the folder *is* would leave a patch with
-nothing to patch — the broken state `patch_shaped` exists to warn about — so it is
-refused on its merits rather than being unexpressible; the thing a user wants there
-is deleting the mod, which already exists. Layers come out **topmost first**: one
-with another over it has had some of its own files overwritten in turn, so pulling
-it out from underneath would put the mod's originals back *over* the patch still
-sitting on top.
+**The record goes even when some files could not be moved.** What it claims is that the folder holds that patch, and afterwards it does not — a record kept "until the files are sorted out" would go on offering to update a patch that has been taken out. The leftovers are named on screen instead. A record that could not be written is said too, since the folder then still lists a patch whose files are gone.
 
-**And only a layer with a file registry.** A patch merged in by hand is recorded,
-may be checked for updates, and still cannot be removed, because nothing says which
-of the folder's files are its — so the menu entry is **absent** rather than present
-and refusing. Such a patch is only a record, and the tracking dialog's step 3 can take that record off, as a tracking change that moves no file ([`origin-tracking.md` §10](origin-tracking.md#adding-a-patch-by-hand)).
+**Any patch, wherever it sits.** Each layer's version of a shared file is kept under that layer, so taking out a patch with another on top of it changes nothing the upper patch owns. A patch whose files are all covered by patches above still comes out with its own snapshot: it changes no file on disk, but it drops the copies a later Take out would have brought back.
+
+**Never the bottom layer.** Removing what the folder *is* would leave a patch with nothing to patch — the broken state `patch_shaped` exists to warn about — so it is refused on its merits rather than being unexpressible; the thing a user wants there is deleting the mod, which already exists.
+
+**And only a layer with a file registry**, from GameBanana or dragged in alike. A patch merged in by hand is recorded, may be checked for updates, and still cannot be removed, because nothing says which of the folder's files are its — so the menu entry is **absent** rather than present and refusing. Such a patch is only a record, and the tracking dialog's step 3 can take that record off, as a tracking change that moves no file ([`origin-tracking.md` §10](origin-tracking.md#adding-a-patch-by-hand)).
 The question a base update asks before it removes a patch's files is asked only when no patch in the folder has a file list, so taking the last such record off takes the question away; with another record-only patch left it stays, and beside a patch with a file list it is never asked.
 A patch installed before each layer listed its files is the exception: its files are in `ingest.patch_files`, so step 3 keeps it on record rather than leave that list naming files no layer records.
 
-**Three ways in, offering the same set.** The card's right-click menu names each
-removable patch, the History tab of the mod's page gives each one a Take out
-([`library-screen.md`](library-screen.md) §15), and the update dialog carries the same entry on the patch's own
-layer — in a menu beside that layer's ↗, not in the row of update buttons under
-it: those act on the release being reported, this acts on whether the folder
-holds the patch at all. It is the surface that matters most for the case, since a
-patch somebody no longer has is usually noticed when something offers to update
-it. All three ask `removablePatches`, so none can offer what another refuses, and
-the dialog closes after a removal because the layers it drew are what changed.
+**Three ways in, offering the same set.** The card's right-click menu names each removable patch, a dragged one by the archive or folder it was dropped as, the History tab of the mod's page gives each one a Take out ([`library-screen.md`](library-screen.md) §15), and the update dialog carries the same entry on the patch's own layer — in a menu beside that layer's ↗, not in the row of update buttons under it: those act on the release being reported, this acts on whether the folder holds the patch at all.
+It is the surface that matters most for the case, since a patch somebody no longer has is usually noticed when something offers to update it.
+All three ask `removablePatches`, so none can offer what another refuses, and the dialog closes after a removal because the layers it drew are what changed.
 
 **Every Take out drops the folder's session verdict** once the layer is gone, these three and the tracking screen's alike, since all of them run `removePatchFlow`, whose write half does it (`writePatchRemoval`, `forgetPatchRecord`, `forgetUpdateCheck`). An update run's Undo of a patch it added runs that same write half without the question ([`update-runs.md`](update-runs.md) §8), and puts back the mark the run's write kept once the verdict is dropped.
 A verdict names the folder's layers, so kept it would go on naming the patch that came out; dropped, the folder reads as not checked until the next check.

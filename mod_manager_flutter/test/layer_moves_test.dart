@@ -352,13 +352,14 @@ void main() {
     test('a path on disk is written as the folder spells it, so no second file appears beside it', () {
       final facts = LayerFacts(
         stack: [base, layer('p1', {'Ellen.ini': replaced, 'Textures/Body.dds': replaced}), layer('p2', {'Body.ib': added})],
-        onDisk: disk(['Ellen.ini', 'Textures/Body.dds', 'Body.ib']),
+        onDisk: disk(['Ellen.ini', 'Textures', 'Textures/Body.dds', 'Body.ib']),
       );
-      expect(planPlacement(facts, 'p3', ['ellen.ini', 'textures/new.dds']).moves, const [
+      expect(planPlacement(facts, 'p3', ['ellen.ini', 'textures/new.dds', 'Shaders/New.hlsl']).moves, const [
         Keep('p1', 'Ellen.ini'),
         Write('Ellen.ini'),
-        Write('textures/new.dds'),
-      ], reason: 'a path new to the folder keeps the incoming spelling');
+        Write('Textures/new.dds'),
+        Write('Shaders/New.hlsl'),
+      ], reason: 'a new file goes into the folder the disk already has, keeping its own name; a new folder keeps the incoming spelling');
       expect(planPlacement(facts, 'p1', ['ELLEN.INI', 'body.ib']).moves, const [
         Write('Ellen.ini'),
         Put('p1', 'Body.ib'),
@@ -368,6 +369,19 @@ void main() {
     test('a bottom layer\'s own update has nothing under it to keep', () {
       final facts = LayerFacts(stack: [layer('only', {'x.dds': added}, base: true)], onDisk: disk(['x.dds', 'y.dds']));
       expect(planPlacement(facts, 'only', ['x.dds', 'y.dds']).moves, const [Write('x.dds'), Write('y.dds')]);
+    });
+
+    test("a bottom layer's own update deletes a dropped file nothing is under, and leaves one a patch records", () {
+      final facts = LayerFacts(
+        stack: [
+          layer('only', {'x.dds': replaced, 'y.dds': added, 'z.dds': added}, base: true),
+          layer('p1', {'z.dds': added}),
+        ],
+        onDisk: disk(['x.dds', 'y.dds', 'z.dds']),
+      );
+      final plan = planPlacement(facts, 'only', ['y.dds'], dropped: ['x.dds', 'z.dds']);
+      expect(plan.moves, const [Write('y.dds'), Delete('x.dds')]);
+      expect(plan.covered, ['z.dds']);
     });
 
     test('a dropped path comes out as Take out takes it, and a covered one only leaves the layer\'s store', () {

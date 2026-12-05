@@ -96,6 +96,7 @@ Future<({List<String> updated, List<NotificationLines> failures})> updateFromDro
         () => applyLocalUpdate(
           applier: applier,
           amend: service.updateModOrigin,
+          readOrigin: service.readModOrigin,
           mod: mod,
           modsPath: modsPath,
           folders: {for (final folder in row.item.sources) folder: combined ? path.basename(folder) : ''},

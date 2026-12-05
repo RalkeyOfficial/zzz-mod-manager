@@ -539,18 +539,15 @@ Future<List<NotificationLines>> applyPatchInstall(
         incoming: write.incoming,
         existing: write.existing,
         placement: write.placement,
-        // Keys the store of displaced base files. Null for a folder dragged off a
-        // disk, which has no page and so nothing to key one by.
-        patchModId: patch?.modId,
       );
       if (!applied.success) return applied;
-      // Recorded on the target with the files it actually wrote, in the target's paths.
-      // A hand-dragged folder has no mod page, so its layer has no id, but the file list is what lets a base update put it back.
+      // Recorded on top of the target with the files it actually wrote, in the target's paths, under the uid its kept copies are filed by.
+      // A dragged folder has no mod page, so its layer has no id and is named after what it was dropped as; its file list is what lets a base update put it back.
       await amend(
         write.into.modId,
         (current) => withAppliedPatch(
           current,
-          (patch?.layer ?? const ModDownload()).copyWith(files: applied.writtenFiles),
+          (patch?.layer ?? ModDownload(name: entry.key)).copyWith(uid: applied.layerUid, files: applied.writtenFiles),
         ),
       );
       return applied;

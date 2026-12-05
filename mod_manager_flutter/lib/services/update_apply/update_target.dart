@@ -9,7 +9,7 @@
 ///
 /// **The write parameters are per folder and not per download.** Two members of
 /// one archive can hold different patches over the same mod, so `patchFiles`
-/// and `patchModId` come from each folder's own recorded stack.
+/// comes from each folder's own recorded stack.
 library;
 
 import '../../models/character_info.dart';
@@ -21,7 +21,6 @@ class UpdateTarget {
     required this.mod,
     required this.preview,
     this.patchFiles = const <String>[],
-    this.patchModId,
     this.flattensPatch = false,
     this.refusal,
   });
@@ -32,9 +31,6 @@ class UpdateTarget {
   /// This folder's recorded patch paths, set aside and placed back on top —
   /// see `UpdateWriteRoute.patchFiles`.
   final List<String> patchFiles;
-
-  /// Whose store of displaced originals to rebuild as the patch goes back.
-  final int? patchModId;
 
   /// This folder holds a patch that **cannot be put back**, because nothing
   /// records which files are its.
@@ -65,9 +61,8 @@ class AppliedUpdate {
   final ModInfo mod;
   final UpdateApplyResult result;
 
-  /// A patch placed as a new layer above the folder's own, which Take out removes whole.
-  /// False for a write by the wipe, for a placement over the same patch's earlier version,
-  /// and for one into a folder with no layer recorded, where the patch becomes the folder's base.
+  /// A patch placed as a new layer above the folder's own, which Take out removes whole by its uid ([UpdateApplyResult.layerUid]).
+  /// False for a write by the wipe and for a patch layer's own new version.
   final bool newLayer;
 
   /// The folder's write counter as this write started, its own count included (`whileWritingModCounted`).

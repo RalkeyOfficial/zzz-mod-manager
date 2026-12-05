@@ -39,7 +39,7 @@ class LayerStore {
 
   static const String _dirName = 'layers';
 
-  /// The store of development builds, keyed by the patch that displaced a file. Only [discardAll] and [matchTo] touch it.
+  /// The store of development builds, keyed by the patch that displaced a file. Only [convertLegacy], [discardAll] and [matchTo] touch it.
   static const String _legacyDirName = 'replaced';
 
   static Directory rootOf(Directory modFolder) =>
@@ -110,31 +110,51 @@ class LayerStore {
   /// Removes [uid]'s whole store.
   Future<void> discardLayer(Directory modFolder, String uid) => _deleteTree(directoryFor(modFolder, uid), uid);
 
+  /// Removes every store whose uid is not in [named], the uids of the layers the record keeps.
+  Future<void> discardUnnamed(Directory modFolder, Set<String> named) async {
+    final root = rootOf(modFolder);
+    try {
+      if (!await root.exists()) return;
+      await for (final entity in root.list(followLinks: false)) {
+        final uid = path.basename(entity.path);
+        if (entity is Directory && !named.contains(uid)) await _deleteTree(entity, uid);
+      }
+    } catch (e) {
+      _log.warning('could not list the stores', error: e, fields: {'mod': modFolder.path});
+    }
+  }
+
   /// Removes every store in the folder, the development builds' `replaced/` included: for a folder just taken in,
   /// whose stores nothing in its fresh record accounts for.
   Future<void> discardAll(Directory modFolder) async {
     await _deleteTree(rootOf(modFolder), null);
-    await _deleteTree(_legacyRoot(modFolder), null);
+    await _deleteTree(legacyRootOf(modFolder), null);
   }
 
   /// Every `(uid, normalised path)` a store holds a copy of. Empty when there is no store or it cannot be read.
   Future<Set<(String, String)>> held(Directory modFolder) async {
-    final root = rootOf(modFolder);
-    final held = <(String, String)>{};
     try {
-      if (!await root.exists()) return held;
-      await for (final entity in root.list(recursive: true, followLinks: false)) {
-        if (entity is! File || !entity.path.endsWith(suffix)) continue;
-        final parts = path.split(path.relative(entity.path, from: root.path));
-        if (parts.length < 2) continue;
-        final relative = parts.sublist(1).join('/');
-        held.add((parts.first, normalizeIniPath(relative.substring(0, relative.length - suffix.length))));
-      }
+      return {
+        for (final copy in await _copiesIn(rootOf(modFolder))) (copy.owner, normalizeIniPath(copy.relative)),
+      };
     } catch (e) {
       _log.warning('could not list the stored copies', error: e, fields: {'mod': modFolder.path});
+      return <(String, String)>{};
     }
-    return held;
   }
+
+  /// Every `<owner>/<relative>.orig` under [root]: the owner directory's name, the path without the suffix, and the file.
+  static Future<List<({String owner, String relative, File file})>> _copiesIn(Directory root) async {
+    if (!await root.exists()) return const [];
+    return [
+      await for (final entity in root.list(recursive: true, followLinks: false))
+        if (entity is File && entity.path.endsWith(suffix))
+          if (path.split(path.relative(entity.path, from: root.path)) case [final owner, ...final rest] when rest.isNotEmpty)
+            (owner: owner, relative: _withoutSuffix(rest.join('/')), file: entity),
+    ];
+  }
+
+  static String _withoutSuffix(String relative) => relative.substring(0, relative.length - suffix.length);
 
   /// Deletes every file under `layers/` and `replaced/` that [snapshotFiles], a snapshot's copy of this folder, lacks,
   /// and the directories that leaves empty. After a restore has copied the snapshot back, so the stores match the
@@ -163,7 +183,52 @@ class LayerStore {
     }
   }
 
-  static Directory _legacyRoot(Directory modFolder) =>
+  /// Moves a development build's `replaced/<page id>/` entries into the stores [origin]'s layers name, as
+  /// [convertLegacyStores] maps them, deletes the rest, and removes `replaced/` once nothing is left in it.
+  ///
+  /// [origin] must already have its uids and base-relative roles. An entry whose target is already held is deleted, so
+  /// a run that stops part-way is finished by the next. Nothing happens while the base has no uid.
+  Future<void> convertLegacy(Directory modFolder, ModOrigin origin) async {
+    final root = legacyRootOf(modFolder);
+    try {
+      if (origin.base?.uid == null || !await root.exists()) return;
+      final files = <LegacyEntry, File>{
+        for (final copy in await _copiesIn(root))
+          if (int.tryParse(copy.owner) case final pageId?) LegacyEntry(pageId: pageId, path: copy.relative): copy.file,
+      };
+      final conversion = convertLegacyStores(origin, files.keys.toList());
+      for (final (:entry, :uid) in conversion.moves) {
+        final source = files[entry]!;
+        if (await _find(modFolder, uid, entry.path) != null) {
+          await _deleteLegacy(source, entry, 'already held');
+        } else {
+          await _move('convert', source, () async => _exact(modFolder, uid, entry.path), uid, entry.path);
+        }
+      }
+      for (final (:entry, :reason) in conversion.dropped) {
+        if (reason == LegacyDropReason.cantTell) {
+          _log.warning('dropped a stored copy no layer can be told to own',
+              fields: {'mod': modFolder.path, 'page': entry.pageId, 'file': entry.path});
+        }
+        await _deleteLegacy(files[entry]!, entry, reason.name);
+      }
+      await _pruneEmpty(root);
+    } catch (e) {
+      _log.warning('could not convert the development build\'s stored copies', error: e, fields: {'mod': modFolder.path});
+    }
+  }
+
+  static Future<void> _deleteLegacy(File file, LegacyEntry entry, String reason) async {
+    try {
+      await file.delete();
+      _files.debug('dropped a development build\'s stored copy', fields: {'file': file.path, 'reason': reason});
+    } catch (e) {
+      _log.warning('could not drop a development build\'s stored copy', error: e, fields: {'file': file.path});
+    }
+  }
+
+  /// Where a development build kept its stores.
+  static Directory legacyRootOf(Directory modFolder) =>
       Directory(path.join(modFolder.path, AppConstants.modMetadataDirName, _legacyDirName));
 
   static File _live(Directory modFolder, String relativePath) =>

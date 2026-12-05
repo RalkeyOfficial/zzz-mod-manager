@@ -10,6 +10,8 @@
 ///
 /// Nothing is inferred. Each download records the files it laid down ([InstalledFile]),
 /// so the answer is a set difference: recorded last time, not shipped this time.
+/// What then happens to each path is the planner's (`layer_moves.dart`, `planPlacement`'s `dropped`): it comes out
+/// the way Take out takes it. This decides only which paths go to it.
 ///
 /// Pure, the shape `retention.dart` and `patch_removal.dart` use: the part worth
 /// testing is which file gets which treatment, and that needs no folder.
@@ -18,48 +20,18 @@ library;
 import '../../models/installed_file.dart';
 import '../ini_resources.dart';
 
-/// One recorded file's fate, once the new version has landed.
+/// Which recorded files the new version leaves out, and which of those stay.
 class DroppedFiles {
   const DroppedFiles({
-    this.remove = const <String>[],
-    this.restore = const <String>[],
-    this.gone = const <String>[],
-    this.claimed = const <String>[],
+    this.takeOut = const <String>[],
     this.stillNeeded = const <String>[],
-    this.unrecoverable = const <String>[],
   });
 
   static const DroppedFiles nothing = DroppedFiles();
 
-  /// The record names them, nothing else claims them, and the new version
-  /// has no file by that name. They go.
-  ///
-  /// On-disk spelling — these paths delete files, and a lower-cased one deletes
-  /// nothing on Linux.
-  final List<String> remove;
-
-  /// Written over something, and that something is on hand: the file underneath
-  /// comes back instead of the path being emptied.
-  ///
-  /// Only a layer that kept what it displaced has any of these — see
-  /// [planDroppedFiles]'s `keepsDisplaced`.
-  final List<String> restore;
-
-  /// Recorded, and no longer in the folder.
-  ///
-  /// **Skipped, never acted on.** The record says what the app wrote, so the
-  /// user having deleted one since is an edit rather than damage — the same rule
-  /// `ingest.patch_files` and `planPatchRemoval` already read by.
-  final List<String> gone;
-
-  /// A download **above** this one in the folder records the same path, so the
-  /// file sitting there now is its, not the old version's.
-  ///
-  /// The ordinary mixed folder: a patch replaced one of the mod's files, and the
-  /// mod's next version stops shipping it. Deleting it would take the patch's
-  /// file, which is the destruction the whole overwrite mechanism exists to
-  /// avoid.
-  final List<String> claimed;
+  /// The record names them and the new version has no file by that name, so they come out of the layer, as the
+  /// record spells them. One no longer in the folder is the planner's to name as gone.
+  final List<String> takeOut;
 
   /// **The new version's own `.ini` points at this path and the archive does
   /// not carry the file**, so the file already there is what will satisfy it.
@@ -67,33 +39,11 @@ class DroppedFiles {
   /// Real, and not rare: an author who replaced only one component ships a
   /// fraction of what their own `.ini` references (8 of 36 on one real mod).
   /// Removing this file would take a working mod and break it on the update that was supposed to improve it — the one outcome worse
-  /// than a leftover, so the leftover wins.
+  /// than a leftover, so the leftover wins. It stays in the layer's record, so the folder holds no file no layer accounts for.
   final List<String> stillNeeded;
-
-  /// Written over something the app failed to keep a copy of, so there is
-  /// nothing to put back and the file stays.
-  ///
-  /// Deleting it would leave a hole where the file underneath used to be;
-  /// leaving it keeps a file no download claims any more, which is the
-  /// recoverable half of a bad choice.
-  final List<String> unrecoverable;
-
-  bool get isEmpty =>
-      remove.isEmpty &&
-      restore.isEmpty &&
-      gone.isEmpty &&
-      claimed.isEmpty &&
-      stillNeeded.isEmpty &&
-      unrecoverable.isEmpty;
-
-  /// Whether performing this would change the folder at all.
-  bool get touchesFiles => remove.isNotEmpty || restore.isNotEmpty;
-
-  /// How many files the folder loses, which is what the user is told.
-  int get changedCount => remove.length + restore.length;
 }
 
-/// What the folder is left holding from [recorded] once [incoming] is written.
+/// What comes out of the layer from [recorded] once [incoming] is written.
 ///
 /// [recorded] is the file list of **the download being replaced** — the same
 /// layer the new archive is going into, never the folder as a whole. [incoming]
@@ -101,88 +51,32 @@ class DroppedFiles {
 /// now; both normalised, because the loader is case-insensitive and a record
 /// written on Windows may not agree with the folder's spelling.
 ///
-/// [claimedByOthers] is every path recorded by a download that sits **over**
-/// this one. A mixed folder's layers overwrite each other by design, so a path
-/// in two records belongs to the upper one and this must not touch it. Only
-/// upward: a layer *under* this one records the same path precisely because
-/// this download wrote over it, and treating that as a claim would make every
-/// displacement untouchable.
-///
 /// [incomingReferences] is every path the new version's own `.ini` files point
-/// at. A recorded file it still names and the archive does not carry is kept:
-/// the mod is about to ask the loader for it.
-///
-/// [storedOriginals] is what a store actually holds an original for, asked of
-/// the store rather than read off the record: a `replaced` entry says the write
-/// displaced something and **not** that keeping it succeeded.
-///
-/// [keepsDisplaced] says whether this download is one that keeps what it writes
-/// over. A patch with a mod page does, through its store; a patch dragged off a
-/// disk has no store, so for it a `replaced` entry has nothing to put back and
-/// the path is emptied. A named parameter rather than inferred from an empty
-/// store, because an empty store is also what a failed keep leaves.
+/// at. A recorded file it still names, that the archive does not carry and the folder still has, is kept: the mod is
+/// about to ask the loader for it.
 ///
 /// Returns [DroppedFiles.nothing] for an empty record: this never infers anything from the folder.
 DroppedFiles planDroppedFiles({
   required List<InstalledFile> recorded,
   required Set<String> incoming,
   required Set<String> onDisk,
-  Iterable<String> claimedByOthers = const <String>[],
   Set<String> incomingReferences = const <String>{},
-  Set<String> storedOriginals = const <String>{},
-  bool keepsDisplaced = false,
 }) {
   if (recorded.isEmpty) return DroppedFiles.nothing;
 
-  final claimed = <String>[];
-  final remove = <String>[];
-  final restore = <String>[];
-  final gone = <String>[];
+  final takeOut = <String>[];
   final stillNeeded = <String>[];
-  final unrecoverable = <String>[];
-  final others = {for (final path in claimedByOthers) normalizeIniPath(path)};
-
   for (final file in recorded) {
     final key = normalizeIniPath(file.path);
     // The ordinary overwrite. The new version has this file, so the copy
     // replaces it and there is nothing to decide.
     if (incoming.contains(key)) continue;
-
-    // **Before the on-disk test**, because a claimed path is a file that is
-    // there and is somebody else's — reporting it as "gone" would be true of
-    // the old version's copy and misleading about the folder.
-    if (others.contains(key)) {
-      claimed.add(file.path);
-      continue;
-    }
-    if (!onDisk.contains(key)) {
-      gone.add(file.path);
-      continue;
-    }
-    // The new version names the path and did not bring the file, so what is
-    // there is what it gets. Ahead of the store, because a mod that loads is
-    // worth more than a tidy one.
-    if (incomingReferences.contains(key)) {
+    // Ahead of the take out, because a mod that loads is worth more than a tidy one.
+    if (onDisk.contains(key) && incomingReferences.contains(key)) {
       stillNeeded.add(file.path);
-      continue;
+    } else {
+      takeOut.add(file.path);
     }
-    if (storedOriginals.contains(file.path)) {
-      restore.add(file.path);
-      continue;
-    }
-    if (keepsDisplaced && file.role == InstalledFileRole.replaced) {
-      unrecoverable.add(file.path);
-      continue;
-    }
-    remove.add(file.path);
   }
-
-  return DroppedFiles(
-    remove: remove,
-    restore: restore,
-    gone: gone,
-    claimed: claimed,
-    stillNeeded: stillNeeded,
-    unrecoverable: unrecoverable,
-  );
+  return DroppedFiles(takeOut: takeOut, stillNeeded: stillNeeded);
 }

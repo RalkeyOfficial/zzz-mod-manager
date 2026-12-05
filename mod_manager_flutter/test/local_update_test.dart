@@ -11,7 +11,7 @@ import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/services/update_apply/local_update.dart';
 import 'package:mod_manager_flutter/services/update_apply/mod_activation_port.dart';
 import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
-import 'package:mod_manager_flutter/services/patch_store.dart';
+import 'package:mod_manager_flutter/services/layer_store.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_layout.dart';
 import 'package:path/path.dart' as p;
@@ -206,10 +206,9 @@ void main() {
     expect(after.base!.fileId, isNull);
   });
 
-  test('a record-only patch on top leaves the store rebuild with the installed patch under it', () async {
+  test('the new version of a path a patch records is kept under the base, with a record-only patch on top', () async {
     // The new version ships `Fix.dds` too, so the installed patch's copy displaces it as it goes back on,
-    // and that original belongs in the installed patch's store:
-    // Take out of that patch has to give the new version back.
+    // and that version is the base's own: Take out of that patch has to give the new version back.
     final installedPatch = ModDownload(
       role: DownloadRole.patch,
       modId: 701,
@@ -234,8 +233,41 @@ void main() {
 
     expect(result.success, isTrue);
     final folder = Directory(p.join(temp.mods.path, 'Ellen Maid'));
-    expect(PatchStore.directoryFor(folder, 701).existsSync(), isTrue);
-    expect(PatchStore.directoryFor(folder, 702).existsSync(), isFalse);
+    final after = temp.originOf('Ellen Maid')!;
+    expect(await const LayerStore().held(folder), {(after.base!.uid!, 'fix.dds')});
+    expect(temp.read('Ellen Maid', 'Fix.dds'), 'patch bytes');
+    expect(
+      File(p.join(LayerStore.directoryFor(folder, after.base!.uid!).path, 'Fix.dds${LayerStore.suffix}')).readAsStringSync(),
+      'new version fix',
+    );
+  });
+
+  test('the patches put back are the ones on disk at the write, not the ones the library last read', () async {
+    final installedPatch = ModDownload(
+      role: DownloadRole.patch,
+      modId: 701,
+      modIdConfidence: OriginConfidence.exact,
+      files: const [InstalledFile(path: 'Fix.dds', role: InstalledFileRole.added)],
+    );
+    // The library read the mod before its patch went in.
+    final stale = await installedMod(tracked());
+    await temp.writeOrigin('Ellen Maid', tracked(patches: [installedPatch]));
+    temp.write('Ellen Maid', 'Fix.dds', 'patch bytes');
+    final source = dropped('Ellen Maid', {'ellen.ini': 'new ini'});
+
+    final result = await applyLocalUpdate(
+      applier: applier,
+      amend: temp.service.updateModOrigin,
+      readOrigin: temp.service.readModOrigin,
+      mod: stale,
+      modsPath: temp.mods.path,
+      folders: {source.path: ''},
+      seed: ModOriginSeed.importedFolder,
+      now: now,
+    );
+
+    expect(result.success, isTrue);
+    expect(temp.read('Ellen Maid', 'Fix.dds'), 'patch bytes');
   });
 
   test('a patch whose files are not recorded goes with the old version', () async {

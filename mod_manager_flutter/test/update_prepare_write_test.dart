@@ -438,8 +438,9 @@ void main() {
       );
       service.failOriginWrites = true;
 
-      await expectLater(write(prepared as PreparedPatch), throwsStateError);
+      await write(prepared as PreparedPatch);
 
+      expect((await service.readModOrigin(modName))!.patches.single.fileId, isNull, reason: 'the record was not written');
       expect(temp.read(modName, 'Textures/Patch.dds'), 'v2', reason: 'the new files are in');
       expect(service.keysDropped, contains(modName));
       expect(markedWhileStepping, everyElement(isTrue), reason: "a press on the mod's switch waits for the write");
@@ -465,7 +466,6 @@ void main() {
           remoteModId: 100,
           file: const GbFile(idRow: 2),
           patchFiles: const ['A.dds', 'B.dds'],
-          patchModId: patchId,
         ),
         archive: zip('update.zip', {'Ellen/Ellen.ini': ini, 'Ellen/Textures/A.dds': 'base a'}),
         onUnpacked: (made) => addTearDown(() => deleteExtraction(made.root)),

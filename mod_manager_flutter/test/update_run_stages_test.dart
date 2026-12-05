@@ -137,6 +137,17 @@ void main() {
     expect(temp.snapshotsOf(modName), hasLength(1));
   });
 
+  test('a file for a patch whose page has two patches in the folder is refused with why, before anything is unpacked',
+      () async {
+    await installed(recorded: origin(patches: [patchFixture(modId: 700, fileId: 20), patchFixture(modId: 700, fileId: 30)]));
+    final archive = zip('fix.zip', {'Ellen Fix/Body.dds': 'fix v2'});
+
+    final result = await prepareUpdateJob(container, landed(archive, mods: [patchOf(modName, 700, heldFileId: 20)]));
+
+    expect((result as UpdateStageFailed).failure.kind, UpdateFailureKind.twoPatchesOfPage);
+    expect(temp.read(modName, 'Body.dds'), 'v1');
+  });
+
   group('the unpack stops at a question', () {
     test('a patch-shaped download, which is never written', () async {
       await installed();

@@ -146,6 +146,16 @@ void main() {
       expect(find.text('Remove patch: Ellen Fix'), findsOneWidget);
       expect(find.text('Remove patch: #1002'), findsOneWidget);
     });
+
+    testWidgets('a patch dragged in with no page is named as it was dropped', (tester) async {
+      final origin = tracked(patches: [
+        patchFixture(modId: 1001, files: [added('a.dds')]),
+        patchFixture(modId: null, files: [added('b.dds')]).copyWith(name: 'Ellen Fix.zip'),
+      ]);
+      await open(tester, mod(origin: origin));
+
+      expect(find.text('Remove patch: Ellen Fix.zip'), findsOneWidget);
+    });
   });
 
   testWidgets('nothing the canvas moved elsewhere is in the menu', (tester) async {

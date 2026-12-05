@@ -759,7 +759,7 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   /// Opens the picker for a patch to add on top, and stages what it names.
   ///
   /// Refused before it can be staged: a file any layer of the folder already holds (both pickers grey the other's),
-  /// and a page already recorded as a patch, since adding it would replace that patch's record and its file list.
+  /// and a page already recorded as a patch, since the two would then share a key and neither could be updated.
   /// The base's own page is offered: a patch from it is a patch like any other.
   Future<void> _addPatch() async {
     final outcome = await showCompanionResolveDialog(
@@ -1182,11 +1182,9 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
             ? (null, false)
             : removablePatches(_origin).contains(download)
                 ? (loc.t('mods.resolve.step3_installed'), false)
-                : download.hasFileRecord
-                    ? (loc.t('mods.resolve.step3_no_page'), false)
-                    : _holdsOlderFileList(patch)
-                        ? (loc.t('mods.resolve.step3_older_list'), false)
-                        : (null, !(_baseUnderPatch && patch.index == 1));
+                : _holdsOlderFileList(patch)
+                    ? (loc.t('mods.resolve.step3_older_list'), false)
+                    : (null, !(_baseUnderPatch && patch.index == 1));
     return ResolvePatchRow(
       characterId: widget.mod.characterId,
       download: download,

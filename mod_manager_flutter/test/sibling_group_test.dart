@@ -364,7 +364,6 @@ void main() {
       final result = plan(primary: primary, library: [primary, patched]);
 
       expect(result.targets.single.route.patchFiles, ['Textures/Body.dds']);
-      expect(result.targets.single.route.patchModId, 5100);
     });
   });
 }

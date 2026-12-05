@@ -177,7 +177,7 @@ void main() {
       (tester) async {
     final mod = await installed(tester, tracked());
     final file = serve(2, {'Ellen/Ellen.ini': '[KeySwap]\nkey = VK_2\n'});
-    service.failOriginWrites = true;
+    service.originWriteError = StateError('the record write threw');
 
     final changed = await run(tester, (context, ref) => named(context, ref, mod, file));
 

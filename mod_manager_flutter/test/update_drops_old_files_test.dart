@@ -1,10 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mod_manager_flutter/models/installed_file.dart';
+import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
 import 'package:mod_manager_flutter/services/folder_contents.dart';
+import 'package:mod_manager_flutter/services/layer_store.dart';
+import 'package:mod_manager_flutter/services/mod_metadata_service.dart';
 import 'package:mod_manager_flutter/services/patch_placement.dart';
+import 'package:mod_manager_flutter/services/patch_record.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart';
 import 'package:path/path.dart' as p;
 
@@ -226,18 +229,19 @@ void main() {
   });
 
   group('a patch update', () {
-    /// The real round trip: install the patch, then write a new version of it
-    /// over the folder with the first one's record in hand.
+    const patchKey = DownloadKey.patch(605460);
+
+    /// The real round trip: install the patch, then write a new version of it over the folder [again], with the first
+    /// one's record in the sidecar, as the app records it.
     Future<UpdateApplyResult> applyPatch(
       String modName,
       Directory folder,
       Directory source, {
-      int? patchModId,
-      List<InstalledFile> recorded = const <InstalledFile>[],
+      bool again = false,
     }) async {
       final incoming = await readFolderContents(source);
       final existing = await readFolderContents(folder);
-      return applier.applyPatchInto(
+      final result = await applier.applyPatchInto(
         modName: modName,
         modFolder: folder,
         source: source,
@@ -247,9 +251,17 @@ void main() {
           incoming: incoming.files,
           target: existing.files,
         ),
-        patchModId: patchModId,
-        recorded: recorded,
+        layer: again ? patchKey : null,
       );
+      if (!result.success) return result;
+      final sidecars = ModMetadataService();
+      final metadata = (await sidecars.read(folder.path))!;
+      final origin = metadata.origin!;
+      final next = again
+          ? origin.withDownload(patchKey, (layer) => layer.copyWith(files: result.writtenFiles))
+          : withAppliedPatch(origin, ModDownload(modId: patchKey.modId, uid: result.layerUid, files: result.writtenFiles));
+      await sidecars.write(folder.path, metadata.withOrigin(next));
+      return result;
     }
 
     test('the mod\'s own file comes back where the patch stops writing',
@@ -265,15 +277,14 @@ void main() {
       final v1 = incoming('patch v1');
       write(v1, 'Body.dds', 'patch v1 body');
       write(v1, 'Hair.dds', 'patch v1 hair');
-      final first = await applyPatch('Ellen', mod, v1, patchModId: 605460);
+      await applyPatch('Ellen', mod, v1);
 
       expect(read(mod, 'Textures/Body.dds'), 'patch v1 body');
 
       // The new version only touches the hair.
       final v2 = incoming('patch v2');
       write(v2, 'Hair.dds', 'patch v2 hair');
-      final second = await applyPatch('Ellen', mod, v2,
-          patchModId: 605460, recorded: first.writtenFiles);
+      final second = await applyPatch('Ellen', mod, v2, again: true);
 
       expect(second.success, isTrue);
       expect(read(mod, 'Textures/Hair.dds'), 'patch v2 hair');
@@ -292,12 +303,11 @@ void main() {
       final v1 = incoming('patch v1');
       write(v1, 'Body.dds', 'patch v1 body');
       write(v1, 'Glow.dds', 'patch v1 extra');
-      final first = await applyPatch('Ellen', mod, v1, patchModId: 605460);
+      await applyPatch('Ellen', mod, v1);
 
       final v2 = incoming('patch v2');
       write(v2, 'Body.dds', 'patch v2 body');
-      final second = await applyPatch('Ellen', mod, v2,
-          patchModId: 605460, recorded: first.writtenFiles);
+      final second = await applyPatch('Ellen', mod, v2, again: true);
 
       expect(has(mod, 'Glow.dds'), isFalse);
       expect(second.droppedFiles, ['Glow.dds']);
@@ -313,13 +323,12 @@ void main() {
 
       final v1 = incoming('patch v1');
       write(v1, 'Body.dds', 'patch v1 body');
-      // No id, so nothing was ever stored under one.
-      final first = await applyPatch('Ellen', mod, v1);
+      await applyPatch('Ellen', mod, v1);
+      await const LayerStore().discardAll(mod);
 
       final v2 = incoming('patch v2');
       write(v2, 'Hair.dds', 'patch v2 hair');
-      final second = await applyPatch('Ellen', mod, v2,
-          patchModId: 605460, recorded: first.writtenFiles);
+      final second = await applyPatch('Ellen', mod, v2, again: true);
 
       expect(read(mod, 'Textures/Body.dds'), 'patch v1 body',
           reason: 'the patched file stays: taking it away leaves nothing');
@@ -338,7 +347,7 @@ void main() {
 
       final patch = incoming('patch v1');
       write(patch, 'Glow.dds', 'patch extra');
-      final result = await applyPatch('Ellen', mod, patch, patchModId: 605460);
+      final result = await applyPatch('Ellen', mod, patch);
 
       expect(has(mod, 'Glow.dds'), isTrue);
       expect([for (final file in result.writtenFiles) file.path], ['Glow.dds']);
@@ -351,7 +360,7 @@ void main() {
 
       final patch = incoming('patch v1');
       write(patch, 'Body.dds', 'patch body');
-      final result = await applyPatch('Ellen', mod, patch, patchModId: 605460);
+      final result = await applyPatch('Ellen', mod, patch);
 
       expect(result.droppedFiles, isEmpty);
       expect(result.restoredFiles, isEmpty);

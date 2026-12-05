@@ -216,6 +216,9 @@ enum UpdateFailureKind {
   /// Its layout cannot be reconciled, the group refused the folder, the archive's preview did not find it, or the folder's record names nothing the file belongs to.
   refused,
 
+  /// The file is for a patch, and two patches from its page are in the folder, so which one it updates is not known.
+  twoPatchesOfPage,
+
   /// Anything else before the write. Nothing was written.
   other,
 }
@@ -322,6 +325,9 @@ enum UpdateUndoProblem {
 
   /// The patch's files were no longer in the folder and its record could not be removed: no file was moved.
   recordNotRemoved,
+
+  /// The patch's files were taken out and its record could not be saved, so the folder still lists the patch.
+  recordKept,
 
   /// The restore or the Take out stopped part-way, so the folder is not as it was.
   partWay,

@@ -161,9 +161,9 @@ Future<UpdateUndoProblem?> _takeOut(
   UpdateUndoRecord record, {
   required void Function() markBack,
 }) async {
-  final ModDownload? patch = mod.origin?.downloadOf(record.takeOut!);
+  final ModDownload? patch = mod.origin?.layerByUid(record.takeOut!);
   // The layer's record is gone though nothing was counted as writing the folder: a sidecar changed by hand.
-  if (patch == null || patch.modId == null) return UpdateUndoProblem.writtenSince;
+  if (patch == null || identical(patch, mod.origin!.downloads.first)) return UpdateUndoProblem.writtenSince;
   final PatchRemoval? removal;
   try {
     removal = await preparePatchRemoval(container, mod: mod, patch: patch);
@@ -175,6 +175,10 @@ Future<UpdateUndoProblem?> _takeOut(
   try {
     if (removal.touchesFolder) {
       final result = await writePatchRemoval(container, removal);
+      // The layer left the record between the read above and the write's own read: nothing was moved.
+      if (result.layerGone) return UpdateUndoProblem.writtenSince;
+      // The files are out but the record still lists the layer, so its dismissal and the update mark stay as they are.
+      if (result.success && !result.recordWritten) return UpdateUndoProblem.recordKept;
       if (_problemOf(result.failure, partial: result.failed.isNotEmpty) case final problem?) {
         // Files left where they were still count as the layer taken out: its record and the folder's verdict are gone.
         if (result.success) {

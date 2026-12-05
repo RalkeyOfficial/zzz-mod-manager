@@ -214,10 +214,23 @@ class SnapshotService {
     return all;
   }
 
+  /// Whether [snapshot] has its manifest and its `files/`. One without its manifest is the half-written copy a delete
+  /// that stopped part-way leaves, and a restore from it would remove every file it is missing.
+  Future<bool> isWhole(ModSnapshot snapshot) async {
+    try {
+      if (await File(path.join(snapshot.directory.path, _manifestName)).exists() &&
+          await Directory(path.join(snapshot.directory.path, 'files')).exists()) {
+        return true;
+      }
+    } catch (_) {}
+    _log.warning('refused to restore a snapshot that is not whole', fields: {'mod': snapshot.modName, 'snapshot': snapshot.id});
+    return false;
+  }
+
   /// Writes a snapshot's `files/` back over [modFolder].
   ///
   /// A copy, not a replacement: the caller removes what the newer version added afterwards,
-  /// so a copy that fails part-way has deleted nothing.
+  /// so a copy that fails part-way has deleted nothing. The caller asks [isWhole] first.
   Future<bool> restoreInto(ModSnapshot snapshot, Directory modFolder) async {
     try {
       final files = Directory(path.join(snapshot.directory.path, 'files'));

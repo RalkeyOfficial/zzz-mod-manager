@@ -158,6 +158,30 @@ void main() {
       expect(find.byKey(const ValueKey('update_facts')), findsNothing, reason: 'nothing is emptied by a patch update');
     });
 
+    testWidgets('two patches of one page offer no Update, and say to take one out', (tester) async {
+      final twoOfPage = patched.withLayerOnTop(patchFixture(modId: patchPage, fileId: 10, versionConfidence: OriginConfidence.exact));
+      final layers = patchVerdict().layers;
+      final check = UpdateCheck(
+        outcome: UpdateOutcome.updateAvailable,
+        newerFiles: [patchNew],
+        candidate: patchNew,
+        subject: const DownloadKey.patch(patchPage),
+        layers: [
+          ...layers,
+          DownloadCheck(download: twoOfPage.downloads.last, key: const DownloadKey.patch(patchPage), check: layers.last.check),
+        ],
+      );
+
+      await open(tester, of: ellen().copyWith(origin: twoOfPage), check: check);
+
+      expect(find.byKey(const ValueKey('update_apply_patch')), findsNothing);
+      expect(find.byKey(const ValueKey('update_two_patches_of_page')), findsWidgets);
+      expect(
+        find.text("Two patches from this page are in this mod, so Zenith can't tell which one to update. Take one out to update it."),
+        findsWidgets,
+      );
+    });
+
     testWidgets("Update on a layer ignored in the same window holds that dismissal, so the run does not skip it as ignored meanwhile",
         (tester) async {
       final gateway = _WritingGateway(patched);

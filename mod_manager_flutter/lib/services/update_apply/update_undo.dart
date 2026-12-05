@@ -34,8 +34,9 @@ class UpdateUndoRecord {
   /// The folder's write counter (`modWritesStartedProvider`) as the job's write of it started, its own count included.
   final int writesStarted;
 
-  /// The patch layer the write added, which Undo takes out; null for a write Undo restores from [snapshot].
-  final DownloadKey? takeOut;
+  /// The uid of the patch layer the write added, which Undo takes out; null for a write Undo restores from [snapshot].
+  /// A uid and not the page's key, since a second patch of a page sits on top of the first and the key reaches the first.
+  final String? takeOut;
 
   /// The dismissal the mod's own layer held before a patch put on top of it wrote one, put back after Take out.
   final ({DownloadKey layer, DateTime? until})? baseDismissal;

@@ -4,7 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
 import 'package:mod_manager_flutter/services/folder_contents.dart';
 import 'package:mod_manager_flutter/services/patch_placement.dart';
-import 'package:mod_manager_flutter/services/patch_removal.dart';
+import 'package:mod_manager_flutter/models/installed_file.dart';
+import 'package:mod_manager_flutter/models/mod_download.dart';
+import 'package:mod_manager_flutter/models/mod_metadata.dart';
+import 'package:mod_manager_flutter/models/mod_origin.dart';
+import 'package:mod_manager_flutter/models/origin_enums.dart';
+import 'package:mod_manager_flutter/services/mod_metadata_service.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart';
 import 'package:path/path.dart' as p;
 
@@ -126,13 +131,22 @@ void main() {
 
     test('taking a patch out refused for its snapshot moves nothing, and carries the figures', () async {
       final folder = modFolder('Ellen', {'ellen.ini': 'base', 'patch.ini': 'patch'});
-
-      final result = await refusingApplier().removePatch(
-        modName: 'Ellen',
-        modFolder: folder,
-        patchModId: 605460,
-        plan: const PatchRemovalPlan(delete: ['patch.ini']),
+      // Recorded, so the Take out has a file to delete were it not for the gate.
+      const patch = ModDownload(
+        role: DownloadRole.patch,
+        uid: 'a0000001',
+        modId: 605460,
+        files: [InstalledFile(path: 'patch.ini', role: InstalledFileRole.added)],
       );
+      await ModMetadataService().write(
+        folder.path,
+        const ModMetadata().withOrigin(const ModOrigin(
+          provenance: OriginProvenance.downloaded,
+          downloads: [ModDownload(uid: 'b0000001', modId: 100), patch],
+        )),
+      );
+
+      final result = await refusingApplier().removePatch(modName: 'Ellen', modFolder: folder, patch: patch);
 
       expect(result.failure, UpdateApplyFailure.snapshot);
       expect(result.snapshotNoRoom?.availableBytes, 1);

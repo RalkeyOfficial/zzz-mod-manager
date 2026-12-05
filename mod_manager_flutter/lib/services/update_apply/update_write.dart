@@ -240,7 +240,6 @@ Future<void> _writeAll({
           modFolder: Directory(path.join(modsPath, target.mod.id)),
           preview: target.preview,
           patchFiles: target.patchFiles,
-          patchModId: target.patchModId,
           previousVersion: target.mod.origin?.base?.version,
           previousVersionLabel: target.mod.origin?.base?.versionLabel,
           onStep: onStep == null ? null : (step) => onStep(target.mod, step),
@@ -304,9 +303,6 @@ Future<UpdateReport> _writePatch(
     incoming: prepared.incoming,
     existing: prepared.existing,
     placement: prepared.placement,
-    // Only a patch companion can be taken back out, so only it needs the mod's displaced files kept; a folder that is the patch has no such operation.
-    patchModId: request.asCompanion ? request.remoteModId : null,
-    origin: mod.origin,
     layer: layer,
     onStep: onStep,
   ));
@@ -349,8 +345,8 @@ Future<UpdateReport> _writePatch(
   return UpdateReport(applied: applied, outcome: outcome);
 }
 
-/// Places [source] over [mod]'s [folder] as the layer [layer]: what that layer placed last ([ModOrigin.downloadOf]) and no longer places is taken out,
-/// and a path a layer above it has overwritten in turn is not this layer's to touch. [patchModId] keys the store of the files it displaces.
+/// Places [source] over [mod]'s [folder] as the layer [layer], or as a new layer on top when it is null
+/// ([UpdateApplier.applyPatchInto]).
 Future<UpdateApplyResult> _placeLayer(
   UpdateApplier applier, {
   required ModInfo mod,
@@ -359,9 +355,7 @@ Future<UpdateApplyResult> _placeLayer(
   required FolderContents incoming,
   required FolderContents existing,
   required PatchPlacement placement,
-  required int? patchModId,
-  required ModOrigin? origin,
-  required DownloadKey layer,
+  required DownloadKey? layer,
   required void Function(ModInfo mod, UpdateWriteStep step)? onStep,
 }) =>
     applier.applyPatchInto(
@@ -371,9 +365,7 @@ Future<UpdateApplyResult> _placeLayer(
       incoming: incoming,
       existing: existing,
       placement: placement,
-      patchModId: patchModId,
-      recorded: origin?.downloadOf(layer)?.files ?? const <InstalledFile>[],
-      claimedAbove: _recordedAbove(origin, layer),
+      layer: layer,
       onStep: onStep == null ? null : (step) => onStep(mod, step),
     );
 
@@ -400,7 +392,7 @@ extension UpdatePreviewSources on UpdatePreview {
 ///
 /// The folder is turned off if it was on and snapshotted, each file goes where the folder keeps the same name, the files it replaces are kept so the patch can be taken out again,
 /// and the layer is recorded on top at `exact` with the file's page and id, as a patch installed into a mod is (`docs/origin-tracking.md` §10).
-/// A patch from the same page already on the folder is that layer's last version, and is replaced.
+/// A patch from the same page already on the folder stays, and this one goes on top of it as a layer of its own.
 /// [into] is marked as being written for the whole of it, the record included.
 ///
 /// [dismissBase] is given when the patch goes on top of the folder of the mod the update was for:
@@ -429,7 +421,6 @@ Future<AppliedUpdate> placeUpdateAsPatch(
 
       final services = prepared.services;
       final mods = services.mods;
-      final origin = await mods.readModOrigin(into.id);
       final source = Directory(sources.single);
       final incoming = await readFolderContents(source);
       final existing = await readFolderContents(folder);
@@ -444,8 +435,6 @@ Future<AppliedUpdate> placeUpdateAsPatch(
         versionLabel: file.description,
         archiveMd5: prepared.unpacked.archiveMd5,
       );
-      // Recorded above a layer the folder has, so the patch's own key finds it again; with no layer recorded it becomes the folder's base.
-      final newLayer = (origin?.downloads.isNotEmpty ?? false) && origin!.downloadOf(DownloadKey.patch(request.remoteModId)) == null;
       final (result, writesStarted) = await whileWritingModCounted(container, into.id, () async {
         final applied = await _placeLayer(
           services.applier,
@@ -455,10 +444,7 @@ Future<AppliedUpdate> placeUpdateAsPatch(
           incoming: incoming,
           existing: existing,
           placement: placement,
-          // Keys the store of the folder's displaced files, so the patch can be taken back out.
-          patchModId: request.remoteModId,
-          origin: origin,
-          layer: DownloadKey.patch(request.remoteModId),
+          layer: null,
           onStep: onStep,
         );
         if (!applied.success) return applied;
@@ -466,6 +452,7 @@ Future<AppliedUpdate> placeUpdateAsPatch(
           final next = withAppliedPatch(
             current,
             patch.layer.copyWith(
+              uid: applied.layerUid,
               files: applied.writtenFiles,
               // A pick below the newest listed records the rest as passed over, as every write of a layer does.
               updatesDismissedUntil: dismissalAfterTaking(file, request.published),
@@ -478,24 +465,14 @@ Future<AppliedUpdate> placeUpdateAsPatch(
 
       await _afterPlacement(container, services, into.id, result);
       container.invalidate(libraryProvider);
-      return AppliedUpdate(mod: into, result: result, newLayer: newLayer, writesStarted: writesStarted);
+      // A new layer on top of the folder's, which Undo takes out by its uid; the applier gave a folder with no layer an
+      // unnamed base for it to sit on.
+      return AppliedUpdate(mod: into, result: result, newLayer: true, writesStarted: writesStarted);
     });
 
 /// The layer a write of [modId] is about: a patch for a companion, else the base. A page can be both in one folder, so the id alone does not say which.
 DownloadKey _layerKey(int modId, {required bool asCompanion}) =>
     asCompanion ? DownloadKey.patch(modId) : DownloadKey.base(modId);
-
-/// Every path recorded by a layer sitting over [layer] in this folder, which a write to [layer] must not remove.
-/// Upward only: a layer under it records the same path because this one wrote over it, and reading that as a claim would make every displacement untouchable.
-List<String> _recordedAbove(ModOrigin? origin, DownloadKey layer) {
-  if (origin == null) return const <String>[];
-  final index = origin.indexOf(layer);
-  if (index < 0) return const <String>[];
-  return [
-    for (final layer in origin.downloads.skip(index + 1))
-      for (final file in layer.files) file.path,
-  ];
-}
 
 /// Writes what the folder now is.
 ///

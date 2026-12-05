@@ -7,8 +7,8 @@ import 'package:mod_manager_flutter/l10n/app_localizations.dart';
 import 'package:mod_manager_flutter/models/app_notification.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
-import 'package:mod_manager_flutter/models/installed_file.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
+import 'package:mod_manager_flutter/models/mod_metadata.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/services/origin_write.dart';
@@ -16,6 +16,7 @@ import 'package:mod_manager_flutter/screens/dialogs/patch_install_flow.dart';
 import 'package:mod_manager_flutter/screens/dialogs/patch_install_prompt.dart';
 import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
 import 'package:mod_manager_flutter/services/folder_contents.dart';
+import 'package:mod_manager_flutter/services/layer_store.dart';
 import 'package:mod_manager_flutter/services/mod_metadata_repository.dart';
 import 'package:mod_manager_flutter/services/mod_metadata_service.dart';
 import 'package:mod_manager_flutter/services/origin_status.dart';
@@ -91,9 +92,7 @@ class _CopyFailsApplier extends UpdateApplier {
     required FolderContents incoming,
     required FolderContents existing,
     required PatchPlacement placement,
-    int? patchModId,
-    List<InstalledFile> recorded = const <InstalledFile>[],
-    Iterable<String> claimedAbove = const <String>[],
+    DownloadKey? layer,
     void Function(UpdateWriteStep step)? onStep,
   }) async => UpdateApplyResult.failed(UpdateApplyFailure.copy);
 }
@@ -666,17 +665,19 @@ void main() {
       expect(layer.archiveMd5, 'abc123');
     });
 
-    test('a folder dragged off a disk is recorded by its files alone',
+    test('a folder dragged off a disk is recorded by its name, its uid and its files',
         () async {
       // It has no mod page, so the layer has no id and cannot be checked for updates.
-      // The files it wrote are still recorded, which is what lets a base update put it back.
+      // The files it wrote are still recorded, which is what lets a base update put it back and Take out remove it.
       final was = originFixture(
         provenance: OriginProvenance.downloaded,
         source: 'gamebanana',
         modId: 4001,
         modIdConfidence: OriginConfidence.exact,
-      );
+      ).withLayerUids();
       library('Ellen', {'ellen.ini': 'x', 'Body.dds': 'v1'}, origin: was);
+      // On disk too, as the scan leaves it: the write reads the sidecar, and the store is filed under its base.
+      await ModMetadataService().write(p.join(modsPath, 'Ellen'), ModMetadata(origin: was));
       final folder = incoming('Ellen Fix', {'Body.dds': 'v2'});
       final decision = await decide(
         folders: [folder],
@@ -700,8 +701,17 @@ void main() {
       expect(recorded.base, was.base, reason: 'the mod underneath is untouched');
       final layer = recorded.patches.single;
       expect(layer.modId, isNull, reason: 'no invented identity');
+      expect(layer.name, 'Ellen Fix', reason: 'named after what it was dropped as');
+      expect(layer.uid, isNotNull);
       expect(layer.files.map((file) => file.path), ['Body.dds']);
       expect(recorded.ingest?.patchFiles, ['Body.dds']);
+      // The mod's own Body.dds is kept under the recorded mod's layer, which is what Take out brings back.
+      expect(recorded.base!.uid, was.base!.uid);
+      expect(layer.uid, isNot(was.base!.uid));
+      expect(await const LayerStore().held(Directory(p.join(modsPath, 'Ellen'))), {(was.base!.uid!, 'body.dds')});
+      final store = File(p.join(
+          LayerStore.directoryFor(Directory(p.join(modsPath, 'Ellen')), was.base!.uid!).path, 'Body.dds${LayerStore.suffix}'));
+      expect(store.readAsStringSync(), 'v1');
       expect(lines.map((l) => l.title),
           contains(loc.t('mods.snackbar.patch_applied_title')));
     });

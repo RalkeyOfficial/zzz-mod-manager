@@ -216,6 +216,7 @@ String updateFailureText(AppLocalizations loc, Object? error, {String? keptIn}) 
           UpdateFailureKind.nothingToInstall => loc.t('downloads.update.failure.nothing_to_install'),
           UpdateFailureKind.unpackGone => loc.t('downloads.update.failure.unpack_gone'),
           UpdateFailureKind.refused => loc.t('downloads.update.failure.refused'),
+          UpdateFailureKind.twoPatchesOfPage => loc.t('mods.update.two_patches_of_page'),
           UpdateFailureKind.other => loc.t('downloads.update.failure.other'),
         },
       // Try again sits beside it wherever the rule offers it (`offersTryAgain`), so the line names only what happened.
@@ -294,6 +295,7 @@ String updateUndoProblemText(AppLocalizations loc, UpdateUndoProblem problem) =>
       UpdateUndoProblem.notRead => 'downloads.update.undo_reason.not_read',
       UpdateUndoProblem.notSaved => 'downloads.update.undo_reason.not_saved',
       UpdateUndoProblem.recordNotRemoved => 'downloads.update.undo_reason.record_not_removed',
+      UpdateUndoProblem.recordKept => 'downloads.update.undo_reason.record_kept',
       UpdateUndoProblem.partWay => 'downloads.update.undo_reason.part_way',
       UpdateUndoProblem.writtenSince ||
       UpdateUndoProblem.beingWritten ||

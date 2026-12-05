@@ -392,8 +392,9 @@ void main() {
       expect(sidecar.readAsStringSync(), before);
     });
 
-    test('roles are left as recorded', () async {
-      // Base-relative roles change what Take out deletes, so they change with the store that relies on them.
+    test('roles are made relative to the base: every layer at a path takes the lowest patch\'s', () async {
+      // The upper patch's `replaced` said only that the path was taken when it landed, by the patch under it; the base
+      // has no version there, so a Take out of the last patch at that path deletes it.
       final dir = stacked('Two Patches', [
         {'role': 'base', 'mod_id': 1},
         {'role': 'patch', 'mod_id': 2, 'files': [{'path': 'Body.dds', 'role': 'added'}]},
@@ -403,7 +404,25 @@ void main() {
       await repo.loadOrMigrate('Two Patches', dir.path);
 
       final downloads = sidecarOf('Two Patches')!['origin']['downloads'] as List;
-      expect(downloads.last['files'].single['role'], 'replaced');
+      expect(downloads.last['files'].single['role'], 'added');
+    });
+
+    test("a development build's stores keyed by page become the base's own, where one patch records the path", () async {
+      final dir = stacked('Old Store', [
+        {'role': 'base', 'mod_id': 1},
+        {'role': 'patch', 'mod_id': 2, 'files': [{'path': 'Body.dds', 'role': 'replaced'}]},
+      ]);
+      final legacy = File(path.join(dir.path, '.zzz-mod-manager', 'replaced', '2', 'Body.dds.orig'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('the mod');
+
+      final meta = await repo.loadOrMigrate('Old Store', dir.path);
+
+      final baseUid = meta.origin!.base!.uid!;
+      final kept = File(path.join(dir.path, '.zzz-mod-manager', 'layers', baseUid, 'Body.dds.orig'));
+      expect(kept.readAsStringSync(), 'the mod');
+      expect(legacy.existsSync(), isFalse);
+      expect(Directory(path.join(dir.path, '.zzz-mod-manager', 'replaced')).existsSync(), isFalse);
     });
 
     test('a sidecar that cannot be written keeps its layers unnamed, in memory too', () async {

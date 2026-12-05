@@ -1439,9 +1439,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       // a folder of its own — saying which mod it patches — or straight into
       // the mod it patches.
       //
-      // No `patchModId` on this path: a folder off a disk has no mod page, so
-      // the write into an existing mod places the files and records nothing
-      // about where they came from. Nothing else about the two flows differs.
+      // No `patchModId` on this path: a folder off a disk has no mod page, so the write into an existing mod records
+      // the patch by the name it was dropped as and the files it placed, with no page. Nothing else about the two
+      // flows differs.
       PatchInstallDecision? patchDecision;
       if (modsPath != null && folderPaths.isNotEmpty) {
         if (!mounted) {

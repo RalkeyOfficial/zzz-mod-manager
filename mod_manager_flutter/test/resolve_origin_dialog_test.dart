@@ -1188,7 +1188,7 @@ void main() {
     });
 
     testWidgets('a page already recorded as a patch is refused, not replaced', (tester) async {
-      // Adding a second patch of one page would replace the first, its file list and its exact record with it.
+      // A second patch of one page would share the first's key, and neither could then be updated.
       await pumpDialog(tester, target: mod(origin: withPatchInside()), transport: bothPages());
       await tester.pumpAndSettle();
 
@@ -1358,7 +1358,7 @@ void main() {
       expect(patch.baselineRemoteDate, page.dateAdded);
     });
 
-    testWidgets('a patch with its files listed and no page has no ×, and says it cannot be taken out anywhere',
+    testWidgets('a patch with its files listed and no page has no ×, and is taken out from the History tab',
         (tester) async {
       final own = tracked(modIdConfidence: OriginConfidence.exact, fileId: 1732269);
       await pumpDialog(
@@ -1372,12 +1372,7 @@ void main() {
 
       expect(find.byType(ResolvePatchRow), findsOneWidget);
       expect(anyRemove, findsNothing);
-      expect(
-        find.text("Zenith knows this patch's files, so it stays on record. It has no GameBanana page on record, so it "
-            "can't be taken out here or from the mod's History tab."),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Take it out from'), findsNothing, reason: 'the History tab cannot take it out either');
+      expect(find.textContaining('Take it out from'), findsOneWidget, reason: 'a dragged patch comes out like any other');
       // No page, so the name is plain text rather than a link.
       expect(find.descendant(of: find.byType(ResolvePatchRow), matching: find.byType(ZenithLink)), findsNothing);
       expect(find.text('Patch from a local file'), findsOneWidget);

@@ -3,7 +3,7 @@ import 'package:path/path.dart' as path;
 import '../models/character_info.dart';
 import '../models/installed_file.dart';
 import '../models/mod_origin.dart';
-import 'patch_store.dart';
+import 'layer_store.dart';
 import '../models/mod_origin_seed.dart';
 import '../models/keybind_info.dart';
 import '../utils/directory_copy.dart';
@@ -1157,9 +1157,8 @@ class ModManagerService {
 
         // Копіюємо папку з модом
         writtenBy[modName] = await copyDirectory(sourceDir, targetDir);
-        // The inbound origin block is dropped, so any displaced originals that
-        // came with the folder are bytes nothing can explain.
-        await const PatchStore().discardAll(targetDir);
+        // The inbound origin block is dropped, so any layer's kept copies that came with the folder are bytes nothing can explain.
+        await const LayerStore().discardAll(targetDir);
         // **An identity from the moment the folder exists**, whatever created
         // it: a folder dragged off a disk has no origin seed and so never
         // reaches the origin write below, and a mod installed and updated in
@@ -1368,7 +1367,7 @@ class ModManagerService {
         copied++;
       }
       // As above: whatever came with these folders, nothing now says what it is.
-      await const PatchStore().discardAll(targetDir);
+      await const LayerStore().discardAll(targetDir);
 
       // Nothing usable was copied — roll back the empty mod folder.
       if (copied == 0) {

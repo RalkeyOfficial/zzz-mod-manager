@@ -64,8 +64,14 @@ void main() {
 
     expect(find.textContaining('2 files the patch added are deleted'),
         findsOneWidget);
-    expect(find.textContaining('1 of the mod\'s own files comes back'),
+    expect(find.textContaining('1 replaced file goes back to the version under the patch'),
         findsOneWidget);
+  });
+
+  testWidgets('a file a patch above also replaces is said to stay as it is', (tester) async {
+    await pump(tester, const PatchRemovalPlan(covered: ['Body.dds', 'Hair.dds']));
+
+    expect(find.textContaining('2 files are also replaced by a patch above this one'), findsOneWidget);
   });
 
   testWidgets('a line with nothing to count does not appear', (tester) async {
@@ -74,7 +80,7 @@ void main() {
     await pump(tester, const PatchRemovalPlan(restore: ['Body.dds']));
 
     expect(find.textContaining('the patch added'), findsNothing);
-    expect(find.textContaining('comes back'), findsOneWidget);
+    expect(find.textContaining('goes back to the version under the patch'), findsOneWidget);
   });
 
   testWidgets('the file it cannot put back is stated before the answer',
