@@ -8,7 +8,7 @@
       "is_interactive": true,
       "title": "Settings · about",
       "w": 1440,
-      "x": 6080,
+      "x": 12160,
       "y": 2520
     },
     "AssumeCurrentModal.dc.html": {
@@ -139,7 +139,25 @@
       "h": 900,
       "title": "First run · locate ZZMI",
       "w": 1440,
-      "x": 0,
+      "x": 3040,
+      "y": 2520
+    },
+    "OnboardingIntro.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "First run · step 1, what you get",
+      "w": 1440,
+      "x": 1520,
+      "y": 2520
+    },
+    "OnboardingImport.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "First run · bring in mods",
+      "w": 1440,
+      "x": 7600,
       "y": 2520
     },
     "OnboardingLaunch.dc.html": {
@@ -148,7 +166,25 @@
       "is_interactive": true,
       "title": "First run · set up launching (Linux)",
       "w": 1440,
-      "x": 1520,
+      "x": 4560,
+      "y": 2520
+    },
+    "OnboardingLibrary.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "First run · pick a library folder",
+      "w": 1440,
+      "x": 6080,
+      "y": 2520
+    },
+    "OnboardingWelcome.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "First run · splash",
+      "w": 1440,
+      "x": 0,
       "y": 2520
     },
     "PatchModal.dc.html": {
@@ -212,7 +248,7 @@
       "is_interactive": true,
       "title": "Settings",
       "w": 1440,
-      "x": 3040,
+      "x": 9120,
       "y": 2520
     },
     "Storage.dc.html": {
@@ -221,7 +257,7 @@
       "is_interactive": true,
       "title": "Settings · storage",
       "w": 1440,
-      "x": 4560,
+      "x": 10640,
       "y": 2520
     },
     "TrackingModal.dc.html": {
@@ -355,8 +391,12 @@
     "BrowseMod.dc.html",
     "BrowseCreator.dc.html",
     "Downloads.dc.html",
+    "OnboardingWelcome.dc.html",
+    "OnboardingIntro.dc.html",
     "Onboarding.dc.html",
     "OnboardingLaunch.dc.html",
+    "OnboardingLibrary.dc.html",
+    "OnboardingImport.dc.html",
     "Settings.dc.html",
     "Storage.dc.html",
     "About.dc.html",
