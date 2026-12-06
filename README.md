@@ -139,32 +139,15 @@ entry, and the portable tarball ships this same script in `packaging/`.
 
 ## 🚀 Quick Start
 
-### First Launch - Welcome Screen
+### First Launch - Setup
 
-When you launch the application for the first time, you'll see a **Welcome Screen** that guides you through initial setup:
+When you launch the application for the first time, it opens on a welcome screen where you pick the language, **English** or **Українська** (Ukrainian), which applies at once. Get started begins a short setup, five steps on Linux and four on Windows:
 
-#### Step 1: Choose Your Language
-- Select between **English** or **Українська** (Ukrainian)
-- The interface will immediately switch to your chosen language
-
-#### Step 2: Configure Directories
-You need to configure two directories:
-
-**1. ZZMI folder**
-- The folder of your ZZMI install, the one with `d3dx.ini` in it
-- Usually located at: `XXMI-Launcher/ZZMI`. Picking the `XXMI-Launcher` folder itself also works
-- Example paths:
-  - `/mnt/games/HoYoPlay/games/XXMI-Launcher/ZZMI`
-  - `C:\Games\XXMI-Launcher\ZZMI` (Windows)
-- **What happens here**: Active mod symbolic links are created in its `Mods` folder, which is where 3DMigoto/XXMI loads mods **FROM**. The line under the field shows where links and shader fixes go
-
-**2. Mod library**
-- This is where you **STORE** your downloaded mods collection
-- Can be anywhere on your system
-- Example paths:
-  - `/home/user/MyZZZMods`
-  - `D:\ZZZ_Mod_Collection`
-- **What happens here**: Your original mod folders are kept safely here
+1. **Welcome**: a live demo of how turning a mod on and off works, and what else the app does.
+2. **Find ZZMI**: the app looks for ZZMI in the usual places (the XXMI Launcher, Twintail Launcher, and on Linux the Wine prefixes of Steam, Heroic, umu, Bottles and Lutris) and lists what it finds. If it isn't found, choose the folder of your ZZMI install, the one with `d3dx.ini` in it. Active mods are linked into its `Mods` folder, which is where 3DMigoto/XXMI loads mods **FROM**.
+3. **Set up launching** (Linux only): the XXMI Launcher, the Proton build, umu-launcher and the Wine prefix the game runs in, filled in from what the app found. You can skip it and do it in Settings later.
+4. **Pick a library folder**: where you **STORE** your mods. The app suggests `ZZZ Mods` in your home folder, picks up a library from an earlier install, and refuses a folder inside ZZMI's `Mods` folder.
+5. **Bring in mods you already have**: mods already sitting in ZZMI's `Mods` folder are moved into your library, sorted by character, with a link left in their place, so the game keeps loading the same ones as before. Untick any you want to leave where they are, or skip the step.
 
 **💡 How it works:**
 ```
@@ -178,9 +161,7 @@ Mod library                        →     ZZMI folder/Mods (Active Mods)
 - Deactivating a mod = Removing the symbolic link
 - Your original files in the mod library stay untouched! ✅
 
-#### Step 3: Ready!
-- Click **Finish** to complete setup
-- You'll see the main screen and can start managing mods
+When it's done, **Open my library** takes you to the main screen.
 
 ### After Initial Setup
 

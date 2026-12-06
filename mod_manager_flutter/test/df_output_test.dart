@@ -71,4 +71,15 @@ Filesystem     1024-blocks      Used Available Capacity Mounted on
       reason: 'a header alone says nothing about any volume',
     );
   });
+
+  test("the drive's size is read beside its free space, from the same line", () {
+    const output = '''
+Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/sda1          1024000    512000    512000      50% /
+//nas/my share   976284416  12345678 963938738       2% /mnt/my drive
+''';
+
+    expect(parseDfSpace(output), (total: 976284416 * 1024, available: 963938738 * 1024));
+    expect(parseDfSpace(''), isNull);
+  });
 }

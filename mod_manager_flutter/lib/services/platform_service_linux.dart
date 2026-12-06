@@ -10,7 +10,9 @@ import '../utils/process_probe.dart';
 import 'log/logger.dart';
 import 'log/system_report.dart';
 import 'platform_service.dart';
+import 'wine_prefixes.dart' as wine_prefixes;
 import 'wine_runners.dart' as wine_runners;
+import 'zzmi_search.dart';
 
 final Logger _log = Logger('platform');
 final Logger _files = Logger('fileops');
@@ -313,6 +315,42 @@ class LinuxPlatformService implements PlatformService {
     final home = homeDirectoryPath;
     return home == null ? const [] : wine_runners.findWineRunners(home: home);
   }
+
+  @override
+  Future<List<String>> findWinePrefixes() async {
+    final home = homeDirectoryPath;
+    if (home == null) return const [];
+    try {
+      return await wine_prefixes.findWinePrefixes(home: home);
+    } catch (error, stack) {
+      _log.warning('could not look for wine prefixes', error: error, stack: stack);
+      return const [];
+    }
+  }
+
+  @override
+  Future<List<ZzmiInstall>> findZzmiInstalls() async {
+    final home = homeDirectoryPath;
+    if (home == null) return const [];
+    try {
+      final places = await linuxZzmiPlaces(home: home, prefixes: await findWinePrefixes());
+      return await searchZzmiInstalls(places);
+    } catch (error, stack) {
+      _log.warning('could not look for zzmi', error: error, stack: stack);
+      return const [];
+    }
+  }
+
+  /// EXDEV is a move across file systems. EBUSY and ETXTBSY are a file in use; EACCES, EPERM and EROFS a refusal;
+  /// ENOENT a folder gone.
+  @override
+  FolderMoveFailure moveFailureOf(FileSystemException error) => switch (error.osError?.errorCode) {
+        18 => FolderMoveFailure.crossDevice,
+        2 => FolderMoveFailure.gone,
+        16 || 26 => FolderMoveFailure.inUse,
+        1 || 13 || 30 => FolderMoveFailure.denied,
+        _ => FolderMoveFailure.other,
+      };
 
   @override
   Future<LaunchResult> launchGame(
@@ -714,12 +752,27 @@ class LinuxPlatformService implements PlatformService {
   Future<int?> freeSpaceBytes(
     String forPath, {
     ProcessProbe probe = const ProcessProbe(),
+  }) async =>
+      (await _df(forPath, probe))?.freeBytes;
+
+  /// `df`'s size and available columns, as [freeSpaceBytes] reads the second.
+  @override
+  Future<DriveSpace?> driveSpaceOf(
+    String forPath, {
+    ProcessProbe probe = const ProcessProbe(),
   }) async {
+    final folder = await nearestExistingFolder(forPath);
+    return folder == null ? null : _df(folder, probe);
+  }
+
+  /// One `df -kP` of [forPath].
+  Future<DriveSpace?> _df(String forPath, ProcessProbe probe) async {
     final result = await probe.run('df', ['-kP', forPath]);
     if (result == null || result.timedOut || result.exitCode != 0) return null;
     // Two lines for one path, so this cannot happen — and a cut listing would
     // answer with some other volume's free space, which is worth one check.
     if (result.truncated) return null;
-    return parseDfAvailableBytes(result.stdout);
+    final space = parseDfSpace(result.stdout);
+    return space == null ? null : DriveSpace(freeBytes: space.available, totalBytes: space.total);
   }
 }

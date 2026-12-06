@@ -77,6 +77,10 @@ class ZenithType extends ThemeExtension<ZenithType> {
     required this.initialsMedium,
     required this.initialsLarge,
     required this.calendar,
+    required this.heroTitle,
+    required this.heroTagline,
+    required this.heroLead,
+    required this.introTitle,
   });
 
   /// A section label such as LIBRARY or IN-GAME KEYS. The widget upper-cases the text; the style only tracks it out.
@@ -126,6 +130,18 @@ class ZenithType extends ThemeExtension<ZenithType> {
 
   /// The month and the year on a calendar tile, around the day in Unbounded.
   final TextStyle calendar;
+
+  /// ZENITH on first run's opening screen, tracked out.
+  final TextStyle heroTitle;
+
+  /// The tagline under it, such as DRESS UP NEW ERIDU. The widget upper-cases the text.
+  final TextStyle heroTagline;
+
+  /// The sentence under the tagline.
+  final TextStyle heroLead;
+
+  /// The left panel's title on first run's first step, a size under the other steps' `displayLarge`.
+  final TextStyle introTitle;
 
   static final ZenithType standard = ZenithType(
     caps: const TextStyle(
@@ -192,6 +208,28 @@ class ZenithType extends ThemeExtension<ZenithType> {
     initialsMedium: const TextStyle(fontFamily: kDisplayFont, fontSize: 10, fontWeight: FontWeight.w700, height: 1),
     initialsLarge: const TextStyle(fontFamily: kDisplayFont, fontSize: 14, fontWeight: FontWeight.w700, height: 1),
     calendar: const TextStyle(fontFamily: kUiFont, fontSize: 10, fontWeight: FontWeight.w400, height: 1.45),
+    heroTitle: const TextStyle(
+      fontFamily: kDisplayFont,
+      fontSize: 76,
+      fontWeight: FontWeight.w800,
+      height: 1,
+      letterSpacing: 76 * 0.06,
+    ),
+    heroTagline: const TextStyle(
+      fontFamily: kDisplayFont,
+      fontSize: 22,
+      fontWeight: FontWeight.w700,
+      height: 1.45,
+      letterSpacing: 22 * 0.04,
+    ),
+    heroLead: const TextStyle(fontFamily: kUiFont, fontSize: 16, fontWeight: FontWeight.w400, height: 1.55),
+    introTitle: const TextStyle(
+      fontFamily: kDisplayFont,
+      fontSize: 36,
+      fontWeight: FontWeight.w800,
+      height: 1.05,
+      letterSpacing: 36 * -0.01,
+    ),
   );
 
   static ZenithType of(BuildContext context) => Theme.of(context).extension<ZenithType>() ?? standard;
@@ -214,6 +252,10 @@ class ZenithType extends ThemeExtension<ZenithType> {
     TextStyle? initialsMedium,
     TextStyle? initialsLarge,
     TextStyle? calendar,
+    TextStyle? heroTitle,
+    TextStyle? heroTagline,
+    TextStyle? heroLead,
+    TextStyle? introTitle,
   }) => ZenithType(
     caps: caps ?? this.caps,
     mono: mono ?? this.mono,
@@ -231,6 +273,10 @@ class ZenithType extends ThemeExtension<ZenithType> {
     initialsMedium: initialsMedium ?? this.initialsMedium,
     initialsLarge: initialsLarge ?? this.initialsLarge,
     calendar: calendar ?? this.calendar,
+    heroTitle: heroTitle ?? this.heroTitle,
+    heroTagline: heroTagline ?? this.heroTagline,
+    heroLead: heroLead ?? this.heroLead,
+    introTitle: introTitle ?? this.introTitle,
   );
 
   @override

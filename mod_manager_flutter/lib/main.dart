@@ -20,7 +20,8 @@ import 'screens/settings_screen.dart';
 import 'screens/shell/app_sidebar.dart';
 import 'screens/shell/status_bar.dart';
 import 'screens/shell/title_bar.dart';
-import 'screens/welcome_screen.dart';
+import 'screens/first_run/first_run_flow.dart' show FirstRunSeams;
+import 'screens/first_run/first_run_screen.dart';
 import 'screens/marketplace_screen.dart';
 import 'utils/state_providers.dart';
 import 'services/api_service.dart';
@@ -170,8 +171,10 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     }
   }
 
-  void _onWelcomeComplete() async {
+  Future<void> _onFirstRunComplete() async {
     await ApiService.completeFirstRun();
+    ref.invalidate(libraryProvider);
+    if (!mounted) return;
     setState(() {
       _isFirstRun = false;
     });
@@ -211,11 +214,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
           ],
         ),
       ),
-      home: _isLoading
-          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-          : (_isFirstRun
-                ? WelcomeScreen(onComplete: _onWelcomeComplete)
-                : const MainScreen()),
+      home: AppHome(loading: _isLoading, firstRun: _isFirstRun, onFirstRunComplete: _onFirstRunComplete),
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(
         brightness: isDarkMode ? Brightness.dark : Brightness.light,
@@ -225,15 +224,47 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   }
 }
 
-/// The app once it is set up: the sidebar, the page it picked, and the status bar.
-class MainScreen extends ConsumerStatefulWidget {
-  const MainScreen({super.key});
+/// What the window shows: a spinner while the settings load, the first-run setup until it is complete, then the app.
+class AppHome extends StatelessWidget {
+  const AppHome({
+    super.key,
+    required this.loading,
+    required this.firstRun,
+    required this.onFirstRunComplete,
+    this.firstRunSeams,
+  });
+
+  final bool loading;
+  final bool firstRun;
+  final VoidCallback onFirstRunComplete;
+
+  /// What the setup reads and writes; the system's own by default.
+  final FirstRunSeams? firstRunSeams;
 
   @override
-  ConsumerState<MainScreen> createState() => _MainScreenState();
+  Widget build(BuildContext context) {
+    // One guard over all three, so a bring-in during first run is waited for as an update is.
+    return CloseWaitsForWrites(
+      child: loading
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : firstRun
+              ? FirstRunScreen(onComplete: onFirstRunComplete, seams: firstRunSeams)
+              : const MainScreen(),
+    );
+  }
 }
 
-class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
+/// Holds the window open on close until the writes in flight ([WritesInFlight]) end, bounded, then exits.
+class CloseWaitsForWrites extends StatefulWidget {
+  const CloseWaitsForWrites({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<CloseWaitsForWrites> createState() => _CloseWaitsForWritesState();
+}
+
+class _CloseWaitsForWritesState extends State<CloseWaitsForWrites> with WindowListener {
   @override
   void initState() {
     super.initState();
@@ -297,7 +328,15 @@ class _MainScreenState extends ConsumerState<MainScreen> with WindowListener {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// The app once it is set up: the sidebar, the page it picked, and the status bar.
+class MainScreen extends ConsumerWidget {
+  const MainScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final destination = ref.watch(destinationProvider);
 
     // `DownloadQueueHost` wraps the whole screen, and **below** the `Navigator`

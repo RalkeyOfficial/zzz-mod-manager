@@ -51,13 +51,7 @@ Future<List<WineRunner>> findWineRunners({
 }) async {
   String inHome(String relative) => p.join(home, relative);
 
-  // Steam's own data folders, native and Flatpak. `~/.steam/root` is usually a link to the first.
-  final steamRoots = [
-    inHome('.local/share/Steam'),
-    inHome('.steam/root'),
-    inHome('.steam/steam'),
-    inHome('.var/app/com.valvesoftware.Steam/.local/share/Steam'),
-  ];
+  final steamRoots = steamRootsIn(home);
   final protonDirs = <(String, WineRunnerSource)>[
     for (final root in steamRoots) (p.join(root, 'compatibilitytools.d'), WineRunnerSource.steam),
     for (final dir in systemDirs) (dir, WineRunnerSource.system),
@@ -103,7 +97,7 @@ Future<List<WineRunner>> findWineRunners({
   }
   // Valve's own Proton builds are apps in a Steam library, each library listed in `libraryfolders.vdf`.
   for (final root in steamRoots) {
-    for (final library in await _steamLibraries(root)) {
+    for (final library in await steamLibraries(root)) {
       for (final app in await children(p.join(library, 'steamapps', 'common'))) {
         final name = p.basename(app.path);
         if (name.startsWith('Proton')) {
@@ -123,8 +117,16 @@ Future<List<WineRunner>> findWineRunners({
   return found;
 }
 
+/// Steam's own data folders under [home], native and Flatpak. `~/.steam/root` is usually a link to the first.
+List<String> steamRootsIn(String home) => [
+      p.join(home, '.local/share/Steam'),
+      p.join(home, '.steam/root'),
+      p.join(home, '.steam/steam'),
+      p.join(home, '.var/app/com.valvesoftware.Steam/.local/share/Steam'),
+    ];
+
 /// The library folders Steam lists in [steamRoot]'s `libraryfolders.vdf`, the root itself included.
-Future<List<String>> _steamLibraries(String steamRoot) async {
+Future<List<String>> steamLibraries(String steamRoot) async {
   final libraries = {steamRoot};
   try {
     final vdf = await File(p.join(steamRoot, 'steamapps', 'libraryfolders.vdf')).readAsString();
@@ -149,4 +151,76 @@ int compareNatural(String a, String b) {
     if (order != 0) return order;
   }
   return left.length - right.length;
+}
+
+/// The Proton builds first run and Settings recommend: they carry the game's umu-protonfixes entry and run ZZZ with
+/// mods (`docs/first-run.md` §4, Recommended builds).
+enum ProtonFamily {
+  protonGe('ge-proton'),
+  protonCachy('proton-cachyos'),
+  dwProton('dwproton');
+
+  const ProtonFamily(this._prefix);
+
+  /// What a build's folder name starts with, in lower case.
+  final String _prefix;
+
+  /// The family a Proton build named [name] belongs to, by its folder name in any case, or null for any other build.
+  static ProtonFamily? ofName(String name) {
+    final lower = name.toLowerCase();
+    for (final family in values) {
+      if (lower.startsWith(family._prefix)) return family;
+    }
+    return null;
+  }
+}
+
+extension RecommendedRunner on WineRunner {
+  /// The recommended family this build belongs to; null for a Wine build or any other Proton.
+  ProtonFamily? get recommendedFamily => kind == WineRunnerKind.proton ? ProtonFamily.ofName(name) : null;
+
+  bool get isRecommended => recommendedFamily != null;
+}
+
+/// Whether a stored runner, such as one picked by hand that no scan found, is a recommended build: a `proton` file
+/// in a folder named as a family's builds are ([WineRunner.nameOf]).
+bool isRecommendedRunnerPath(String runner) =>
+    WineRunner.isProton(runner) && ProtonFamily.ofName(WineRunner.nameOf(runner)) != null;
+
+/// [runners] with the recommended builds first, each group in the order given.
+List<WineRunner> recommendedFirst(List<WineRunner> runners) => [
+      ...runners.where((r) => r.isRecommended),
+      ...runners.where((r) => !r.isRecommended),
+    ];
+
+/// The newest recommended build in [runners], or null when none is recommended.
+///
+/// Families number their releases differently, so builds are compared by the numbers after the family's prefix,
+/// one by one (`GE-Proton10-34` is 10, 34; `dwproton-11.0-18-x86_64` is 11, 0, 18). A build with no number, such as
+/// the Arch package `proton-cachyos-slr`, is the oldest. A tie keeps the first in [runners].
+WineRunner? newestRecommended(List<WineRunner> runners) {
+  WineRunner? newest;
+  List<int>? newestVersion;
+  for (final runner in runners) {
+    final family = runner.recommendedFamily;
+    if (family == null) continue;
+    final version = _versionNumbers(runner.name.substring(family._prefix.length));
+    if (newestVersion == null || _compareVersions(version, newestVersion) > 0) {
+      newest = runner;
+      newestVersion = version;
+    }
+  }
+  return newest;
+}
+
+List<int> _versionNumbers(String rest) => [
+      for (final match in RegExp(r'\d+').allMatches(rest.replaceAll(RegExp(r'x86[-_]64', caseSensitive: false), '')))
+        int.tryParse(match.group(0)!) ?? 0,
+    ];
+
+int _compareVersions(List<int> a, List<int> b) {
+  for (var i = 0; i < a.length && i < b.length; i++) {
+    if (a[i] != b[i]) return a[i].compareTo(b[i]);
+  }
+  return a.length - b.length;
 }

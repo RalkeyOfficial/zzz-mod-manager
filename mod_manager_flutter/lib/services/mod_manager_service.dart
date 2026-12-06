@@ -8,12 +8,15 @@ import '../models/mod_origin_seed.dart';
 import '../models/keybind_info.dart';
 import '../utils/directory_copy.dart';
 import '../utils/directory_size.dart';
+import '../utils/numbered_name.dart';
 import '../utils/shipped_preview.dart';
 import '../utils/zzz_characters.dart';
 import 'backup/snapshot_service.dart';
+import 'bring_in.dart';
 import 'config_service.dart';
 import 'gamebanana/remote_mod_metadata.dart';
 import 'import_result.dart';
+import 'import_review.dart' show isHiddenModName;
 import 'ingest_origin_builder.dart';
 import 'log/logger.dart';
 import 'metadata_autofill.dart';
@@ -25,6 +28,7 @@ import 'platform_service.dart';
 import 'platform_service_factory.dart';
 import 'shader_fixes/shader_fixes_plan.dart';
 import 'shader_fixes/shader_fixes_service.dart';
+import 'shader_fixes/zzmi_layout.dart' show isSkippedByZzmi;
 import 'ini_files_stamp.dart';
 import 'ini_key_editor.dart';
 import 'ini_parser_service.dart';
@@ -143,8 +147,8 @@ LibraryOverlap? _overlapOf(String library, String links, PlatformService paths) 
   if (paths.samePath(library, links)) return LibraryOverlap.same;
   // The platform's own path style, so Windows compares without case as samePath does.
   if (path.isWithin(links, library)) {
-    // ZZMI's `exclude_recursive = DISABLED*` skips a folder of that name at any depth, and all below it.
-    final skipped = path.split(path.relative(library, from: links)).any((f) => f.toLowerCase().startsWith('disabled'));
+    // ZZMI skips a DISABLED folder at any depth, and all below it.
+    final skipped = path.split(path.relative(library, from: links)).any(isSkippedByZzmi);
     return skipped ? null : LibraryOverlap.inside;
   }
   if (path.isWithin(library, links)) return LibraryOverlap.contains;
@@ -198,6 +202,12 @@ class ModManagerService {
   /// Moves a folder to the system trash. Injectable because a test must never reach the developer's real trash.
   final Future<TrashResult> Function(String path) _moveToTrash;
 
+  /// Renames a folder, throwing a [FileSystemException] when it can't. Injectable so a test can make a move cross
+  /// file systems.
+  final Future<void> Function(String from, String to) _renameFolder;
+
+  static Future<void> _renameDirectory(String from, String to) => Directory(from).rename(to);
+
   /// [snapshots] and [uids] are defaulted rather than required because they
   /// need no configuration — one reads the folder's own sidecar, the other is
   /// rooted in app-data. They are parameters at all so `deleteMod` can be
@@ -210,8 +220,10 @@ class ModManagerService {
     ShaderFixesService? shaderFixes,
     Future<int?> Function(String path)? freeSpace,
     Future<TrashResult> Function(String path)? moveToTrash,
+    Future<void> Function(String from, String to)? renameFolder,
     PlatformService? platform,
   })  : _snapshots = snapshots ?? SnapshotService(),
+        _renameFolder = renameFolder ?? _renameDirectory,
         _uids = uids ?? ModUid(),
         _shaderFixes = shaderFixes ?? ShaderFixesService(),
         _freeSpace =
@@ -265,9 +277,7 @@ class ModManagerService {
       await for (final entity in modsDir.list()) {
         if (entity is Directory) {
           final name = path.basename(entity.path);
-          if (!name.startsWith('.') && !name.startsWith('__')) {
-            mods.add(name);
-          }
+          if (!isHiddenModName(name)) mods.add(name);
         }
       }
 
@@ -277,7 +287,17 @@ class ModManagerService {
     }
   }
 
+  /// Whether the library's first read has swept the hidden copies a closed bring-in left.
+  bool _copiesSwept = false;
+
+  /// Whether [bringInMods] runs, whose copy in progress has the hidden name the sweep removes.
+  bool _bringingIn = false;
+
   Future<List<ModInfo>> getModsInfo() async {
+    if (!_copiesSwept && !_bringingIn) {
+      _copiesSwept = true;
+      await _removeBringInCopies(unlessBringingIn: true);
+    }
     try {
       final modNames = await scanMods();
       final modsInfo = <ModInfo>[];
@@ -1157,23 +1177,10 @@ class ModManagerService {
 
         // Копіюємо папку з модом
         writtenBy[modName] = await copyDirectory(sourceDir, targetDir);
-        // The inbound origin block is dropped, so any layer's kept copies that came with the folder are bytes nothing can explain.
-        await const LayerStore().discardAll(targetDir);
-        // **An identity from the moment the folder exists**, whatever created
-        // it: a folder dragged off a disk has no origin seed and so never
-        // reaches the origin write below, and a mod installed and updated in
-        // one session must not wait for a scan to be identifiable. A copied
-        // sidecar's uid is not inherited — `discardAll` above is the same
-        // rule for the same reason, and the inbound block is dropped too.
-        await _uids.assign(targetDir);
         importedMods.add(modName);
         sourceOf[modName] = folderPath;
-
-        // Автоматично визначаємо тег персонажа і одразу зберігаємо його в
-        // sidecar (+ config mirror), щоб завантажені моди отримали постійну
-        // категорію, яка переживає перейменування — а не лише косметичне
-        // визначення під час відображення.
-        await _fileImported(
+        await _recordTakenIn(
+          targetDir,
           modName,
           autoTags,
           hint: detectionHints?[folderPath],
@@ -1205,6 +1212,341 @@ class ModManagerService {
       _log.error('import failed', error: e);
       return const ImportResult.failed(ImportFailure.copyFailed);
     }
+  }
+
+  /// The record every folder newly taken into the library gets, by an import or by first run's bring in: its
+  /// layer stores dropped, a fresh uid, and its character filed ([_fileImported]) into [autoTags].
+  Future<void> _recordTakenIn(
+    Directory targetDir,
+    String modName,
+    Map<String, String> autoTags, {
+    String? hint,
+    String? knownCharacter,
+    String? knownMember,
+  }) async {
+    // The inbound origin block is dropped, so any layer's kept copies that came with the folder are bytes nothing can explain.
+    await const LayerStore().discardAll(targetDir);
+    // **An identity from the moment the folder exists**, whatever created
+    // it: a folder dragged off a disk has no origin seed and so never
+    // reaches the origin write, and a mod installed and updated in
+    // one session must not wait for a scan to be identifiable. A copied
+    // sidecar's uid is not inherited — `discardAll` above is the same
+    // rule for the same reason, and the inbound block is dropped too.
+    await _uids.assign(targetDir);
+    // The character goes into the sidecar (and the config mirror) now, so it is a lasting category that survives a
+    // rename rather than a guess made on every display.
+    await _fileImported(modName, autoTags, hint: hint, knownCharacter: knownCharacter, knownMember: knownMember);
+  }
+
+  /// The real folders directly in ZZMI's Mods folder that first run offers to bring into the library: not hidden,
+  /// not a link and not one of the app's own leftovers (`docs/first-run.md` §6). Sorted by name, ignoring case.
+  /// Empty when the Mods folder is not set or doesn't exist; a Mods folder that can't be read throws its
+  /// [FileSystemException], so the step says so rather than finding nothing.
+  Future<List<BringInCandidate>> listBringInCandidates() async {
+    await _removeBringInCopies();
+    final links = saveModsPath;
+    if (links == null || links.isEmpty) return const [];
+    final found = <BringInCandidate>[];
+    try {
+      await for (final entry in Directory(links).list(followLinks: false)) {
+        final name = path.basename(entry.path);
+        if (entry is! Directory || !isBringInName(name)) continue;
+        if (await _platformService.isModLink(entry.path)) continue;
+        found.add(BringInCandidate(
+          name: name,
+          path: entry.path,
+          isOff: isSkippedByZzmi(name),
+          character: guessCharacter(libraryNameFor(name)),
+        ));
+      }
+    } on PathNotFoundException {
+      return const [];
+    } on FileSystemException catch (error) {
+      _log.warning('could not list the links folder', error: error, fields: {'folder': links});
+      rethrow;
+    }
+    found.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return found;
+  }
+
+  /// Moves [candidates] from ZZMI's Mods folder into the library, one at a time, and turns on again each that was
+  /// on, without One at a time (`docs/first-run.md` §6). Returns an outcome for every candidate, in their order.
+  ///
+  /// [onStart] is told before each folder and [onProgress] after it. Before each folder, [shouldStop] is asked, and
+  /// whether the app is closing ([WritesInFlight.closing]): once either says so, no more folders are moved, and the
+  /// ones left are [BringInStatus.notStarted], still in the Mods folder as they were. The folder being moved always
+  /// finishes. Counted in [WritesInFlight.shared], as an import is.
+  Future<List<BringInOutcome>> bringInMods(
+    List<BringInCandidate> candidates, {
+    BringInStarted? onStart,
+    BringInProgress? onProgress,
+    bool Function()? shouldStop,
+  }) =>
+      WritesInFlight.shared.track(() async {
+        _bringingIn = true;
+        try {
+          return await _bringInAll(candidates, onStart, onProgress, shouldStop);
+        } finally {
+          _bringingIn = false;
+        }
+      });
+
+  Future<List<BringInOutcome>> _bringInAll(
+    List<BringInCandidate> candidates,
+    BringInStarted? onStart,
+    BringInProgress? onProgress,
+    bool Function()? shouldStop,
+  ) async {
+    final outcomes = <BringInOutcome>[];
+    await _removeBringInCopies();
+    final (valid, _) = await validatePaths();
+    final autoTags = <String, String>{};
+    for (final candidate in candidates) {
+      if (WritesInFlight.shared.closing || (shouldStop?.call() ?? false)) break;
+      onStart?.call(outcomes.length, candidates.length, candidate);
+      final BringInOutcome outcome;
+      if (valid) {
+        outcome = await _bringIn(candidate, autoTags);
+      } else {
+        _files.warning('mod not brought in',
+            fields: {'from': candidate.path, 'to': modsPath, 'reason': 'folders not set up'});
+        outcome = BringInOutcome(candidate, BringInStatus.notMoved, failure: BringInFailure.failed);
+      }
+      outcomes.add(outcome);
+      onProgress?.call(outcomes.length, candidates.length, outcome);
+    }
+    final started = outcomes.length;
+    outcomes.addAll([
+      for (final candidate in candidates.skip(started)) BringInOutcome(candidate, BringInStatus.notStarted),
+    ]);
+    _log.info('mods brought in', fields: {
+      'on': outcomes.where((o) => o.status == BringInStatus.movedOn).length,
+      'off': outcomes.where((o) => o.status == BringInStatus.movedOff).length,
+      'refused': outcomes.where((o) => o.status == BringInStatus.enableRefused).length,
+      'stayed': outcomes.where((o) => o.status == BringInStatus.notMoved).length,
+      'not started': candidates.length - started,
+    });
+    return outcomes;
+  }
+
+  Future<BringInOutcome> _bringIn(BringInCandidate candidate, Map<String, String> autoTags) async {
+    final library = modsPath!;
+    final source = candidate.path;
+    var target = path.join(library, candidate.libraryName);
+    BringInOutcome stayed(BringInFailure failure,
+        {Object? error, int? requiredBytes, int? availableBytes, String? libraryName}) {
+      _files.warning('mod not brought in', error: error, fields: {'from': source, 'to': target, 'reason': failure.name});
+      return BringInOutcome(candidate, BringInStatus.notMoved,
+          failure: failure,
+          error: error,
+          requiredBytes: requiredBytes,
+          availableBytes: availableBytes,
+          libraryName: libraryName);
+    }
+
+    late final String name;
+    var how = 'rename';
+    try {
+      if (await FileSystemEntity.type(source, followLinks: false) != FileSystemEntityType.directory ||
+          await _platformService.isModLink(source)) {
+        return stayed(BringInFailure.gone);
+      }
+      final free = await _freeBringInName(candidate, library);
+      if (free == null) return stayed(BringInFailure.failed);
+      name = free;
+      target = path.join(library, name);
+
+      try {
+        await _renameFolder(source, target);
+      } on FileSystemException catch (error) {
+        final kind = _platformService.moveFailureOf(error);
+        if (kind != FolderMoveFailure.crossDevice) return stayed(bringInFailureOf(kind), error: error);
+        how = 'copy';
+        final failed = await _copyAcross(candidate, target, stayed);
+        if (failed != null) return failed;
+      }
+    } catch (error) {
+      return stayed(BringInFailure.failed, error: error);
+    }
+    _files.info('mod brought in', fields: {'from': source, 'to': target, 'how': how});
+    return _turnOnBroughtIn(candidate, name, target, autoTags);
+  }
+
+  /// Deletes the hidden copies ([bringInCopyPrefix]) a bring-in closed during a copy left in the library: folders
+  /// directly in it whose name starts with exactly that prefix, each logged. The original of each is still in the
+  /// Mods folder, so nothing is lost. Run when the bring-in list is read, before a bring-in, and on the library's
+  /// first read ([getModsInfo]) unless a bring-in is running; with [unlessBringingIn], one that starts meanwhile
+  /// stops the sweep, since its copy has such a name.
+  Future<void> _removeBringInCopies({bool unlessBringingIn = false}) async {
+    final library = modsPath;
+    if (library == null || library.isEmpty) return;
+    final leftovers = <Directory>[];
+    try {
+      await for (final entry in Directory(library).list(followLinks: false)) {
+        if (entry is Directory && path.basename(entry.path).startsWith(bringInCopyPrefix)) leftovers.add(entry);
+      }
+    } on FileSystemException {
+      return;
+    }
+    for (final leftover in leftovers) {
+      if (unlessBringingIn && _bringingIn) return;
+      try {
+        await leftover.delete(recursive: true);
+        _files.info('unfinished copy removed', fields: {'path': leftover.path});
+      } on FileSystemException catch (error) {
+        _files.warning('unfinished copy not removed', error: error, fields: {'path': leftover.path});
+      }
+    }
+  }
+
+  /// A name for [candidate] in [library] that neither the library nor the Mods folder has, compared without letter
+  /// case as an import compares names, so the link made for it never takes the place of another entry there. The
+  /// candidate's own folder doesn't count. Null when [bringInNameLimit] numbers are all taken.
+  Future<String?> _freeBringInName(BringInCandidate candidate, String library) async {
+    final taken = <String>{};
+    for (final folder in [library, saveModsPath!]) {
+      try {
+        await for (final entry in Directory(folder).list(followLinks: false)) {
+          if (_platformService.samePath(entry.path, candidate.path)) continue;
+          taken.add(path.basename(entry.path).toLowerCase());
+        }
+      } on PathNotFoundException {
+        continue;
+      }
+    }
+    return firstFreeName(candidate.libraryName, (name) async => taken.contains(name.toLowerCase()),
+        limit: bringInNameLimit);
+  }
+
+  /// Records [name], a folder just brought into the library at [target], and turns it on again when it was on. From
+  /// here on the folder is in the library whatever fails: a failure leaves it off, never reported as not moved.
+  Future<BringInOutcome> _turnOnBroughtIn(
+    BringInCandidate candidate,
+    String name,
+    String target,
+    Map<String, String> autoTags,
+  ) async {
+    try {
+      await _recordTakenIn(Directory(target), name, autoTags);
+    } catch (error, stack) {
+      _log.warning('brought-in mod not recorded',
+          error: error, stack: stack, fields: {'mod': name, 'from': candidate.path, 'to': target});
+    }
+    if (candidate.isOff) return BringInOutcome(candidate, BringInStatus.movedOff, libraryName: name);
+
+    BringInOutcome refused(BringInEnableRefusal why, [Object? error]) {
+      _log.warning('brought-in mod left off',
+          error: error, fields: {'from': candidate.path, 'to': target, 'reason': why.name});
+      return BringInOutcome(candidate, BringInStatus.enableRefused, libraryName: name, enableRefusal: why, error: error);
+    }
+
+    try {
+      await checkActivation(name);
+      if (await activateMod(name)) return BringInOutcome(candidate, BringInStatus.movedOn, libraryName: name);
+      return refused(BringInEnableRefusal.linkFailed);
+    } on ShaderPlacementRefused catch (refusal) {
+      return refused(BringInEnableRefusal.shaderFiles, refusal);
+    } on NetworkLinkRefused catch (refusal) {
+      return refused(BringInEnableRefusal.networkLink, refusal);
+    } catch (error) {
+      return refused(BringInEnableRefusal.failed, error);
+    }
+  }
+
+  /// Copies [candidate] to [target] on another file system, or returns why it stayed. At no moment is the mod in
+  /// neither place under a name ZZMI or the library reads:
+  ///
+  /// 1. a folder holding links is refused, since a copy doesn't make them again, and so is one the library's drive
+  ///    has no room for;
+  /// 2. the copy is made under a hidden name in the library and renamed into place. The original still loads from
+  ///    the Mods folder, and the library has the mod off;
+  /// 3. the original is renamed aside in the Mods folder under the app's temporary prefix, which ZZMI doesn't load.
+  ///    When that fails the copy is removed and the original stays as it was; when the original is gone the copy is
+  ///    kept as the mod, and when the copy can't be removed the mod is in both places, the library's copy off;
+  /// 4. the original is deleted. When that fails it stays aside, logged.
+  Future<BringInOutcome?> _copyAcross(
+    BringInCandidate candidate,
+    String target,
+    BringInOutcome Function(BringInFailure failure,
+            {Object? error, int? requiredBytes, int? availableBytes, String? libraryName})
+        stayed,
+  ) async {
+    final source = candidate.path;
+    if (await _holdsLinks(source)) return stayed(BringInFailure.holdsLinks);
+    final shortfall = await _spaceShortfall([source]);
+    if (shortfall != null) {
+      return stayed(BringInFailure.noSpace,
+          requiredBytes: shortfall.requiredBytes, availableBytes: shortfall.availableBytes);
+    }
+
+    /// Whether [folder] is gone afterwards.
+    Future<bool> remove(String folder) async {
+      try {
+        if (await Directory(folder).exists()) await Directory(folder).delete(recursive: true);
+        return true;
+      } catch (error) {
+        _files.warning('copy left behind', error: error, fields: {'path': folder, 'from': source});
+        return false;
+      }
+    }
+
+    final copy = path.join(path.dirname(target), '$bringInCopyPrefix${path.basename(target)}');
+    try {
+      await remove(copy);
+      await copyDirectory(Directory(source), Directory(copy));
+    } catch (error) {
+      await remove(copy);
+      return stayed(BringInFailure.copyFailed, error: error);
+    }
+    try {
+      await _renameFolder(copy, target);
+    } on FileSystemException catch (error) {
+      await remove(copy);
+      return stayed(BringInFailure.failed, error: error);
+    }
+
+    final aside = await firstFreeName(
+      path.join(path.dirname(source), '${temporaryLinkPrefix}bring-in.${candidate.name}'),
+      (name) async => await FileSystemEntity.type(name, followLinks: false) != FileSystemEntityType.notFound,
+      limit: bringInNameLimit,
+    );
+    try {
+      if (aside == null) throw FileSystemException('no free name to set the original aside', source);
+      await _renameFolder(source, aside);
+    } on FileSystemException catch (error) {
+      final kind = _platformService.moveFailureOf(error);
+      if (kind == FolderMoveFailure.gone) {
+        // The original went while it was copied, so the copy is the mod now.
+        _files.warning('original gone before it was set aside', error: error, fields: {'from': source, 'to': target});
+        return null;
+      }
+      if (!await remove(target)) {
+        return stayed(BringInFailure.copyLeft, error: error, libraryName: path.basename(target));
+      }
+      return stayed(bringInFailureOf(kind), error: error);
+    }
+    try {
+      await Directory(aside).delete(recursive: true);
+    } catch (error) {
+      // The mod is in the library; what is left of the original carries a name ZZMI skips.
+      _files.warning('original not deleted', error: error, fields: {'path': aside, 'to': target});
+    }
+    return null;
+  }
+
+  /// Whether a link sits anywhere below [folder]. No link is followed.
+  Future<bool> _holdsLinks(String folder) async {
+    final pending = [folder];
+    while (pending.isNotEmpty) {
+      await for (final entry in Directory(pending.removeLast()).list(followLinks: false)) {
+        if (entry is Link) return true;
+        if (entry is! Directory) continue;
+        // A Windows junction may list as a folder.
+        if (await _platformService.isModLink(entry.path)) return true;
+        pending.add(entry.path);
+      }
+    }
+    return false;
   }
 
   /// A refusal when the library volume cannot hold [folderPaths], or null to

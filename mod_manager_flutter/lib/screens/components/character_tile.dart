@@ -58,6 +58,7 @@ class CharacterTile extends StatelessWidget {
     this.shadow = false,
     this.member,
     this.icon,
+    this.height,
   });
 
   /// A roster id, a built-in category id, or [unknownCharacterId].
@@ -76,6 +77,9 @@ class CharacterTile extends StatelessWidget {
 
   /// Drawn in place of the portrait or initials, such as the grid of a member row's Everything.
   final IconData? icon;
+
+  /// A tile taller than it is wide, such as first run's All set; square at [size] by default.
+  final double? height;
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +138,7 @@ class CharacterTile extends StatelessWidget {
 
     return Container(
       width: size,
-      height: size,
+      height: height ?? size,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: tone.background,

@@ -133,7 +133,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings › Appearance has an **Accent** choice: violet, paper, lime or teal. Paper colours the main button and selected chips and keeps violet for links and switches.
 - **Launch game** in the sidebar starts the XXMI Launcher beside your ZZMI folder with `--nogui --xxmi ZZMI`.
 - Settings › Launching › **XXMI Launcher** picks another file, and **Launch arguments** changes what it passes.
-- On Linux, Settings › Launching › **Proton** lists the builds installed by Steam, Heroic, Lutris and Bottles by name, and **Wine prefix** picks the prefix. Proton runs through umu-launcher, or directly when that is switched off.
+- On Linux, Settings › Launching › **Proton** lists the builds installed by Steam, Heroic, Lutris and Bottles by name, marking Proton-GE, Proton-Cachy and DWProton builds as Recommended, and **Wine prefix** picks the prefix. Proton runs through umu-launcher, or directly when that is switched off.
 - On Plasma, GNOME and Hyprland with hypridle, while a game started with **Launch game** runs, the screen stays on and the computer doesn't go to sleep on its own, even after the app is closed.
 - On Linux, **Launch game** warns when names can't be looked up inside umu-launcher's container, which makes the game's anti-cheat close the game.
 - The sidebar shows whether ZZMI is where Settings says, how many mods are on, and a reminder to press F10 in game after changes.
@@ -203,7 +203,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A status bar along the bottom shows the ZZMI folder, how many links are active, and the version.
 - Settings offers Light, System or Dark in place of the dark-mode switch. System is what the app starts on, and it follows your desktop's own light or dark setting for as long as you leave it there.
 - The GameBanana link in a mod's details panel opens the page it's tracked against, so a mod you linked through "Update tracking…" has it without you typing a link.
-- Settings and first-run setup ask for the ZZMI folder instead of the links folder, and first-run setup shows where links and shader fixes go.
+- Settings and first-run setup ask for the ZZMI folder instead of the links folder.
+- First-run setup opens on a full-screen welcome with the language select, then guides you through five steps on Linux and four on Windows, the first a live demo of turning a mod on and off and what else Zenith does.
+- First-run setup finds ZZMI for you in the XXMI Launcher, Twintail Launcher and, on Linux, the Wine prefixes of Steam, Heroic, umu, Bottles, Lutris and Twintail, and marks the install used most recently.
+- On Linux, first-run setup sets up launching: the XXMI Launcher beside ZZMI, a Proton build with the recommended ones first, umu-launcher and the Wine prefix the game runs in.
+- First-run setup suggests `ZZZ Mods` in your home folder for the library, shows the drive's free space, and picks up a library from an earlier install.
+- First-run setup brings in the mods already in ZZMI's Mods folder: each is moved into your library, sorted by character, and linked back, so the game loads the same ones as before.
 - The "Mods folder" setting is called "Mod library".
 - Settings is a list of sections, Game & folders, Launching, Mods, GameBanana, Storage, Appearance and About, in place of one long page.
 - Picking a folder in Settings applies at once, with no Save button.

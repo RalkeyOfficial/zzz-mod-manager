@@ -28,15 +28,20 @@ library;
 /// `-k` fixes the block size at 1 KiB rather than trusting the environment:
 /// `df` honours `BLOCKSIZE`/`DF_BLOCK_SIZE`, so a user with that set would
 /// otherwise have their free space read as a different unit entirely.
-int? parseDfAvailableBytes(String output) {
+int? parseDfAvailableBytes(String output) => parseDfSpace(output)?.available;
+
+/// The size (the `1024-blocks` column) and the available bytes from the output of `df -kP <path>`, read as
+/// [parseDfAvailableBytes] reads them, or null if it says nothing usable.
+({int total, int available})? parseDfSpace(String output) {
   final pattern = RegExp(r'\s(\d+)\s+(\d+)\s+(\d+)\s+\d+%');
 
-  int? availableKiB;
+  ({int total, int available})? space;
   for (final line in output.split('\n')) {
     final match = pattern.firstMatch(line);
-    if (match != null) availableKiB = int.tryParse(match.group(3)!);
+    if (match == null) continue;
+    final total = int.tryParse(match.group(1)!);
+    final available = int.tryParse(match.group(3)!);
+    space = total == null || available == null ? null : (total: total * 1024, available: available * 1024);
   }
-
-  if (availableKiB == null) return null;
-  return availableKiB * 1024;
+  return space;
 }

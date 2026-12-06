@@ -108,7 +108,7 @@ ButtonLayerBuilder buttonFeedback({bool hover = true}) =>
 /// button with a background builder clips to its shape, so a ring 2px out drawn by the button itself would be cut
 /// off, and a border set by the call site (`side`) can't replace it.
 class ButtonFeedback extends StatefulWidget {
-  const ButtonFeedback({super.key, required this.states, this.hover = true, this.child});
+  const ButtonFeedback({super.key, required this.states, this.hover = true, this.press = true, this.child});
 
   static const double hoverOpacity = 0.08;
   static const double pressedOpacity = 0.16;
@@ -121,6 +121,10 @@ class ButtonFeedback extends StatefulWidget {
 
   final Set<WidgetState> states;
   final bool hover;
+
+  /// Whether the press shrinks the button to [pressedScale]; false for a button that moves on a press of its own, as
+  /// first run's Get started does.
+  final bool press;
   final Widget? child;
 
   @override
@@ -299,7 +303,7 @@ class _ButtonFeedbackState extends State<ButtonFeedback> with TickerProviderStat
       final pressing = target == ButtonFeedback.pressedOpacity;
       _opacity.animateTo(target, duration: pressing ? ButtonFeedback.inDuration : ButtonFeedback.outDuration);
     }
-    final press = _pressed && !_still ? 1.0 : 0.0;
+    final press = _pressed && !_still && widget.press ? 1.0 : 0.0;
     if (press != _pressTo && (press != _press.value || _press.isAnimating)) {
       _pressTo = press;
       _press.animateTo(

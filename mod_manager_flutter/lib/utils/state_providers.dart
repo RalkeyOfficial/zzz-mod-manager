@@ -36,6 +36,7 @@ import '../services/shader_fixes/zzmi_layout.dart';
 import '../services/storage/storage_scanner.dart';
 import '../services/update_check.dart';
 import '../services/update_check_run.dart';
+import '../services/wine_prefixes.dart';
 import '../services/writes_in_flight.dart';
 import 'categories.dart';
 import 'directory_size.dart';
@@ -43,6 +44,8 @@ import 'member_clash.dart';
 import 'member_tabs.dart';
 import 'mod_sorting.dart';
 import 'zzz_characters.dart';
+
+export '../services/wine_prefixes.dart' show WinePrefixLayout, winePrefixLayoutOf;
 
 final Logger _log = Logger('origin');
 
@@ -870,37 +873,12 @@ final wineRunnersProvider = FutureProvider.autoDispose<List<WineRunner>>(
 /// Linux only: the Wine prefix the launcher runs in, empty for the runner's own default.
 final winePrefixProvider = StateProvider<String>((ref) => '');
 
-/// How the folder in [winePrefixProvider] is laid out, for the warnings under it in Settings.
-enum WinePrefixLayout {
-  /// No prefix chosen: the runner's own default.
-  unset,
+/// How the folder in [winePrefixProvider] is laid out, for the warnings under it in Settings. Checked again each time
+/// Settings opens, so a folder a runner has filled since loses its warning.
+final winePrefixLayoutProvider = FutureProvider.autoDispose<WinePrefixLayout>(
+  (ref) => winePrefixLayoutOf(ref.watch(winePrefixProvider)),
+);
 
-  /// `drive_c` both at the top and under `pfx`, because `pfx` links back to the folder, as umu makes it in every
-  /// prefix it runs in, Heroic's for Proton games included. Every runner finds the same prefix here.
-  compatData,
-
-  /// `drive_c` only under a real `pfx/`, as Steam makes it, and Heroic with UMU off. Proton finds the prefix there,
-  /// but plain Wine would build a new prefix at the top of the folder.
-  protonOnly,
-
-  /// `drive_c` and no `pfx`, as plain Wine and Lutris make it, and Heroic for a Wine game. Proton started directly
-  /// would build a new prefix in a `pfx/` inside it.
-  plain,
-
-  /// Neither: not a prefix.
-  missing,
-}
-
-/// Checked again each time Settings opens, so a folder a runner has filled since loses its warning.
-final winePrefixLayoutProvider = FutureProvider.autoDispose<WinePrefixLayout>((ref) async {
-  final prefix = ref.watch(winePrefixProvider);
-  if (prefix.isEmpty) return WinePrefixLayout.unset;
-  final top = await Directory(p.join(prefix, 'drive_c')).exists();
-  if (await Directory(p.join(prefix, 'pfx', 'drive_c')).exists()) {
-    return top ? WinePrefixLayout.compatData : WinePrefixLayout.protonOnly;
-  }
-  return top ? WinePrefixLayout.plain : WinePrefixLayout.missing;
-});
 final autoRefreshProvider = StateProvider<bool>((ref) => false);
 
 /// How the marketplace presents mods GameBanana flags as adult.

@@ -57,16 +57,19 @@ class QuestionTile extends StatelessWidget {
   }
 }
 
-/// The 18px radio of a card or a row, its dot inset 3px inside the ring as the boards draw it.
+/// The 18px radio of a card or a row, its dot inset 3px inside the ring as the boards draw it. [color] replaces the
+/// accent of a selected one.
 class ChoiceRadio extends StatelessWidget {
-  const ChoiceRadio({super.key, required this.selected, this.enabled = true});
+  const ChoiceRadio({super.key, required this.selected, this.enabled = true, this.color});
 
   final bool selected;
   final bool enabled;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final palette = ZenithPalette.of(context);
+    final mark = color ?? palette.accent;
     return Opacity(
       opacity: enabled ? 1 : .5,
       child: Container(
@@ -74,10 +77,10 @@ class ChoiceRadio extends StatelessWidget {
         height: 18,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          border: Border.all(color: selected ? palette.accent : palette.check, width: 1.5),
+          border: Border.all(color: selected ? mark : palette.check, width: 1.5),
         ),
         padding: const EdgeInsets.all(3),
-        child: selected ? DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: palette.accent)) : null,
+        child: selected ? DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: mark)) : null,
       ),
     );
   }

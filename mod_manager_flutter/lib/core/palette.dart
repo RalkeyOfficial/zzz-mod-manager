@@ -105,6 +105,14 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     required this.dialogShadow,
     required this.tagChip,
     required this.needsPick,
+    required this.warnTitle,
+    required this.faint,
+    required this.folderMap,
+    required this.featureCard,
+    required this.featureIcon,
+    required this.refused,
+    required this.refusedNote,
+    required this.refusedMap,
     required this.itemWarn,
     required this.badgeUpdate,
     required this.badgeMissing,
@@ -257,6 +265,30 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
 
   /// A character pill that still needs a choice: Import's "Choose a character or type".
   final TonePair needsPick;
+
+  /// The heading of a [needsPick] warning card and the links on it, such as first run's "No Proton found".
+  final Color warnTitle;
+
+  /// Text and marks quieter than [text3], such as first run's "Nothing here, so the game skips it" and an Off dot.
+  final Color faint;
+
+  /// The ground of first run's map of the library and ZZMI's Mods folder.
+  final Color folderMap;
+
+  /// A card of first run's "Also in Zenith" grid.
+  final Color featureCard;
+
+  /// The ground its icon tile tints with the accent.
+  final Color featureIcon;
+
+  /// A folder first run refuses as the library: its card, radio and the line that says why.
+  final TonePair refused;
+
+  /// The box under the refused map that says what to pick instead, and the refused folder's tile.
+  final TonePair refusedNote;
+
+  /// The map of a refused library: its ground, the sentence under the library and its border.
+  final TonePair refusedMap;
 
   /// The border of an Import row that needs the user's attention, such as one that duplicates a mod you have.
   final Color itemWarn;
@@ -458,6 +490,14 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       dialogShadow: const Color(0x99000000),
       tagChip: const Color(0xFF1E2125),
       needsPick: const TonePair(Color(0xFF1F1708), Color(0xFFFFC870), Color(0xFF6A4C14)),
+      warnTitle: const Color(0xFFFFE2B0),
+      faint: const Color(0xFF5C616B),
+      folderMap: const Color(0xFF0E0F12),
+      featureCard: const Color(0xFF111215),
+      featureIcon: const Color(0xFF16181B),
+      refused: const TonePair(Color(0xFF1C0F0E), Color(0xFFFF8A7A), Color(0xFF7A2A24)),
+      refusedNote: const TonePair(Color(0xFF2A1311), Color(0xFFFFD3CC), Color(0xFF7A2A24)),
+      refusedMap: const TonePair(Color(0xFF0E0F12), Color(0xFFFFB4A8), Color(0xFF3A1A17)),
       itemWarn: const Color(0xFF3D3216),
       badgeUpdate: const TonePair(Color(0xFF3A2A0C), Color(0xFFFFC870), Color(0xFF6A4C14)),
       badgeMissing: const TonePair(Color(0xFF3A1512), Color(0xFFFF9A8E), Color(0xFF6B2620)),
@@ -592,6 +632,15 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       dialogShadow: const Color(0x6615161C),
       tagChip: const Color(0xFFE9E3DC),
       needsPick: const TonePair(Color(0xFFFBF1DF), Color(0xFF7A4600), Color(0xFFE8C98E)),
+      warnTitle: const Color(0xFF5E3600),
+      faint: const Color(0xFF8A847F),
+      folderMap: const Color(0xFFF4F0EB),
+      // No board draws first run on paper, so the feature cards take the card and the chip.
+      featureCard: const Color(0xFFF8F5F1),
+      featureIcon: const Color(0xFFF2EDE7),
+      refused: const TonePair(Color(0xFFFBEDEA), Color(0xFFC2361F), Color(0xFFEDB7AD)),
+      refusedNote: const TonePair(Color(0xFFF8DDD8), Color(0xFF7A2A1C), Color(0xFFEDB7AD)),
+      refusedMap: const TonePair(Color(0xFFF4F0EB), Color(0xFF9E2A17), Color(0xFFEDC6BE)),
       itemWarn: const Color(0xFFF0DFBF),
       badgeUpdate: const TonePair(Color(0xFFF8E6C4), Color(0xFF7A4600), Color(0xFFE8C98E)),
       badgeMissing: const TonePair(Color(0xFFF8DDD8), Color(0xFF9E2A17), Color(0xFFEDB7AD)),
@@ -695,6 +744,14 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     dialogShadow: dialogShadow,
     tagChip: tagChip,
     needsPick: needsPick,
+    warnTitle: warnTitle,
+    faint: faint,
+    folderMap: folderMap,
+    featureCard: featureCard,
+    featureIcon: featureIcon,
+    refused: refused,
+    refusedNote: refusedNote,
+    refusedMap: refusedMap,
     itemWarn: itemWarn,
     badgeUpdate: badgeUpdate,
     badgeMissing: badgeMissing,
@@ -779,6 +836,14 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       dialogShadow: c(dialogShadow, other.dialogShadow),
       tagChip: c(tagChip, other.tagChip),
       needsPick: TonePair.lerp(needsPick, other.needsPick, t),
+      warnTitle: c(warnTitle, other.warnTitle),
+      faint: c(faint, other.faint),
+      folderMap: c(folderMap, other.folderMap),
+      featureCard: c(featureCard, other.featureCard),
+      featureIcon: c(featureIcon, other.featureIcon),
+      refused: TonePair.lerp(refused, other.refused, t),
+      refusedNote: TonePair.lerp(refusedNote, other.refusedNote, t),
+      refusedMap: TonePair.lerp(refusedMap, other.refusedMap, t),
       itemWarn: c(itemWarn, other.itemWarn),
       badgeUpdate: TonePair.lerp(badgeUpdate, other.badgeUpdate, t),
       badgeMissing: TonePair.lerp(badgeMissing, other.badgeMissing, t),

@@ -8,8 +8,19 @@ import '../utils/process_probe.dart';
 import 'log/logger.dart';
 import 'log/system_report.dart';
 import 'wine_runners.dart';
+import 'zzmi_search.dart';
 
-export 'wine_runners.dart' show WineRunner, WineRunnerKind, WineRunnerSource;
+export 'wine_runners.dart'
+    show
+        WineRunner,
+        WineRunnerKind,
+        WineRunnerSource,
+        ProtonFamily,
+        RecommendedRunner,
+        recommendedFirst,
+        newestRecommended,
+        isRecommendedRunnerPath;
+export 'zzmi_search.dart' show ZzmiInstall, ZzmiInstallKind, ZzmiModsFolder;
 
 final Logger _log = Logger('platform');
 
@@ -83,6 +94,46 @@ enum TrashResult {
   failed,
 }
 
+/// Why renaming a folder failed, as [PlatformService.moveFailureOf] reads the error.
+enum FolderMoveFailure {
+  /// The two folders are on different file systems, so the folder has to be copied instead.
+  crossDevice,
+
+  /// Something holds a file in it open, such as the game on Windows.
+  inUse,
+
+  /// The system refused access.
+  denied,
+
+  /// The folder isn't there any more.
+  gone,
+
+  other,
+}
+
+/// How much a drive holds, as [PlatformService.driveSpaceOf] reads it.
+@immutable
+class DriveSpace {
+  const DriveSpace({required this.freeBytes, required this.totalBytes});
+
+  /// What this user may still write, quotas and reserved blocks taken off.
+  final int freeBytes;
+
+  /// The drive's whole size.
+  final int totalBytes;
+}
+
+/// [forPath] when it is a folder, or the nearest folder above it that exists; null when none does.
+Future<String?> nearestExistingFolder(String forPath) async {
+  var current = p.normalize(p.absolute(forPath));
+  while (true) {
+    if (await FileSystemEntity.isDirectory(current)) return current;
+    final parent = p.dirname(current);
+    if (parent == current) return null;
+    current = parent;
+  }
+}
+
 /// A link in ZZMI's mods folder whose target folder is missing.
 @immutable
 class DeadModLink {
@@ -113,8 +164,9 @@ class NetworkLinkRefused implements Exception {
   String toString() => 'a link to a network folder needs a symlink, and one was refused: $link -> $target';
 }
 
-/// What every temporary name a link replace uses in ZZMI's Mods folder starts with. `DISABLED` because ZZMI's
-/// `exclude_recursive = DISABLED*` then never loads one a replace left behind; the rest because no mod is named so.
+/// What every temporary name the app uses in ZZMI's Mods folder starts with: a link replace's, and first run's bring
+/// in's original set aside. `DISABLED` because ZZMI's `exclude_recursive = DISABLED*` then never loads one left
+/// behind; the rest because no mod is named so.
 const String temporaryLinkPrefix = 'DISABLED.zzz-mod-manager.';
 
 /// The temporary name the new link for [name] is made under before it takes [name]'s place.
@@ -123,10 +175,9 @@ String replacementLinkName(String name) => '${temporaryLinkPrefix}relink.$name';
 /// The temporary name the old link of [name] is moved aside to while the new one takes its place (Windows).
 String asideLinkName(String name) => '${temporaryLinkPrefix}relink-old.$name';
 
-/// Whether [name], an entry of ZZMI's Mods folder, is one of the temporary names above, which no reader of that
-/// folder takes for a mod.
-bool isTemporaryLinkName(String name) =>
-    name.startsWith('${temporaryLinkPrefix}relink.') || name.startsWith('${temporaryLinkPrefix}relink-old.');
+/// Whether [name], an entry of ZZMI's Mods folder, is one of the app's temporary names ([temporaryLinkPrefix]), which
+/// no reader of that folder takes for a mod.
+bool isTemporaryLinkName(String name) => name.startsWith(temporaryLinkPrefix);
 
 /// [raw], a link's target as stored, as an absolute normalised path in [context]'s style: a relative target is
 /// resolved against [linkFolder], and a Windows `\??\` or `\\?\` prefix is stripped, with `UNC\` after it read as
@@ -258,6 +309,17 @@ abstract class PlatformService {
   /// The Wine and Proton builds Settings offers to run the launcher with; empty where [launchesThroughWine] is false.
   Future<List<WineRunner>> findWineRunners();
 
+  /// The Wine prefixes first run looks in, each the folder holding `drive_c` (`findWinePrefixes` in
+  /// `wine_prefixes.dart`); empty where [launchesThroughWine] is false. Never throws.
+  Future<List<String>> findWinePrefixes();
+
+  /// The ZZMI installs first run offers, found in this platform's usual places (`docs/first-run.md` §3). Read only.
+  /// Never throws.
+  Future<List<ZzmiInstall>> findZzmiInstalls();
+
+  /// Why renaming a folder threw [error], by the system's error code.
+  FolderMoveFailure moveFailureOf(FileSystemException error);
+
   /// Reads rich-text HTML from the system clipboard, or null when the
   /// clipboard holds no HTML (or the platform tool needed to read it is
   /// unavailable). Used to paste formatted text as markdown.
@@ -320,6 +382,10 @@ abstract class PlatformService {
   /// Never throws, and bounded like every other probe here: a preflight must
   /// not be able to hang the thing it is checking.
   Future<int?> freeSpaceBytes(String forPath, {ProcessProbe probe});
+
+  /// The free space and whole size of the drive holding [forPath], read for [nearestExistingFolder], so a folder not
+  /// made yet answers for the drive it would be made on. Null when either can't be read. Never throws.
+  Future<DriveSpace?> driveSpaceOf(String forPath, {ProcessProbe probe});
 
   /// Moves the folder [folderPath] to the system trash: `gio trash` on Linux, the Recycle Bin on Windows. Never
   /// throws, and leaves the folder alone unless it returns [TrashResult.trashed]. See `docs/deleting-mods.md` §2.

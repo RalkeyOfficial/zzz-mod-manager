@@ -13,6 +13,7 @@ import 'platform_service.dart';
 import 'windows/windows_links.dart';
 import 'windows/windows_paths.dart';
 import 'windows/windows_trash.dart';
+import 'zzmi_search.dart';
 
 /// Windows-специфічна реалізація PlatformService
 /// The same two tags the Linux implementation uses, and the same event names
@@ -380,6 +381,36 @@ class WindowsPlatformService implements PlatformService {
   Future<List<WineRunner>> findWineRunners() async => const [];
 
   @override
+  Future<List<String>> findWinePrefixes() async => const [];
+
+  @override
+  Future<List<ZzmiInstall>> findZzmiInstalls() async {
+    final appData = Platform.environment['APPDATA'] ??
+        switch (Platform.environment['USERPROFILE']) {
+          final String profile => path.join(profile, 'AppData', 'Roaming'),
+          null => null,
+        };
+    if (appData == null) return const [];
+    try {
+      return await searchZzmiInstalls(windowsZzmiPlaces(appData: appData));
+    } catch (error, stack) {
+      _log.warning('could not look for zzmi', error: error, stack: stack);
+      return const [];
+    }
+  }
+
+  /// ERROR_NOT_SAME_DEVICE is a move across volumes. A folder with a file open in it, as the game holds its mods,
+  /// fails with ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION, all read as in use.
+  /// ERROR_FILE_NOT_FOUND and ERROR_PATH_NOT_FOUND are a folder gone.
+  @override
+  FolderMoveFailure moveFailureOf(FileSystemException error) => switch (error.osError?.errorCode) {
+        17 => FolderMoveFailure.crossDevice,
+        2 || 3 => FolderMoveFailure.gone,
+        5 || 32 || 33 => FolderMoveFailure.inUse,
+        _ => FolderMoveFailure.other,
+      };
+
+  @override
   Future<LaunchResult> launchGame(
     LaunchRequest request, {
     DetachedStarter starter = const DetachedStarter(),
@@ -555,9 +586,24 @@ class WindowsPlatformService implements PlatformService {
   Future<int?> freeSpaceBytes(
     String forPath, {
     ProcessProbe probe = const ProcessProbe(),
+  }) async =>
+      _diskSpace(forPath)?.freeBytes;
+
+  /// The second out-parameter of `GetDiskFreeSpaceExW` is the drive's size. Not run on Windows yet.
+  @override
+  Future<DriveSpace?> driveSpaceOf(
+    String forPath, {
+    ProcessProbe probe = const ProcessProbe(),
   }) async {
+    final folder = await nearestExistingFolder(forPath);
+    return folder == null ? null : _diskSpace(folder);
+  }
+
+  /// [freeSpaceBytes]' call, with the drive's size beside the free bytes.
+  DriveSpace? _diskSpace(String forPath) {
     Pointer<Utf16>? directory;
     Pointer<Uint64>? free;
+    Pointer<Uint64>? total;
     try {
       final kernel32 = DynamicLibrary.open('kernel32.dll');
       final getDiskFreeSpaceExW = kernel32.lookupFunction<
@@ -568,15 +614,17 @@ class WindowsPlatformService implements PlatformService {
 
       directory = forPath.toNativeUtf16();
       free = calloc<Uint64>();
-      final ok = getDiskFreeSpaceExW(directory, free, nullptr, nullptr);
+      total = calloc<Uint64>();
+      final ok = getDiskFreeSpaceExW(directory, free, total, nullptr);
       if (ok == 0) return null;
-      return free.value;
+      return DriveSpace(freeBytes: free.value, totalBytes: total.value);
     } catch (error) {
       _log.debug('could not read free space', fields: {'reason': '$error'});
       return null;
     } finally {
       if (directory != null) calloc.free(directory);
       if (free != null) calloc.free(free);
+      if (total != null) calloc.free(total);
     }
   }
 }

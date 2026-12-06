@@ -561,6 +561,32 @@ void main() {
       expect(writes, [(LaunchSetting.runner, dwproton.path)]);
     });
 
+    testWidgets('the menu marks the recommended builds, and not System Wine', (tester) async {
+      await pumpSection(tester);
+      expect(find.text('Recommended'), findsNothing, reason: 'the marker is in the menu, not on the closed select');
+      await tester.tap(find.byType(SettingsSelect<String>));
+      await tester.pumpAndSettle();
+
+      final items = find.byType(CheckedPopupMenuItem<String>);
+      expect(items, findsNWidgets(3));
+      Finder badgeIn(String text) =>
+          find.descendant(of: find.ancestor(of: find.text(text).last, matching: items), matching: find.text('Recommended'));
+      expect(badgeIn('GE-Proton10-34'), findsOneWidget);
+      expect(badgeIn('dwproton-11.0-5'), findsOneWidget);
+      expect(badgeIn('System Wine (wine)'), findsNothing);
+    });
+
+    testWidgets('a stored runner the scan missed is marked by its folder name too', (tester) async {
+      await pumpSection(tester, runner: '/opt/GE-Proton11-2/proton');
+      await tester.tap(find.byType(SettingsSelect<String>));
+      await tester.pumpAndSettle();
+
+      final items = find.byType(CheckedPopupMenuItem<String>);
+      Finder badgeIn(String text) =>
+          find.descendant(of: find.ancestor(of: find.text(text).last, matching: items), matching: find.text('Recommended'));
+      expect(badgeIn('GE-Proton11-2'), findsOneWidget);
+    });
+
     testWidgets('the folder button asks for a file, and a chosen file the scan missed is still listed', (tester) async {
       await pumpSection(tester, picked: '/opt/My-Proton/proton');
       await tester.tap(find.byTooltip('Choose wine or proton'));

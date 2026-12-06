@@ -88,8 +88,16 @@ class TempLibrary {
   /// Builds the library, installs it, and registers its tear-down.
   ///
   /// Call it from `setUp`, which runs outside the fake-async zone, or from
-  /// inside a [WidgetTester.runAsync]. [platform] makes the links the way another platform does.
-  static Future<TempLibrary> create({String prefix = 'zzz_library_', PlatformService? platform}) async {
+  /// inside a [WidgetTester.runAsync]. [platform] makes the links the way another platform does. [renameFolder] and
+  /// [freeSpace] stand in for the service's folder rename and free-space probe, and [shaderFixes] for its shader
+  /// service, which is otherwise a real one recording under the root.
+  static Future<TempLibrary> create({
+    String prefix = 'zzz_library_',
+    PlatformService? platform,
+    Future<void> Function(String from, String to)? renameFolder,
+    Future<int?> Function(String path)? freeSpace,
+    ShaderFixesService? shaderFixes,
+  }) async {
     final root = Directory.systemTemp.createTempSync(prefix);
     final mods = Directory(p.join(root.path, 'library'))..createSync();
     final saveMods = Directory(p.join(root.path, 'Mods'))..createSync();
@@ -112,9 +120,11 @@ class TempLibrary {
       config: config,
       service: ModManagerService(
         config,
-        shaderFixes: ShaderFixesService(recordPath: p.join(root.path, 'shader_fixes.json')),
+        shaderFixes: shaderFixes ?? ShaderFixesService(recordPath: p.join(root.path, 'shader_fixes.json')),
         snapshots: snapshots,
         moveToTrash: trash.move,
+        renameFolder: renameFolder,
+        freeSpace: freeSpace,
         platform: platform,
       ),
       snapshots: snapshots,

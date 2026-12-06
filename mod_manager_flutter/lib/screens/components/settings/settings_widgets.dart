@@ -155,23 +155,25 @@ class SettingsValue extends StatelessWidget {
 }
 
 /// A line that says a thing was found: an accent check mark and 12px text in the row's grey. [mono] follows [text] in
-/// the mono face.
+/// the mono face. [color] replaces the grey, and [gap] is the space after the mark.
 class SettingsOk extends StatelessWidget {
-  const SettingsOk(this.text, {super.key, this.mono, this.top = 2});
+  const SettingsOk(this.text, {super.key, this.mono, this.top = 2, this.color, this.gap = 6});
 
   final String text;
   final String? mono;
   final double top;
+  final Color? color;
+  final double gap;
 
   @override
   Widget build(BuildContext context) {
     final palette = ZenithPalette.of(context);
-    final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: palette.text3);
+    final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: color ?? palette.text3);
     return Padding(
       padding: EdgeInsets.only(top: top),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        spacing: 6,
+        spacing: gap,
         children: [
           Icon(Icons.check_rounded, size: 14, color: palette.accent),
           Flexible(
@@ -189,15 +191,17 @@ class SettingsOk extends StatelessWidget {
   }
 }
 
-/// A line that says something is wrong, in the amber of a warning.
+/// A line that says something is wrong, in the amber of a warning, or in [color].
 class SettingsWarning extends StatelessWidget {
-  const SettingsWarning(this.text, {super.key});
+  const SettingsWarning(this.text, {super.key, this.color});
 
   final String text;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final palette = ZenithPalette.of(context);
+    final amber = color ?? palette.amber;
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -205,10 +209,10 @@ class SettingsWarning extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 1),
-          child: Icon(Icons.warning_amber_rounded, size: 14, color: palette.amber),
+          child: Icon(Icons.warning_amber_rounded, size: 14, color: amber),
         ),
         Flexible(
-          child: Text(text, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: palette.amber)),
+          child: Text(text, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: amber)),
         ),
       ],
     );
@@ -224,6 +228,8 @@ class SettingsSelect<T> extends StatelessWidget {
     required this.onChanged,
     required this.semanticLabel,
     this.minWidth = 200,
+    this.badgeOf,
+    this.leading,
   });
 
   final T value;
@@ -233,6 +239,12 @@ class SettingsSelect<T> extends StatelessWidget {
   final ValueChanged<T>? onChanged;
   final String semanticLabel;
   final double minWidth;
+
+  /// A badge drawn after a choice's words in the menu, or null for none.
+  final Widget? Function(T option)? badgeOf;
+
+  /// An icon before the choice, such as the globe of first run's language select.
+  final IconData? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -256,7 +268,18 @@ class SettingsSelect<T> extends StatelessWidget {
           onSelected: onChanged,
           itemBuilder: (_) => [
             for (final (option, text) in options)
-              CheckedPopupMenuItem<T>(value: option, checked: option == value, child: Text(text)),
+              CheckedPopupMenuItem<T>(
+                value: option,
+                checked: option == value,
+                child: switch (badgeOf?.call(option)) {
+                  final Widget badge => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 8,
+                      children: [Flexible(child: Text(text)), badge],
+                    ),
+                  null => Text(text),
+                },
+              ),
           ],
           child: Container(
             constraints: BoxConstraints(minWidth: minWidth),
@@ -274,7 +297,17 @@ class SettingsSelect<T> extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               spacing: 10,
               children: [
-                Text(label, style: theme.textTheme.bodyMedium?.copyWith(color: enabled ? palette.text : palette.text3)),
+                if (leading case final icon?)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 8,
+                    children: [
+                      Icon(icon, size: 16, color: palette.textProse),
+                      Text(label, style: theme.textTheme.bodyMedium?.copyWith(color: palette.textProse)),
+                    ],
+                  )
+                else
+                  Text(label, style: theme.textTheme.bodyMedium?.copyWith(color: enabled ? palette.text : palette.text3)),
                 Icon(Icons.expand_more_rounded, size: 16, color: palette.text3),
               ],
             ),

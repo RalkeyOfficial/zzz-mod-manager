@@ -52,8 +52,10 @@ Future<String?> resolveZzmiFolder(String picked) async {
 ///
 /// The path is not normalised, so a link in it reaches XXMI unresolved (`docs/launch-game.md`). The names are XXMI's
 /// own and matched in exact case.
-String xxmiLauncherBeside(String zzmiRoot) =>
-    p.join(p.dirname(zzmiRoot), 'Resources', 'Bin', 'XXMI Launcher.exe');
+String xxmiLauncherBeside(String zzmiRoot) => xxmiLauncherIn(p.dirname(zzmiRoot));
+
+/// Where the XXMI Launcher's exe sits in its own folder [launcherFolder], as [xxmiLauncherBeside] spells it.
+String xxmiLauncherIn(String launcherFolder) => p.join(launcherFolder, 'Resources', 'Bin', 'XXMI Launcher.exe');
 
 /// The links folder inside [zzmiRoot]: its existing child named `mods` in any
 /// case, or `<root>/Mods` when there is none.
@@ -77,6 +79,10 @@ String linksFolderIn(String zzmiRoot) {
     return exact;
   }
 }
+
+/// Whether ZZMI skips a file or folder named [name], and all below it: its `d3dx.ini` sets
+/// `exclude_recursive = DISABLED*`, matched in any letter case.
+bool isSkippedByZzmi(String name) => name.toLowerCase().startsWith('disabled');
 
 final RegExp _replacementName =
     RegExp(r'^[0-9a-f]{16}-(vs|ps|cs|gs|hs|ds)(_replace)?\.(txt|bin)$', caseSensitive: false);

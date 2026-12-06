@@ -4,6 +4,7 @@ import '../core/constants.dart';
 import '../models/keybind_info.dart';
 import 'ini_key_editor.dart';
 import 'log/logger.dart';
+import 'shader_fixes/zzmi_layout.dart' show isSkippedByZzmi;
 
 final Logger _log = Logger('ini');
 
@@ -147,15 +148,15 @@ class IniParserService {
 
   /// Whether ZZMI loads the file at [segments] below a mod folder.
   ///
-  /// ZZMI's `d3dx.ini` sets `exclude_recursive = DISABLED*`, which skips every
-  /// file and folder whose name starts with `DISABLED` in any letter case, and
+  /// ZZMI skips every file and folder whose name starts with `DISABLED` in any
+  /// letter case ([isSkippedByZzmi]), and
   /// `desktop.ini` is Windows' folder settings, never a mod's. The app's own
   /// folder holds no part of the mod.
   static bool _isLoadedIni(List<String> segments) {
     final name = segments.last.toLowerCase();
     if (!name.endsWith('.ini') || name == 'desktop.ini') return false;
     if (segments.first == AppConstants.modMetadataDirName) return false;
-    return !segments.any((segment) => segment.toLowerCase().startsWith('disabled'));
+    return !segments.any(isSkippedByZzmi);
   }
 
   /// The keybinds of [iniFiles], in their order, for a caller that has already listed the folder. [modFolder] makes

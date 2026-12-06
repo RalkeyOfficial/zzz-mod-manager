@@ -38,7 +38,7 @@ The import preflight treats partial differently and more strictly: `ModManagerSe
 
 ## 4. The walk
 
-`utils/directory_size.dart` is the one recursive size walk, shared by the snapshot capture, the import preflight, this section and the Library's sizes. The All mods table takes every mod's size from one `measureLibrarySync` walk, the one this section's Mods category runs ([`library-screen.md` §16](library-screen.md#16-the-all-mods-table)).
+`utils/directory_size.dart` is the one recursive size walk, shared by the snapshot capture, the import preflight, this section, the Library's sizes and first run's ([`first-run.md`](first-run.md) §5 and §6). The All mods table takes every mod's size from one `measureLibrarySync` walk, the one this section's Mods category runs ([`library-screen.md` §16](library-screen.md#16-the-all-mods-table)).
 
 - **Catches per entity.** A folder deleted by a concurrent rescan must not end the walk and have the truncated total reported as fact.
 - **Containment is decided by resolved path, not by entity type.** `followLinks: false` yields a symlink, and on Windows a junction or any other reparse point, as a `Link` and skips it, but a bind mount lists as a plain `Directory` and the walk would descend it. Since mods are activated by linking them into the game folder, descending a folder that leads elsewhere either counts a mod twice or leaves the library; one pointing at an ancestor recurses until something gives. Resolving each directory before descending catches all of them, at one syscall per directory.

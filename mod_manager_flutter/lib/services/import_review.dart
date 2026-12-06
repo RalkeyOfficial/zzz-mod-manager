@@ -7,6 +7,7 @@ library;
 import '../models/character_info.dart';
 import '../models/mod_origin.dart';
 import '../utils/member_tabs.dart';
+import '../utils/numbered_name.dart';
 import '../utils/zzz_characters.dart';
 
 /// What a mod of an agent with members changes: one member, or with a null [member] the whole agent. A null
@@ -243,9 +244,14 @@ class ImportReview {
   bool get canImport => blocked == null && rows.isNotEmpty;
 }
 
+/// A character a mod's folder name can't have.
+final RegExp forbiddenModNameCharacter = RegExp(r'[\\/<>:"|?*]');
+
 /// Whether [name] breaks the rename rules.
-bool isInvalidModName(String name) =>
-    RegExp(r'[\\/<>:"|?*]').hasMatch(name) || name.startsWith('.') || name.startsWith('__');
+bool isInvalidModName(String name) => forbiddenModNameCharacter.hasMatch(name) || isHiddenModName(name);
+
+/// Whether a folder named [name] in the library is left out of it: one starting with `.` or `__`.
+bool isHiddenModName(String name) => name.startsWith('.') || name.startsWith('__');
 
 /// Evaluates [items] against [library].
 ///
@@ -288,12 +294,9 @@ ImportReview evaluateImport(List<ImportItem> items, Iterable<ExistingMod> librar
   // Pass two: the rows that keep both take a free name.
   for (var i = 0; i < items.length; i++) {
     if (existing[i] == null || choices[i] != OnClash.keepBoth) continue;
-    var n = 2;
-    while (taken.contains('${names[i]} ($n)'.toLowerCase()) || claimed.containsKey('${names[i]} ($n)'.toLowerCase())) {
-      n++;
-    }
-    finals[i] = '${names[i]} ($n)';
-    claimed['${names[i]} ($n)'.toLowerCase()] = 1;
+    finals[i] = numberedNames(names[i])
+        .firstWhere((name) => !taken.contains(name.toLowerCase()) && !claimed.containsKey(name.toLowerCase()));
+    claimed[finals[i].toLowerCase()] = 1;
   }
 
   final rows = <ImportRow>[];

@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +19,7 @@ import '../../../utils/home_relative.dart';
 import '../../../utils/notifications.dart';
 import '../../../utils/relative_age.dart';
 import '../../../utils/state_providers.dart';
+import '../detailed_logo.dart';
 import '../zenith_controls.dart';
 import '../zenith_switch.dart';
 import 'settings_widgets.dart';
@@ -132,7 +131,7 @@ class _Hero extends ConsumerWidget {
               final width = constraints.maxWidth;
               final text = _HeroText(platform: platform, result: result);
               final buttons = _HeroButtons(platform: platform, result: result);
-              const logo = _Logo(size: _logo);
+              final logo = DetailedLogo(size: _logo, semanticLabel: context.loc.t('about.logo_label'));
               if (width >= _logo + _gap + _textBasis + _gap + buttonsWidth) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
@@ -166,48 +165,6 @@ class _Hero extends ConsumerWidget {
             },
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// The logo with the canvas's drop shadow: 14px down, 32px of blur, half-opaque black.
-class _Logo extends StatelessWidget {
-  const _Logo({required this.size});
-
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = ZenithPalette.of(context);
-    // The detailed logo, as the canvas's hero draws it: the title bar's mark is the small one.
-    const asset = 'assets/brand/logo-detailed.png';
-    Image mark({String? label}) => Image.asset(
-      asset,
-      width: size,
-      height: size,
-      filterQuality: FilterQuality.medium,
-      semanticLabel: label,
-    );
-    return SizedBox.square(
-      dimension: size,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          ExcludeSemantics(
-            child: Transform.translate(
-              offset: const Offset(0, 14),
-              child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16, tileMode: TileMode.decal),
-                child: ColorFiltered(
-                  colorFilter: ColorFilter.mode(palette.downloadsShadow, BlendMode.srcIn),
-                  child: mark(),
-                ),
-              ),
-            ),
-          ),
-          mark(label: context.loc.t('about.logo_label')),
-        ],
       ),
     );
   }

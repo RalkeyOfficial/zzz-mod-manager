@@ -13,6 +13,7 @@ import '../../../utils/notification_actions.dart';
 import '../../../utils/notifications.dart';
 import '../../../utils/state_providers.dart';
 import '../../shell/launch_game.dart';
+import '../zenith_controls.dart';
 import '../zenith_switch.dart';
 import 'settings_widgets.dart';
 
@@ -164,6 +165,12 @@ class _RunnerControl extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final loc = context.loc;
     final found = ref.watch(wineRunnersProvider).valueOrNull ?? const <WineRunner>[];
+    final recommended = {
+      for (final build in found)
+        if (build.isRecommended) build.path,
+      // A build picked by hand that the scan missed, by the same folder-name rule.
+      if (runner.isNotEmpty && isRecommendedRunnerPath(runner)) runner,
+    };
 
     Future<void> pick() async {
       final picked = await pickFile();
@@ -185,6 +192,9 @@ class _RunnerControl extends ConsumerWidget {
           onChanged: (value) {
             if (value != runner) write(LaunchSetting.runner, value.isEmpty ? null : value);
           },
+          badgeOf: (value) => recommended.contains(value)
+              ? ZenithBadge(label: loc.t('settings.launch.recommended'), tone: ZenithPalette.of(context).badgeOn, small: true)
+              : null,
         ),
         SettingsIconButton(
           icon: Icons.folder_outlined,

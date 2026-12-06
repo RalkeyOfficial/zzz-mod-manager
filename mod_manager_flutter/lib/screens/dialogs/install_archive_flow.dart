@@ -26,6 +26,7 @@ import '../../services/update_apply/update_applier.dart';
 import '../../utils/gamebanana_url.dart';
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
+import '../../utils/numbered_name.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
 import '../components/extract_failure_message.dart';
@@ -669,12 +670,9 @@ Future<bool> _isFree(String modsPath, String name) async =>
 Future<String> _distinctName(String modsPath, String name, GbFile file, Set<String> reserved) async {
   final label = _variantLabel(file);
   final base = label == null ? name : '$name ($label)';
-  Future<bool> free(String candidate) async => !reserved.contains(candidate) && await _isFree(modsPath, candidate);
-  if (label != null && await free(base)) return base;
-  for (var n = 2;; n++) {
-    final candidate = '$base ($n)';
-    if (await free(candidate)) return candidate;
-  }
+  Future<bool> taken(String candidate) async => reserved.contains(candidate) || !await _isFree(modsPath, candidate);
+  // Endless with no limit, so never null.
+  return (await firstFreeName(base, taken, tryBase: label != null))!;
 }
 
 /// The file's variant label (`_sDescription`), else its file name, made fit for a folder name. Null when neither

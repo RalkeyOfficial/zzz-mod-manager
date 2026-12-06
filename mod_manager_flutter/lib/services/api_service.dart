@@ -525,10 +525,7 @@ class ApiService {
     required String zzmiPath,
     Set<String>? networkRefused,
   }) async {
-    if (modsPath.isNotEmpty && zzmiPath.isNotEmpty) {
-      final overlap = await libraryOverlap(modsPath, linksFolderIn(zzmiPath));
-      if (overlap != null) throw LibraryOverlapsLinksFolder(modsPath, overlap);
-    }
+    await refuseOverlappingLibrary(modsPath, zzmiPath);
     try {
       await initialize();
       final previousLibrary = _configService!.modsPath ?? '';
@@ -536,17 +533,38 @@ class ApiService {
       final notRelinked = previousLibrary.isEmpty || modsPath.isEmpty
           ? const <String>[]
           : await _modManager!.relinkLibrary(previousLibrary, modsPath, networkRefused: networkRefused);
-      // Repointing the library has to reach the providers that derive from it,
-      // or the Storage section keeps measuring the folder that was set at launch.
-      _container?.read(modsPathProvider.notifier).state = modsPath;
-      _container?.read(zzmiPathProvider.notifier).state = zzmiPath;
-      // An unchanged path doesn't rebuild the check, and ZZMI may have been installed into it since.
-      _container?.invalidate(zzmiFoundProvider);
-      _container?.invalidate(xxmiLauncherProvider);
+      _publishPaths(modsPath, zzmiPath);
       return notRelinked;
     } catch (e) {
       throw Exception('Помилка оновлення конфігурації: $e');
     }
+  }
+
+  /// Saves both paths and re-points no link: first run's save, which has no library before it, even when an earlier
+  /// Continue of its own saved one (`docs/configuration.md`, Changing the Mod library). First run checks the overlap
+  /// itself with [refuseOverlappingLibrary] before it makes the folder, so this doesn't check it again.
+  static Future<void> setFirstRunPaths({required String modsPath, required String zzmiPath}) async {
+    await initialize();
+    await _configService!.setPaths(modsPath, zzmiPath);
+    _publishPaths(modsPath, zzmiPath);
+  }
+
+  /// Throws [LibraryOverlapsLinksFolder] when the library [modsPath] would be, be within or hold ZZMI's Mods folder
+  /// in [zzmiPath] ([libraryOverlap]). An empty path is left to the path checks.
+  static Future<void> refuseOverlappingLibrary(String modsPath, String zzmiPath) async {
+    if (modsPath.isEmpty || zzmiPath.isEmpty) return;
+    final overlap = await libraryOverlap(modsPath, linksFolderIn(zzmiPath));
+    if (overlap != null) throw LibraryOverlapsLinksFolder(modsPath, overlap);
+  }
+
+  static void _publishPaths(String modsPath, String zzmiPath) {
+    // Repointing the library has to reach the providers that derive from it,
+    // or the Storage section keeps measuring the folder that was set at launch.
+    _container?.read(modsPathProvider.notifier).state = modsPath;
+    _container?.read(zzmiPathProvider.notifier).state = zzmiPath;
+    // An unchanged path doesn't rebuild the check, and ZZMI may have been installed into it since.
+    _container?.invalidate(zzmiFoundProvider);
+    _container?.invalidate(xxmiLauncherProvider);
   }
 
   /// Persists a mod's editable metadata (description, source URL, tags,
