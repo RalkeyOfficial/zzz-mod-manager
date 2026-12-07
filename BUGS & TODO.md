@@ -2,6 +2,11 @@
 
 Work that is still to be done. Design rules and decisions live in [`docs/`](docs/README.md), never here: when an item is done, the line is removed, and anything worth keeping about it goes into the doc that owns its area.
 
+## Requested changes by friend
+
+- [ ] "Add mods" button on the character page opens the file manager where you can select a archive to install instead of opening the "Add mods" informative popup.
+- [ ] Allow custom accent colors in the settings
+
 ## Fix
 
 - [ ] **The resolve dialogs can show the files of the wrong mod page.** Picking a mod page loads its files (`_loadRecord` in both `resolve_origin_dialog.dart` and `companion_resolve_dialog.dart`). Pick page A, press Change while its files are still loading, and pick page B: A's answer can land last, so the file list shows A's files under B. The only guard is `mounted`. The fix: in both dialogs, drop any answer for a page that is no longer the current pick.
