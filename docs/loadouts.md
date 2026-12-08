@@ -58,7 +58,7 @@ Apply makes the loadout's set the whole setup. It plans on the library as it is 
 **Apply puts back what was saved, One at a time or not.** One at a time decides what a press turns off when it turns a mod on ([`library-screen.md`](library-screen.md) §10); Apply decides nothing, it sets a state the user saved. So the mods of the set are turned on without One at a time switching any of them off, and two of a character's mods that were on together when saved are on together again, even if One at a time was turned on for that character since. The user saved them that way; leaving both off, or picking one, would break the one promise a loadout makes.
 
 - **The member clash popup is never asked**, for the same reason: every mod outside the set goes off anyway, as the page showed before the press.
-- **Mods that can't be on together on disk are the exception.** Two mods with different shader files at the same path can't both be on: the dry run refuses the second, as it would refuse its switch. It is skipped and named in the warning.
+- **Mods that can't be on together on disk are the exception.** Two mods with different shader files at the same path can't both be on: the dry run refuses the second, as it would refuse its switch. It is skipped and reported as bulk Enable reports it, with the shader files and the mod that holds them.
 
 ### 5.3 Mods that can't be applied
 
@@ -74,7 +74,7 @@ All mods' bulk actions act only on ticked rows that are shown ([`library-screen.
 
 - **Apply is a bulk action, run the way All mods' bulk actions are** ([`library-screen.md`](library-screen.md) §16). It sets the same running flag, so it does not start while a switch press is in flight or another bulk action runs, and the switches are greyed out until it ends; the flows that wait for a bulk action to end (`bulkActionEnded`) wait for it too. It reads the app's container rather than the page's `ref`, so leaving the Loadouts page mid-run still reports and rescans.
 - **Apply has no Undo.** Going back would mean keeping the setup it replaced, which is a loadout the user didn't save. The page shows every change before the press (§5.4), and a setup worth keeping is saved first.
-- **It reports what failed and nothing that worked** ([`notifications.md`](notifications.md)): a Working card with progress while it runs, and one warning naming what was skipped and why. Like every bulk action it raises no F10 reminder; the sidebar's ZZMI card already says to press F10 after changes.
+- **It reports what failed and nothing that worked** ([`notifications.md`](notifications.md)): a Working card with progress while it runs, and the card turned into an error naming any mod it couldn't turn on or off. A mod whose shader files or link are refused is reported as bulk Enable reports it, and the mods not in the library and the mods skipped while their folders are being written each get a warning of their own. Like every bulk action it raises no F10 reminder; the sidebar's ZZMI card already says to press F10 after changes.
 - The library is read again when it ends.
 
 ## 6. Changing a loadout without applying it

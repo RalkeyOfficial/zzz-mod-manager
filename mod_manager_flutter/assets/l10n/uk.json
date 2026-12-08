@@ -463,6 +463,16 @@
       "stop_ignoring_failed_title": "Не вдалося перестати ігнорувати оновлення"
     }
   },
+  "loadouts": {
+    "applying_single": "Застосовуємо {loadout}: змінюємо {count} мод…",
+    "applying_few": "Застосовуємо {loadout}: змінюємо {count} моди…",
+    "applying_plural": "Застосовуємо {loadout}: змінюємо {count} модів…",
+    "apply_missing_title": "Пропущено те, чого немає в бібліотеці",
+    "apply_missing_body": "{names}. Вони лишаються в наборі до свого повернення.",
+    "apply_failed_title_single": "Не вдалося увімкнути чи вимкнути {count} мод",
+    "apply_failed_title_few": "Не вдалося увімкнути чи вимкнути {count} моди",
+    "apply_failed_title_plural": "Не вдалося увімкнути чи вимкнути {count} модів"
+  },
   "shell": {
     "window": {
       "minimize": "Згорнути",

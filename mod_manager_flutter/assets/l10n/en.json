@@ -419,6 +419,14 @@
       "stop_ignoring_failed_title": "Couldn't stop ignoring that update"
     }
   },
+  "loadouts": {
+    "applying_single": "Applying {loadout}: changing {count} mod…",
+    "applying_plural": "Applying {loadout}: changing {count} mods…",
+    "apply_missing_title": "Skipped what isn't in your library",
+    "apply_missing_body": "{names}. They stay in the loadout for when they're back.",
+    "apply_failed_title_single": "Couldn't turn {count} mod on or off",
+    "apply_failed_title_plural": "Couldn't turn {count} mods on or off"
+  },
   "shell": {
     "window": {
       "minimize": "Minimize",

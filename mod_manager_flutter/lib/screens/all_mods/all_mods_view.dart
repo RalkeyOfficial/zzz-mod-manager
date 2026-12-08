@@ -273,16 +273,7 @@ class _AllModsViewState extends ConsumerState<AllModsView> {
     // leave two of a character's mods on.
     final busy = ref.watch(allModsBulkRunningProvider) || ref.watch(libraryTogglesProvider) > 0;
 
-    Future<void> run(Future<void> Function() action) async {
-      final running = container.read(allModsBulkRunningProvider.notifier);
-      if (running.state || container.read(libraryTogglesProvider) > 0) return;
-      running.state = true;
-      try {
-        await action();
-      } finally {
-        running.state = false;
-      }
-    }
+    Future<void> run(Future<void> Function() action) => runBulkAction(container, action);
 
     // Labelled where its widest form fits, and icons with their label as the tooltip otherwise. [selectedCount] and
     // [markCount] are what the labels count; the widest form counts every mod shown, with Mark as current showing.

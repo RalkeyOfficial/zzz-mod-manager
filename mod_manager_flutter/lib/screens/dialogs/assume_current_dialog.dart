@@ -12,7 +12,7 @@ import '../../services/origin_write.dart';
 import '../../utils/member_names.dart' show modCharacterName;
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
-import '../all_mods/all_mods_bulk.dart' show bulkSubjects;
+import '../all_mods/bulk_report.dart' show bulkSubjects;
 import '../components/mod_thumb.dart';
 import '../components/resolve/resolve_fragments.dart';
 import '../components/zenith_controls.dart';

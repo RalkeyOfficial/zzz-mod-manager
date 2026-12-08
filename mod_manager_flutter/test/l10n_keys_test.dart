@@ -202,6 +202,8 @@ void main() {
         if (directive.hasMatch(line)) continue;
         for (final match in literal.allMatches(line)) {
           final key = match.group(1)!;
+          // A file name such as `loadouts.json` shares its first word with a namespace but is never a key.
+          if (key.endsWith('.json')) continue;
           if (namespaces.contains(key.split('.').first)) found[key] = entity.path;
         }
       }

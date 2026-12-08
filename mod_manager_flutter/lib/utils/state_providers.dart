@@ -581,13 +581,29 @@ final allModsCollapsedProvider = StateProvider<Set<String>>((ref) => const {});
 /// The mods ticked in the All mods table, by folder id. The bulk actions take only the ones the table is showing.
 final allModsSelectionProvider = StateProvider<Set<String>>((ref) => const {});
 
-/// Whether one of the selection bar's actions is running. The mods' switches and the bar are greyed out while it is
-/// set. Here rather than on the page, which is disposed on a switch to the character view while the action runs on.
+/// Whether a bulk action is running: one of the All mods selection bar's actions, or a loadout's Apply.
+/// The mods' switches and the bar are greyed out while it is set.
+/// Here rather than on a page, which is disposed on a switch of page while the action runs on.
 final allModsBulkRunningProvider = StateProvider<bool>((ref) => false);
 
-/// Returns once no bulk action of the All mods table is running. An enable or a move in the middle of one could
-/// break a character's One at a time, which the bulk action is setting mod by mod on its own copy of the library;
-/// the Library's switches are greyed out for the same reason.
+/// Runs [action] as a bulk action, with [allModsBulkRunningProvider] set until it ends, and answers true.
+/// Answers false without running it while another bulk action runs or a switch press is in flight.
+/// Under One at a time, a press and a bulk action running together could leave two of a character's mods on.
+Future<bool> runBulkAction(ProviderContainer container, Future<void> Function() action) async {
+  final running = container.read(allModsBulkRunningProvider.notifier);
+  if (running.state || container.read(libraryTogglesProvider) > 0) return false;
+  running.state = true;
+  try {
+    await action();
+  } finally {
+    running.state = false;
+  }
+  return true;
+}
+
+/// Returns once no bulk action is running, neither one of the All mods selection bar's actions nor a loadout's Apply.
+/// An enable or a move in the middle of one could break a character's One at a time, which the bulk action is setting mod by mod on its own copy of the library.
+/// The Library's switches are greyed out for the same reason.
 Future<void> bulkActionEnded(ProviderContainer container) async {
   if (!container.read(allModsBulkRunningProvider)) return;
   final ended = Completer<void>();
