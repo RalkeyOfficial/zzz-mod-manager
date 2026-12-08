@@ -51,10 +51,59 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 .lo{display:flex;flex-direction:column;gap:4px;width:100%;padding:14px;border-radius:12px;border:1px solid #23262B;background:#121316;cursor:pointer;text-align:left}
 .lo:hover{border-color:#353941}
 .lo.cur{border-color:color-mix(in srgb,var(--ac) 60%,#23262B);background:color-mix(in srgb,var(--ac) 6%,#121316)}
-.pick{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px 0 12px;border-radius:8px;border:1px solid #2F3239;background:#101114;cursor:pointer;min-width:0;width:100%;justify-content:space-between}
-.lrow{display:grid;grid-template-columns:minmax(180px,1.1fr) minmax(0,1fr) 24px minmax(0,1.2fr);gap:14px;align-items:center;padding:10px 16px;border-bottom:1px solid #17191C}
+.av-gen{background:#42140C;color:#FF8566}
+.scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:#2A2D33 transparent}
+.lrow{display:grid;grid-template-columns:210px minmax(0,1fr) auto;gap:8px 16px;align-items:start;padding:12px 32px;border-bottom:1px solid #17191C}
 .lrow.chg{background:color-mix(in srgb,var(--ac) 5%,#0B0C0E)}
-.nowdef{color:#80858F;font-style:italic}
+.lrow.ed{background:#0F1013}
+.who{display:flex;align-items:center;gap:12px;min-width:0;min-height:34px}
+.mods{display:flex;flex-direction:column;gap:8px;min-width:0;padding-top:4px}
+.line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:26px}
+.ml{flex:0 0 78px;font-size:12px;color:#80858F}
+.mc{display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 10px;border-radius:7px;border:1px solid #2A2D33;background:#15171A;color:#C9CCD2;font-size:12px;white-space:nowrap}
+.mc::before{content:"";width:7px;height:7px;border-radius:2px;background:var(--ac);transform:rotate(45deg);flex:none}
+.mc.add{background:color-mix(in srgb,var(--ac) 14%,#121316);border-color:color-mix(in srgb,var(--ac) 45%,#121316);color:color-mix(in srgb,var(--ac) 60%,#FFFFFF)}
+.mc.add::before{content:"+";width:auto;height:auto;background:none;transform:none;font-family:'Geist Mono',monospace;font-weight:600;font-size:13px;line-height:1}
+.mc.off{background:transparent;border-style:dashed;border-color:#3A3E46;color:#80858F;text-decoration:line-through;text-decoration-color:#5A5F69}
+.mc.off::before{content:"−";width:auto;height:auto;background:none;transform:none;font-family:'Geist Mono',monospace;font-size:13px;line-height:1;text-decoration:none}
+.none{font-size:12px;color:#80858F;font-style:italic;padding-right:4px}
+.legend{display:flex;align-items:center;gap:14px;font-size:11px;color:#80858F;text-transform:none;letter-spacing:0;font-weight:500}
+.legend .mc{height:20px;padding:0 7px;font-size:11px;gap:5px}
+.edit{grid-column:1 / -1;margin:6px 0 4px;padding:16px 18px 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--ac) 40%,#23262B);background:#121316;display:flex;flex-direction:column;gap:12px}
+.ebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ebar .field{height:32px;width:260px}
+.ebar .field input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#ECEDEE;font-size:12px}
+.ebar .field input::placeholder{color:#80858F}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;border:1px solid #2A2D33;background:#15171A;color:#A9ADB5;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap}
+.chip.on{background:color-mix(in srgb,var(--ac) 14%,#121316);border-color:color-mix(in srgb,var(--ac) 45%,#121316);color:color-mix(in srgb,var(--ac) 70%,#FFFFFF)}
+.chip .n{font-family:'Geist Mono',monospace;font-size:11px;opacity:.8}
+.tabs{display:flex;gap:2px;padding:3px;border-radius:10px;background:#0B0C0E;border:1px solid #23262B;align-self:flex-start;flex-wrap:wrap}
+.tab{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 12px;border-radius:7px;border:0;background:transparent;color:#A9ADB5;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap}
+.tab:hover{color:#ECEDEE}
+.tab.cur{background:#24272C;color:#ECEDEE}
+.tab .n{font-family:'Geist Mono',monospace;font-size:11px;color:#80858F}
+.tab .pk{width:6px;height:6px;border-radius:2px;background:var(--ac);transform:rotate(45deg)}
+.list{max-height:240px;overflow:auto;scrollbar-width:thin;scrollbar-color:#2A2D33 transparent;padding-right:4px}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.gh{grid-column:1 / -1;display:flex;align-items:baseline;gap:10px;padding:8px 2px 2px}
+.gh:first-child{padding-top:0}
+.opt{display:flex;align-items:center;gap:12px;height:40px;padding:0 12px 0 10px;border-radius:9px;border:1px solid #23262B;background:#101114;cursor:pointer;text-align:left;min-width:0}
+.opt:hover{border-color:#353941;background:#15171A}
+.opt.on{border-color:color-mix(in srgb,var(--ac) 45%,#23262B);background:color-mix(in srgb,var(--ac) 8%,#101114)}
+.ind{width:16px;height:16px;border-radius:4px;border:1.5px solid #4A4E57;display:grid;place-items:center;flex:none;color:#0B0C0E}
+.ind.rd{border-radius:50%}
+.ind.on{background:var(--ac);border-color:var(--ac)}
+.ind.rd.on{background:transparent;box-shadow:inset 0 0 0 3px #101114;background-color:var(--ac)}
+.ind .i{width:12px;height:12px;stroke-width:3}
+.th{width:38px;height:26px;border-radius:5px;flex:none;background-size:8px 8px}
+.t-ice{background-color:#0E1D25;background-image:radial-gradient(#1F4556 1.1px,transparent 1.3px)}
+.t-fire{background-color:#25130D;background-image:radial-gradient(#552B19 1.1px,transparent 1.3px)}
+.t-elec{background-color:#0F1730;background-image:radial-gradient(#243F73 1.1px,transparent 1.3px)}
+.t-ether{background-color:#21112A;background-image:radial-gradient(#4E275E 1.1px,transparent 1.3px)}
+.t-phys{background-color:#221E0D;background-image:radial-gradient(#4F4519 1.1px,transparent 1.3px)}
+.tag{margin-left:auto;font-size:11px;color:#80858F;white-space:nowrap}
+.addrow{display:flex;align-items:center;justify-content:center;gap:10px;margin:14px 32px 0;height:44px;border-radius:10px;border:1.5px dashed #2F3239;background:transparent;color:#A9ADB5;cursor:pointer;font-weight:500;width:calc(100% - 64px)}
+.addrow:hover{border-color:#4A4E57;color:#ECEDEE}
 </style>
 </helmet>
 <div class="app" style="--ac: {{accent}}; position: relative; width: 100%; min-height: 900px; background: #0B0C0E; display: flex; flex-direction: column; overflow: hidden">
@@ -105,18 +154,18 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
         <h1 class="disp" style="font-size: 22px; font-weight: 700">Loadouts</h1>
         <button class="btn btn-sm ibtn" aria-label="New loadout"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
       </div>
-      <p style="color: #80858F; font-size: 12px; padding: 0 4px 6px">A loadout remembers which mod each character wears. Apply one to switch everything at once.</p>
+      <p style="color: #80858F; font-size: 12px; padding: 0 4px 6px">A loadout remembers which mods its characters wear. Applying it switches them all and leaves everyone else alone.</p>
       <button class="lo">
         <span style="display: flex; align-items: center; justify-content: space-between"><span style="font-weight: 600">Everyday</span><span class="badge b-on">Applied</span></span>
-        <span style="font-size: 12px; color: #80858F">14 characters · edited 3 days ago</span>
+        <span style="font-size: 12px; color: #80858F">14 characters · 19 mods</span>
       </button>
       <button class="lo cur">
         <span style="font-weight: 600">Summer</span>
-        <span style="font-size: 12px; color: #80858F">9 characters · 4 differ from now</span>
+        <span style="font-size: 12px; color: #80858F">{{loMeta}}</span>
       </button>
       <button class="lo">
         <span style="font-weight: 600">Streaming</span>
-        <span style="font-size: 12px; color: #80858F">6 characters · 7 differ from now</span>
+        <span style="font-size: 12px; color: #80858F">6 characters · 9 mods · 6 change</span>
       </button>
       <button class="lo">
         <span style="font-weight: 600">Vanilla</span>
@@ -129,7 +178,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
       <div style="padding: 24px 32px 18px; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-bottom: 1px solid #1E2024">
         <div style="display: flex; flex-direction: column; gap: 6px">
           <h2 class="disp" style="font-size: 26px; font-weight: 700">Summer</h2>
-          <span style="color: #A9ADB5">Applying turns <b style="color: #ECEDEE">3 mods on</b> and <b style="color: #ECEDEE">3 off</b>. 4 characters change.</span>
+          <span style="color: #A9ADB5">{{summaryA}}<b style="color: #ECEDEE">{{onLbl}}</b> and <b style="color: #ECEDEE">{{offLbl}}</b>. {{summaryB}}</span>
         </div>
         <div style="display: flex; gap: 8px">
           <button class="btn btn-ghost">Rename</button>
@@ -138,42 +187,101 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
         </div>
       </div>
 
-      <div class="lrow" style="padding-top: 14px; padding-bottom: 8px">
-        <span class="lbl">Character</span><span class="lbl">Now</span><span></span><span class="lbl">In this loadout</span>
+      <div style="display: flex; align-items: center; gap: 16px; padding: 14px 32px 8px; border-bottom: 1px solid #17191C">
+        <span class="lbl" style="flex: 0 0 210px">Character</span>
+        <span class="lbl" style="flex: 1">Mods in this loadout</span>
+        <span class="legend" aria-label="What applying does">
+          <span class="mc">Stays on</span>
+          <span class="mc add">Turns on</span>
+          <span class="mc off">Turns off</span>
+        </span>
       </div>
-      <div style="flex: 1; overflow: auto">
+      <div class="scroll" style="flex: 1; max-height: 640px">
         <sc-for list="{{rows}}" as="r" hint-placeholder-count="7">
           <div class="{{r.rowCls}}">
-            <div style="display: flex; align-items: center; gap: 12px; min-width: 0">
+            <div class="who">
               <span class="{{r.avCls}}">
                 <sc-if value="{{r.hasImg}}" hint-placeholder-val="{{false}}"><img src="{{r.img}}" alt=""></sc-if>
                 <sc-if value="{{r.noImg}}" hint-placeholder-val="{{true}}">{{r.ini}}</sc-if>
               </span>
-              <span style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}</span>
+              <span style="display: flex; flex-direction: column; min-width: 0">
+                <span style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}</span>
+                <span style="font-size: 12px; color: #80858F; white-space: nowrap">{{r.sub}}</span>
+              </span>
             </div>
-            <span class="{{r.nowCls}}">{{r.now}}</span>
-            <sc-if value="{{r.changed}}" hint-placeholder-val="{{false}}">
-              <svg class="i" viewBox="0 0 24 24" aria-label="changes to" role="img" style="color: var(--ac)"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
-            </sc-if>
-            <sc-if value="{{r.same}}" hint-placeholder-val="{{true}}">
-              <span aria-label="no change" style="color: #4A4E57; text-align: center">=</span>
-            </sc-if>
-            <button class="pick" aria-label="Choose mod for {{r.name}}">
-              <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.next}}</span>
-              <svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: #80858F"><path d="m6 9 6 6 6-6"></path></svg>
+            <div class="mods">
+              <sc-for list="{{r.lines}}" as="l" hint-placeholder-count="1">
+                <div class="line">
+                  <sc-if value="{{l.hasLabel}}" hint-placeholder-val="{{false}}"><span class="ml">{{l.label}}</span></sc-if>
+                  <sc-if value="{{l.hasNone}}" hint-placeholder-val="{{false}}"><span class="none">{{l.none}}</span></sc-if>
+                  <sc-for list="{{l.chips}}" as="k" hint-placeholder-count="2">
+                    <span class="{{k.cls}}" aria-label="{{k.aria}}">{{k.name}}</span>
+                  </sc-for>
+                </div>
+              </sc-for>
+            </div>
+            <button class="btn btn-sm btn-ghost" aria-expanded="{{r.expanded}}" aria-label="{{r.btnAria}}" onClick="{{r.toggleEdit}}">
+              <sc-if value="{{r.notEditing}}" hint-placeholder-val="{{true}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="m13.5 6.5 4 4"></path></svg>Change</sc-if>
+              <sc-if value="{{r.editing}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"></path></svg>Close</sc-if>
             </button>
+            <sc-if value="{{r.editing}}" hint-placeholder-val="{{false}}">
+              <div class="edit" role="group" aria-label="{{r.editAria}}">
+                <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap">
+                  <span style="font-weight: 600">{{r.editTitle}}</span>
+                  <span style="font-size: 12px; color: #80858F">{{r.editNote}}</span>
+                </div>
+                <sc-if value="{{r.hasTabs}}" hint-placeholder-val="{{false}}">
+                  <div class="tabs" role="tablist" aria-label="Whose mods to show">
+                    <sc-for list="{{r.tabs}}" as="t" hint-placeholder-count="4">
+                      <button class="{{t.cls}}" role="tab" aria-selected="{{t.selected}}" title="{{t.tip}}" onClick="{{t.select}}">
+                        <sc-if value="{{t.picked}}" hint-placeholder-val="{{false}}"><span class="pk" aria-hidden="true"></span></sc-if>
+                        {{t.name}}<span class="n">{{t.count}}</span>
+                      </button>
+                    </sc-for>
+                  </div>
+                </sc-if>
+                <sc-if value="{{r.hasBar}}" hint-placeholder-val="{{false}}">
+                  <div class="ebar">
+                    <label class="field">
+                      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+                      <input value="{{r.q}}" onInput="{{r.onQ}}" placeholder="{{r.qHint}}" aria-label="{{r.qHint}}">
+                    </label>
+                    <sc-for list="{{r.filters}}" as="f" hint-placeholder-count="3">
+                      <button class="{{f.cls}}" aria-pressed="{{f.pressed}}" onClick="{{f.select}}">{{f.name}} <span class="n">{{f.count}}</span></button>
+                    </sc-for>
+                    <span style="margin-left: auto; font-size: 12px; color: #80858F">{{r.showing}}</span>
+                  </div>
+                </sc-if>
+                <div class="{{r.listCls}}">
+                <sc-if value="{{r.noMatch}}" hint-placeholder-val="{{false}}">
+                  <p style="padding: 18px 4px; color: #80858F; font-size: 12px">{{r.noMatchText}}</p>
+                </sc-if>
+                <div class="opts" role="{{r.optsRole}}">
+                  <sc-for list="{{r.opts}}" as="o" hint-placeholder-count="4">
+                    <sc-if value="{{o.isHead}}" hint-placeholder-val="{{false}}">
+                      <div class="gh"><span class="lbl">{{o.name}}</span><span style="font-size: 12px; color: #80858F">{{o.note}}</span></div>
+                    </sc-if>
+                    <sc-if value="{{o.isOpt}}" hint-placeholder-val="{{true}}">
+                      <button class="{{o.cls}}" role="{{o.role}}" aria-checked="{{o.checked}}" onClick="{{o.pick}}">
+                        <span class="{{o.indCls}}"><sc-if value="{{o.tick}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg></sc-if></span>
+                        <span class="{{o.thCls}}"></span>
+                        <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{o.name}}</span>
+                        <sc-if value="{{o.isNow}}" hint-placeholder-val="{{false}}"><span class="tag">On now</span></sc-if>
+                      </button>
+                    </sc-if>
+                  </sc-for>
+                </div>
+                </div>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 2px">
+                  <button class="btn btn-sm btn-ghost" onClick="{{r.remove}}">Take {{r.name}} out of this loadout</button>
+                  <button class="btn btn-sm" onClick="{{r.toggleEdit}}">Done</button>
+                </div>
+              </div>
+            </sc-if>
           </div>
         </sc-for>
-        <div style="margin: 18px 32px 28px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; border-radius: 12px; border: 1px solid #23262B; background: #121316; flex-wrap: wrap">
-          <div style="display: flex; flex-direction: column">
-            <span style="font-weight: 600">Characters not in this loadout</span>
-            <span style="font-size: 12px; color: #80858F">39 characters have no pick here</span>
-          </div>
-          <div role="radiogroup" aria-label="Characters not in this loadout" style="display: flex; padding: 3px; border-radius: 9px; background: #0B0C0E; border: 1px solid #23262B">
-            <button role="radio" aria-checked="true" class="btn btn-sm" style="background: #24272C; border-color: #363A42">Leave as they are</button>
-            <button role="radio" aria-checked="false" class="btn btn-sm btn-ghost">Turn their mods off</button>
-          </div>
-        </div>
+        <button class="addrow"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add a character</button>
+        <div style="height: 28px"></div>
       </div>
     </section>
   </main>
@@ -187,45 +295,231 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
 </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#A98BFF","options":["#A98BFF","#F3EFEB","#C8F031","#5FE1D9"]},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","default":"Overview","options":["Overview","Changing Ellen’s mods","Changing Sunbringer’s mods"]},"library":{"editor":"enum","default":"Large (40+ mods)","options":["Large (40+ mods)","Small"]},"accent":{"editor":"color","default":"#A98BFF","options":["#A98BFF","#F3EFEB","#C8F031","#5FE1D9"]},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { lo: {}, out: [], edit: null, editFor: null };
+  }
+  componentDidMount() { this.reveal(); }
+  componentDidUpdate(prevProps) { if (prevProps && prevProps.state !== this.props.state) this.reveal(); }
+  // Scrolls the list so an open editor is in view, for the tweak states that open one lower down.
+  reveal() {
+    requestAnimationFrame(() => {
+      const ed = document.querySelector('.edit');
+      const box = ed && ed.closest('.scroll');
+      if (!box) return;
+      const over = ed.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+      if (over > 0) box.scrollTop += Math.min(over + 16, ed.parentElement.getBoundingClientRect().top - box.getBoundingClientRect().top);
+    });
+  }
   renderVals() {
-    const data = [
-      ['Ellen Joe', 'EJ', 'ice', 'Winter Maid Uniform', 'Beach Day'],
-      ['Anby Demara', 'AD', 'elec', 'Track Suit', 'Summer Sailor'],
-      ['Zhu Yuan', 'ZY', 'ether', null, 'Resort Uniform'],
-      ['Burnice White', 'BW', 'fire', 'Pastel Burnice', null],
-      ['Hoshimi Miyabi', 'HM', 'ice', 'Crimson Kimono', 'Crimson Kimono'],
-      ['Jane Doe', 'JD', 'phys', 'Lab Coat', 'Lab Coat'],
-      ['Tsukishiro Yanagi', 'TY', 'elec', 'Office Attire', 'Office Attire'],
-      ['Unknown', '?', 'misc', 'Bangboo Party Hats', 'Bangboo Party Hats'],
-      ['UI', 'UI', 'misc', 'Clean HUD', 'Clean HUD']
-    ];
-    const portraits = {
-      'Ellen Joe': '../../../mod_manager_flutter/assets/characters/ellen.png',
-      'Anby Demara': '../../../mod_manager_flutter/assets/characters/anby.png',
-      'Zhu Yuan': '../../../mod_manager_flutter/assets/characters/zhuyuan.png',
-      'Burnice White': '../../../mod_manager_flutter/assets/characters/burnice.png',
-      'Hoshimi Miyabi': '../../../mod_manager_flutter/assets/characters/miyabi.png',
-      'Jane Doe': '../../../mod_manager_flutter/assets/characters/jane.png',
-      'Tsukishiro Yanagi': '../../../mod_manager_flutter/assets/characters/yanagi.png'
+    const view = this.props.state ?? 'Overview';
+    const IMG = {
+      ellen: '../../../mod_manager_flutter/assets/characters/ellen.png',
+      anby: '../../../mod_manager_flutter/assets/characters/anby.png',
+      zhu: '../../../mod_manager_flutter/assets/characters/zhuyuan.png',
+      burnice: '../../../mod_manager_flutter/assets/characters/burnice.png',
+      sun: '../../../mod_manager_flutter/assets/characters/sunbringer.png',
+      miyabi: '../../../mod_manager_flutter/assets/characters/miyabi.png',
+      yanagi: '../../../mod_manager_flutter/assets/characters/yanagi.png'
     };
-    const rows = data.map(([name, ini, el, now, next]) => {
-      const changed = now !== next;
-      const img = portraits[name] || '';
+    // one: the character's "One at a time" switch from the library. members: who a Sunbringer mod is for.
+    // now: the mods on right now. lo: the mods this loadout turns on. A mod is [id, name, texture, who].
+    const CH = [
+      { key: 'ellen', name: 'Ellen Joe', ini: 'EJ', el: 'ice', img: IMG.ellen, one: false,
+        mods: [['wm', 'Winter Maid Uniform', 'ice'], ['sh', 'Shark Hoodie Recolor', 'elec'], ['cl', 'Classic Long Skirt', 'phys'], ['bd', 'Beach Day', 'fire']],
+        now: ['wm'], lo: ['sh', 'cl'] },
+      { key: 'anby', name: 'Anby Demara', ini: 'AD', el: 'elec', img: IMG.anby, one: true,
+        mods: [['ts', 'Track Suit', 'phys'], ['ss', 'Summer Sailor', 'ice'], ['ch', 'Cunning Hares Jacket', 'elec']],
+        now: ['ts'], lo: ['ss'] },
+      { key: 'zhu', name: 'Zhu Yuan', ini: 'ZY', el: 'ether', img: IMG.zhu, one: true,
+        mods: [['ru', 'Resort Uniform', 'ice'], ['oc', 'Officer Cap Off', 'ether']],
+        now: [], lo: ['ru'] },
+      { key: 'burnice', name: 'Burnice White', ini: 'BW', el: 'fire', img: IMG.burnice, one: false,
+        mods: [['pb', 'Pastel Burnice', 'ether'], ['pt', 'Ponytail', 'fire']],
+        now: ['pb', 'pt'], lo: [] },
+      { key: 'sun', name: 'Sunbringer', ini: 'SB', el: 'gen', img: IMG.sun, one: true,
+        members: [['all', 'All three'], ['el', 'Eldreda'], ['li', 'Lindverne'], ['dr', 'Dracaene']],
+        mods: [['st', 'Summer Trio', 'phys', 'all'], ['gn', 'Gala Night', 'ether', 'all'], ['bm', 'Battle Maid', 'fire', 'el'], ['lh', 'Long Hair Edit', 'ice', 'el'],
+          ['fc', 'Formal Coat', 'phys', 'li'], ['dh', 'Dracie Hoodie', 'ether', 'dr'], ['tt', 'Twin Tails', 'elec', 'dr']],
+        now: ['bm', 'dh'], lo: ['st'] },
+      { key: 'miyabi', name: 'Hoshimi Miyabi', ini: 'HM', el: 'ice', img: IMG.miyabi, one: true,
+        mods: [['ck', 'Crimson Kimono', 'fire'], ['sc', 'Snow Cloak', 'ice']],
+        now: ['ck'], lo: ['ck'] },
+      { key: 'yanagi', name: 'Tsukishiro Yanagi', ini: 'TY', el: 'elec', img: IMG.yanagi, one: false,
+        mods: [['oa', 'Office Attire', 'phys'], ['rg', 'Round Glasses', 'elec'], ['hd', 'Hair Down', 'ether']],
+        now: ['oa', 'rg'], lo: ['oa', 'rg'] },
+      { key: 'ui', name: 'UI', ini: 'UI', el: 'misc', one: false,
+        mods: [['hud', 'Clean HUD', 'elec'], ['sub', 'Bigger Subtitles', 'phys']],
+        now: ['hud', 'sub'], lo: ['hud', 'sub'] }
+    ];
+    // The large library gives Ellen 40 mods and Sunbringer 77, the same 77 as on the Members board.
+    const big = (this.props.library ?? 'Large (40+ mods)') === 'Large (40+ mods)';
+    if (big) {
+      const TEX = ['fire', 'ice', 'elec', 'ether', 'phys'];
+      const more = (prefix, names, who) => names.map((n, i) => [prefix + i, n, TEX[(i * 2 + prefix.length) % 5], who]);
+      CH[0].mods = CH[0].mods.concat(more('e', ['Maid Headband', 'Bunny Suit', 'Swimsuit', 'Racer Jacket', 'School Uniform', 'Shark Tail Recolor',
+        'Pink Hair', 'Short Hair', 'Ponytail', 'Round Glasses', 'No Gloves', 'Black Maid Dress', 'White Maid Dress', 'Winter Scarf', 'Pajamas',
+        'Idol Stage', 'Kimono', 'Cheongsam', 'Office Suit', 'Leather Jacket', 'Track Suit', 'Sweater', 'Cat Ears', 'Witch Hat', 'Chef Outfit',
+        'Hoodie Up', 'Bare Shoulders', 'Gothic Dress', 'Sailor Uniform', 'Police Uniform', 'Cyber Suit', 'Tactical Gear', 'Denim Jacket',
+        'Beach Outfit', 'Golden Recolor', 'Hair Down']));
+      CH[4].mods = CH[4].mods.concat([['rr', 'Red Ribbon', 'fire', 'el'], ['ka', 'Knight Armor Recolor', 'elec', 'all']],
+        more('sa', ['Festival Yukata', 'Winter Set', 'Black Uniforms', 'Masquerade', 'Matching Scarves', 'Royal Guard', 'Stage Costumes'], 'all'),
+        more('se', ['Short Hair', 'Ponytail', 'Silver Hair', 'Blonde Recolor', 'Round Glasses', 'Black Dress', 'White Dress', 'Kimono',
+          'Cheongsam', 'Office Suit', 'Leather Jacket', 'Winter Coat', 'Track Suit', 'Sweater Vest', 'School Uniform', 'Sailor Uniform',
+          'Police Uniform', 'Racer Suit', 'Cyber Suit', 'Tactical Gear', 'Shrine Maiden', 'Gothic Dress', 'Idol Stage', 'Pajamas',
+          'Denim Jacket', 'Knight Gown', 'Cat Ears', 'No Gloves', 'Beach Outfit', 'Witch Hat', 'Chef Outfit', 'Wedding Dress',
+          'Hanfu', 'Butler Suit', 'Golden Armor', 'Red Recolor', 'Hair Down'], 'el'),
+        more('sl', ['Officer Uniform', 'Bare Arms', 'Silver Armor', 'Black Armor', 'Casual Shirt', 'Glasses', 'Short Cape', 'Royal Robe',
+          'Long Scarf', 'Hooded Cloak', 'White Suit', 'No Hat', 'Gold Trim', 'War Paint'], 'li'),
+        more('sd', ['Overalls', 'Pink Recolor', 'Star Clips', 'Rain Coat', 'Sleepy Pajamas', 'Bear Backpack', 'Sports Jersey', 'Bandana',
+          'Denim Shorts', 'Puffer Jacket'], 'dr'));
+    }
+    const START_EDIT = { 'Overview': null, 'Changing Ellen’s mods': 'ellen', 'Changing Sunbringer’s mods': 'sun' }[view];
+    const edit = this.state.editFor === view ? this.state.edit : START_EDIT;
+    // The open editor's search text, filter and member tab.
+    const UI0 = { q: '', filt: 'all', tab: null };
+    const ui = this.state.editFor === view && this.state.ui ? this.state.ui : UI0;
+    const loOf = (c) => this.state.lo[c.key] ?? c.lo;
+    const listed = CH.filter((c) => !this.state.out.includes(c.key));
+    const modOf = (c, id) => c.mods.find((m) => m[0] === id);
+    const whoOf = (c, id) => modOf(c, id)[3];
+    const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+
+    // Picking follows the character's "One at a time" switch: on, a pick replaces; off, picks add up.
+    // For Sunbringer, a mod for all three counts for each of them, so it replaces their own mods and theirs replace it.
+    const pick = (c, id) => {
+      const cur = loOf(c);
+      let next;
+      if (cur.includes(id)) next = cur.filter((x) => x !== id);
+      else if (!c.one) next = cur.concat(id);
+      else if (!c.members) next = [id];
+      else if (whoOf(c, id) === 'all') next = [id];
+      else next = cur.filter((x) => whoOf(c, x) !== 'all' && whoOf(c, x) !== whoOf(c, id)).concat(id);
+      this.setState({ lo: { ...this.state.lo, [c.key]: next } });
+    };
+
+    const chipsOf = (c, ids) => {
+      const lo = loOf(c);
+      const mk = (cls, how) => (id) => ({ cls, name: modOf(c, id)[1], aria: modOf(c, id)[1] + ', ' + how });
+      return ids.filter((id) => c.now.includes(id) && lo.includes(id)).map(mk('mc', 'stays on'))
+        .concat(ids.filter((id) => !c.now.includes(id) && lo.includes(id)).map(mk('mc add', 'turns on')))
+        .concat(ids.filter((id) => c.now.includes(id) && !lo.includes(id)).map(mk('mc off', 'turns off')));
+    };
+
+    let onN = 0, offN = 0, changedN = 0, modsN = 0;
+    const rows = listed.map((c) => {
+      const lo = loOf(c);
+      const ons = lo.filter((id) => !c.now.includes(id)).length;
+      const offs = c.now.filter((id) => !lo.includes(id)).length;
+      onN += ons; offN += offs; modsN += lo.length;
+      if (ons || offs) changedN++;
+      const ids = c.mods.map((m) => m[0]);
+      let lines;
+      if (c.members) {
+        const trio = lo.filter((id) => whoOf(c, id) === 'all').map((id) => modOf(c, id)[1]);
+        lines = c.members.map(([k, label]) => {
+          const mine = ids.filter((id) => whoOf(c, id) === k);
+          const has = mine.some((id) => lo.includes(id));
+          const none = has ? '' : k === 'all' ? 'None' : trio.length ? 'Wears ' + trio.join(' and ') : 'Default look';
+          return { hasLabel: true, label, chips: chipsOf(c, mine), hasNone: !has, none };
+        });
+      } else {
+        lines = [{ hasLabel: false, label: '', chips: chipsOf(c, ids), hasNone: lo.length === 0, none: 'Default look' }];
+      }
+      const editing = edit === c.key;
+      let opts;
+      const opt = (m) => {
+        const on = lo.includes(m[0]);
+        const radio = c.one;
+        return {
+          isHead: false, isOpt: true, name: m[1], note: '',
+          cls: 'opt' + (on ? ' on' : ''),
+          role: radio ? 'radio' : 'checkbox',
+          checked: on ? 'true' : 'false',
+          indCls: 'ind' + (radio ? ' rd' : '') + (on ? ' on' : ''),
+          tick: on && !radio,
+          thCls: 'th t-' + m[2],
+          isNow: c.now.includes(m[0]),
+          pick: () => pick(c, m[0])
+        };
+      };
+      // Past a dozen mods the editor gets a search, filters and, for Sunbringer, a tab per member.
+      const many = c.mods.length > 12;
+      const tabs = many && !!c.members;
+      const firstPick = c.members && (c.members.find(([k]) => lo.some((id) => whoOf(c, id) === k)) || c.members[0])[0];
+      const tab = ui.tab || firstPick;
+      const q = ui.q.trim().toLowerCase();
+      const filt = ui.filt;
+      // Picked and active mods come first, in the order they had when the editor opened, so rows don't jump while you pick.
+      const rank = (m) => (c.lo.includes(m[0]) ? 0 : c.now.includes(m[0]) ? 1 : 2);
+      const scope = (tabs ? c.mods.filter((m) => m[3] === tab) : c.mods).slice().sort((a, b) => rank(a) - rank(b));
+      const shown = scope.filter((m) => (!q || m[1].toLowerCase().includes(q))
+        && (filt !== 'picked' || lo.includes(m[0])) && (filt !== 'now' || c.now.includes(m[0])));
+      if (c.members && !tabs) {
+        opts = c.members.flatMap(([k, label]) => [{
+          isHead: true, isOpt: false, name: label,
+          note: k === 'all' ? 'each one changes Eldreda, Lindverne and Dracaene' : ''
+        }].concat(shown.filter((m) => m[3] === k).map(opt)));
+      } else {
+        opts = shown.map(opt);
+      }
+      const setUi = (u) => this.setState({ ui: { ...ui, ...u } });
+      const filters = [['all', 'All', scope.length], ['picked', 'Picked', scope.filter((m) => lo.includes(m[0])).length],
+        ['now', 'On now', scope.filter((m) => c.now.includes(m[0])).length]].map(([k, name, count]) => ({
+        name, count, cls: 'chip' + (filt === k ? ' on' : ''), pressed: filt === k ? 'true' : 'false', select: () => setUi({ filt: k })
+      }));
+      const tabList = tabs ? c.members.map(([k, label]) => {
+        const n = c.mods.filter((m) => m[3] === k).length;
+        const picked = lo.some((id) => whoOf(c, id) === k);
+        return {
+          name: label, count: n, picked,
+          cls: 'tab' + (tab === k ? ' cur' : ''), selected: tab === k ? 'true' : 'false',
+          tip: (k === 'all' ? 'Each one changes Eldreda, Lindverne and Dracaene' : label + '’s own mods') + (picked ? '. Has a pick.' : ''),
+          select: () => setUi({ tab: k })
+        };
+      }) : [];
+      const total = c.mods.length;
+      const scopeName = tabs ? (tab === 'all' ? 'the mods for all three' : c.members.find(([k]) => k === tab)[1] + '’s mods') : c.name + '’s mods';
       return {
-        name, ini, img,
-        hasImg: !!img,
-        noImg: !img,
-        avCls: 'av av-' + el + (img ? ' has' : ''),
-        now: now || 'Default look',
-        nowCls: now ? '' : 'nowdef',
-        next: next || 'Default look',
-        changed, same: !changed,
-        rowCls: changed ? 'lrow chg' : 'lrow'
+        name: c.name, ini: c.ini, img: c.img || '', hasImg: !!c.img, noImg: !c.img,
+        avCls: 'av av-' + c.el + (c.img ? ' has' : ''),
+        sub: c.members ? plural(total, 'mod') + ' · 3 members' : plural(total, 'mod') + (c.one ? ' · one at a time' : ''),
+        hasTabs: tabs, tabs: tabList,
+        hasBar: many, filters,
+        q: ui.q, onQ: (e) => setUi({ q: e.target.value }),
+        qHint: 'Filter ' + scopeName,
+        showing: shown.length === scope.length ? plural(scope.length, 'mod') : 'Showing ' + shown.length + ' of ' + scope.length,
+        listCls: many ? 'list' : '',
+        noMatch: shown.length === 0,
+        noMatchText: q ? 'None of ' + scopeName + ' match “' + ui.q.trim() + '”.' : filt === 'picked' ? 'Nothing picked here yet.' : 'None of these are on now.',
+        lines,
+        rowCls: 'lrow' + (editing ? ' ed' : ons || offs ? ' chg' : ''),
+        editing, notEditing: !editing,
+        expanded: editing ? 'true' : 'false',
+        btnAria: (editing ? 'Close ' : 'Change ') + c.name + '’s mods',
+        toggleEdit: () => this.setState({ edit: editing ? null : c.key, editFor: view, ui: UI0 }),
+        editAria: c.name + '’s mods in Summer',
+        editTitle: 'Which mods ' + c.name + ' wears in Summer',
+        editNote: c.members ? 'One at a time is on for Sunbringer: a mod for all three replaces their own, and theirs replace it.'
+          : c.one ? 'One at a time is on for ' + c.name + ', so a pick replaces the last one.'
+          : 'Pick as many as you like. Untick them all for the default look.',
+        optsRole: c.one && !c.members ? 'radiogroup' : 'group',
+        opts,
+        remove: () => this.setState({ out: this.state.out.concat(c.key), edit: null, editFor: view })
       };
     });
-    return { accent: this.props.accent ?? '#A98BFF', rows };
+
+    return {
+      accent: this.props.accent ?? '#A98BFF',
+      rows,
+      loMeta: plural(listed.length, 'character') + ' · ' + plural(modsN, 'mod') + ' · ' + (changedN ? changedN + ' change' : 'matches what’s on'),
+      summaryA: 'Applying turns ',
+      onLbl: plural(onN, 'mod') + ' on',
+      offLbl: offN + ' off',
+      summaryB: plural(changedN, 'character') + (changedN === 1 ? ' changes.' : ' change.')
+    };
   }
 }
 </script>

@@ -212,7 +212,7 @@ The numbers name the phases; they are not the order of work. A session told to c
      - Install the mod it patches from GameBanana: search or a pasted link, the linked mod suggested as a hint, a file picked. The patch's folder is snapshotted and stays; the base file goes underneath it in the same folder (the patch wins where both have a file); the mod becomes the base mod with the patch on top, both tracked; it keeps its on/off and its place.
      - The install-time patch window gets the same rule, since its design notes are the same ones: its card "Install it as a new mod, with the mod it patches" installs the patch alone when no base is named (`patch_modal.dart`, `mods.patch_modal.alone_note`), against "No standalone patch install" under "Decisions already made". Its install stays disabled until the base is named, the `alone_note` string goes from both l10n files, and `downloads.md` §10's patch-window line and `origin-tracking.md` §10 say that a patch is installed only with a mod to go into.
    - **Slice 11, the command palette** on Ctrl K, with a design note first. It brings back the title bar's search field, and the Library's tag filter waits for it: a tag is picked only from the palette's Tags group, and All mods shows a chip that names it and clears it (decided with the user; clickable tag badges are a follow-up).
-9. **Loadouts** (artboard `Loadouts`), with a design note first.
+9. **Loadouts** (artboard `LoadoutsSnapshot`, and Add to loadout on `AllMods`; `Loadouts`, editing in place, is kept as the alternative and not built), from [`loadouts.md`](loadouts.md).
 11. **Rename to Zenith:** the application id in its three places, the window title, and the app-data folder moved with a migration. This goes with the v3 release.
 
 ## Open items

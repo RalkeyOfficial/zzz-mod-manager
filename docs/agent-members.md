@@ -70,7 +70,7 @@ With One at a time off, nothing is switched off and nothing asks.
 
 ### 6.2 Every way a mod is turned on
 
-The rule of §6 replaces "same group" wherever a press decides what to switch off: the card's switch, the mod page, the right-click menu, Turn on after import, and All mods' bulk Enable. The command palette and loadouts follow the same rule when they are built.
+The rule of §6 replaces "same group" wherever a press decides what to switch off: the card's switch, the mod page, the right-click menu, Turn on after import, and All mods' bulk Enable. The command palette follows the same rule when it is built. Applying a loadout decides nothing and so never asks: it puts back the set the user saved and turns everything else off ([`loadouts.md`](loadouts.md) §5.2); its Add to loadout follows bulk Enable below.
 
 - **Turn on after import** runs in the Library after the review, so it asks like a press.
 - **Turn on after install** runs in the background with the download queue and cannot ask. For the popup's cases it switches nothing off: the mod stays off, and its "installed" notification says why, with a Turn on button that asks.
@@ -78,7 +78,7 @@ The rule of §6 replaces "same group" wherever a press decides what to switch of
 
 Moving a mod that is on from one member, or the whole agent, to another is turning it on there: the same rules apply, popup included, and Cancel leaves the mod where it was. In Edit info the popup comes on Save, before anything is written, and Cancel returns to the dialog. A move from another agent keeps today's behaviour, which switches nothing.
 
-Loadouts need nothing new: a loadout keeps the mods that are on, which is one per member where One at a time is on.
+Loadouts need nothing new: a loadout keeps the mods that were on when it was saved, which is one per member where One at a time was on.
 
 ## 7. The Library
 
