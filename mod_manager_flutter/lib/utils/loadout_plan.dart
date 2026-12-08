@@ -24,13 +24,15 @@ import 'zzz_characters.dart';
     if (mod.uid == null || !taken.add(mod.uid!)) {
       leftOut.add(mod);
     } else {
-      captured.add(
-        LoadoutEntry(uid: mod.uid!, name: mod.name, characterId: mod.characterId, characterMember: mod.characterMember),
-      );
+      captured.add(entryOf(mod));
     }
   }
   return (captured: captured, leftOut: leftOut);
 }
+
+/// The entry that stores [mod], which must have a `uid`.
+LoadoutEntry entryOf(ModInfo mod) =>
+    LoadoutEntry(uid: mod.uid!, name: mod.name, characterId: mod.characterId, characterMember: mod.characterMember);
 
 /// One entry per mod that is on, in every group, Unassigned included, in library order.
 /// [onAfterWrite] answers whether a mod is on: a mod being written reads as it will be when its write ends.
@@ -77,6 +79,12 @@ Map<String, List<T>> _byGroup<T>(Iterable<T> items, String Function(T item) char
     (groups[libraryGroupOf(characterIdOf(item))] ??= []).add(item);
   }
   return groups;
+}
+
+/// [entries] by library group: the group of the library mod that stands for an entry, otherwise the character it was saved under.
+Map<String, List<LoadoutEntry>> entriesByGroup(List<LoadoutEntry> entries, List<ModInfo> library) {
+  final standIns = _standIns(entries, library);
+  return _byGroup(entries, (LoadoutEntry e) => standIns[e.uid]?.characterId ?? e.characterId);
 }
 
 /// What applying a loadout changes. A mod of the set that is already on is in no list.
@@ -272,8 +280,8 @@ LoadoutSaveDiff diffSave(Loadout? into, List<LoadoutEntry> captured, List<ModInf
   final beforeMods = _standIns(before, library);
   final beforeIds = {for (final mod in beforeMods.values) mod.id};
   final capturedIds = {for (final mod in capturedMods.values) mod.id};
-  final capturedByGroup = _byGroup(captured, (LoadoutEntry e) => capturedMods[e.uid]?.characterId ?? e.characterId);
-  final beforeByGroup = _byGroup(before, (LoadoutEntry e) => beforeMods[e.uid]?.characterId ?? e.characterId);
+  final capturedByGroup = entriesByGroup(captured, library);
+  final beforeByGroup = entriesByGroup(before, library);
   final changed = <({String groupId, List<ModInfo> savedIn, List<LoadoutEntry> leftOut})>[];
   var unchanged = 0;
   for (final group in libraryGroupIds) {

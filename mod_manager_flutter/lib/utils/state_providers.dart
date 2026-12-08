@@ -22,6 +22,8 @@ import '../services/backup/snapshot_service.dart';
 import '../services/bulk_update_check.dart';
 import '../services/download_names.dart';
 import '../services/installed_mods_index.dart';
+import '../services/loadout_store.dart';
+import '../models/loadout.dart';
 import '../models/mod_download.dart';
 import '../models/mod_origin.dart';
 import '../services/log/logger.dart';
@@ -40,14 +42,17 @@ import '../services/wine_prefixes.dart';
 import '../services/writes_in_flight.dart';
 import 'categories.dart';
 import 'directory_size.dart';
+import 'loadout_plan.dart' show AddToLoadoutPlan, entriesByGroup, entryOf;
 import 'member_clash.dart';
 import 'member_tabs.dart';
 import 'mod_sorting.dart';
+import 'serial_queue.dart';
 import 'zzz_characters.dart';
 
 export '../services/wine_prefixes.dart' show WinePrefixLayout, winePrefixLayoutOf;
 
 final Logger _log = Logger('origin');
+final Logger _loadoutsLog = Logger('loadouts');
 
 // The marketplace's own browsing state (query, results, categories, open mod)
 // lives in `marketplace_providers.dart` — one screen's session rather than
@@ -1522,6 +1527,277 @@ bool onAfterWrite(ProviderContainer container, ModInfo mod) {
   final onAtStart = container.read(_onAtWriteStartProvider)[mod.id];
   if (onAtStart == null || !container.read(modWritesInProgressProvider).contains(mod.id)) return mod.isActive;
   return onAtStart && !leftOffAfterWrite(container, mod.id);
+}
+
+/// What a change to the stored loadouts came to.
+enum LoadoutWriteResult {
+  saved,
+
+  /// `loadouts.json` can't be read, so nothing is written over it.
+  unreadable,
+
+  /// The name is empty once trimmed.
+  nameEmpty,
+
+  /// Another stored loadout has the name, ignoring case.
+  nameTaken,
+
+  /// The Undo asked for is no longer the loadout's kept one: it was used, forgotten, or replaced by a later change.
+  nothingToUndo,
+
+  /// The loadout is not stored (Vanilla never is), or the file could not be written.
+  failed,
+}
+
+/// The one store of `loadouts.json` for the app's lifetime, so its refusal to write over an unreadable file holds.
+/// Tests override it with one at a temporary path.
+final loadoutStoreProvider = Provider<LoadoutStore>((ref) => LoadoutStore());
+
+/// The stored loadouts, changed only through [LoadoutsNotifier].
+/// Vanilla is never among them: screens append `Loadout.vanilla` last, with its translated name.
+final loadoutsProvider = AsyncNotifierProvider<LoadoutsNotifier, LoadoutsRead>(LoadoutsNotifier.new);
+
+sealed class _LoadoutsChange {
+  const _LoadoutsChange();
+}
+
+class _WriteLoadouts extends _LoadoutsChange {
+  const _WriteLoadouts(this.loadouts);
+  final List<Loadout> loadouts;
+}
+
+/// Nothing is written, and the change answers [result].
+class _WriteNothing extends _LoadoutsChange {
+  const _WriteNothing(this.result);
+  final LoadoutWriteResult result;
+}
+
+/// The set and save time a save (`kind` `save`) or a character taken out (`take_out`) replaced, under the token of that change.
+typedef _KeptSet = ({int token, String kind, List<LoadoutEntry> entries, DateTime savedAt});
+
+/// Every change to the stored loadouts: the Loadouts page, the save window and Add to loadout all write through it.
+///
+/// Changes run one at a time, each on the list the one before it left, and each writes the whole list.
+/// A change returns [LoadoutWriteResult.unreadable] and writes nothing while the file can't be read.
+/// The set a save or a character taken out replaces is kept in memory for its Undo (`docs/loadouts.md` §4, §6).
+/// Each kept set has a token, so a notification acts on its own change's Undo and never on a later one's.
+class LoadoutsNotifier extends AsyncNotifier<LoadoutsRead> {
+  final SerialQueue _queue = SerialQueue();
+
+  /// Each loadout's set from before its last save or character taken out, by loadout id.
+  /// It goes with its [forgetUndo] or [undo], with the next change to the loadout's set, and with the loadout.
+  final Map<String, _KeptSet> _kept = {};
+  int _lastToken = 0;
+
+  /// Reads before any change can write, so the store knows whether the file could be read.
+  @override
+  Future<LoadoutsRead> build() => ref.watch(loadoutStoreProvider).read();
+
+  /// The set the change [token] names replaced in loadout [id], while it is still the one [undo] writes back.
+  List<LoadoutEntry>? undoFor(String id, int token) => _current(id, token)?.entries;
+
+  /// Drops loadout [id]'s kept set, unless a later change has already replaced the one [token] names.
+  /// It waits its turn in the queue, so an [undo] called before it still finds the set.
+  Future<void> forgetUndo(String id, int token) => _queue.run(() async {
+        if (_current(id, token) != null) _kept.remove(id);
+      });
+
+  _KeptSet? _current(String id, int token) => _kept[id]?.token == token ? _kept[id] : null;
+
+  /// Stores a new loadout last in the list, and answers its id when it is saved.
+  Future<({LoadoutWriteResult result, String? id})> create(String name, List<LoadoutEntry> entries) async {
+    final id = Loadout.newId();
+    final trimmed = name.trim();
+    final stored = List<LoadoutEntry>.unmodifiable(entries);
+    final result = await _change(
+      (loadouts) => switch (_nameRefusal(loadouts, trimmed)) {
+        final refused? => _WriteNothing(refused),
+        null => _WriteLoadouts([
+            ...loadouts,
+            Loadout(id: id, name: trimmed, entries: stored, savedAt: DateTime.now().toUtc()),
+          ]),
+      },
+      () => _loadoutsLog.info('loadout saved', fields: {'loadout': id, 'name': trimmed, 'mods': stored.length}),
+    );
+    return (result: result, id: result == LoadoutWriteResult.saved ? id : null);
+  }
+
+  /// Replaces loadout [id]'s set with [entries], keeping the set it had for [undo] under the token it answers.
+  /// Answers [LoadoutWriteResult.saved] and no token, without writing, when [entries] are the set it has.
+  Future<({LoadoutWriteResult result, int? undoToken})> saveInto(String id, List<LoadoutEntry> entries) {
+    final stored = List<LoadoutEntry>.unmodifiable(entries);
+    return _keepingUndo(
+      id,
+      'save',
+      (loadout) => _sameEntries(loadout.entries, stored) ? null : loadout.copyWith(entries: stored, savedAt: DateTime.now().toUtc()),
+      () => _loadoutsLog.info('loadout saved', fields: {'loadout': id, 'mods': stored.length}),
+    );
+  }
+
+  /// Renames loadout [id]; its set and the Undo kept for it stay as they are.
+  Future<LoadoutWriteResult> rename(String id, String name) {
+    final trimmed = name.trim();
+    return _changeOne(
+      id,
+      (loadout) => loadout.copyWith(name: trimmed),
+      () => _loadoutsLog.info('loadout renamed', fields: {'loadout': id, 'name': trimmed}),
+      refuse: (loadouts) => _nameRefusal(loadouts, trimmed, except: id),
+    );
+  }
+
+  /// Stores a copy of loadout [id]'s set under [name], last in the list.
+  Future<LoadoutWriteResult> duplicate(String id, String name) {
+    final copyId = Loadout.newId();
+    final trimmed = name.trim();
+    return _change(
+      (loadouts) {
+        if (_nameRefusal(loadouts, trimmed) case final refused?) return _WriteNothing(refused);
+        final source = loadouts.where((l) => l.id == id).firstOrNull;
+        if (source == null) return const _WriteNothing(LoadoutWriteResult.failed);
+        return _WriteLoadouts([
+          ...loadouts,
+          Loadout(id: copyId, name: trimmed, entries: source.entries, savedAt: source.savedAt),
+        ]);
+      },
+      () => _loadoutsLog.info('loadout duplicated', fields: {'loadout': copyId, 'from': id, 'name': trimmed}),
+    );
+  }
+
+  Future<LoadoutWriteResult> delete(String id) => _change(
+        (loadouts) => loadouts.any((l) => l.id == id)
+            ? _WriteLoadouts([for (final l in loadouts) if (l.id != id) l])
+            : const _WriteNothing(LoadoutWriteResult.failed),
+        () {
+          _kept.remove(id);
+          _loadoutsLog.info('loadout deleted', fields: {'loadout': id});
+        },
+      );
+
+  /// Takes every mod of [groupId] out of loadout [id], an agent's members included, keeping the set it had for [undo] under the token it answers.
+  /// An entry's group is that of the library mod standing for it, otherwise that of the character it was saved under.
+  /// Answers [LoadoutWriteResult.saved] and no token, without writing, when the group has no mod in the loadout.
+  Future<({LoadoutWriteResult result, int? undoToken})> removeGroup(String id, String groupId, List<ModInfo> library) {
+    var removed = 0;
+    return _keepingUndo(
+      id,
+      'take_out',
+      (loadout) {
+        final out = entriesByGroup(loadout.entries, library)[groupId] ?? const [];
+        if (out.isEmpty) return null;
+        removed = out.length;
+        final outUids = {for (final entry in out) entry.uid};
+        return loadout.copyWith(entries: List.unmodifiable([for (final e in loadout.entries) if (!outUids.contains(e.uid)) e]));
+      },
+      () => _loadoutsLog.info('character taken out', fields: {'loadout': id, 'group': groupId, 'mods': removed}),
+    );
+  }
+
+  /// [_changeOne] for a change with Undo: what it replaced is kept as loadout [id]'s set for [undo], under a new token.
+  Future<({LoadoutWriteResult result, int? undoToken})> _keepingUndo(
+    String id,
+    String kind,
+    Loadout? Function(Loadout loadout) edit,
+    void Function() log,
+  ) async {
+    Loadout? before;
+    int? token;
+    final result = await _changeOne(
+      id,
+      (loadout) {
+        before = loadout;
+        return edit(loadout);
+      },
+      () {
+        token = ++_lastToken;
+        _kept[id] = (token: token!, kind: kind, entries: before!.entries, savedAt: before!.savedAt);
+        log();
+      },
+    );
+    return (result: result, undoToken: token);
+  }
+
+  /// Applies [plan]'s `added` and `removed` to loadout [id]; the mods it leaves out play no part.
+  /// Answers [LoadoutWriteResult.saved] without writing when the plan changes nothing.
+  Future<LoadoutWriteResult> addMods(String id, AddToLoadoutPlan plan) {
+    var added = 0, removed = 0;
+    return _changeOne(
+      id,
+      (loadout) {
+        final removedUids = {for (final entry in plan.removed) entry.uid};
+        final kept = [for (final e in loadout.entries) if (!removedUids.contains(e.uid)) e];
+        final uids = {for (final e in kept) e.uid};
+        final entries = [for (final mod in plan.added) if (mod.uid != null && uids.add(mod.uid!)) entryOf(mod)];
+        added = entries.length;
+        removed = loadout.entries.length - kept.length;
+        if (added == 0 && removed == 0) return null;
+        return loadout.copyWith(entries: List.unmodifiable([...kept, ...entries]));
+      },
+      () {
+        _kept.remove(id);
+        _loadoutsLog.info('mods added', fields: {'loadout': id, 'added': added, 'removed': removed});
+      },
+    );
+  }
+
+  /// Writes back the set and save time the change [token] names replaced in loadout [id].
+  /// Answers [LoadoutWriteResult.nothingToUndo] once that set is no longer the loadout's kept one.
+  Future<LoadoutWriteResult> undo(String id, int token) {
+    _KeptSet? kept;
+    return _changeOne(
+      id,
+      (loadout) => loadout.copyWith(entries: kept!.entries, savedAt: kept!.savedAt),
+      () {
+        _kept.remove(id);
+        _loadoutsLog.info('loadout undone', fields: {'loadout': id, 'kind': kept!.kind});
+      },
+      refuse: (_) => (kept = _current(id, token)) == null ? LoadoutWriteResult.nothingToUndo : null,
+    );
+  }
+
+  /// Runs [change] on the stored loadouts once every change before it has ended, and writes the list it answers.
+  /// [onSaved] runs once that list is written.
+  Future<LoadoutWriteResult> _change(_LoadoutsChange Function(List<Loadout> loadouts) change, void Function() onSaved) =>
+      _queue.run(() async {
+        final read = await future;
+        if (read is! LoadoutsReadOk) return LoadoutWriteResult.unreadable;
+        switch (change(read.loadouts)) {
+          case _WriteNothing(:final result):
+            return result;
+          case _WriteLoadouts(:final loadouts):
+            if (!await ref.read(loadoutStoreProvider).write(loadouts)) return LoadoutWriteResult.failed;
+            state = AsyncData(LoadoutsReadOk(loadouts));
+            onSaved();
+            return LoadoutWriteResult.saved;
+        }
+      });
+
+  /// [_change] for one stored loadout, [edit] answering it changed, or null when nothing changes and nothing is written.
+  /// [refuse], run first, answers a result to give without writing, or null to go on.
+  Future<LoadoutWriteResult> _changeOne(
+    String id,
+    Loadout? Function(Loadout loadout) edit,
+    void Function() onSaved, {
+    LoadoutWriteResult? Function(List<Loadout> loadouts)? refuse,
+  }) =>
+      _change((loadouts) {
+        if (refuse?.call(loadouts) case final refused?) return _WriteNothing(refused);
+        final loadout = loadouts.where((l) => l.id == id).firstOrNull;
+        if (loadout == null) return const _WriteNothing(LoadoutWriteResult.failed);
+        final edited = edit(loadout);
+        if (edited == null) return const _WriteNothing(LoadoutWriteResult.saved);
+        return _WriteLoadouts([for (final l in loadouts) l.id == id ? edited : l]);
+      }, onSaved);
+
+  /// Refuses [name] when it is empty, or when another stored loadout than [except] has it, ignoring case.
+  static LoadoutWriteResult? _nameRefusal(List<Loadout> loadouts, String name, {String? except}) {
+    if (name.isEmpty) return LoadoutWriteResult.nameEmpty;
+    final lower = name.toLowerCase();
+    if (loadouts.any((l) => l.id != except && l.name.toLowerCase() == lower)) return LoadoutWriteResult.nameTaken;
+    return null;
+  }
+
+  static bool _sameEntries(List<LoadoutEntry> a, List<LoadoutEntry> b) =>
+      a.length == b.length && [for (var i = 0; i < a.length; i++) i].every((i) => mapEquals(a[i].toJson(), b[i].toJson()));
 }
 
 /// One snapshot and the origin block its copy of the sidecar holds, which says the file the mod was at then. The
