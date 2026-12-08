@@ -4,6 +4,7 @@ import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants.dart';
 import '../utils/path_helper.dart';
+import '../utils/replace_file.dart';
 import '../utils/serial_queue.dart';
 import 'backup/retention.dart';
 import 'log/logger.dart';
@@ -859,7 +860,7 @@ class ConfigService implements ModCharacterTagStore {
   /// A leftover one is a save that never finished: it is read only when `config.json` is missing ([loadFromFile]), and the next save writes over it.
   File get _tempConfigFile => File('${_configFile!.path}.tmp');
 
-  /// Writes the whole file to [_tempConfigFile] and renames it over `config.json`, so a save killed or failing part-way leaves the previous file whole.
+  /// Writes the whole file through [writeFileReplacing], whose temporary file is [_tempConfigFile], so a save killed or failing part-way leaves the previous file whole.
   Future<bool> _writeConfigFile() async {
     try {
       if (_configFile == null) return false;
@@ -899,19 +900,7 @@ class ConfigService implements ModCharacterTagStore {
       };
 
       final jsonString = const JsonEncoder.withIndent('  ').convert(config);
-      final temp = _tempConfigFile;
-      try {
-        await temp.writeAsString(jsonString, flush: true);
-        await temp.rename(_configFile!.path);
-      } catch (_) {
-        try {
-          if (await temp.exists()) await temp.delete();
-        } catch (_) {
-          // The next save writes over it.
-        }
-        rethrow;
-      }
-
+      await writeFileReplacing(_configFile!, jsonString);
       return true;
     } catch (e) {
       _log.warning('config file not written', error: e, fields: {'path': _configFile?.path});
