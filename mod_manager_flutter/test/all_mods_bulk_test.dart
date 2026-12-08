@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
-import 'package:mod_manager_flutter/screens/all_mods/all_mods_bulk.dart';
+import 'package:mod_manager_flutter/utils/bulk_enable_plan.dart';
 
 /// What a bulk Enable on the All mods page turns on, and what it leaves for the user to choose.
 void main() {

@@ -10,8 +10,8 @@ import '../../services/log/logger.dart';
 import '../../services/mod_manager_service.dart' show DeleteStatus;
 import '../../services/platform_service.dart' show NetworkLinkRefused;
 import '../../services/shader_fixes/shader_fixes_service.dart';
+import '../../utils/bulk_enable_plan.dart';
 import '../../utils/byte_format.dart';
-import '../../utils/categories.dart';
 import '../../utils/member_clash.dart';
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
@@ -24,47 +24,6 @@ import '../components/zenith_dialog.dart';
 import '../dialogs/delete_mod_dialog.dart';
 
 final Logger _log = Logger('mods');
-
-/// What a bulk Enable turns on, and what it leaves off.
-class BulkEnablePlan {
-  const BulkEnablePlan({required this.enable, required this.leftOff, this.asksFirst = const []});
-
-  final List<ModInfo> enable;
-
-  /// The mods left off because they clash with another ticked mod under One at a time, by group id.
-  /// Which one to keep is the user's choice, never the app's (`docs/library-screen.md` §10).
-  final Map<String, List<ModInfo>> leftOff;
-
-  /// The mods left off because turning them on would switch off a mod that covers something else, which a press
-  /// asks about first (`docs/agent-members.md` §6.2).
-  final List<ModInfo> asksFirst;
-}
-
-/// Plans turning [selected] on against [library]. A mod already on is left as it is.
-BulkEnablePlan planBulkEnable(
-  List<ModInfo> selected,
-  List<ModInfo> library,
-  Map<String, bool> oneAtATime, {
-  required bool agentsDefault,
-}) {
-  final off = selected.where((m) => !m.isActive).toList();
-  bool clashesWithTicked(ModInfo mod) =>
-      isOneAtATime(oneAtATime, libraryGroupOf(mod.characterId), agentsDefault: agentsDefault) &&
-      off.any((other) => other.id != mod.id && modsClash(other, mod));
-  final leftOff = <String, List<ModInfo>>{};
-  final enable = <ModInfo>[];
-  final asksFirst = <ModInfo>[];
-  for (final mod in off) {
-    if (clashesWithTicked(mod)) {
-      (leftOff[libraryGroupOf(mod.characterId)] ??= []).add(mod);
-    } else if (switchOffAsks(mod, library, modsToSwitchOff(library, mod, oneAtATime, agentsDefault: agentsDefault))) {
-      asksFirst.add(mod);
-    } else {
-      enable.add(mod);
-    }
-  }
-  return BulkEnablePlan(enable: enable, leftOff: leftOff, asksFirst: asksFirst);
-}
 
 /// Whether an update, an install into it or a restore is writing [mod]'s folder right now. A bulk action leaves such
 /// a mod alone, acts on the rest, and names it ([reportSkippedWhileWriting]), so the user can do it again after.
