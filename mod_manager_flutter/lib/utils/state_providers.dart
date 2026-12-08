@@ -1398,6 +1398,7 @@ final modWritesStartedProvider = StateProvider<Map<String, int>>((ref) => const 
 
 /// Runs [write] with [modId] in [modWritesInProgressProvider], counted in [modWritesStartedProvider] and in [WritesInFlight.shared], which closing the app waits for.
 /// [kind] names it in [modWriteKindsProvider] while it runs.
+/// The first of a mod's running writes records whether the mod was on as it started, for [onAfterWrite].
 ///
 /// [WritesInFlight.track] is outermost, so a write that closing holds back marks nothing and leaves no mod waiting on it.
 Future<T> whileWritingMod<T>(ProviderContainer container, String modId, Future<T> Function() write, {ModWriteKind? kind}) =>
@@ -1420,6 +1421,15 @@ Future<T> whileWritingMod<T>(ProviderContainer container, String modId, Future<T
 
       final started = container.read(modWritesStartedProvider.notifier);
       started.state = {...started.state, modId: (started.state[modId] ?? 0) + 1};
+      final onAtStart = container.read(_onAtWriteStartProvider.notifier);
+      if (!busy.state.contains(modId)) {
+        // Read off [libraryProvider], not [modsProvider]: a read of [modsProvider] leaves it listening, so every later invalidate of the library would scan.
+        // A library nobody has read yet holds no mod, and reading it would start a scan.
+        // A library that has been invalidated is rebuilt by this read rather than at the next frame, and while that scan runs the read answers with the previous list.
+        final mods = container.exists(libraryProvider) ? container.read(libraryProvider).valueOrNull : null;
+        final active = mods?.where((m) => m.id == modId).firstOrNull?.isActive ?? false;
+        onAtStart.state = {...onAtStart.state, modId: active};
+      }
       name(true);
       add(1);
       try {
@@ -1430,6 +1440,7 @@ Future<T> whileWritingMod<T>(ProviderContainer container, String modId, Future<T
         if (!busy.state.contains(modId)) {
           final marked = container.read(_turnedOffDuringWriteProvider.notifier);
           if (marked.state.contains(modId)) marked.state = {...marked.state}..remove(modId);
+          if (onAtStart.state.containsKey(modId)) onAtStart.state = {...onAtStart.state}..remove(modId);
         }
       }
     });
@@ -1484,6 +1495,18 @@ bool turnOffDuringWrite(ProviderContainer container, String modId) {
 /// Whether [modId] was turned off during its running write, so the write must not turn it back on.
 bool leftOffAfterWrite(ProviderContainer container, String modId) =>
     container.read(_turnedOffDuringWriteProvider).contains(modId);
+
+/// Whether each mod in [modWritesInProgressProvider] was on as its first running write started, by folder id.
+/// A mod the library doesn't hold yet reads off.
+final _onAtWriteStartProvider = StateProvider<Map<String, bool>>((ref) => const {});
+
+/// Whether [mod] will be on when its running writes end: on as the first of them started, and not turned off during them.
+/// A mod not being written reads as its switch, [ModInfo.isActive].
+bool onAfterWrite(ProviderContainer container, ModInfo mod) {
+  final onAtStart = container.read(_onAtWriteStartProvider)[mod.id];
+  if (onAtStart == null || !container.read(modWritesInProgressProvider).contains(mod.id)) return mod.isActive;
+  return onAtStart && !leftOffAfterWrite(container, mod.id);
+}
 
 /// One snapshot and the origin block its copy of the sidecar holds, which says the file the mod was at then. The
 /// origin is null when that sidecar is missing or unreadable.
