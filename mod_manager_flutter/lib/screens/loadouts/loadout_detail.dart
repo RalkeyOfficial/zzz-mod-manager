@@ -8,13 +8,16 @@ import '../../l10n/app_localizations.dart';
 import '../../models/loadout.dart';
 import '../../utils/loadout_plan.dart';
 import '../../utils/member_names.dart';
-import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
+import '../components/zenith_menu.dart';
 import '../shell/keycap.dart' show placeholderSentence;
 import 'apply_loadout.dart';
+import 'delete_loadout_dialog.dart';
+import 'loadout_name_dialog.dart';
 import 'loadout_rows.dart';
 import 'loadout_undo.dart';
+import 'save_loadout_dialog.dart';
 
 /// One loadout's side of the Loadouts page: its name, what Apply would change, and a row per character it changes (`docs/loadouts.md` §5.4).
 class LoadoutDetail extends ConsumerWidget {
@@ -108,15 +111,18 @@ class _Header extends ConsumerWidget {
               if (!loadout.isVanilla) ...[
                 Semantics(
                   label: loc.t('loadouts.more_label', params: {'loadout': loadout.name}),
-                  child: IconButton(
-                    style: IconButton.styleFrom(fixedSize: const Size(36, 36), foregroundColor: palette.text2),
-                    tooltip: loc.t('loadouts.more_tooltip'),
-                    onPressed: null,
-                    icon: const Icon(Icons.more_horiz_rounded),
+                  child: Builder(
+                    builder: (button) => IconButton(
+                      style: IconButton.styleFrom(fixedSize: const Size(36, 36), foregroundColor: palette.text2),
+                      tooltip: loc.t('loadouts.more_tooltip'),
+                      onPressed: () => _openMenu(button),
+                      icon: const Icon(Icons.more_horiz_rounded),
+                    ),
                   ),
                 ),
                 OutlinedButton.icon(
-                  onPressed: null,
+                  // Before the first scan, or while a bulk action switches mods, what is on isn't the user's setup.
+                  onPressed: counts != null && !running ? () => unawaited(showSaveLoadout(context, into: loadout)) : null,
                   icon: const Icon(Icons.sync_rounded),
                   label: Text(loc.t('loadouts.save_into', params: {'loadout': loadout.name})),
                 ),
@@ -129,6 +135,38 @@ class _Header extends ConsumerWidget {
                 label: Text(loc.t('loadouts.apply')),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The ⋯ menu under [button]: Rename, Duplicate and Delete.
+  void _openMenu(BuildContext button) {
+    final loc = button.loc;
+    final box = button.findRenderObject()! as RenderBox;
+    unawaited(
+      showZenithMenu(
+        button,
+        title: loadout.name,
+        anchor: box.localToGlobal(Offset.zero) & box.size,
+        items: [
+          ZenithMenuEntry(
+            label: loc.t('loadouts.menu_rename'),
+            icon: Icons.edit_outlined,
+            onSelected: () => unawaited(showRenameLoadout(button, loadout)),
+          ),
+          ZenithMenuEntry(
+            label: loc.t('loadouts.menu_duplicate'),
+            icon: Icons.copy_rounded,
+            onSelected: () => unawaited(showDuplicateLoadout(button, loadout)),
+          ),
+          const ZenithMenuSeparator(),
+          ZenithMenuEntry(
+            label: loc.t('loadouts.menu_delete'),
+            icon: Icons.delete_outline_rounded,
+            danger: true,
+            onSelected: () => unawaited(confirmDeleteLoadout(button, loadout)),
           ),
         ],
       ),
@@ -198,8 +236,7 @@ class _Hint extends StatelessWidget {
   }
 }
 
-/// Takes [groupId], an agent's members included, out of [loadout], and raises a Note whose Undo puts it back.
-/// The card is held through [holdUndoCard], which forgets the set Undo writes back once the card is gone (`docs/loadouts.md` §6).
+/// Takes [groupId], an agent's members included, out of [loadout], and raises a Note whose Undo puts it back (`docs/loadouts.md` §6).
 /// Reads the app's container, so the Undo still works once the page is gone.
 Future<void> takeOutOfLoadout(BuildContext context, Loadout loadout, String groupId) async {
   final container = ProviderScope.containerOf(context, listen: false);
@@ -217,31 +254,15 @@ Future<void> takeOutOfLoadout(BuildContext context, Loadout loadout, String grou
     return;
   }
   if (undoToken == null) return;
-  final card = notify.note(
-    loc.t('loadouts.taken_out_title', params: {'loadout': loadout.name}),
+  raiseUndoCard(
+    container,
+    notify,
+    loc,
+    loadout,
+    undoToken,
+    title: loc.t('loadouts.taken_out_title', params: {'loadout': loadout.name}),
     body: character,
-    characterId: groupId,
-    actions: [
-      undoAction(loc, () => unawaited(_undoTakeOut(container, loc, notify, loadout, groupId, undoToken))),
-    ],
-  );
-  holdUndoCard(container, card, loadout.id, undoToken);
-}
-
-Future<void> _undoTakeOut(
-  ProviderContainer container,
-  AppLocalizations loc,
-  NotificationCenter notify,
-  Loadout loadout,
-  String groupId,
-  int token,
-) async {
-  final result = await container.read(loadoutsProvider.notifier).undo(loadout.id, token);
-  // An Undo a later change has replaced is a stale card, and says nothing.
-  if (result == LoadoutWriteResult.saved || result == LoadoutWriteResult.nothingToUndo) return;
-  notify.error(
-    loc.t('loadouts.undo_failed_title', params: {'character': libraryGroupName(groupId, loc)}),
-    body: loadout.name,
+    undoFailedTitle: loc.t('loadouts.undo_failed_title', params: {'character': character}),
     characterId: groupId,
   );
 }

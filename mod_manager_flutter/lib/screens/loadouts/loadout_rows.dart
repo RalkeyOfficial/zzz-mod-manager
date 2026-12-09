@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../core/palette.dart';
 import '../../core/type_scale.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/character_info.dart';
+import '../../models/loadout.dart';
 import '../../utils/loadout_plan.dart';
 import '../../utils/member_names.dart';
 import '../../utils/zzz_characters.dart';
@@ -21,12 +23,22 @@ const double loadoutPagePadding = 32;
 
 /// A mod's chip on a loadout's row (the board's `.mc`), or with [legend] the smaller one in the column labels' key.
 class LoadoutChip extends StatelessWidget {
-  const LoadoutChip({super.key, required this.kind, required this.label, this.semanticLabel, this.legend = false});
+  const LoadoutChip({
+    super.key,
+    required this.kind,
+    required this.label,
+    this.semanticLabel,
+    this.legend = false,
+    this.forWho,
+  });
 
   final LoadoutChipKind kind;
   final String label;
   final String? semanticLabel;
   final bool legend;
+
+  /// Who of an agent with members the mod is for, as `filingParts` builds it (" · Eldreda", " · all three"), drawn quieter after [label].
+  final String? forWho;
 
   @override
   Widget build(BuildContext context) {
@@ -47,16 +59,11 @@ class LoadoutChip extends StatelessWidget {
       LoadoutChipKind.turnsOff => (null, null, palette.text3, Text('−', style: mono.copyWith(color: palette.text3))),
       LoadoutChipKind.missing => (null, palette.line, palette.text3, Icon(Icons.link_off_rounded, size: 12, color: palette.text3)),
     };
-    final word = Text(
-      label,
-      maxLines: 1,
-      softWrap: false,
-      style: base.copyWith(
-        color: ink,
-        decoration: kind == LoadoutChipKind.turnsOff ? TextDecoration.lineThrough : null,
-        decorationColor: palette.grip,
-      ),
+    final struck = base.copyWith(
+      decoration: kind == LoadoutChipKind.turnsOff ? TextDecoration.lineThrough : null,
+      decorationColor: palette.grip,
     );
+    final word = Text(label, maxLines: 1, softWrap: false, style: struck.copyWith(color: ink));
     Widget chip = Container(
       height: legend ? 20 : 26,
       padding: EdgeInsets.symmetric(horizontal: legend ? 7 : 10),
@@ -65,7 +72,21 @@ class LoadoutChip extends StatelessWidget {
         borderRadius: radius,
         border: border == null ? null : Border.all(color: border),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, spacing: legend ? 5 : 7, children: [marker, Flexible(child: word)]),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: legend ? 5 : 7,
+        children: [
+          marker,
+          Flexible(child: word),
+          if (forWho case final who?)
+            Text(
+              who.trim(),
+              maxLines: 1,
+              softWrap: false,
+              style: struck.copyWith(color: palette.text3),
+            ),
+        ],
+      ),
     );
     if (kind == LoadoutChipKind.turnsOff) chip = DashedBox.outline(color: palette.edge, radius: 7, child: chip);
     if (kind == LoadoutChipKind.missing) {
@@ -73,6 +94,17 @@ class LoadoutChip extends StatelessWidget {
     }
     return Semantics(label: semanticLabel ?? label, excludeSemantics: true, child: chip);
   }
+}
+
+/// "7 characters · 10 mods", counting what [loadout] holds and nothing else (`docs/loadouts.md` §7), or Vanilla's "Every mod off".
+String loadoutSummary(AppLocalizations loc, Loadout loadout, List<ModInfo> library) {
+  if (loadout.isVanilla) return loc.t('loadouts.vanilla_summary');
+  final characters = entriesByGroup(loadout.entries, library).length;
+  final mods = loadout.entries.length;
+  return [
+    loc.plural('loadouts.characters', characters, params: {'count': '$characters'}),
+    loc.plural('library.list.mods', mods, params: {'count': '$mods'}),
+  ].join(' · ');
 }
 
 /// The key to the chips, beside the column labels.

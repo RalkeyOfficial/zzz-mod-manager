@@ -5,7 +5,6 @@ import '../../core/button_working.dart';
 import '../../core/palette.dart';
 import '../../core/type_scale.dart';
 import '../../l10n/app_localizations.dart';
-import '../../services/loadout_store.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
 import '../components/downloads_button.dart';
@@ -38,10 +37,8 @@ class AppSidebar extends ConsumerWidget {
         ? zzzCharacterIds.where((id) => (counts[id]?.mods ?? 0) > 0).length
         : zzzCharactersData.length;
     // The stored loadouts and Vanilla; none until the file is read, and none when it can't be.
-    final loadouts = switch (ref.watch(loadoutsProvider).valueOrNull) {
-      LoadoutsReadOk(:final loadouts) => loadouts.length + 1,
-      _ => null,
-    };
+    final stored = storedLoadouts(ref.watch(loadoutsProvider));
+    final loadouts = stored == null ? null : stored.length + 1;
 
     void go(AppDestination to) => ref.read(destinationProvider.notifier).state = to;
 

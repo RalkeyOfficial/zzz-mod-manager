@@ -264,7 +264,8 @@ class LoadoutSaveDiff {
   const LoadoutSaveDiff({required this.changed, required this.unchanged});
 
   /// Each group whose mods in the set change, in `libraryGroupIds` order, with the mods that enter it and the entries that leave it.
-  final List<({String groupId, List<ModInfo> savedIn, List<LoadoutEntry> leftOut})> changed;
+  /// Each entry that leaves comes with the library mod that stands for it, or null when no mod of the library has its uid.
+  final List<({String groupId, List<ModInfo> savedIn, List<({LoadoutEntry entry, ModInfo? mod})> leftOut})> changed;
 
   /// The groups both in the set and in what is saved, with the same mods.
   final int unchanged;
@@ -282,7 +283,7 @@ LoadoutSaveDiff diffSave(Loadout? into, List<LoadoutEntry> captured, List<ModInf
   final capturedIds = {for (final mod in capturedMods.values) mod.id};
   final capturedByGroup = entriesByGroup(captured, library);
   final beforeByGroup = entriesByGroup(before, library);
-  final changed = <({String groupId, List<ModInfo> savedIn, List<LoadoutEntry> leftOut})>[];
+  final changed = <({String groupId, List<ModInfo> savedIn, List<({LoadoutEntry entry, ModInfo? mod})> leftOut})>[];
   var unchanged = 0;
   for (final group in libraryGroupIds) {
     final groupCaptured = capturedByGroup[group] ?? const <LoadoutEntry>[];
@@ -293,7 +294,7 @@ LoadoutSaveDiff diffSave(Loadout? into, List<LoadoutEntry> captured, List<ModInf
     ];
     final leftOut = [
       for (final entry in groupBefore)
-        if (!capturedIds.contains(beforeMods[entry.uid]?.id)) entry,
+        if (beforeMods[entry.uid] case final mod when !capturedIds.contains(mod?.id)) (entry: entry, mod: mod),
     ];
     if (savedIn.isNotEmpty || leftOut.isNotEmpty) {
       changed.add((groupId: group, savedIn: savedIn, leftOut: leftOut));

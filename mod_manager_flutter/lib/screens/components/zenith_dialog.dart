@@ -27,9 +27,12 @@ class ZenithDialog extends StatelessWidget {
     this.headerDivider = false,
     this.closeAlignsStart = true,
     this.coverHeader = false,
+    this.titleStyle,
+    this.closeButton = true,
     this.bodyPadding = const EdgeInsets.fromLTRB(24, 0, 24, 18),
     this.footerStart,
     this.footerPadding = const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+    this.footerDivider = true,
     this.belowCard,
     this.onClose,
     this.onSubmit,
@@ -56,8 +59,11 @@ class ZenithDialog extends StatelessWidget {
        headerDivider = false,
        closeAlignsStart = false,
        coverHeader = false,
+       titleStyle = null,
+       closeButton = false,
        bodyPadding = EdgeInsets.zero,
        footerPadding = EdgeInsets.zero,
+       footerDivider = false,
        belowCard = null,
        onClose = null;
 
@@ -88,12 +94,21 @@ class ZenithDialog extends StatelessWidget {
   /// The header of a dialog about one mod, led by its cover: the title in the 17px Geist of a question rather than
   /// the page-title face, and the subtitle quieter.
   final bool coverHeader;
+
+  /// In place of the page-title face's 20px, such as the save window's 18px [ZenithType.panelTitle].
+  final TextStyle? titleStyle;
+
+  /// Whether the header has a close button; a dialog whose footer has Cancel can go without.
+  final bool closeButton;
   final Widget body;
   final EdgeInsets bodyPadding;
 
   /// The footer's start: a note, a switch, or a button that leaves without doing anything.
   final Widget? footerStart;
   final EdgeInsets footerPadding;
+
+  /// Whether a line divides the footer from the body.
+  final bool footerDivider;
 
   /// The footer's end, in order: the leaving button, then the primary one.
   final List<Widget> actions;
@@ -206,9 +221,9 @@ class ZenithDialog extends StatelessWidget {
               Expanded(
                 child: coverHeader
                     ? _titles(context, palette, text.titleLarge!, text.bodySmall!, 2, subtitleColor: palette.text3)
-                    : _titles(context, palette, text.headlineSmall!, text.bodyMedium!, 4),
+                    : _titles(context, palette, titleStyle ?? text.headlineSmall!, text.bodyMedium!, 4),
               ),
-              _CloseButton(onPressed: busy ? null : (onClose ?? () => Navigator.of(context).maybePop())),
+              if (closeButton) _CloseButton(onPressed: busy ? null : (onClose ?? () => Navigator.of(context).maybePop())),
             ],
           ),
         ),
@@ -217,7 +232,7 @@ class ZenithDialog extends StatelessWidget {
         ),
         Container(
           padding: footerPadding,
-          decoration: BoxDecoration(border: Border(top: border)),
+          decoration: footerDivider ? BoxDecoration(border: Border(top: border)) : null,
           child: Wrap(
             alignment: footerStart == null ? WrapAlignment.end : WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,13 +9,14 @@ import '../../core/type_scale.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/character_info.dart';
 import '../../models/loadout.dart';
-import '../../services/loadout_store.dart';
 import '../../utils/loadout_plan.dart';
 import '../../utils/state_providers.dart';
 import '../components/load_failed_notice.dart';
 import '../components/zenith_controls.dart';
 import '../shell/keycap.dart' show placeholderSentence;
 import 'loadout_detail.dart';
+import 'loadout_rows.dart' show loadoutSummary;
+import 'save_loadout_dialog.dart';
 
 /// The Loadouts page: the saved loadouts and Vanilla down the left, the picked one's detail on the right (`docs/loadouts.md`).
 class LoadoutsScreen extends ConsumerWidget {
@@ -24,10 +27,7 @@ class LoadoutsScreen extends ConsumerWidget {
     final palette = ZenithPalette.of(context);
     final read = ref.watch(loadoutsProvider);
     if (read.isLoading && !read.hasValue) return ColoredBox(color: palette.ground);
-    final stored = switch (read.valueOrNull) {
-      LoadoutsReadOk(:final loadouts) => loadouts,
-      _ => null,
-    };
+    final stored = storedLoadouts(read);
     if (stored == null) return const _Unreadable();
 
     final loadouts = [...stored, Loadout.vanilla(context.loc.t('loadouts.vanilla'))];
@@ -61,6 +61,8 @@ class _LoadoutList extends ConsumerWidget {
     final library = ref.watch(modsProvider);
     // Before the first scan the library reads empty, so no card can say Applied yet.
     final scanned = ref.watch(libraryProvider.select((library) => library.hasValue));
+    // A save before the first scan, or while a bulk action switches mods, would take in a setup that isn't the user's.
+    final canSave = scanned && !ref.watch(allModsBulkRunningProvider);
 
     return Container(
       width: 300,
@@ -98,7 +100,7 @@ class _LoadoutList extends ConsumerWidget {
               width: double.infinity,
               child: OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(alignment: Alignment.centerLeft),
-                onPressed: null,
+                onPressed: canSave ? () => unawaited(showSaveLoadout(context)) : null,
                 icon: const Icon(Icons.add_rounded),
                 label: Text(loc.t('loadouts.save_new')),
               ),
@@ -189,7 +191,10 @@ class _LoadoutCardState extends State<_LoadoutCard> {
                       ],
                     ),
                   ),
-                  Text(_summary(loc), style: text.bodySmall?.copyWith(color: palette.text3)),
+                  Text(
+                    loadoutSummary(loc, loadout, widget.library),
+                    style: text.bodySmall?.copyWith(color: palette.text3),
+                  ),
                 ],
               ),
             ),
@@ -197,18 +202,6 @@ class _LoadoutCardState extends State<_LoadoutCard> {
         ),
       ),
     );
-  }
-
-  /// "7 characters · 10 mods", counting what the loadout holds and nothing else (`docs/loadouts.md` §7).
-  String _summary(AppLocalizations loc) {
-    final loadout = widget.loadout;
-    if (loadout.isVanilla) return loc.t('loadouts.vanilla_summary');
-    final characters = entriesByGroup(loadout.entries, widget.library).length;
-    final mods = loadout.entries.length;
-    return [
-      loc.plural('loadouts.characters', characters, params: {'count': '$characters'}),
-      loc.plural('library.list.mods', mods, params: {'count': '$mods'}),
-    ].join(' · ');
   }
 }
 

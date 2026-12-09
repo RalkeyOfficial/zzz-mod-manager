@@ -88,7 +88,9 @@ void main() {
 
     expect((await notifier.create(' summer ', [entry('c')])).result, LoadoutWriteResult.nameTaken);
     expect(await notifier.rename(winter, 'SUMMER'), LoadoutWriteResult.nameTaken);
-    expect(await notifier.duplicate(summer, 'winter'), LoadoutWriteResult.nameTaken);
+    final taken = await notifier.duplicate(summer, 'winter');
+    expect(taken.result, LoadoutWriteResult.nameTaken);
+    expect(taken.id, isNull);
     expect((await onDisk()).map((l) => l.name), ['Summer', 'Winter']);
 
     expect(await notifier.rename(summer, 'SUMMER'), LoadoutWriteResult.saved);
@@ -104,7 +106,7 @@ void main() {
 
     final summer = await create(container, 'Summer', [entry('a')]);
     expect(await notifier.rename(summer, ''), LoadoutWriteResult.nameEmpty);
-    expect(await notifier.duplicate(summer, ' '), LoadoutWriteResult.nameEmpty);
+    expect((await notifier.duplicate(summer, ' ')).result, LoadoutWriteResult.nameEmpty);
     expect((await onDisk()).map((l) => l.name), ['Summer']);
   });
 
@@ -114,12 +116,14 @@ void main() {
     final summer = await create(container, 'Summer', [entry('a'), entry('b')]);
 
     expect(await notifier.rename(summer, ' Beach '), LoadoutWriteResult.saved);
-    expect(await notifier.duplicate(summer, 'Beach 2'), LoadoutWriteResult.saved);
+    final copy = await notifier.duplicate(summer, 'Beach 2');
+    expect(copy.result, LoadoutWriteResult.saved);
 
     var stored = await onDisk();
     expect(stored.map((l) => l.name), ['Beach', 'Beach 2']);
     expect(stored[0].id, summer);
     expect(stored[1].id, isNot(summer));
+    expect(copy.id, stored[1].id, reason: 'duplicate answers the copy’s id');
     expect(stored.map((l) => uidsOf(l.entries)), [
       {'a', 'b'},
       {'a', 'b'},
@@ -315,7 +319,7 @@ void main() {
     expect((await notifier.create('Summer', [entry('a')])).result, LoadoutWriteResult.unreadable);
     expect((await notifier.saveInto('x', [entry('a')])).result, LoadoutWriteResult.unreadable);
     expect(await notifier.rename('x', 'Winter'), LoadoutWriteResult.unreadable);
-    expect(await notifier.duplicate('x', 'Winter'), LoadoutWriteResult.unreadable);
+    expect((await notifier.duplicate('x', 'Winter')).result, LoadoutWriteResult.unreadable);
     expect(await notifier.delete('x'), LoadoutWriteResult.unreadable);
     expect((await notifier.removeGroup('x', 'ellen', [mod('a')])).result, LoadoutWriteResult.unreadable);
     expect(

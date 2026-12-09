@@ -1558,6 +1558,12 @@ final loadoutStoreProvider = Provider<LoadoutStore>((ref) => LoadoutStore());
 /// Vanilla is never among them: screens append `Loadout.vanilla` last, with its translated name.
 final loadoutsProvider = AsyncNotifierProvider<LoadoutsNotifier, LoadoutsRead>(LoadoutsNotifier.new);
 
+/// The stored loadouts in [read], a value of [loadoutsProvider], or null until the file is read and while it can't be.
+List<Loadout>? storedLoadouts(AsyncValue<LoadoutsRead> read) => switch (read.valueOrNull) {
+      LoadoutsReadOk(:final loadouts) => loadouts,
+      _ => null,
+    };
+
 /// The loadout the Loadouts page shows, by id; null or an id no longer listed shows the first.
 /// Here rather than on the page, which is disposed on a switch of page.
 final selectedLoadoutProvider = StateProvider<String?>((ref) => null);
@@ -1654,11 +1660,11 @@ class LoadoutsNotifier extends AsyncNotifier<LoadoutsRead> {
     );
   }
 
-  /// Stores a copy of loadout [id]'s set under [name], last in the list.
-  Future<LoadoutWriteResult> duplicate(String id, String name) {
+  /// Stores a copy of loadout [id]'s set under [name], last in the list, and answers the copy's id when it is saved.
+  Future<({LoadoutWriteResult result, String? id})> duplicate(String id, String name) async {
     final copyId = Loadout.newId();
     final trimmed = name.trim();
-    return _change(
+    final result = await _change(
       (loadouts) {
         if (_nameRefusal(loadouts, trimmed) case final refused?) return _WriteNothing(refused);
         final source = loadouts.where((l) => l.id == id).firstOrNull;
@@ -1670,6 +1676,7 @@ class LoadoutsNotifier extends AsyncNotifier<LoadoutsRead> {
       },
       () => _loadoutsLog.info('loadout duplicated', fields: {'loadout': copyId, 'from': id, 'name': trimmed}),
     );
+    return (result: result, id: result == LoadoutWriteResult.saved ? copyId : null);
   }
 
   Future<LoadoutWriteResult> delete(String id) => _change(

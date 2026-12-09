@@ -363,7 +363,7 @@ void main() {
       final byGroup = {for (final c in diff.changed) c.groupId: c};
       expect(byGroup.keys.toSet(), {'ellen', 'burnice'});
       expect(ids(byGroup['ellen']!.savedIn), ['b']);
-      expect([for (final e in byGroup['ellen']!.leftOut) e.uid], ['a']);
+      expect([for (final e in byGroup['ellen']!.leftOut) e.entry.uid], ['a']);
       expect(ids(byGroup['burnice']!.savedIn), ['p']);
       expect(byGroup['burnice']!.leftOut, isEmpty);
       expect(diff.unchanged, 2);
@@ -379,8 +379,8 @@ void main() {
       final diff = diffSave(summer, const [], library);
 
       final byGroup = {for (final c in diff.changed) c.groupId: c};
-      expect([for (final e in byGroup['ellen']!.leftOut) e.uid], ['a']);
-      expect([for (final e in byGroup['burnice']!.leftOut) e.uid], ['lost']);
+      expect([for (final e in byGroup['ellen']!.leftOut) e.entry.uid], ['a']);
+      expect([for (final e in byGroup['burnice']!.leftOut) e.entry.uid], ['lost']);
       expect(diff.unchanged, 0);
     });
 
@@ -402,8 +402,26 @@ void main() {
       final ellen = diff.changed.single;
       expect(ellen.groupId, 'ellen');
       expect(ids(ellen.savedIn), ['Swim (copy)']);
-      expect(ellen.leftOut.single.name, 'Swim');
+      expect(ellen.leftOut.single.entry.name, 'Swim');
+      expect(ellen.leftOut.single.mod?.id, 'Swim', reason: 'the folder named as saved stands for the entry');
       expect(diff.unchanged, 0);
+    });
+
+    test('a left-out entry carries the library mod that stands for it, or none when it is gone', () {
+      // `a` was renamed and refiled under Jane since Summer was saved; `lost` is not in the library.
+      final library = [
+        ModInfo(id: 'a', name: 'Lab Coat', characterId: 'jane', characterMember: null, isActive: false, uid: 'a'),
+      ];
+      final summer = loadout(['a', 'lost'], characters: {'lost': 'burnice'});
+
+      final diff = diffSave(summer, const [], library);
+
+      final byGroup = {for (final c in diff.changed) c.groupId: c};
+      final jane = byGroup['jane']!.leftOut.single;
+      expect((jane.entry.name, jane.mod?.name), ('a', 'Lab Coat'));
+      final lost = byGroup['burnice']!.leftOut.single;
+      expect(lost.entry.uid, 'lost');
+      expect(lost.mod, isNull);
     });
 
     test('a folder renamed outside the app reads as unchanged', () {
