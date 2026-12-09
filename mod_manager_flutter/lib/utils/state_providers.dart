@@ -1564,6 +1564,10 @@ List<Loadout>? storedLoadouts(AsyncValue<LoadoutsRead> read) => switch (read.val
       _ => null,
     };
 
+/// The stored loadout [id] as [read] holds it now, or null while it isn't stored or the file isn't read.
+/// A caller holding an older copy falls back to that, so a rename since shows when the loadout is still there.
+Loadout? storedLoadout(AsyncValue<LoadoutsRead> read, String id) => storedLoadouts(read)?.where((l) => l.id == id).firstOrNull;
+
 /// The loadout the Loadouts page shows, by id; null or an id no longer listed shows the first.
 /// Here rather than on the page, which is disposed on a switch of page.
 final selectedLoadoutProvider = StateProvider<String?>((ref) => null);

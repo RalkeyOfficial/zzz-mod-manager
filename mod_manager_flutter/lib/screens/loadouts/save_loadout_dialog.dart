@@ -54,7 +54,7 @@ class _SaveLoadoutDialogState extends ConsumerState<SaveLoadoutDialog> {
   Loadout? _into(AsyncValue<LoadoutsRead> read) {
     final opened = widget.into;
     if (opened == null) return null;
-    return storedLoadouts(read)?.where((l) => l.id == opened.id).firstOrNull ?? opened;
+    return storedLoadout(read, opened.id) ?? opened;
   }
 
   /// Closes the window when [read] no longer stores the loadout saved into; a running save reports that itself.

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,33 +12,14 @@ import 'package:mod_manager_flutter/services/loadout_store.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:mod_manager_flutter/utils/zzz_characters.dart' show unknownCharacterId;
-import 'package:path/path.dart' as p;
 
 import 'support/held_write.dart';
 import 'support/library_override.dart';
+import 'support/loadout_fixtures.dart';
 import 'support/localized_harness.dart';
 
 /// The save window, and renaming, duplicating and deleting a loadout from its ⋯ menu.
 void main() {
-  ModInfo mod(String id, {String characterId = 'ellen', bool on = false, String? uid}) =>
-      ModInfo(id: id, name: id, characterId: characterId, isActive: on, uid: uid ?? 'uid-$id');
-
-  LoadoutEntry entry(String id, {String characterId = 'ellen'}) =>
-      LoadoutEntry(uid: 'uid-$id', name: id, characterId: characterId);
-
-  Loadout loadout(String id, String name, List<LoadoutEntry> entries) =>
-      Loadout(id: id, name: name, entries: entries, savedAt: DateTime.utc(2026, 12, 1));
-
-  Future<String> storeWith(WidgetTester tester, List<Loadout> stored) async {
-    final dir = Directory.systemTemp.createTempSync('zzz_save_loadout_');
-    addTearDown(() {
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
-    });
-    final path = p.join(dir.path, 'loadouts.json');
-    await tester.runAsync(() => LoadoutStore(path: path).write(stored));
-    return path;
-  }
-
   /// Mounts the page over [mods] and the loadouts at [path]; [library] stands in for [mods] when given, and [store] for the store at [path].
   Future<ProviderContainer> pumpPage(
     WidgetTester tester,
@@ -87,7 +67,7 @@ void main() {
   ];
 
   testWidgets('the save window lists what enters and leaves per character', (tester) async {
-    final path = await storeWith(tester, [summer]);
+    final path = await storeWith(tester, stored: [summer]);
     await pumpPage(tester, library, path);
 
     await tester.tap(find.text('Save what’s on into Summer'));
@@ -102,7 +82,7 @@ void main() {
   });
 
   testWidgets('saving captures every mod that is on, categories included', (tester) async {
-    final path = await storeWith(tester, const []);
+    final path = await storeWith(tester);
     final container = await pumpPage(tester, [
       mod('Winter Maid', on: true),
       mod('Shark Hoodie'),
@@ -129,7 +109,7 @@ void main() {
   });
 
   testWidgets('saving into a loadout offers Undo, which restores the old set', (tester) async {
-    final path = await storeWith(tester, [summer]);
+    final path = await storeWith(tester, stored: [summer]);
     final container = await pumpPage(tester, library, path);
 
     await tester.tap(find.text('Save what’s on into Summer'));
@@ -150,7 +130,7 @@ void main() {
   });
 
   testWidgets('a mod without a uid is named as left out', (tester) async {
-    final path = await storeWith(tester, const []);
+    final path = await storeWith(tester);
     await pumpPage(tester, [
       mod('Winter Maid', on: true),
       ModInfo(id: 'No ID', name: 'No ID', characterId: 'ellen', isActive: true),
@@ -173,7 +153,7 @@ void main() {
   });
 
   testWidgets('a taken name keeps the window open with its error', (tester) async {
-    final path = await storeWith(tester, [summer]);
+    final path = await storeWith(tester, stored: [summer]);
     await pumpPage(tester, library, path);
 
     await tester.tap(find.text('Save what’s on as a loadout'));
@@ -190,7 +170,7 @@ void main() {
 
   testWidgets('saving waits for the first scan and for a running bulk action', (tester) async {
     OutlinedButton button(String label) => tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, label));
-    final path = await storeWith(tester, [summer]);
+    final path = await storeWith(tester, stored: [summer]);
 
     await pumpPage(tester, const [], path, library: libraryProvider.overrideWith(_NeverScanned.new));
     expect(button('Save what’s on as a loadout').onPressed, isNull, reason: 'the library is on its first scan');
@@ -208,7 +188,7 @@ void main() {
 
   testWidgets('a left-out mod shows the name and filing it has in the library now', (tester) async {
     // Summer saved Shark Hoodie under Ellen; it is renamed and refiled under Jane since, and is off.
-    final path = await storeWith(tester, [summer]);
+    final path = await storeWith(tester, stored: [summer]);
     await pumpPage(tester, [
       ModInfo(id: 'Shark Hoodie', name: 'Shark Hoodie v2', characterId: 'jane', isActive: false, uid: 'uid-Shark Hoodie'),
       mod('Summer Sailor', characterId: 'anby', on: true),
@@ -223,7 +203,7 @@ void main() {
   });
 
   testWidgets('with only mods that can’t be saved on, the window names them and doesn’t say nothing is on', (tester) async {
-    final path = await storeWith(tester, const []);
+    final path = await storeWith(tester);
     await pumpPage(tester, [ModInfo(id: 'No ID', name: 'No ID', characterId: 'ellen', isActive: true)], path);
 
     await tester.tap(find.text('Save what’s on as a loadout'));
@@ -234,7 +214,7 @@ void main() {
   });
 
   testWidgets('saving takes in a mod mid-write that was on as its write started', (tester) async {
-    final path = await storeWith(tester, [summer]);
+    final path = await storeWith(tester, stored: [summer]);
     final container = await pumpPage(tester, library, path);
     // Shark Hoodie is on as its write starts, and the write turns it off for now.
     container.read(libraryProvider.notifier).put([for (final m in library) m.id == 'Shark Hoodie' ? m.copyWith(isActive: true) : m]);
@@ -254,7 +234,7 @@ void main() {
   });
 
   testWidgets('an Undo that fails after a rename names the loadout by its new name', (tester) async {
-    final path = await storeWith(tester, [summer]);
+    final path = await storeWith(tester, stored: [summer]);
     final store = _FailingStore(path: path);
     final container = await pumpPage(tester, library, path, store: store);
 
@@ -275,7 +255,7 @@ void main() {
   });
 
   testWidgets('the open save window follows changes to its loadout and closes when it goes', (tester) async {
-    final path = await storeWith(tester, [summer]);
+    final path = await storeWith(tester, stored: [summer]);
     final container = await pumpPage(tester, library, path);
     final notifier = container.read(loadoutsProvider.notifier);
 
@@ -295,7 +275,7 @@ void main() {
   });
 
   testWidgets('delete asks first and names the loadout', (tester) async {
-    final path = await storeWith(tester, [
+    final path = await storeWith(tester, stored: [
       loadout('everyday', 'Everyday', [entry('Winter Maid')]),
       summer,
       loadout('streaming', 'Streaming', [entry('Pastel Burnice', characterId: 'burnice')]),
@@ -320,7 +300,7 @@ void main() {
   });
 
   testWidgets('deleting a loadout takes its Undo card away', (tester) async {
-    final path = await storeWith(tester, [summer]);
+    final path = await storeWith(tester, stored: [summer]);
     final container = await pumpPage(tester, library, path);
 
     await tester.tap(find.text('Save what’s on into Summer'));
@@ -339,7 +319,7 @@ void main() {
   });
 
   testWidgets('duplicate makes a copy under the new name', (tester) async {
-    final path = await storeWith(tester, [summer]);
+    final path = await storeWith(tester, stored: [summer]);
     final container = await pumpPage(tester, library, path);
 
     await openMenuEntry(tester, 'Duplicate…');
@@ -364,7 +344,7 @@ void main() {
   });
 
   testWidgets('rename keeps the set under the new name', (tester) async {
-    final path = await storeWith(tester, [summer]);
+    final path = await storeWith(tester, stored: [summer]);
     await pumpPage(tester, library, path);
 
     await openMenuEntry(tester, 'Rename…');

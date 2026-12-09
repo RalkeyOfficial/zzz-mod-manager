@@ -478,6 +478,16 @@ void main() {
       expect([for (final e in plan.removed) e.uid], ['old']);
     });
 
+    test('two ticked copies of one folder are added once, the copy first in the library', () {
+      // Copied in a file manager, so both folders hold one uid; without One at a time they don't clash.
+      final copy = ModInfo(id: 'swim (copy)', name: 'swim (copy)', characterId: 'ellen', isActive: false, uid: 'swim');
+      final swim = mod('swim');
+
+      final plan = add(loadout(const []), [copy, swim], [swim, copy], const {'ellen': false});
+
+      expect(ids(plan.added), ['swim']);
+    });
+
     test('two ticked mods that clash are both left out', () {
       final swim = mod('swim'), suit = mod('suit');
 

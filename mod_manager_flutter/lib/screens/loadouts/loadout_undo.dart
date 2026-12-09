@@ -26,8 +26,8 @@ void raiseUndoCard(
     final result = await container.read(loadoutsProvider.notifier).undo(loadout.id, token);
     if (result == LoadoutWriteResult.saved || result == LoadoutWriteResult.nothingToUndo) return;
     // The loadout may have been renamed since the card was raised.
-    final current = storedLoadouts(container.read(loadoutsProvider))?.where((l) => l.id == loadout.id).firstOrNull;
-    notify.error(undoFailedTitle, body: (current ?? loadout).name, characterId: characterId);
+    final current = storedLoadout(container.read(loadoutsProvider), loadout.id) ?? loadout;
+    notify.error(undoFailedTitle, body: current.name, characterId: characterId);
   }
 
   final card = notify.note(

@@ -14,6 +14,7 @@ import '../../models/origin_enums.dart';
 import '../../services/bulk_assume_current.dart';
 import '../../services/bulk_update_check.dart';
 import '../../services/download/download_queue.dart';
+import '../../services/loadout_store.dart';
 import '../../services/origin_write.dart';
 import '../../utils/byte_format.dart';
 import '../../utils/categories.dart';
@@ -26,6 +27,7 @@ import '../components/resolve/resolve_fragments.dart';
 import '../components/update_count_button.dart';
 import '../components/zenith_controls.dart';
 import '../dialogs/assume_current_dialog.dart';
+import 'add_to_loadout.dart';
 import 'all_mods_bulk.dart';
 import 'all_mods_rows.dart';
 
@@ -268,6 +270,11 @@ class _AllModsViewState extends ConsumerState<AllModsView> {
     final assumable = planBulkAssumeCurrent(selected);
     // Only while a ticked mod asks "Which file?": the rest have nothing to mark.
     final markCount = assumable.hasWork ? assumable.eligible.length : null;
+    // A file that can't be read leaves the button pressable, so its press can say why nothing is listed.
+    final loadouts = ref.watch(loadoutsProvider);
+    final stored = storedLoadouts(loadouts);
+    final noLoadouts = stored?.isEmpty ?? false;
+    final canAdd = loadouts.valueOrNull is LoadoutsUnreadable || (stored?.isNotEmpty ?? false);
 
     // Held off while a switch press lands too: under One at a time, a press and a bulk Enable running together could
     // leave two of a character's mods on.
@@ -278,23 +285,25 @@ class _AllModsViewState extends ConsumerState<AllModsView> {
     // Labelled where its widest form fits, and icons with their label as the tooltip otherwise. [selectedCount] and
     // [markCount] are what the labels count; the widest form counts every mod shown, with Mark as current showing.
     Widget bar({required bool compact, required int selectedCount, required int? markCount}) {
-      Widget button(String label, IconData icon, VoidCallback? onPressed, {Color? color}) {
+      // [tooltip] follows the label in an icon's tooltip, and is the labelled button's own.
+      Widget button(String label, IconData icon, VoidCallback? onPressed, {Color? color, String? tooltip}) {
         final pressed = busy ? null : onPressed;
         // A coloured button, Delete, greys out with the rest while disabled.
         final foreground = color == null || pressed == null ? null : WidgetStatePropertyAll(color);
         if (compact) {
           return IconButton(
             style: smallButtonStyle(context, iconOnly: true).copyWith(foregroundColor: foreground),
-            tooltip: label,
+            tooltip: tooltip == null ? label : '$label\n$tooltip',
             onPressed: pressed,
             icon: Icon(icon),
           );
         }
-        return OutlinedButton(
+        final labelled = OutlinedButton(
           style: smallButtonStyle(context).copyWith(foregroundColor: foreground),
           onPressed: pressed,
           child: Text(label),
         );
+        return tooltip == null ? labelled : Tooltip(message: tooltip, child: labelled);
       }
 
       return Container(
@@ -338,6 +347,15 @@ class _AllModsViewState extends ConsumerState<AllModsView> {
                 Icons.event_available_rounded,
                 () => run(() => _assumeCurrent(assumable)),
               ),
+            // Its own context, so the menu opens at the button.
+            Builder(
+              builder: (anchor) => button(
+                loc.t('library.all.add_to_loadout'),
+                Icons.layers_outlined,
+                canAdd ? () => unawaited(addToLoadout(anchor, container, selected)) : null,
+                tooltip: noLoadouts ? loc.t('library.all.add_to_loadout_none') : null,
+              ),
+            ),
             button(
               loc.t('library.all.delete'),
               Icons.delete_outline_rounded,

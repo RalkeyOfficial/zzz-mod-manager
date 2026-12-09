@@ -16,7 +16,6 @@ import '../../utils/member_clash.dart';
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
-import '../components/character_tile.dart';
 import '../components/zenith_controls.dart';
 import '../components/zenith_dialog.dart';
 import '../dialogs/delete_mod_dialog.dart';
@@ -120,21 +119,15 @@ Future<void> bulkEnable(BuildContext context, ProviderContainer container, List<
     await container.read(libraryProvider.notifier).rescan();
 
     reportEnableRefusals(loc, notify, container, refused: refused, onNetwork: onNetwork);
-    if (plan.leftOff.isNotEmpty) {
-      notify.warning(
-        loc.t('library.all.enable_left_off_title'),
-        body: loc.t('library.all.enable_left_off_body', params: {
-          'names': plan.leftOff.keys.map((id) => libraryGroupName(id, loc)).join(', '),
-        }),
-      );
-    }
-    if (asksFirst.isNotEmpty) {
-      notify.warning(
-        loc.t('library.all.enable_left_off_title'),
-        body: loc.t('library.all.enable_left_off_others', params: {'mods': bulkSubjects(loc, asksFirst)}),
-        characterId: soleCharacter(asksFirst),
-      );
-    }
+    reportLeftOff(
+      loc,
+      notify,
+      title: loc.t('library.all.enable_left_off_title'),
+      clashKey: 'library.all.enable_left_off_body',
+      othersWearKey: 'library.all.enable_left_off_others',
+      clash: plan.leftOff,
+      othersWear: asksFirst,
+    );
     reportSkippedWhileWriting(loc, notify, writing);
     endBulk(loc, notify, card, titleKey: 'library.all.enable_failed_title', failed: failed);
     ended = true;

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/character_info.dart';
 import '../../services/shader_fixes/shader_fixes_service.dart';
+import '../../utils/member_names.dart';
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
 import '../components/network_link_notice.dart';
@@ -61,6 +62,36 @@ void endBulk(
       body: body,
       characterId: soleCharacter(failed),
       actions: buttons,
+    );
+  }
+}
+
+/// Warns under [title] about the mods bulk Enable's rules leave out (`docs/library-screen.md` §16).
+/// [clash] holds, by group id, the ticked mods that clash with another ticked mod under One at a time; [clashKey]'s body names their groups as `{names}`.
+/// [othersWear] holds the ticked mods that would take out a mod covering other members; [othersWearKey]'s body names them as `{mods}`.
+/// Bulk Enable and Add to loadout both raise it, each with its own title and advice.
+void reportLeftOff(
+  AppLocalizations loc,
+  NotificationCenter notify, {
+  required String title,
+  required String clashKey,
+  required String othersWearKey,
+  required Map<String, List<ModInfo>> clash,
+  required List<ModInfo> othersWear,
+}) {
+  if (clash.isNotEmpty) {
+    notify.warning(
+      title,
+      body: loc.t(clashKey, params: {
+        'names': clash.keys.map((id) => libraryGroupName(id, loc)).join(', '),
+      }),
+    );
+  }
+  if (othersWear.isNotEmpty) {
+    notify.warning(
+      title,
+      body: loc.t(othersWearKey, params: {'mods': bulkSubjects(loc, othersWear)}),
+      characterId: soleCharacter(othersWear),
     );
   }
 }

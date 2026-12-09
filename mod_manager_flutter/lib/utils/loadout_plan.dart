@@ -49,7 +49,7 @@ List<ModInfo> notCapturable(List<ModInfo> library, {required bool Function(ModIn
 /// Several folders share a uid when one was copied in a file manager.
 /// Then the one whose folder is named as the entry was saved stands for it, otherwise the first in library order.
 /// The other copies count as outside the set.
-Map<String, ModInfo> _standIns(List<LoadoutEntry> entries, List<ModInfo> library) {
+Map<String, ModInfo> standInsOf(List<LoadoutEntry> entries, List<ModInfo> library) {
   final copiesByUid = <String, List<ModInfo>>{};
   for (final mod in library) {
     if (mod.uid != null) (copiesByUid[mod.uid!] ??= []).add(mod);
@@ -65,7 +65,7 @@ Map<String, ModInfo> _standIns(List<LoadoutEntry> entries, List<ModInfo> library
 
 /// The folder ids of [loadout]'s mods in [library], and the entries no mod of [library] has.
 ({Set<String> ids, List<LoadoutEntry> missing}) _setIn(Loadout loadout, List<ModInfo> library) {
-  final standIns = _standIns(loadout.entries, library);
+  final standIns = standInsOf(loadout.entries, library);
   return (
     ids: {for (final mod in standIns.values) mod.id},
     missing: [for (final entry in loadout.entries) if (!standIns.containsKey(entry.uid)) entry],
@@ -83,7 +83,7 @@ Map<String, List<T>> _byGroup<T>(Iterable<T> items, String Function(T item) char
 
 /// [entries] by library group: the group of the library mod that stands for an entry, otherwise the character it was saved under.
 Map<String, List<LoadoutEntry>> entriesByGroup(List<LoadoutEntry> entries, List<ModInfo> library) {
-  final standIns = _standIns(entries, library);
+  final standIns = standInsOf(entries, library);
   return _byGroup(entries, (LoadoutEntry e) => standIns[e.uid]?.characterId ?? e.characterId);
 }
 
@@ -277,8 +277,8 @@ class LoadoutSaveDiff {
 /// With [into] null, a new loadout, every captured group is listed with all its mods saved in.
 LoadoutSaveDiff diffSave(Loadout? into, List<LoadoutEntry> captured, List<ModInfo> library) {
   final before = into?.entries ?? const <LoadoutEntry>[];
-  final capturedMods = _standIns(captured, library);
-  final beforeMods = _standIns(before, library);
+  final capturedMods = standInsOf(captured, library);
+  final beforeMods = standInsOf(before, library);
   final beforeIds = {for (final mod in beforeMods.values) mod.id};
   final capturedIds = {for (final mod in capturedMods.values) mod.id};
   final capturedByGroup = entriesByGroup(captured, library);
@@ -355,6 +355,12 @@ AddToLoadoutPlan planAddToLoadout(
     for (final mod in mods)
       if (!uids.contains(mod.uid)) original[mod.id]!,
   ];
+  // A set holds a uid once, so of ticked copies of one folder only the one [standInsOf] would pick goes in: the first in library order.
+  final tickedIds = {for (final mod in ticked) mod.id};
+  final copyFor = <String, String>{};
+  for (final mod in [...library, ...ticked]) {
+    if (mod.uid != null && tickedIds.contains(mod.id)) copyFor.putIfAbsent(mod.uid!, () => mod.id);
+  }
 
   final switchedOff = <String>{
     for (final mod in plan.enable)
@@ -362,7 +368,7 @@ AddToLoadoutPlan planAddToLoadout(
   };
   final removedUids = {for (final mod in modsByIds(asSet, switchedOff)) mod.uid};
   return AddToLoadoutPlan(
-    added: newOnes(plan.enable),
+    added: [for (final mod in newOnes(plan.enable)) if (copyFor[mod.uid] == mod.id) mod],
     removed: [for (final entry in loadout.entries) if (removedUids.contains(entry.uid)) entry],
     leftOutClash: {
       for (final MapEntry(:key, :value) in plan.leftOff.entries)

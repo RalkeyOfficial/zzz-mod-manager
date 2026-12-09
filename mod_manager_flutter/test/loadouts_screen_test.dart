@@ -19,6 +19,7 @@ import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
 
 import 'support/library_override.dart';
+import 'support/loadout_fixtures.dart';
 import 'support/localized_harness.dart';
 import 'support/mods_screen_harness.dart' show cardOf;
 import 'support/recording_service.dart';
@@ -26,30 +27,6 @@ import 'support/temp_library.dart';
 
 /// The Loadouts page: the list, what Apply would change, Applied, taking a character out, and a file that can't be read.
 void main() {
-  ModInfo mod(String id, {String characterId = 'ellen', bool on = false}) =>
-      ModInfo(id: id, name: id, characterId: characterId, isActive: on, uid: 'uid-$id');
-
-  LoadoutEntry entry(String id, {String characterId = 'ellen'}) =>
-      LoadoutEntry(uid: 'uid-$id', name: id, characterId: characterId);
-
-  Loadout loadout(String id, String name, List<LoadoutEntry> entries) =>
-      Loadout(id: id, name: name, entries: entries, savedAt: DateTime.utc(2026, 12, 1));
-
-  /// A store over a temp file, seeded with [stored], or holding [raw] as written.
-  Future<String> storeWith(WidgetTester tester, {List<Loadout> stored = const [], String? raw}) async {
-    final dir = Directory.systemTemp.createTempSync('zzz_loadouts_screen_');
-    addTearDown(() {
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
-    });
-    final path = p.join(dir.path, 'loadouts.json');
-    if (raw != null) {
-      File(path).writeAsStringSync(raw);
-    } else {
-      await tester.runAsync(() => LoadoutStore(path: path).write(stored));
-    }
-    return path;
-  }
-
   /// Mounts the page over [mods], held in memory, and the loadouts at [path], read before the first frame.
   /// [library] stands in for [mods] when given, such as a library still on its first scan.
   Future<ProviderContainer> pumpPage(
