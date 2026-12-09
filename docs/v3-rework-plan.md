@@ -118,7 +118,7 @@ Each finished phase is written up in the docs it names; what stays here is what 
 Each is reviewable on its own and ends with tests green, docs and changelog updated, and the user's go-ahead.
 The numbers name the phases; they are not the order of work. A session told to continue with the plan picks what should be worked on now, weighing what the release needs, what a phase depends on, the risk, and the review follow-ups in the area it is about to change, and says in a line which it picked and why before it starts.
 
-- **Review follow-ups** from phase 8's slices 1 to 5, phase 8b and phase 12, by area. They have no phase number: they are taken up beside a phase that changes the same area, or on their own when asked for.
+- **Review follow-ups** from phase 8's slices 1 to 5, phase 8b, phase 9 and phase 12, by area. They have no phase number: they are taken up beside a phase that changes the same area, or on their own when asked for.
    - **Downloads, the queue and the run's engine:**
      - Try again is offered after a rate limit (429), which `resume_policy.dart` counts as retryable, while `notifications.md` §8 says never; the code or the doc is wrong.
      - A download URL that does not parse fails as `DownloadNetworkException('Unusable download url')` (`download_queue.dart`) and offers Try again, which fails again at once.
@@ -181,6 +181,8 @@ The numbers name the phases; they are not the order of work. A session told to c
      - `_previewSiblings` (`update_prepare.dart`) reads the whole library through `ApiService.getMods()`, every sidecar, at the unpack and again at the write of every one-mod job for a mod in a sibling group, inside the install chain, outside `libraryProvider`'s one-walk rule that the run's own stages follow. Only a read of the members' records can show a member that landed since the last scan (`update-runs.md` §14).
      - `updatableModsProvider` recomputes every mod's write route on each library or check change, and `modsToUpdateProvider` on it with each verdict; a bulk run triggers many.
      - `modSnapshotListProvider` watches `modBackupsProvider`, so every snapshot taken or deleted anywhere reads the manifests again for each finished update row that offers Undo.
+   - **Loadouts:**
+     - When the library can't be read at the end of an Apply, the check after the rescan reads the list from before Apply, so a mod handed to its write that the write left off is reported as "Couldn't turn on or off" (`apply_loadout.dart`, the `writingOff` check after the rescan). Skipping the check when `libraryProvider` has an error closes it.
    - **Duplicates and refactors:**
      - The named base repeats the run's question and failure handling (the password loop, the folders question, the unpack, the empty and write failure cards, the cleanup, and `_openInBrowse` beside the host's open-mod-page); it could move onto a job.
      - Space figures: `SnapshotNoRoom`, `ArchiveExtractionResult.noSpace`, `ImportResult.noSpace`, `InsufficientSpaceException` and `UpdateFailure.requiredBytes`/`availableBytes` are five containers for one pair of figures, with four `_spaceShortfall`-style helpers; `UnpacksInFlight` and `ArchiveActivity` bracket the same unpack.
