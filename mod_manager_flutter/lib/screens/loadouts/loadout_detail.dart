@@ -33,6 +33,13 @@ class LoadoutDetail extends ConsumerWidget {
     final scanned = ref.watch(libraryProvider.select((library) => library.hasValue));
     final rows = scanned ? loadoutRows(loadout, library) : null;
     final counts = scanned ? applyCounts(loadout, library) : null;
+    Widget groupRow(BuildContext context, LoadoutGroupRow row) => LoadoutGroupRowView(
+          key: ValueKey('row_${row.groupId}'),
+          row: row,
+          modCount: groupCounts[row.groupId]?.mods ?? 0,
+          loadoutName: loadout.name,
+          onTakeOut: () => unawaited(takeOutOfLoadout(context, loadout, row.groupId)),
+        );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -43,16 +50,13 @@ class LoadoutDetail extends ConsumerWidget {
         Expanded(
           child: ListView(
             children: [
+              // Every row Apply changes comes first, so a long loadout doesn't push the changes out of view.
               if (rows != null) ...[
                 for (final row in rows.inLoadout)
-                  LoadoutGroupRowView(
-                    key: ValueKey('row_${row.groupId}'),
-                    row: row,
-                    modCount: groupCounts[row.groupId]?.mods ?? 0,
-                    loadoutName: loadout.name,
-                    onTakeOut: () => unawaited(takeOutOfLoadout(context, loadout, row.groupId)),
-                  ),
+                  if (row.changes) groupRow(context, row),
                 if (rows.outside.isNotEmpty) LoadoutNotInRowView(rows: rows.outside, loadoutName: loadout.name),
+                for (final row in rows.inLoadout)
+                  if (!row.changes) groupRow(context, row),
               ],
               const SizedBox(height: 28),
             ],

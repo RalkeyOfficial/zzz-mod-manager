@@ -164,6 +164,9 @@ class LoadoutGroupRow {
 
   final String groupId;
   final List<LoadoutMemberLine> lines;
+
+  /// Whether Apply turns a mod of this row on or off; a missing mod is no change.
+  bool get changes => lines.any((line) => line.turnsOn.isNotEmpty || line.turnsOff.isNotEmpty);
 }
 
 /// The mods of one line of a row: the whole agent, one member, or a group without members.

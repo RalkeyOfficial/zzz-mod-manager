@@ -14,6 +14,7 @@ import 'package:mod_manager_flutter/screens/loadouts/loadouts_screen.dart';
 import 'package:mod_manager_flutter/screens/mods_screen.dart';
 import 'package:mod_manager_flutter/services/loadout_store.dart';
 import 'package:mod_manager_flutter/services/origin_write.dart';
+import 'package:mod_manager_flutter/utils/categories.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
@@ -75,6 +76,24 @@ void main() {
     expect(find.text('Not in Summer'), findsOneWidget);
     expect(find.text('Burnice White'), findsOneWidget);
     expect(find.text('Pastel Burnice'), findsOneWidget);
+  });
+
+  testWidgets('the rows Apply changes come first, then the Not in row, then the rows that stay', (tester) async {
+    expect(libraryGroupIds.indexOf('ellen'), lessThan(libraryGroupIds.indexOf('cat_ui')), reason: 'the list puts Ellen first');
+    final path = await storeWith(tester, stored: [
+      loadout('summer', 'Summer', [entry('Shark Hoodie'), entry('Clean HUD', characterId: 'cat_ui')]),
+    ]);
+    await pumpPage(tester, [
+      mod('Shark Hoodie', on: true),
+      mod('Clean HUD', characterId: 'cat_ui'),
+      mod('Pastel Burnice', characterId: 'burnice', on: true),
+    ], path);
+
+    final ui = tester.getTopLeft(find.byKey(const ValueKey('row_cat_ui'))).dy;
+    final notIn = tester.getTopLeft(find.text('Not in Summer')).dy;
+    final ellen = tester.getTopLeft(find.byKey(const ValueKey('row_ellen'))).dy;
+    expect(ui, lessThan(notIn));
+    expect(notIn, lessThan(ellen));
   });
 
   testWidgets('Applied marks the loadout that matches what is on', (tester) async {

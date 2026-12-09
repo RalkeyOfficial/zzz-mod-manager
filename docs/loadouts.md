@@ -70,6 +70,7 @@ Apply makes the loadout's set the whole setup. It plans on the library as it is 
 ### 5.4 The whole setup is shown before the press
 
 All mods' bulk actions act only on ticked rows that are shown ([`library-screen.md`](library-screen.md) §16), so the user has seen every mod a press changes. Apply also reaches mods of characters that aren't in the loadout. The page lists them, so nothing Apply changes is off screen: the header counts every mod that goes on and off, and the characters outside the loadout whose mods go off are listed with those mods.
+The rows Apply changes come first, then the characters outside the loadout, then the loadout's rows that stay as they are, each in the character list's order: a loadout of many characters would otherwise push a lone change, such as one UI mod, below the fold.
 
 ### 5.5 Running it
 

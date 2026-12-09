@@ -322,7 +322,6 @@ class LoadoutGroupRowView extends StatelessWidget {
     final palette = ZenithPalette.of(context);
     final name = libraryGroupName(row.groupId, loc);
     final members = membersOf(row.groupId);
-    final changes = row.lines.any((line) => line.turnsOn.isNotEmpty || line.turnsOff.isNotEmpty);
     bool holds(LoadoutMemberLine line) => line.stays.isNotEmpty || line.turnsOn.isNotEmpty || line.missing.isNotEmpty;
 
     final List<Widget> lines;
@@ -354,7 +353,7 @@ class LoadoutGroupRowView extends StatelessWidget {
     final takeOut = loc.t('loadouts.take_out', params: {'character': name, 'loadout': loadoutName});
 
     return _RowFrame(
-      changes: changes,
+      changes: row.changes,
       who: _Who(tile: CharacterTile(groupId: row.groupId, size: 34), name: name, sub: sub),
       lines: lines,
       trailing: onTakeOut == null
@@ -373,7 +372,7 @@ class LoadoutGroupRowView extends StatelessWidget {
   }
 }
 
-/// The last row: every character outside the loadout with mods on, which Apply turns off.
+/// The row after the loadout's rows that change: every character outside the loadout with mods on, which Apply turns off.
 class LoadoutNotInRowView extends StatelessWidget {
   const LoadoutNotInRowView({super.key, required this.rows, required this.loadoutName});
 
