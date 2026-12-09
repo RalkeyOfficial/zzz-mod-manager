@@ -355,20 +355,24 @@ AddToLoadoutPlan planAddToLoadout(
     for (final mod in mods)
       if (!uids.contains(mod.uid)) original[mod.id]!,
   ];
-  // A set holds a uid once, so of ticked copies of one folder only the one [standInsOf] would pick goes in: the first in library order.
-  final tickedIds = {for (final mod in ticked) mod.id};
+  // A set holds a uid once, so of the copies of one folder that the plan turns on, only the first in library order goes in.
+  final enabled = newOnes(plan.enable);
+  final enabledIds = {for (final mod in enabled) mod.id};
   final copyFor = <String, String>{};
-  for (final mod in [...library, ...ticked]) {
-    if (mod.uid != null && tickedIds.contains(mod.id)) copyFor.putIfAbsent(mod.uid!, () => mod.id);
+  for (final mod in [...library, ...enabled]) {
+    if (mod.uid != null && enabledIds.contains(mod.id)) copyFor.putIfAbsent(mod.uid!, () => mod.id);
   }
+  final added = [for (final mod in enabled) if (copyFor[mod.uid] == mod.id) mod];
+  final addedIds = {for (final mod in added) mod.id};
 
+  // Only a mod that goes in swaps the set's mods out.
   final switchedOff = <String>{
     for (final mod in plan.enable)
-      if (!uids.contains(mod.uid)) ...modsToSwitchOff(asSet, mod, oneAtATime, agentsDefault: agentsDefault),
+      if (addedIds.contains(mod.id)) ...modsToSwitchOff(asSet, mod, oneAtATime, agentsDefault: agentsDefault),
   };
   final removedUids = {for (final mod in modsByIds(asSet, switchedOff)) mod.uid};
   return AddToLoadoutPlan(
-    added: [for (final mod in newOnes(plan.enable)) if (copyFor[mod.uid] == mod.id) mod],
+    added: added,
     removed: [for (final entry in loadout.entries) if (removedUids.contains(entry.uid)) entry],
     leftOutClash: {
       for (final MapEntry(:key, :value) in plan.leftOff.entries)

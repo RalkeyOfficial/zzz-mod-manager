@@ -33,10 +33,8 @@ class SaveLoadoutDialog extends ConsumerStatefulWidget {
   ConsumerState<SaveLoadoutDialog> createState() => _SaveLoadoutDialogState();
 }
 
-class _SaveLoadoutDialogState extends ConsumerState<SaveLoadoutDialog> {
+class _SaveLoadoutDialogState extends ConsumerState<SaveLoadoutDialog> with LoadoutNameWrite {
   final TextEditingController _name = TextEditingController();
-  bool _taken = false;
-  bool _busy = false;
 
   /// Set once the window pops itself because its loadout is gone, so nothing pops it a second time.
   bool _closing = false;
@@ -47,7 +45,7 @@ class _SaveLoadoutDialogState extends ConsumerState<SaveLoadoutDialog> {
     super.dispose();
   }
 
-  bool get _ready => !_busy && !_closing && (widget.into != null || _name.text.trim().isNotEmpty);
+  bool get _ready => !busy && !_closing && (widget.into != null || _name.text.trim().isNotEmpty);
 
   /// The loadout saved into as [read] stores it now, so a rename or a set changed while the window is open shows; null for a new one.
   /// One no longer stored reads as the window was opened with, until the window closes.
@@ -60,7 +58,7 @@ class _SaveLoadoutDialogState extends ConsumerState<SaveLoadoutDialog> {
   /// Closes the window when [read] no longer stores the loadout saved into; a running save reports that itself.
   void _closeIfGone(AsyncValue<LoadoutsRead> read) {
     final opened = widget.into;
-    if (opened == null || _busy || _closing) return;
+    if (opened == null || busy || _closing) return;
     final stored = storedLoadouts(read);
     if (stored == null || stored.any((l) => l.id == opened.id)) return;
     _closing = true;
@@ -72,7 +70,7 @@ class _SaveLoadoutDialogState extends ConsumerState<SaveLoadoutDialog> {
     final container = ProviderScope.containerOf(context, listen: false);
     final loc = context.loc;
     final notify = context.notify;
-    setState(() => _busy = true);
+    setState(() => busy = true);
     // A mod mid-write counts as it will be when its write ends, as the window shows it.
     final entries = captureWhatsOn(container.read(modsProvider), onAfterWrite: (mod) => onAfterWrite(container, mod));
     final notifier = container.read(loadoutsProvider.notifier);
@@ -101,14 +99,7 @@ class _SaveLoadoutDialogState extends ConsumerState<SaveLoadoutDialog> {
       // The new loadout is shown, which is all creating says.
       if (created.id case final id?) container.read(selectedLoadoutProvider.notifier).state = id;
     }
-    if (!mounted) return;
-    if (result == LoadoutWriteResult.nameTaken || result == LoadoutWriteResult.nameEmpty) {
-      setState(() {
-        _busy = false;
-        _taken = result == LoadoutWriteResult.nameTaken;
-      });
-      return;
-    }
+    if (!mounted || keptOpenForName(result)) return;
     Navigator.of(context).pop();
   }
 
@@ -140,7 +131,7 @@ class _SaveLoadoutDialogState extends ConsumerState<SaveLoadoutDialog> {
       bodyPadding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
       footerPadding: const EdgeInsets.fromLTRB(24, 18, 24, 20),
       footerDivider: false,
-      busy: _busy,
+      busy: busy,
       onSubmit: _ready ? _save : null,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -150,8 +141,8 @@ class _SaveLoadoutDialogState extends ConsumerState<SaveLoadoutDialog> {
               padding: const EdgeInsets.only(top: 6, bottom: 18),
               child: LoadoutNameField(
                 controller: _name,
-                taken: _taken,
-                onChanged: () => setState(() => _taken = false),
+                taken: nameTaken,
+                onChanged: () => setState(() => nameTaken = false),
               ),
             ),
           _SectionHeader(into: into),
@@ -166,7 +157,7 @@ class _SaveLoadoutDialogState extends ConsumerState<SaveLoadoutDialog> {
         ],
       ),
       actions: [
-        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: Text(loc.t('mods.dialog.cancel'))),
+        TextButton(onPressed: busy ? null : () => Navigator.pop(context), child: Text(loc.t('mods.dialog.cancel'))),
         FilledButton(
           onPressed: _ready ? _save : null,
           child: Text(
@@ -311,13 +302,13 @@ class _Notes extends StatelessWidget {
     final into = this.into;
     final noId = [for (final mod in leftOut) if (mod.uid == null) mod.name];
     final copies = [for (final mod in leftOut) if (mod.uid != null) mod.name];
+    // Mods that are on but can't be saved are named below, so "already holds what's on" or "nothing is on" would contradict them.
     final lines = [
-      if (diff.changed.isEmpty && into != null)
+      if (diff.changed.isEmpty && leftOut.isEmpty && into != null)
         loc.t('loadouts.save_nothing_changes', params: {'loadout': into.name})
-      // Mods that are on but can't be saved are named below, so "nothing is on" would contradict them.
       else if (diff.changed.isEmpty && leftOut.isEmpty)
         loc.t('loadouts.save_nothing_on')
-      else if (into != null && diff.unchanged > 0)
+      else if (into != null && diff.changed.isNotEmpty && diff.unchanged > 0)
         loc.plural('loadouts.save_same', diff.unchanged, params: {'count': '${diff.unchanged}', 'loadout': into.name}),
       if (noId.isNotEmpty) loc.t('loadouts.left_out_no_id', params: {'mods': namesList(loc, noId)}),
       if (copies.isNotEmpty) loc.t('loadouts.left_out_copy', params: {'mods': namesList(loc, copies)}),

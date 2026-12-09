@@ -30,6 +30,7 @@ import '../dialogs/assume_current_dialog.dart';
 import 'add_to_loadout.dart';
 import 'all_mods_bulk.dart';
 import 'all_mods_rows.dart';
+import 'bulk_report.dart' show isBeingWritten, reportSkippedWhileWriting;
 
 /// The Library's All mods view: every mod in one table, with filters, a search, grouping, and bulk actions on the
 /// mods ticked (`docs/library-screen.md` §16).
@@ -278,7 +279,7 @@ class _AllModsViewState extends ConsumerState<AllModsView> {
 
     // Held off while a switch press lands too: under One at a time, a press and a bulk Enable running together could
     // leave two of a character's mods on.
-    final busy = ref.watch(allModsBulkRunningProvider) || ref.watch(libraryTogglesProvider) > 0;
+    final busy = watchBulkActionBlocked(ref);
 
     Future<void> run(Future<void> Function() action) => runBulkAction(container, action);
 

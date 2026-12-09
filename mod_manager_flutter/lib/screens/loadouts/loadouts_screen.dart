@@ -61,8 +61,8 @@ class _LoadoutList extends ConsumerWidget {
     final library = ref.watch(modsProvider);
     // Before the first scan the library reads empty, so no card can say Applied yet.
     final scanned = ref.watch(libraryProvider.select((library) => library.hasValue));
-    // A save before the first scan, or while a bulk action switches mods, would take in a setup that isn't the user's.
-    final canSave = scanned && !ref.watch(allModsBulkRunningProvider);
+    // A save before the first scan, or while a bulk action or a switch press switches mods, would take in a setup that isn't the user's.
+    final canSave = scanned && !watchBulkActionBlocked(ref);
 
     return Container(
       width: 300,

@@ -79,8 +79,8 @@ Future<void> _add(
       return;
   }
 
-  // The add dropped the Undo kept for the loadout, so the card offering it goes too.
-  if (plan.added.isNotEmpty) container.read(loadoutUndoCardsProvider)[loadout.id]?.dismiss();
+  // An add that changed the set dropped the Undo kept for the loadout, so the card offering it goes too.
+  if (plan.added.isNotEmpty || plan.removed.isNotEmpty) container.read(loadoutUndoCardsProvider)[loadout.id]?.dismiss();
 
   reportLeftOff(
     loc,

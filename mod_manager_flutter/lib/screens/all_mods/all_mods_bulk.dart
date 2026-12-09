@@ -23,21 +23,6 @@ import 'bulk_report.dart';
 
 final Logger _log = Logger('mods');
 
-/// Whether an update, an install into it or a restore is writing [mod]'s folder right now. A bulk action leaves such
-/// a mod alone, acts on the rest, and names it ([reportSkippedWhileWriting]), so the user can do it again after.
-bool isBeingWritten(ProviderContainer container, ModInfo mod) =>
-    container.read(modWritesInProgressProvider).contains(mod.id);
-
-/// Names the mods a bulk action skipped because their folders were being written.
-void reportSkippedWhileWriting(AppLocalizations loc, NotificationCenter notify, List<ModInfo> skipped) {
-  if (skipped.isEmpty) return;
-  notify.warning(
-    loc.plural('library.all.skipped_writing_title', skipped.length, params: {'count': '${skipped.length}'}),
-    body: loc.t('library.all.skipped_writing_body', params: {'names': skipped.map((m) => m.name).join(', ')}),
-    characterId: soleCharacter(skipped),
-  );
-}
-
 /// Turns [selected] on, each through `ApiService.enableMod` as the switch does, so a character's other mods go off
 /// under One at a time. Reports only what didn't happen: the table shows what did.
 ///

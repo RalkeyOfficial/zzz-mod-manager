@@ -592,6 +592,11 @@ final allModsSelectionProvider = StateProvider<Set<String>>((ref) => const {});
 /// Here rather than on a page, which is disposed on a switch of page while the action runs on.
 final allModsBulkRunningProvider = StateProvider<bool>((ref) => false);
 
+/// Watches whether a bulk action can't start now, as [runBulkAction] refuses one: another runs, or a switch press is in flight.
+/// The buttons that start a bulk action, or that save what is on, are greyed out while it answers true.
+bool watchBulkActionBlocked(WidgetRef ref) =>
+    ref.watch(allModsBulkRunningProvider) || ref.watch(libraryTogglesProvider) > 0;
+
 /// Runs [action] as a bulk action, with [allModsBulkRunningProvider] set until it ends, and answers true.
 /// Answers false without running it while another bulk action runs or a switch press is in flight.
 /// Under One at a time, a press and a bulk action running together could leave two of a character's mods on.
@@ -1642,7 +1647,7 @@ class LoadoutsNotifier extends AsyncNotifier<LoadoutsRead> {
   }
 
   /// Replaces loadout [id]'s set with [entries], keeping the set it had for [undo] under the token it answers.
-  /// Answers [LoadoutWriteResult.saved] and no token, without writing, when [entries] are the set it has.
+  /// Answers [LoadoutWriteResult.saved] and no token, without writing, when [entries] are the set it has, in any order.
   Future<({LoadoutWriteResult result, int? undoToken})> saveInto(String id, List<LoadoutEntry> entries) {
     final stored = List<LoadoutEntry>.unmodifiable(entries);
     return _keepingUndo(
@@ -1816,8 +1821,12 @@ class LoadoutsNotifier extends AsyncNotifier<LoadoutsRead> {
     return null;
   }
 
-  static bool _sameEntries(List<LoadoutEntry> a, List<LoadoutEntry> b) =>
-      a.length == b.length && [for (var i = 0; i < a.length; i++) i].every((i) => mapEquals(a[i].toJson(), b[i].toJson()));
+  /// Whether [a] and [b] hold the same set, in any order: the same uids, each with the same stored fields.
+  static bool _sameEntries(List<LoadoutEntry> a, List<LoadoutEntry> b) {
+    final inA = {for (final e in a) e.uid: e.toJson()};
+    final inB = {for (final e in b) e.uid: e.toJson()};
+    return inA.length == inB.length && inB.entries.every((e) => mapEquals(inA[e.key], e.value));
+  }
 }
 
 /// One snapshot and the origin block its copy of the sidecar holds, which says the file the mod was at then. The

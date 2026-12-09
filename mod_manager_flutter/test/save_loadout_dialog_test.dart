@@ -213,6 +213,21 @@ void main() {
     expect(inWindow(find.text('Nothing is on, so the loadout holds no mods.')), findsNothing);
   });
 
+  testWidgets('saving into a loadout with a mod without a uid on doesn’t say it already holds what’s on', (tester) async {
+    final path = await storeWith(tester, stored: [loadout('summer', 'Summer', [entry('Winter Maid')])]);
+    await pumpPage(tester, [
+      mod('Winter Maid', on: true),
+      ModInfo(id: 'No ID', name: 'No ID', characterId: 'burnice', isActive: true),
+    ], path);
+
+    await tester.tap(find.text('Save what’s on into Summer'));
+    await tester.pumpAndSettle();
+
+    expect(inWindow(find.text('Can’t be saved without an ID: No ID')), findsOneWidget);
+    expect(inWindow(find.text('Summer already holds what’s on.')), findsNothing);
+    expect(inWindow(find.textContaining('other character')), findsNothing);
+  });
+
   testWidgets('saving takes in a mod mid-write that was on as its write started', (tester) async {
     final path = await storeWith(tester, stored: [summer]);
     final container = await pumpPage(tester, library, path);

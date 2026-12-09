@@ -212,7 +212,7 @@ void main() {
     final notifications = container.read(notificationsProvider);
     expect([for (final n in notifications) n.kind], [NotificationKind.warning]);
     expect(notifications.single.title, "Skipped what isn't in your library");
-    expect(notifications.single.body, startsWith('Lost Mod.'));
+    expect(notifications.single.body, "Lost Mod. It stays in the loadout for when it's back.");
     expect(notifications.single.characterId, 'miyabi');
   });
 

@@ -11,7 +11,6 @@ import '../../services/shader_fixes/shader_fixes_service.dart';
 import '../../utils/loadout_plan.dart';
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
-import '../all_mods/all_mods_bulk.dart' show isBeingWritten, reportSkippedWhileWriting;
 import '../all_mods/bulk_report.dart';
 
 final _log = Logger('loadouts');
@@ -132,7 +131,10 @@ Future<void> _apply(AppLocalizations loc, NotificationCenter notify, ProviderCon
     if (missing.isNotEmpty) {
       notify.warning(
         loc.t('loadouts.apply_missing_title'),
-        body: loc.t('loadouts.apply_missing_body', params: {'names': missing.map((e) => e.name).join(', ')}),
+        body: loc.plural('loadouts.apply_missing_body', missing.length, params: {
+          'count': '${missing.length}',
+          'names': missing.map((e) => e.name).join(', '),
+        }),
         characterId: missing.length == 1 ? missing.single.characterId : null,
       );
     }

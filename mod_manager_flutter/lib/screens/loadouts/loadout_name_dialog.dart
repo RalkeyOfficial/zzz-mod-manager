@@ -82,11 +82,25 @@ class LoadoutNameDialog extends StatefulWidget {
   State<LoadoutNameDialog> createState() => _LoadoutNameDialogState();
 }
 
-class _LoadoutNameDialogState extends State<LoadoutNameDialog> {
+/// A window that writes a loadout's name: whether its write runs, and whether the name was refused because another loadout has it.
+mixin LoadoutNameWrite<T extends StatefulWidget> on State<T> {
+  bool busy = false;
+  bool nameTaken = false;
+
+  /// Keeps the window open for another name when [result] refused the name, and answers whether it did.
+  bool keptOpenForName(LoadoutWriteResult result) {
+    if (result != LoadoutWriteResult.nameTaken && result != LoadoutWriteResult.nameEmpty) return false;
+    setState(() {
+      busy = false;
+      nameTaken = result == LoadoutWriteResult.nameTaken;
+    });
+    return true;
+  }
+}
+
+class _LoadoutNameDialogState extends State<LoadoutNameDialog> with LoadoutNameWrite {
   late final TextEditingController _name = TextEditingController(text: widget.initialName)
     ..selection = TextSelection(baseOffset: 0, extentOffset: widget.initialName.length);
-  bool _taken = false;
-  bool _busy = false;
 
   @override
   void dispose() {
@@ -94,20 +108,13 @@ class _LoadoutNameDialogState extends State<LoadoutNameDialog> {
     super.dispose();
   }
 
-  bool get _ready => !_busy && _name.text.trim().isNotEmpty;
+  bool get _ready => !busy && _name.text.trim().isNotEmpty;
 
   Future<void> _press() async {
     if (!_ready) return;
-    setState(() => _busy = true);
+    setState(() => busy = true);
     final result = await widget.submit(_name.text);
-    if (!mounted) return;
-    if (result == LoadoutWriteResult.nameTaken || result == LoadoutWriteResult.nameEmpty) {
-      setState(() {
-        _busy = false;
-        _taken = result == LoadoutWriteResult.nameTaken;
-      });
-      return;
-    }
+    if (!mounted || keptOpenForName(result)) return;
     Navigator.of(context).pop();
   }
 
@@ -117,15 +124,15 @@ class _LoadoutNameDialogState extends State<LoadoutNameDialog> {
     return ZenithDialog.compact(
       width: 440,
       title: widget.title,
-      busy: _busy,
+      busy: busy,
       onSubmit: _ready ? _press : null,
       body: LoadoutNameField(
         controller: _name,
-        taken: _taken,
-        onChanged: () => setState(() => _taken = false),
+        taken: nameTaken,
+        onChanged: () => setState(() => nameTaken = false),
       ),
       actions: [
-        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: Text(loc.t('mods.dialog.cancel'))),
+        TextButton(onPressed: busy ? null : () => Navigator.pop(context), child: Text(loc.t('mods.dialog.cancel'))),
         FilledButton(onPressed: _ready ? _press : null, child: Text(widget.confirmLabel)),
       ],
     );

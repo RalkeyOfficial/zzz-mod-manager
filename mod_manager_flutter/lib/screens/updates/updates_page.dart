@@ -27,7 +27,7 @@ import '../../utils/categories.dart';
 import '../../utils/member_names.dart' show modCharacterName;
 import '../../utils/notifications.dart';
 import '../../utils/state_providers.dart';
-import '../all_mods/all_mods_bulk.dart';
+import '../all_mods/bulk_report.dart' show isBeingWritten, reportSkippedWhileWriting;
 import '../components/character_tile.dart';
 import '../components/download_queue_host.dart' show downloadQuestionsProvider;
 import '../components/library_actions_host.dart';

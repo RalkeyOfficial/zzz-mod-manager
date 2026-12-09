@@ -488,6 +488,40 @@ void main() {
       expect(ids(plan.added), ['swim']);
     });
 
+    test('a copy left out does not keep a later copy out, and only what is added swaps mods out', () {
+      // `swim` clashes with `suit`, so both stay out; its copy, refiled under Burnice, goes in and swaps `coat` out.
+      final swim = mod('swim'), suit = mod('suit'), coat = mod('coat', characterId: 'burnice');
+      final copy = ModInfo(id: 'swim (copy)', name: 'swim (copy)', characterId: 'burnice', isActive: false, uid: 'swim');
+
+      final plan = add(
+        loadout(['coat'], characters: {'coat': 'burnice'}),
+        [swim, suit, copy],
+        [swim, suit, copy, coat],
+        const {'ellen': true, 'burnice': true},
+      );
+
+      expect(ids(plan.added), ['swim (copy)']);
+      expect([for (final e in plan.removed) e.uid], ['coat']);
+      expect(ids(plan.leftOutClash['ellen']!), ['swim', 'suit']);
+    });
+
+    test('a swap-out lands in removed only for a mod that is added', () {
+      // Both copies go through, so only the first in library order is added, and only its clash with `beach` swaps.
+      final beach = mod('beach'), coat = mod('coat', characterId: 'burnice');
+      final copy = ModInfo(id: 'swim (copy)', name: 'swim (copy)', characterId: 'burnice', isActive: false, uid: 'swim');
+      final swim = mod('swim');
+
+      final plan = add(
+        loadout(['beach', 'coat'], characters: {'coat': 'burnice'}),
+        [copy, swim],
+        [beach, swim, copy, coat],
+        const {'ellen': true, 'burnice': true},
+      );
+
+      expect(ids(plan.added), ['swim']);
+      expect([for (final e in plan.removed) e.uid], ['beach']);
+    });
+
     test('two ticked mods that clash are both left out', () {
       final swim = mod('swim'), suit = mod('suit');
 

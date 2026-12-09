@@ -184,6 +184,26 @@ void main() {
     expect(File(path).readAsStringSync(), before);
   });
 
+  test('saveInto compares the set by uid, ignoring order', () async {
+    final container = containerAt(path);
+    final notifier = container.read(loadoutsProvider.notifier);
+    final summer = await create(container, 'Summer', [entry('a'), entry('b')]);
+    final before = File(path).readAsStringSync();
+
+    final reordered = await notifier.saveInto(summer, [entry('b'), entry('a')]);
+
+    expect(reordered.result, LoadoutWriteResult.saved);
+    expect(reordered.undoToken, isNull, reason: 'the same mods in another order change nothing');
+    expect(File(path).readAsStringSync(), before);
+
+    final swapped = await notifier.saveInto(summer, [entry('b'), entry('c')]);
+    expect(swapped.undoToken, isNotNull, reason: 'a different uid is a change');
+
+    final refiled = await notifier.saveInto(summer, [entry('c', characterId: 'burnice'), entry('b')]);
+    expect(refiled.undoToken, isNotNull, reason: "a uid's stored fields changing is a change");
+    expect(uidsOf(stateOf(container).single.entries), {'b', 'c'});
+  });
+
   test('the undo goes with forgetUndo, addMods and delete, and stays through a rename', () async {
     final container = containerAt(path);
     final notifier = container.read(loadoutsProvider.notifier);

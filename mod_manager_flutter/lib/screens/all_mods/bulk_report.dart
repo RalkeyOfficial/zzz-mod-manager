@@ -6,10 +6,26 @@ import '../../services/shader_fixes/shader_fixes_service.dart';
 import '../../utils/member_names.dart';
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
+import '../../utils/state_providers.dart';
 import '../components/network_link_notice.dart';
 import '../components/shader_fixes_notices.dart';
 
 // What a bulk action shows while it runs and reports when it ends: All mods' bulk actions and a loadout's Apply.
+
+/// Whether an update, an install into it or a restore is writing [mod]'s folder right now. A bulk action leaves such
+/// a mod alone, acts on the rest, and names it ([reportSkippedWhileWriting]), so the user can do it again after.
+bool isBeingWritten(ProviderContainer container, ModInfo mod) =>
+    container.read(modWritesInProgressProvider).contains(mod.id);
+
+/// Names the mods a bulk action skipped because their folders were being written.
+void reportSkippedWhileWriting(AppLocalizations loc, NotificationCenter notify, List<ModInfo> skipped) {
+  if (skipped.isEmpty) return;
+  notify.warning(
+    loc.plural('library.all.skipped_writing_title', skipped.length, params: {'count': '${skipped.length}'}),
+    body: loc.t('library.all.skipped_writing_body', params: {'names': skipped.map((m) => m.name).join(', ')}),
+    characterId: soleCharacter(skipped),
+  );
+}
 
 /// The portrait for a report about [mods]: the one mod's character, and none for several.
 String? soleCharacter(List<ModInfo> mods) => mods.length == 1 ? mods.single.characterId : null;

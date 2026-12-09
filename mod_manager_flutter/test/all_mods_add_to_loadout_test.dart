@@ -184,6 +184,26 @@ void main() {
     expect(card.isVisible, isFalse, reason: 'its Undo would no longer name the set the loadout has');
   });
 
+  testWidgets("the loadout's held Undo card goes when a mod is swapped out of it", (tester) async {
+    // Ellen Swim clashes with Ellen Beach, so both stay out; its copy, filed under Burnice, swaps Burnice Coat out.
+    final path = await storeWith(tester, stored: [loadout('summer', 'Summer', [entry('Burnice Coat', characterId: 'burnice')])]);
+    final container = await pumpTable(tester, [
+      mod('Ellen Swim'),
+      mod('Ellen Beach'),
+      mod('Swim Copy', characterId: 'burnice', uid: 'uid-Ellen Swim'),
+      mod('Burnice Coat', characterId: 'burnice'),
+    ], path);
+    final card = container.read(notificationsProvider.notifier).note('Saved what’s on', body: 'Summer');
+    container.read(loadoutUndoCardsProvider)['summer'] = card;
+    await tester.pump();
+    await tick(tester, ['Ellen Swim', 'Ellen Beach', 'Swim Copy']);
+
+    await addTo(tester, 'Summer');
+
+    expect(card.isVisible, isFalse, reason: 'its Undo would no longer name the set the loadout has');
+    expect(uidsIn(await onDisk(tester, path), 'summer'), ['uid-Ellen Swim']);
+  });
+
   testWidgets('the button is disabled with no loadouts', (tester) async {
     final path = await storeWith(tester);
     await pumpTable(tester, [mod('Ellen Maid')], path);

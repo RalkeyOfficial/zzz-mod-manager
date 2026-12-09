@@ -205,6 +205,33 @@ void main() {
     expect(apply().onPressed, isNotNull);
   });
 
+  testWidgets('Apply loadout and both saves are disabled while a switch press lands', (tester) async {
+    final path = await storeWith(tester, stored: [loadout('summer', 'Summer', [entry('Shark Hoodie')])]);
+    final container = await pumpPage(tester, [mod('Shark Hoodie'), mod('Winter Maid', on: true)], path);
+    VoidCallback? pressOf(String label) => tester.widget<ButtonStyleButton>(find.ancestor(
+          of: find.text(label),
+          matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+        )).onPressed;
+    const labels = ['Apply loadout', 'Save what’s on into Summer', 'Save what’s on as a loadout'];
+    for (final label in labels) {
+      expect(pressOf(label), isNotNull, reason: label);
+    }
+
+    final landed = Completer<bool>();
+    final press = container.read(libraryTogglesProvider.notifier).run('Winter Maid', () => landed.future);
+    await tester.pump();
+    for (final label in labels) {
+      expect(pressOf(label), isNull, reason: label);
+    }
+
+    landed.complete(true);
+    await press;
+    await tester.pump();
+    for (final label in labels) {
+      expect(pressOf(label), isNotNull, reason: label);
+    }
+  });
+
   testWidgets('before the first scan, nothing reads Applied and no row or count is drawn', (tester) async {
     final path = await storeWith(tester, stored: [loadout('summer', 'Summer', [entry('Shark Hoodie')])]);
     await pumpPage(tester, const [], path, library: libraryProvider.overrideWith(_NeverScanned.new));

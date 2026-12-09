@@ -78,7 +78,7 @@ class _Header extends ConsumerWidget {
     final loc = context.loc;
     final counts = this.counts;
     final changes = counts != null && counts.on + counts.off > 0;
-    final running = ref.watch(allModsBulkRunningProvider);
+    final blocked = watchBulkActionBlocked(ref);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(loadoutPagePadding, 24, loadoutPagePadding, 18),
@@ -121,14 +121,15 @@ class _Header extends ConsumerWidget {
                   ),
                 ),
                 OutlinedButton.icon(
-                  // Before the first scan, or while a bulk action switches mods, what is on isn't the user's setup.
-                  onPressed: counts != null && !running ? () => unawaited(showSaveLoadout(context, into: loadout)) : null,
+                  // Before the first scan, or while a bulk action or a switch press switches mods, what is on isn't the user's setup.
+                  onPressed: counts != null && !blocked ? () => unawaited(showSaveLoadout(context, into: loadout)) : null,
                   icon: const Icon(Icons.sync_rounded),
                   label: Text(loc.t('loadouts.save_into', params: {'loadout': loadout.name})),
                 ),
               ],
               FilledButton.icon(
-                onPressed: changes && !running
+                // Apply can't start then either, so pressing it would do nothing.
+                onPressed: changes && !blocked
                     ? () => unawaited(applyLoadout(context, ProviderScope.containerOf(context, listen: false), loadout))
                     : null,
                 icon: const Icon(Icons.check_rounded),
