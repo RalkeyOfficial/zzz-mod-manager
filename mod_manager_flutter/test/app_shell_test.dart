@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
+import 'package:mod_manager_flutter/models/loadout.dart';
+import 'package:mod_manager_flutter/services/loadout_store.dart';
 import 'package:mod_manager_flutter/services/platform_service.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
 import 'package:mod_manager_flutter/screens/components/settings/launch_section.dart';
@@ -178,6 +181,24 @@ void main() {
       await tester.pump();
       expect(container.read(destinationProvider), AppDestination.allMods);
       expect(container.read(openModPageProvider), isNull);
+    });
+
+    testWidgets('the sidebar opens Loadouts and counts Vanilla', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('zzz_app_shell_loadouts_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = LoadoutStore(path: p.join(dir.path, 'loadouts.json'));
+      await tester.runAsync(() => store.write([
+            Loadout(id: 'summer', name: 'Summer', entries: const [], savedAt: DateTime.utc(2026, 12, 1)),
+          ]));
+      final container = ProviderContainer(overrides: [libraryOf(mods), loadoutStoreProvider.overrideWithValue(store)]);
+      addTearDown(container.dispose);
+      await tester.runAsync(() => container.read(loadoutsProvider.future));
+      await pumpSidebar(tester, container);
+
+      expect(tester.widget<SidebarNavItem>(find.widgetWithText(SidebarNavItem, 'Loadouts')).count, 2);
+      await tester.tap(find.text('Loadouts'));
+      await tester.pump();
+      expect(container.read(destinationProvider), AppDestination.loadouts);
     });
 
     testWidgets('Browse and Settings switch the page', (tester) async {

@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:mod_manager_flutter/models/loadout.dart';
 import 'package:mod_manager_flutter/services/loadout_store.dart';
+import 'package:mod_manager_flutter/utils/state_providers.dart';
 
 void main() {
   late Directory temp;
@@ -154,5 +156,19 @@ void main() {
     expect(loadouts, hasLength(1));
     expect((loadouts.single as Map)['id'], summer.id);
     expect((loadouts.single as Map)['name'], 'Summer');
+  });
+
+  test("in tests the default path is refused, and the provider's read fails with how to give it a temp store", () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final defaultStore = container.read(loadoutStoreProvider);
+
+    await expectLater(
+      container.read(loadoutsProvider.future),
+      throwsA(isA<StateError>().having((e) => e.message, 'message', contains('loadoutStoreProvider.overrideWithValue'))),
+    );
+    expect(container.read(loadoutsProvider).hasError, isTrue);
+    expect(await defaultStore.write([summer]).then((_) => 'written', onError: (Object e) => '$e'),
+        contains('loadoutStoreProvider.overrideWithValue'));
   });
 }

@@ -82,6 +82,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     required this.line,
     required this.control,
     required this.edge,
+    required this.hoverOutline,
     required this.check,
     required this.menuBorder,
     required this.fieldBorder,
@@ -146,6 +147,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     required this.grip,
     required this.rowLifted,
     required this.dropText,
+    required this.chipAdded,
     required this.storageCategories,
   });
 
@@ -207,6 +209,9 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
 
   /// Around a switch and a keycap, and a card under the pointer.
   final Color edge;
+
+  /// Around a card of a pick list under the pointer, such as a loadout in the Loadouts list: a step under [edge].
+  final Color hoverOutline;
 
   /// Around a checkbox or a radio button that is off.
   final Color check;
@@ -385,6 +390,10 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
   /// The line on a drop target under a dragged card, such as a member tile's "Move it here", on its accent fill.
   final Color dropText;
 
+  /// A chip for a mod a change turns on (the boards' `.mc.add`).
+  /// On ink it is the accent 14% into the card, its text the accent mixed 60% into white, ringed 45%; on paper it is the accent tone pair, as [dropText] is.
+  final TonePair chipAdded;
+
   /// The six categories of Settings' Storage section, in the canvas's order: installed mods, saved versions,
   /// leftovers, downloads, covers & metadata, logs. The same in both themes, as the canvas draws them.
   final List<Color> storageCategories;
@@ -461,6 +470,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       line: const Color(0xFF2A2D33),
       control: const Color(0xFF363A42),
       edge: const Color(0xFF3A3E46),
+      hoverOutline: const Color(0xFF353941),
       check: const Color(0xFF4A4E57),
       menuBorder: const Color(0xFF33363D),
       fieldBorder: const Color(0xFF2F3239),
@@ -551,6 +561,11 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       grip: const Color(0xFF5A5F69),
       rowLifted: const Color(0xFF16171B),
       dropText: Color.lerp(accentColor, Colors.white, 0.25)!,
+      chipAdded: TonePair(
+        Color.lerp(card, accentColor, 0.14)!,
+        Color.lerp(accentColor, Colors.white, 0.4)!,
+        Color.lerp(card, accentColor, 0.45),
+      ),
       storageCategories: _storageCategories,
     );
   }
@@ -586,7 +601,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       ),
     };
     // Paper's selected is paper on an ink fill, while its accent is violet's, so it takes violet's.
-    final dropText = accent == AccentChoice.paper ? violetSelected.foreground : selected.foreground;
+    final accentTone = accent == AccentChoice.paper ? violetSelected : selected;
     return ZenithPalette(
       brightness: Brightness.light,
       chrome: const Color(0xFFE8E2DB),
@@ -608,6 +623,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       line: const Color(0xFFD3CBC2),
       control: const Color(0xFFCBC3BA),
       edge: const Color(0xFFBDB4AA),
+      hoverOutline: const Color(0xFFCCC4BB),
       check: const Color(0xFF9C948B),
       menuBorder: const Color(0xFFD3CBC2),
       fieldBorder: const Color(0xFFD3CBC2),
@@ -694,7 +710,8 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       sectionHover: const Color(0xFFF2EDE7),
       grip: const Color(0xFF8A847F),
       rowLifted: const Color(0xFFFDFBF8),
-      dropText: dropText,
+      dropText: accentTone.foreground,
+      chipAdded: accentTone,
       storageCategories: _storageCategories,
     );
   }
@@ -721,6 +738,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     line: line,
     control: control,
     edge: edge,
+    hoverOutline: hoverOutline,
     check: check,
     menuBorder: menuBorder,
     fieldBorder: fieldBorder,
@@ -785,6 +803,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     grip: grip,
     rowLifted: rowLifted,
     dropText: dropText,
+    chipAdded: chipAdded,
     storageCategories: storageCategories,
   );
 
@@ -813,6 +832,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       line: c(line, other.line),
       control: c(control, other.control),
       edge: c(edge, other.edge),
+      hoverOutline: c(hoverOutline, other.hoverOutline),
       check: c(check, other.check),
       menuBorder: c(menuBorder, other.menuBorder),
       fieldBorder: c(fieldBorder, other.fieldBorder),
@@ -883,6 +903,7 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       grip: c(grip, other.grip),
       rowLifted: c(rowLifted, other.rowLifted),
       dropText: c(dropText, other.dropText),
+      chipAdded: TonePair.lerp(chipAdded, other.chipAdded, t),
       storageCategories: [
         for (var i = 0; i < storageCategories.length; i++) c(storageCategories[i], other.storageCategories[i]),
       ],

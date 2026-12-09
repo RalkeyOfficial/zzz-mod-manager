@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
 import '../models/loadout.dart';
@@ -41,9 +42,28 @@ class LoadoutStore {
   final SerialQueue _queue = SerialQueue();
   bool _lastReadUnreadable = false;
 
-  String get path => _path ?? p.join(PathHelper.getAppDataPath(), 'loadouts.json');
+  /// Set by [refuseDefaultPathInTests].
+  static bool _refuseDefaultPath = false;
+
+  /// Makes a store with no path throw when it reads or writes, so no test reaches the developer's own `<appData>/loadouts.json`.
+  /// `test/flutter_test_config.dart` calls it for the whole suite.
+  @visibleForTesting
+  static void refuseDefaultPathInTests() => _refuseDefaultPath = true;
+
+  /// Throws in tests when no path was given, see [refuseDefaultPathInTests].
+  String get path {
+    if (_path case final path?) return path;
+    if (_refuseDefaultPath) {
+      throw StateError(
+        'LoadoutStore reached the real <appData>/loadouts.json from a test. '
+        'Override it with loadoutStoreProvider.overrideWithValue(LoadoutStore(path: …)) over a temp directory.',
+      );
+    }
+    return p.join(PathHelper.getAppDataPath(), 'loadouts.json');
+  }
 
   Future<LoadoutsRead> read() => _queue.run(() async {
+        // Outside the try, so a path refused in tests fails the read rather than reading as unreadable.
         final file = File(path);
         try {
           if (!await file.exists()) {

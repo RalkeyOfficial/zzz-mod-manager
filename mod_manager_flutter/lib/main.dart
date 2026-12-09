@@ -22,6 +22,7 @@ import 'screens/shell/status_bar.dart';
 import 'screens/shell/title_bar.dart';
 import 'screens/first_run/first_run_flow.dart' show FirstRunSeams;
 import 'screens/first_run/first_run_screen.dart';
+import 'screens/loadouts/loadouts_screen.dart';
 import 'screens/marketplace_screen.dart';
 import 'utils/state_providers.dart';
 import 'services/api_service.dart';
@@ -370,6 +371,7 @@ class MainScreen extends ConsumerWidget {
                               AppDestination.characters ||
                               AppDestination.allMods ||
                               AppDestination.updates => const ModsScreen(key: ValueKey('mods')),
+                              AppDestination.loadouts => const LoadoutsScreen(key: ValueKey('loadouts')),
                               AppDestination.browse => const MarketplaceScreen(key: ValueKey('marketplace')),
                               AppDestination.settings => const SettingsScreen(key: ValueKey('settings')),
                             },

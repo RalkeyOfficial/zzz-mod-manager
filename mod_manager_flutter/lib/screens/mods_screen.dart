@@ -45,6 +45,7 @@ import 'components/character_tile.dart';
 import 'components/download_queue_host.dart' show turnOnNewMods;
 import 'components/import_failure_message.dart';
 import 'components/install_result_feedback.dart';
+import 'components/load_failed_notice.dart';
 import 'components/member_tabs_bar.dart';
 import 'components/mod_card_widget.dart';
 import 'components/mod_details_panel.dart';
@@ -862,25 +863,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   Widget? _loadError() {
     final library = ref.watch(libraryProvider);
     if (errorMessage == null && !library.hasError) return null;
-    final palette = ZenithPalette.of(context);
-    final text = Theme.of(context).textTheme;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 8,
-      children: [
-        Text(loc.t('mods.errors.load'), style: text.titleMedium?.copyWith(color: palette.text)),
-        Text(
-          errorMessage ?? '${library.error}',
-          textAlign: TextAlign.center,
-          style: text.bodySmall?.copyWith(color: palette.text3),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: loadMods,
-          icon: const Icon(Icons.refresh_rounded),
-          label: Text(loc.t('mods.errors.retry')),
-        ),
-      ],
+    return LoadFailedNotice(
+      title: loc.t('mods.errors.load'),
+      message: TextSpan(text: errorMessage ?? '${library.error}'),
+      onRetry: loadMods,
     );
   }
 

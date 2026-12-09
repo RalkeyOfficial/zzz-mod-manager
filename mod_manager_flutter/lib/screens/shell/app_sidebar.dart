@@ -5,6 +5,7 @@ import '../../core/button_working.dart';
 import '../../core/palette.dart';
 import '../../core/type_scale.dart';
 import '../../l10n/app_localizations.dart';
+import '../../services/loadout_store.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
 import '../components/downloads_button.dart';
@@ -12,8 +13,8 @@ import '../components/sidebar_nav_item.dart';
 import 'keycap.dart';
 import 'launch_game.dart';
 
-/// The app's main navigation, down the left of every page. Characters, All mods and Updates are the Library's three
-/// views.
+/// The app's main navigation, down the left of every page.
+/// Characters, All mods and Updates are the Library's three views; Loadouts sits under them.
 class AppSidebar extends ConsumerWidget {
   const AppSidebar({super.key});
 
@@ -36,6 +37,11 @@ class AppSidebar extends ConsumerWidget {
     final characters = ref.watch(hideEmptyCharactersProvider) && scanned
         ? zzzCharacterIds.where((id) => (counts[id]?.mods ?? 0) > 0).length
         : zzzCharactersData.length;
+    // The stored loadouts and Vanilla; none until the file is read, and none when it can't be.
+    final loadouts = switch (ref.watch(loadoutsProvider).valueOrNull) {
+      LoadoutsReadOk(:final loadouts) => loadouts.length + 1,
+      _ => null,
+    };
 
     void go(AppDestination to) => ref.read(destinationProvider.notifier).state = to;
 
@@ -85,6 +91,13 @@ class AppSidebar extends ConsumerWidget {
                     hot: true,
                     selected: destination == AppDestination.updates,
                     onTap: () => goToLibrary(AppDestination.updates),
+                  ),
+                  SidebarNavItem(
+                    icon: Icons.layers_outlined,
+                    label: loc.t('navigation.loadouts'),
+                    count: loadouts,
+                    selected: destination == AppDestination.loadouts,
+                    onTap: () => go(AppDestination.loadouts),
                   ),
                   _SectionLabel(loc.t('navigation.gamebanana'), top: 18),
                   SidebarNavItem(

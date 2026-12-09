@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,6 +94,26 @@ void main() {
       expect(ZenithPalette.dark(AccentChoice.paper).accentOnInk, ZenithPalette.dark(AccentChoice.violet).accentOnInk);
     });
 
+    test("the Turns on chip keeps the board's value on ink and reads at AA on paper", () {
+      final dark = ZenithPalette.dark(AccentChoice.violet);
+      expect(dark.chipAdded.background.toARGB32(), 0xFF272437);
+      expect(dark.chipAdded.foreground.toARGB32(), 0xFFCBB9FF);
+      for (final accent in AccentChoice.values) {
+        final light = ZenithPalette.light(accent);
+        final (fg, bg) = (light.chipAdded.foreground.computeLuminance(), light.chipAdded.background.computeLuminance());
+        final ratio = (math.max(fg, bg) + 0.05) / (math.min(fg, bg) + 0.05);
+        expect(ratio, greaterThanOrEqualTo(4.5), reason: accent.name);
+        expect(light.chipAdded.foreground, light.dropText, reason: '${accent.name} takes the accent tone pair');
+      }
+    });
+
+    test('a loadout card under the pointer takes its own border, a step under the edge', () {
+      expect(ZenithPalette.dark(AccentChoice.violet).hoverOutline, const Color(0xFF353941));
+      final light = ZenithPalette.light(AccentChoice.violet);
+      expect(light.hoverOutline.computeLuminance(), lessThan(light.outline.computeLuminance()));
+      expect(light.hoverOutline.computeLuminance(), greaterThan(light.edge.computeLuminance()));
+    });
+
     test('an unknown stored accent falls back to violet', () {
       expect(AccentChoice.parse('teal'), AccentChoice.teal);
       expect(AccentChoice.parse('dark-blue'), AccentChoice.violet);
@@ -121,6 +143,8 @@ void main() {
       expect(text.headlineSmall!.fontFamily, kDisplayFont);
       expect(text.displayMedium!.fontWeight, FontWeight.w800);
       expect(ZenithType.of(tester.element(find.byType(SizedBox))).mono.fontFamily, kMonoFont);
+      final listTitle = ZenithType.of(tester.element(find.byType(SizedBox))).listTitle;
+      expect((listTitle.fontFamily, listTitle.fontSize, listTitle.fontWeight), (kDisplayFont, 22, FontWeight.w700));
     });
   });
 

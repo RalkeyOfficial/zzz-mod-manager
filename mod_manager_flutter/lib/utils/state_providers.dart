@@ -46,6 +46,7 @@ import 'loadout_plan.dart' show AddToLoadoutPlan, entriesByGroup, entryOf;
 import 'member_clash.dart';
 import 'member_tabs.dart';
 import 'mod_sorting.dart';
+import 'notifications.dart' show NotificationHandle;
 import 'serial_queue.dart';
 import 'zzz_characters.dart';
 
@@ -272,7 +273,7 @@ final installedModsIndexProvider =
 
 /// The pages the sidebar switches between. [characters], [allMods] and [updates] are the Library's three views, one
 /// page that stays mounted between them.
-enum AppDestination { characters, allMods, updates, browse, settings }
+enum AppDestination { characters, allMods, updates, loadouts, browse, settings }
 
 /// The sections of the Settings page, in the order its side list shows them. Every section but [storage] and [about]
 /// shares one scrolling page that the list scrolls to; those two each take the page's whole width.
@@ -1556,6 +1557,14 @@ final loadoutStoreProvider = Provider<LoadoutStore>((ref) => LoadoutStore());
 /// The stored loadouts, changed only through [LoadoutsNotifier].
 /// Vanilla is never among them: screens append `Loadout.vanilla` last, with its translated name.
 final loadoutsProvider = AsyncNotifierProvider<LoadoutsNotifier, LoadoutsRead>(LoadoutsNotifier.new);
+
+/// The loadout the Loadouts page shows, by id; null or an id no longer listed shows the first.
+/// Here rather than on the page, which is disposed on a switch of page.
+final selectedLoadoutProvider = StateProvider<String?>((ref) => null);
+
+/// Each loadout's Undo card while it is on screen, by loadout id, kept by `holdUndoCard`.
+/// A newer change that keeps a set for the loadout dismisses the card held here, whose Undo no longer names the kept set.
+final loadoutUndoCardsProvider = Provider<Map<String, NotificationHandle>>((ref) => {});
 
 sealed class _LoadoutsChange {
   const _LoadoutsChange();

@@ -41,7 +41,7 @@ A loadout is a name and a set of mods: exactly the mods that were on when it was
 - **There is no "also add the characters that aren't in Summer".** With Apply setting the whole setup, a save that left out a character with mods on would make applying right after the save turn those mods off.
 - **A mod being written** (an update, a reinstall, a restore, a patch put in or taken out) is saved as it will be when its write ends: a write turns a mod off and back on, so reading it mid-write would drop it.
 - A name must not be empty or match another loadout's, ignoring case: Add to loadout (§6) picks a loadout by name. Vanilla's name is not checked against, since it is translated and is never a choice in that menu.
-- **Saving into a loadout has Undo**, on the notification that confirms it: a mistaken save would lose the loadout's set with no way back. The set it replaced is kept in memory until that notification goes, and nowhere else. Saving a new loadout needs none, since deleting it undoes it.
+- **Saving into a loadout has Undo**, on the notification that confirms it: a mistaken save would lose the loadout's set with no way back. The set it replaced is kept in memory until that notification goes, and nowhere else. A newer save into the loadout, or a character taken out of it, replaces that set, so it takes the earlier notification away. Saving a new loadout needs none, since deleting it undoes it.
 
 ## 5. Applying
 

@@ -67,6 +67,7 @@ class ZenithType extends ThemeExtension<ZenithType> {
     required this.wordmark,
     required this.pageTitle,
     required this.panelTitle,
+    required this.listTitle,
     required this.lead,
     required this.watermark,
     required this.watermarkMedium,
@@ -100,6 +101,9 @@ class ZenithType extends ThemeExtension<ZenithType> {
 
   /// The heading of a panel that slides over the page, such as Downloads.
   final TextStyle panelTitle;
+
+  /// The title over a page's side list, such as Loadouts over the saved loadouts.
+  final TextStyle listTitle;
 
   /// The one sentence a section leads with, such as the Updates page's coverage line.
   final TextStyle lead;
@@ -174,6 +178,13 @@ class ZenithType extends ThemeExtension<ZenithType> {
       height: 1.25,
       letterSpacing: 18 * -0.01,
     ),
+    listTitle: const TextStyle(
+      fontFamily: kDisplayFont,
+      fontSize: 22,
+      fontWeight: FontWeight.w700,
+      height: 1.45,
+      letterSpacing: 22 * -0.01,
+    ),
     lead: const TextStyle(
       fontFamily: kUiFont,
       fontSize: 18,
@@ -242,6 +253,7 @@ class ZenithType extends ThemeExtension<ZenithType> {
     TextStyle? wordmark,
     TextStyle? pageTitle,
     TextStyle? panelTitle,
+    TextStyle? listTitle,
     TextStyle? lead,
     TextStyle? watermark,
     TextStyle? watermarkMedium,
@@ -263,6 +275,7 @@ class ZenithType extends ThemeExtension<ZenithType> {
     wordmark: wordmark ?? this.wordmark,
     pageTitle: pageTitle ?? this.pageTitle,
     panelTitle: panelTitle ?? this.panelTitle,
+    listTitle: listTitle ?? this.listTitle,
     lead: lead ?? this.lead,
     watermark: watermark ?? this.watermark,
     watermarkMedium: watermarkMedium ?? this.watermarkMedium,
