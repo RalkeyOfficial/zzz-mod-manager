@@ -25,7 +25,7 @@ The language starts on the system language when the app has it, and on English o
 
 The fan of agents' cards is decoration, so its hover is quiet: the pointer keeps its arrow, and the cards are out of the focus order and of what a screen reader reads. The cards deal in once per run of the app, so Back from step 1 finds them in place. The board's other taglines are design variants, not built.
 
-Step 1's demo of turning mods on and off is local to the screen: it reads and writes nothing, and its example mods aren't real mods. Three of the intro's claims name features v3 ships that are not built yet: saved loadouts ("1 click, whole squad"), the command palette ("Everything in Ctrl K") and RabbitFX and ReShade ("Addons, handled").
+Step 1's demo of turning mods on and off is local to the screen: it reads and writes nothing, and its example mods aren't real mods. Two of the intro's claims name features v3 ships that are not built yet: the command palette ("Everything in Ctrl K") and RabbitFX and ReShade ("Addons, handled"). The third, saved loadouts ("1 click, whole squad"), is built ([`loadouts.md`](loadouts.md)).
 
 ## 3. Find ZZMI
 

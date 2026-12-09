@@ -25,7 +25,7 @@ See [`downloads.md`](downloads.md) §9 for the download queue's cards, and §6 b
 
 The rest of the long work that nothing else on screen shows raises one as well, and it becomes the work's own report in place, or goes on a success the user can see:
 
-- the All mods bulk actions, Enable, Disable, Delete and Mark N as current, with a bar per mod ([`library-screen.md`](library-screen.md) §16), and Mark all as current on the Updates page;
+- the All mods bulk actions, Enable, Disable, Delete and Mark N as current, with a bar per mod ([`library-screen.md`](library-screen.md) §16), Mark all as current on the Updates page, and a loadout's Apply ([`loadouts.md`](loadouts.md) §5.5);
 - a restore and a patch taken out, each with Undo on its result, and that Undo itself (§8, [`library-screen.md`](library-screen.md) §15);
 - Reinstall's fetch of the mod page, until its card asks;
 - the base a dropped patch names, written behind a Working card once its wait window closes;

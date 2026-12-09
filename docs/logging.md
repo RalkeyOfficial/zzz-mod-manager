@@ -103,6 +103,7 @@ than which file noticed it.
 | `shaders` | The shader-fix service |
 | `storage` | The disk-usage scan and reclaiming space |
 | `mods` | Library-level actions |
+| `loadouts` | Reading and writing `loadouts.json` (a file that can't be read, and a write refused over it or failed, warnings with the path); every change to the stored loadouts, a save, a rename, a duplicate, a delete, a character taken out, mods added and an Undo; what Add to loadout planned, with its counts; and Apply's outcome, with a warning for a mod it couldn't switch and for a mod being written it couldn't take off before handing it to its write |
 | `ini` | Parsing, and the key editor refusing a file that is not UTF-8 (the files it writes are `fileops`) |
 | `config` | The app's own settings and reading an older build's `config.json` |
 | `platform` | Symlinks, browser, folders, the system description |

@@ -11,6 +11,7 @@ This file is rules and pointers only. Every subject below has a doc in [`../docs
 | [`downloads.md`](../docs/downloads.md) | Fetching archives — the isolate pump, resume, backpressure, the stall timeout, the background queue, Pause, the install questions that wait in Downloads, archive passwords, the Downloads panel and its sidebar badge |
 | [`marketplace.md`](../docs/marketplace.md) | The native browser screens — grid, mod page, creator page, the page stack, what an install does |
 | [`library-screen.md`](../docs/library-screen.md) | The Library's character view, All mods table and Updates page — character list, card, status badge, the table and its bulk actions, the coverage strip and newer files, One at a time, notes, details panel, a mod's page and its History tab, its dialogs |
+| [`loadouts.md`](../docs/loadouts.md) | Saved setups of which mods are on — stored by `uid` in `loadouts.json`, never written over when unreadable; save with Undo, Apply as the whole setup, taking a character out, Add to loadout |
 | [`notifications.md`](../docs/notifications.md) | What the app tells the user — whether to speak at all, the two levels, the kinds, the card and the stack |
 | [`metadata-schema.md`](../docs/metadata-schema.md) | The sidecar file format |
 | [`migrations.md`](../docs/migrations.md) | Reading data an older version wrote — every migration and tolerance; there is no `migrations/` folder and it says why |
@@ -155,7 +156,7 @@ Widget tests need `test/support/localized_harness.dart`, never a plain `Material
 it returns once no frames are scheduled, long before a bundle read finishes, so the result renders an empty box forever with no exception and every assertion passes vacuously.
 The harness preloads via `runAsync`; call `expectBuilt(...)` after pumping so that failure can never be silent. The same trap applies to `Image.asset`: assert about the `AssetImage`'s `assetName`, never about pixels.
 
-Dialogs that write must take a seam. `ApiService` is static and lazily builds a `ConfigService` against the developer's real `<appData>/config.json`; `test/flutter_test_config.dart` makes that throw, and `test/support/temp_library.dart` installs a real library in a temp directory instead — these flows are the file writes.
+Dialogs that write must take a seam. `ApiService` is static and lazily builds a `ConfigService` against the developer's real `<appData>/config.json`; `test/flutter_test_config.dart` makes that throw, and `test/support/temp_library.dart` installs a real library in a temp directory instead — these flows are the file writes. A `LoadoutStore` with no path throws the same way, so a test overrides `loadoutStoreProvider` with one over a temp directory.
 
 Build a rule on a real captured API response, never a hand-written mock: real profiles carry the null `_sVersion`s and contradictory fields that change a design, and a tidy fixture makes a wrong rule look right.
 Pin a surprising upstream fact as a canary test (every live character category maps to a roster id; listings carry `_sInitialVisibility`), so its disappearance fails a test rather than the UI.
@@ -165,4 +166,4 @@ Press a handler that touches files with `tapWithIo`: a `testWidgets` body runs i
 ## App-data locations
 
 `PathHelper.getAppDataPath()`: Linux `~/.local/share/zzz-mod-manager`, Windows `%APPDATA%\zzz-mod-manager`.
-Holds `config.json`, `shader_fixes.json`, `mod_images/`, `downloads/` and `backups/`.
+Holds `config.json`, `shader_fixes.json`, `loadouts.json`, `mod_images/`, `downloads/` and `backups/`.
