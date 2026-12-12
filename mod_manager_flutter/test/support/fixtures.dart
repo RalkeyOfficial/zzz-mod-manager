@@ -30,6 +30,11 @@ import 'package:mod_manager_flutter/services/gamebanana/character_skins_tree.dar
 /// `_aCategory` beside `_aRootCategory` (`mod_multi_rootcat_749518_749447`) or `_aSuperCategory`
 /// (`mod_multi_supercat_749518_749447`). `mod_multi_sunbringer_15` is the same day's `Mod/Multi` for the 15 mods listed
 /// under 52084, asking `_idRow,_sName,_tsDateAdded,_aCategory,_aFiles`.
+/// The release-group set on 2026-12-11 and 12: `mod_updates_715645` and `mod_updates_537466` (`Mod/<id>/Updates` with
+/// the default page of 5, 537466's the first 5 of its 37 posts), with 715645's profile `mod_profile_715645`;
+/// `mod_updates_<id>` for 594083, 638693, 641286, 750357 and 753718, each at `_nPerpage=50`, which holds each feed
+/// whole; `file_<id>`, the `File/<id>` records of six deleted files; and `mod_multi_594083_638693`, those two mods'
+/// records out of a `Mod/Multi` batch, unchanged.
 ///
 /// Two things to know before re-capturing:
 ///

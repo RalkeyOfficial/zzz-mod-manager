@@ -45,11 +45,9 @@ So no rule can separate "newer release of what you have" from "different variant
 of the same mod" from those two fields alone. The comparator does not pretend
 otherwise: it reports what it can prove and softens everything else.
 
-**One signal is not a heuristic at all**, and it carries most of the accuracy
-here: `Mod/<id>/Updates` lists the files an author released *together*
-(`_aFileRowIds`). Two files in one release are variants of each other, never a
-successor and a predecessor — the author grouped them, and nothing has to be
-inferred. See [§3](#3-how-the-comparison-actually-works).
+**One signal comes from the author rather than from inference**, and it carries most of the accuracy here: `Mod/<id>/Updates` lists each update post's files (`_aFileRowIds`).
+The files a post was published with are variants of each other, never a successor and a predecessor.
+A file attached to the post later, by editing it, can be a new version instead; [§3](#two-things-are-removed-from-the-candidate-pool-first) says how the two are told apart.
 
 **The failure modes are deliberately asymmetric.** A false "up to date" hides an
 update silently and the feature simply fails at its one job. A false "possibly
@@ -219,23 +217,20 @@ They differ in how far they reach, and the difference is deliberate:
 - **The same-`_sVersion` rule applies only while the installed file is still
   offered.** Two files stamped alike says something about *those two files*, and
   against an archived install it would be arguing with the archive flag.
-- **Release groups filter the candidate pool on both branches.** A file the
-  author shipped alongside the installed one is its sibling variant whether or
-  not the installed one has since been archived — it is the *old* build of the
-  other variant, so it cannot be the replacement for yours. The verdict stays
-  `updateAvailable` either way; what the grouping changes is which file gets
-  named. When it filters out everything, the check says an update exists and
-  names none, which is the honest answer: the file you had is gone and nothing
-  on the page is identifiably its replacement.
+- **Release groups filter the candidate pool on both branches.** A file the author published alongside the installed one is its sibling variant whether or not the installed one has since been archived — it is the *old* build of the other variant, so it cannot be the replacement for yours.
+  Which of a post's files the group holds depends on the branch; see the next bullet.
+  The verdict stays `updateAvailable` either way; what the grouping changes is which file gets named.
+  When it filters out everything, the check says an update exists and names none, which is the honest answer: the file you had is gone and nothing on the page is identifiably its replacement.
 
-- **Files the author released together** (`ReleaseGroups`, from `_aFileRowIds`).
-  This is the authoritative one. Measured against a real library, it is what
-  turns an `SFW Variants Only` install with an `NSFW Variants Included`
-  published ninety seconds later from "possibly outdated" into "up to date", and
-  likewise a mod that shipped four proportion variants in one post.
-  **Absent groups suppress nothing**: a mod with no update posts, or one whose
-  relevant post has scrolled off the feed's first page, simply gets the
-  unrefined verdict. That is the safe direction.
+- **Files the author released together** (`ReleaseGroups`, from `_aFileRowIds` and the upload dates in the post's own `_aFiles`).
+  - **What a post groups.** The files it was published with: those uploaded no later than 15 minutes after the post's `_tsDateAdded`, and those the page no longer lists, whose date is unknown. A post with no date, or with no file records, groups all its files.
+  - **Why a later file is not always grouped.** Authors also attach a new version to an old post by editing it, and usually delete the old file. Mod 715645 put 1.2.2 into its 1.2.1 post sixteen days after posting and deleted 1.2.1; read as one release, such a post hides the update and names nothing.
+  - **The still-offered exception.** While the installed file is still offered, two files of one post stay together when both dates are known and within 24 hours of each other. This keeps a variant attached shortly after posting, such as a proportion variant 39 minutes later, from reading as an update. The window is off for an archived install, so a replacement attached to its post within a day is not hidden. A deleted install never reaches it: the page no longer lists the file, so its date is unknown.
+  - **Why these thresholds.** Neither groups files the author did not put in one post, and a file attached later stays grouped only within the window while the installed file is offered, so neither can hide more than reading the whole post as one release does. The 15 minutes has a thin margin: a likely replacement came 16 minutes after its post (mod 638693; its deleted original's record is gone, so that is unverified), so it must not grow. The 24 hours covers companions attached up to 10 hours after their siblings; a 6-hour window flags one of them.
+  - **What it measured.** Across the 317 multi-file posts of 310 ZZZ mods, it hides none of the 52 replacements that reading a whole post as one release hides (15 posts). It separates siblings in 2 posts, both once the installed file is gone, where the verdict is `updateAvailable` either way and neither sibling is named. Of the 14 pairs of an offered file and an addition attached to its post later, it keeps 2 quiet, where reading the whole post as one release keeps all 14 quiet.
+  - **Known misses.** A re-upload sooner than 15 minutes after the post stays grouped with the file it replaced, so no replacement is named (mod 750357, 7 minutes; a same-label clause was measured and would name the wrong file on mods that give several variants one label). A companion attached more than 15 minutes after the post becomes a candidate once the installed file is gone, named only when it is the single offered file or wears the installed label. A file the author attaches to the installed file's post more than a day after it is not kept quiet: while the installed file is offered it reads "Maybe newer", like any new file in a post of its own (mod 715425's option 4, 36 hours after its post, and its toggles, 8 days after). An update attached to the installed file's own post within a day while the old file stays offered stays hidden; the corpus has no such case, so that risk is unmeasured rather than measured as zero.
+  - Measured against a real library, it is what turns an `SFW Variants Only` install with an `NSFW Variants Included` published ninety seconds later from "possibly outdated" into "up to date".
+  - **Absent groups suppress nothing**: a mod with no update posts, or one whose relevant post has scrolled off the feed's first page, simply gets the unrefined verdict. That is the safe direction.
 - **Files stamped with the same `_sVersion` as the installed one.** The one use
   that free-form field reliably supports: ordering two of them is hopeless,
   comparing them for *equality* is not, and an author who stamps two
@@ -308,6 +303,8 @@ were rejected. This is the section to read before proposing a fourth.
 **Only 27% of newer-than file pairs have both files named in an update post**,
 so there is a real gap here and it is tempting to fill.
 
+These figures took every post's whole `_aFileRowIds` as ground truth, which includes files attached to a post after it went up ([above](#two-things-are-removed-from-the-candidate-pool-first)), so they are due a re-check against the narrower grouping.
+
 | candidate rule | agrees with author's grouping | disagrees | verdict |
 |---|---|---|---|
 | co-publication window (1 h) | 85/106 | 2/277 | rejected — see below |
@@ -324,6 +321,7 @@ place is 99 pairs, and every one of those rests solely on "an author does not
 upload twice in one session for two different reasons". A hotfix published
 minutes after a broken file breaks that — in the **silent** direction. Nothing
 in the data can confirm the assumption, only fail to contradict it.
+The release groups' own 24-hour window is a different rule: it only keeps together files the author put in one post, so it never groups files the author did not.
 
 **The strongest candidate is causal, and is rejected for a sharper reason.**
 *A file that already existed when you installed cannot be an update to it — you

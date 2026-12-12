@@ -89,10 +89,12 @@ class GameBananaEndpoints {
 
   /// `Mod/<id>/Updates` — the author's release feed, newest first.
   ///
-  /// Read for `_aFileRowIds`: **the files released together as one release.**
-  /// That is the only authoritative answer to "are these two files a new
-  /// version and an old one, or two variants of the same one?", which no amount
-  /// of comparing `_sVersion` and `_sDescription` can settle.
+  /// Read for `_aFileRowIds`, **the author's grouping of files**, with the
+  /// upload dates of the post's own `_aFiles`. For the files a post was
+  /// published with, that is the only authoritative answer to "are these two
+  /// files a new version and an old one, or two variants of the same one?",
+  /// which no amount of comparing `_sVersion` and `_sDescription` can settle.
+  /// A file attached to an old post later can be either.
   ///
   /// No `_nPerpage`: the server's default of 5 is left alone deliberately. The
   /// question is always about the *newest* release, so page one is where the

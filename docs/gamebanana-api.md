@@ -402,27 +402,34 @@ at `_aPreviewMedia._aMetadata._sSnippet`; v13's `_aPreviewContent` here holds a 
 `DefaultEmbeddables/Update.jpg` illustration instead, and no snippet anywhere. Take
 the teaser from `_sText` yourself.
 
-**`_aFileRowIds` is the field that matters most, and it is easy to miss.** It lists
-the files released *together* in that post, which is the only authoritative answer to
-a question no comparison of `_sVersion` and `_sDescription` can settle: are these two
-files a new version and an old one, or two variants of the same one? The author
-already grouped them. Two measured examples:
+**`_aFileRowIds` is the field that matters most, and it is easy to miss.** It lists the files attached to that post.
+For the files a post was published with, it is the author's answer to a question no comparison of `_sVersion` and `_sDescription` can settle: are these two files a new version and an old one, or two variants of the same one? A file attached to the post later can be either.
+Two measured examples:
 
 ```jsonc
 // mod 549029, "Version 1.5"
 "_aFileRowIds": [1484606, 1484607]   // SFW + NSFW, 90 seconds apart, one release
 // mod 675945, "Orginal Proportions added"
-"_aFileRowIds": [1701141, 1701140, 1701139, 1701164]  // four proportion variants
+"_aFileRowIds": [1701141, 1701140, 1701139, 1701164]  // three proportion variants and a re-upload
 ```
+
+In the second, 1701139 is the deleted `.rar` of "Original (CBT) Proportions w/glasses", re-uploaded under the same label as the `.zip` 1701164 46 minutes later, 39 minutes after the post.
+
+What a post holds, measured across the 1533 update posts of 310 ZZZ mods:
+
+- **`_aFileRowIds` keeps deleted ids.** 229 of the 317 posts with more than one file name at least one file the mod page no longer lists.
+- **The post's embedded `_aFiles` holds exactly the listed ones**, current or archived, each a full file record whose `_tsDateAdded` equals the page's. So a deleted file's id is there and its date is not. A post none of whose files the page still lists omits `_aFiles` altogether: 1012 of the 1533 do.
+- **A file can be attached after the post went up**, by editing it, and its upload then bumps the post's `_tsDateModified`: 73 late files, every one at or before its post's `_tsDateModified`. Authors use this to put a new version into an old post, often deleting the old file (mod 715645 attached 1.2.2 to its 1.2.1 post sixteen days later), and to re-upload a broken file minutes to hours after posting. A post never edited reads `_tsDateModified` 0.
+- **A file can sit in two posts.** Mods 558182, 569655 and 630328 each have one.
+
+So a post's files are not always one release; [`update-checks.md`](update-checks.md#two-things-are-removed-from-the-candidate-pool-first) says how the app tells them apart.
 
 Three things to know:
 
 - **`_nPerpage` defaults to 5** and a busy mod can have 50 posts (measured on
   `531649`). Page one is enough for an update check — the question is always about
   the *newest* release — but don't assume the feed is complete.
-- `_aFiles` (full file records) is present on both the list route and
-  `Update/<id>/ProfilePage`. `_bHasFiles` is unreliable: it reads `false` on a record
-  whose `_aFileRowIds` names two files.
+- `_aFiles` (full file records) comes on both the list route and `Update/<id>/ProfilePage`, though a post none of whose files is still listed omits it (above). `_bHasFiles` is unreliable: it reads `false` on a record whose `_aFileRowIds` names two files.
 - Record shapes differ between mods, so parse leniently: one captured feed carries
   `_aChangeLog` (`[{text, cat}]`) and no `_sVersion`, another carries `_sVersion` and
   no `_aChangeLog`.

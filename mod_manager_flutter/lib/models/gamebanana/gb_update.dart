@@ -1,13 +1,16 @@
 import 'gb_coerce.dart';
+import 'gb_file.dart';
 
 /// One entry of a mod's update feed — an author's "here's what changed" post,
-/// and **the files that shipped with it**.
+/// and **the files attached to it**.
 ///
-/// The file list is why this type exists at all. `_aFileRowIds` names the files
-/// released *together as one release*, which is the only authoritative answer
-/// GameBanana gives to a question no amount of guessing at `_sVersion` and
-/// `_sDescription` can settle: are these two files a new version and an old
-/// one, or two variants of the same version? The author already grouped them.
+/// The file list is why this type exists at all. `_aFileRowIds` is the author's
+/// grouping of files, the only answer GameBanana gives to a question no amount
+/// of guessing at `_sVersion` and `_sDescription` can settle: are these two
+/// files a new version and an old one, or two variants of the same version?
+/// It holds for the files the post was published with. Authors also attach a
+/// new version to an old post by editing it, which is why [files] carries the
+/// upload dates that tell the two apart (`ReleaseGroups` in `update_check.dart`).
 ///
 /// Lenient like every wire DTO here, and it has to be: the records genuinely
 /// differ field-for-field between mods. One captured feed carries `_aChangeLog`
@@ -18,7 +21,9 @@ class GbUpdate {
     this.name,
     this.version,
     this.dateAdded,
+    this.dateModified,
     this.fileRowIds = const {},
+    this.files = const <GbFile>[],
     this.isSignificant = false,
     this.text,
     this.changeLog = const <GbChangeLogEntry>[],
@@ -37,10 +42,20 @@ class GbUpdate {
   /// `_tsDateAdded` — when the update was posted.
   final DateTime? dateAdded;
 
-  /// `_aFileRowIds` — **the file ids released together in this update.**
+  /// `_tsDateModified` — when the post was last edited; null on a post never
+  /// edited, which reads 0 on the wire. Attaching a file is an edit, so it is at
+  /// or after the upload of every file attached later.
+  final DateTime? dateModified;
+
+  /// `_aFileRowIds` — **every file id attached to this post**, deleted ones
+  /// included.
   ///
   /// A set because the only question ever asked of it is membership.
   final Set<int> fileRowIds;
+
+  /// `_aFiles` — full records of the post's files the mod page still lists,
+  /// current or archived. A deleted file is in [fileRowIds] and not here.
+  final List<GbFile> files;
 
   /// `_bIsSignificant` — the author marked this a real change rather than a
   /// touch-up. Not currently read; recorded because it is the field that would
@@ -75,11 +90,13 @@ class GbUpdate {
       name: gbString(json['_sName']),
       version: gbString(json['_sVersion']),
       dateAdded: gbTimestamp(json['_tsDateAdded']),
+      dateModified: gbTimestamp(json['_tsDateModified']),
       fileRowIds: <int>{
         if (json['_aFileRowIds'] case final List<Object?> raw)
           for (final entry in raw)
             if (gbInt(entry) case final fileId?) fileId,
       },
+      files: GbFile.listFrom(json['_aFiles']),
       isSignificant: gbBool(json['_bIsSignificant']),
       text: gbString(json['_sText']),
       changeLog: <GbChangeLogEntry>[

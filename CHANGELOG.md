@@ -61,7 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mods can be checked for updates, one at a time, the ones ticked in All mods, or the whole library, and only when you press it. An amber "Newer file" badge shows what has something newer, or "Maybe newer" when that rests on a guess.
   - Update checks say whether they are sure or guessing.
   - The library check reports mods it couldn't reach separately from mods with nothing new.
-  - Files an author published together count as one release, so another variant isn't read as an update.
+  - Files an author published together count as one release, so another variant isn't read as an update. A newer version an author adds to an older update post is still found as the update.
   - An update can be ignored from its dialog, and one click undoes it, there or on the mod's History tab. Ignored files stay installable, and a newer file brings the mark back.
   - Updates filters narrow the character list, and a character's mods, to those with updates.
   - Settings' Mods section can check for updates when the app starts, or only when you press Check, which is how it starts. It never installs anything.

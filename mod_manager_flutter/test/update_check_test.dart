@@ -23,6 +23,12 @@ import 'support/origin_shorthand.dart';
 /// interesting case here comes out of that disagreement.
 void main() {
   GbMod profile(String name) => GbMod.fromJson(parseObject(loadGbFixture(name)))!;
+  GbMod multiRecord(int modId) =>
+      parseBareList(loadGbFixture('mod_multi_594083_638693'), GbMod.fromJson)
+          .firstWhere((m) => m.idRow == modId);
+  List<GbUpdate> feed(int modId) =>
+      parseEnvelope(loadGbFixture('mod_updates_$modId'), GbUpdate.fromJson).records;
+  GbFile deletedFile(int fileId) => GbFile.fromJson(parseObject(loadGbFixture('file_$fileId')))!;
 
   final rabbitFx = profile('mod_profile_531649');
   final megalodon = profile('mod_profile_rated');
@@ -398,14 +404,12 @@ void main() {
     // neither is fixable by comparing labels or dates: the second file is
     // newer, differently labelled, and still not an update. The author's own
     // release grouping is what settles it.
-    ReleaseGroups releasesFrom(String fixture) => ReleaseGroups.fromUpdates(
-          parseEnvelope(loadGbFixture(fixture), GbUpdate.fromJson).records,
-        );
+    ReleaseGroups releasesFrom(int modId) => ReleaseGroups.fromUpdates(feed(modId));
 
     test('an SFW install is not updated by the NSFW variant beside it', () {
       // Mod 549029: "Version 1.5" shipped 1484606 (SFW) and 1484607 (NSFW)
       // ninety seconds apart. Installing the first flagged the second.
-      final releases = releasesFrom('mod_updates_549029');
+      final releases = releasesFrom(549029);
       final remote = GbMod(
         idRow: 549029,
         files: [
@@ -439,19 +443,186 @@ void main() {
       );
     });
 
-    test('four proportion variants in one post are one release', () {
-      // Mod 675945: update 421423 shipped 1701139/1701140/1701141/1701164.
-      final releases = releasesFrom('mod_updates_675945');
-      expect(releases.sameRelease(1701140, 1701164), isTrue);
-      expect(releases.sameRelease(1701140, 1701141), isTrue);
+    test('three proportion variants and a re-upload in one post', () {
+      // Mod 675945: update 421423 lists 1701139/1701140/1701141/1701164.
+      // 1701139 is the deleted `.rar` of a variant, re-uploaded as the `.zip`
+      // 1701164 under the same label 39 minutes after the post.
+      final post = feed(675945).firstWhere((u) => u.idRow == 421423);
+      final deleted = deletedFile(1701139);
+      final reupload = post.files.firstWhere((f) => f.idRow == 1701164);
+      expect(post.files.map((f) => f.idRow), isNot(contains(1701139)));
+      expect(reupload.description, deleted.description);
+      expect(
+        reupload.dateAdded!.difference(post.dateAdded!),
+        greaterThan(ReleaseGroups.announcedSlack),
+      );
+
+      final releases = releasesFrom(675945);
+      expect(releases.sameRelease(1701140, 1701141, installedOffered: true), isTrue);
+      // Attached after the post, within a day of the variant installed.
+      expect(releases.sameRelease(1701140, 1701164, installedOffered: true), isTrue);
+      // The re-upload replaces the deleted file rather than being its variant.
+      expect(releases.sameRelease(1701139, 1701164, installedOffered: false), isFalse);
       // A different post's files are not siblings of it.
-      expect(releases.sameRelease(1701140, 1698077), isFalse);
+      expect(releases.sameRelease(1701140, 1698077, installedOffered: true), isFalse);
+    });
+
+    test('a variant attached to your post 46 minutes after your file is not newer while yours is offered', () {
+      // Mod 675945, update 421423, with the files its own `_aFiles` holds:
+      // 1701140 "Has no glasses" and 1701141 "Has glasses" from before the
+      // post, and 1701164 "Original (CBT) Proportions w/glasses" 39 minutes
+      // after it.
+      final post = feed(675945).firstWhere((u) => u.idRow == 421423);
+      final check = checkForUpdate(
+        origin: origin(modId: 675945, fileId: 1701140, versionLabel: 'Has no glasses'),
+        remote: GbMod(idRow: 675945, files: post.files),
+        releases: releasesFrom(675945),
+      );
+      expect(check.outcome, UpdateOutcome.upToDate);
+      expect(check.newerFiles, isEmpty);
+    });
+
+    test('a file attached to your post within a day is your replacement once yours is archived', () {
+      // Hand-built, for want of a capture: no captured feed has an archived
+      // install whose post got a file attached later the same day.
+      final posted = DateTime.utc(2026, 5, 1, 12);
+      final installed = GbFile(
+        idRow: 10,
+        description: 'Main',
+        dateAdded: posted.subtract(const Duration(minutes: 1)),
+        isArchived: true,
+      );
+      final replacement = GbFile(idRow: 11, description: 'Main', dateAdded: posted.add(const Duration(hours: 2)));
+      final check = checkForUpdate(
+        origin: origin(modId: 1, fileId: 10, versionLabel: 'Main'),
+        remote: GbMod(idRow: 1, files: [replacement], archivedFiles: [installed]),
+        releases: ReleaseGroups.fromUpdates([
+          GbUpdate(idRow: 1, dateAdded: posted, fileRowIds: const {10, 11}, files: [installed, replacement]),
+        ]),
+      );
+      expect(check.outcome, UpdateOutcome.updateAvailable);
+      expect(check.candidate?.idRow, 11);
+    });
+
+    test('an update attached to an old post is not taken for a variant', () {
+      // Mod 715645, update 469400: posted with 1.2.1 (1866574, 1866575).
+      // Sixteen days later the author attached 1.2.2 (1887353, 1887354) to
+      // the same post and deleted 1.2.1.
+      final releases = releasesFrom(715645);
+      final remote = profile('mod_profile_715645');
+
+      for (final (installed, successor) in [(1866574, 1887353), (1866575, 1887354)]) {
+        final block = origin(
+          modId: 715645,
+          fileId: installed,
+          versionLabel: deletedFile(installed).description,
+        );
+        final check = checkForUpdate(origin: block, remote: remote, releases: releases);
+        expect(check.outcome, UpdateOutcome.updateAvailable);
+        expect(check.candidate?.idRow, successor, reason: 'named by its label');
+        expect(check.candidateMatchesVariant, isTrue);
+
+        // The same post with no dates is read as one release, which hides
+        // both successors.
+        final wholePost = ReleaseGroups.fromUpdates([
+          const GbUpdate(idRow: 469400, fileRowIds: {1866575, 1866574, 1887354, 1887353}),
+        ]);
+        final hidden = checkForUpdate(origin: block, remote: remote, releases: wholePost);
+        expect(hidden.candidate, isNull);
+        expect(hidden.newerFiles, isEmpty);
+      }
+
+      // The two 1.2.2 files are still each other's variants: both offered,
+      // uploaded 86 seconds apart.
+      expect(releases.sameRelease(1887353, 1887354, installedOffered: true), isTrue);
+      expect(
+        checkForUpdate(
+          origin: origin(modId: 715645, fileId: 1887353, versionLabel: 'NSFW Variants Included'),
+          remote: remote,
+          releases: releases,
+        ).outcome,
+        UpdateOutcome.upToDate,
+      );
+    });
+
+    test('a likely replacement 16 minutes after its post is named', () {
+      // Mod 638693, update 391471: the deleted 1603587 and 1604812, uploaded
+      // 16 minutes after the post. Likely its replacement; the deleted record
+      // is gone, so that is unverified. The slack's upper edge: one more minute
+      // of slack and it is hidden again.
+      final post = feed(638693).firstWhere((u) => u.idRow == 391471);
+      final late = post.files.single.dateAdded!.difference(post.dateAdded!);
+      expect(late, greaterThan(ReleaseGroups.announcedSlack));
+      expect(late, lessThan(const Duration(minutes: 17)));
+
+      final check = checkForUpdate(
+        origin: origin(modId: 638693, fileId: 1603587),
+        remote: multiRecord(638693),
+        releases: releasesFrom(638693),
+      );
+      expect(check.outcome, UpdateOutcome.updateAvailable);
+      expect(check.candidate?.idRow, 1604812);
+    });
+
+    test('replacements attached to their post later are not variants of what they replace', () {
+      // Mod 641286, update 430693: 1.1.1 (1732854, 1732855) attached two days
+      // after the post, whose earlier files are all deleted.
+      final hazeker = releasesFrom(641286);
+      for (final (installed, successor) in [(1732776, 1732854), (1731443, 1732854), (1732775, 1732855)]) {
+        expect(hazeker.sameRelease(installed, successor, installedOffered: false), isFalse);
+      }
+      expect(hazeker.sameRelease(1732854, 1732855, installedOffered: true), isTrue);
+
+      // Mod 753718, update 486394: 1928103 deleted and re-uploaded as 1928173
+      // under the same label, 59 minutes after the post.
+      final post = feed(753718).single;
+      expect(post.files.single.description, deletedFile(1928103).description);
+      expect(
+        releasesFrom(753718).sameRelease(1928103, 1928173, installedOffered: false),
+        isFalse,
+      );
+    });
+
+    test('a release spread over ten hours stays one while your file is offered', () {
+      // Mod 537466, update 467347: the fix 1859200 went up 230 minutes before
+      // the post, and the six v4.31 parts 34 minutes to 6 hours after it.
+      final releases = releasesFrom(537466);
+      const parts = [1859502, 1859965, 1859961, 1859959, 1859963, 1859960];
+      for (final part in parts) {
+        expect(releases.sameRelease(1859200, part, installedOffered: true), isTrue);
+      }
+      // Once the installed file is gone, only the files the post went up with
+      // are held together, so the parts become candidates.
+      expect(releases.sameRelease(1859200, 1859965, installedOffered: false), isFalse);
+
+      // A slotfix attached 19 days later replaced the deleted 1859202.
+      expect(deletedFile(1859202).file, startsWith('slotfix'));
+      expect(releases.sameRelease(1859202, 1883835, installedOffered: false), isFalse);
+      expect(releases.sameRelease(1859200, 1883835, installedOffered: true), isFalse,
+          reason: 'past the window');
+    });
+
+    test('a re-upload sooner than the slack stays grouped with the file it replaced (known miss)', () {
+      // Mod 750357, update 484657: 1921584 deleted and re-uploaded as 1921588
+      // 7 minutes after the post. Its date alone cannot tell it from a variant
+      // published with the post, so no replacement is named for 1921584.
+      final post = feed(750357).firstWhere((u) => u.idRow == 484657);
+      final deleted = deletedFile(1921584);
+      expect(post.files.map((f) => f.idRow), isNot(contains(deleted.idRow)));
+      expect(
+        post.files.single.dateAdded!.difference(post.dateAdded!),
+        lessThan(ReleaseGroups.announcedSlack),
+      );
+      expect(
+        releasesFrom(750357).sameRelease(1921584, 1921588, installedOffered: false),
+        isTrue,
+      );
     });
 
     test('a genuinely later release still gets through', () {
       // The rule may only ever *remove* a flag it can prove wrong. Two files
       // from two different update posts stay a successor and a predecessor.
-      final releases = releasesFrom('mod_updates_675945');
+      final releases = releasesFrom(675945);
       final remote = GbMod(
         idRow: 675945,
         files: [
@@ -491,45 +662,38 @@ void main() {
     });
 
     test('a sibling is still not the successor once your file is archived', () {
-      // The one place the two suppressions differ in reach, and the docs got it
-      // wrong first: the same-version rule is confined to the still-offered
-      // branch, but a release group survives onto the archived one. A file
-      // shipped alongside yours is the *old* build of the other variant, so it
-      // cannot be your replacement whatever happened to yours since.
-      final mod = GbMod(
-        idRow: 1,
-        files: [
-          GbFile(
-            idRow: 11,
-            description: 'NSFW',
-            dateAdded: DateTime.utc(2026, 2),
-          ),
-        ],
-        archivedFiles: [
-          GbFile(
-            idRow: 10,
-            description: 'SFW',
-            dateAdded: DateTime.utc(2026),
-            isArchived: true,
-          ),
-        ],
+      // The one place the two suppressions differ in reach: the same-version
+      // rule is confined to the still-offered branch, but a release group
+      // survives onto the archived one. A file published alongside yours is the
+      // *old* build of another part, so it cannot be your replacement whatever
+      // happened to yours since.
+      //
+      // Mod 594083, update 355050: "definitive version (old)" 1485508, archived
+      // since, and "(optional)" 1485509, still offered. Both were uploaded
+      // before the post went up.
+      final remote = multiRecord(594083);
+      final holding = origin(
+        modId: 594083,
+        fileId: 1485508,
+        versionLabel: 'definitive version (old)',
       );
-      final groups = ReleaseGroups.fromUpdates([
-        const GbUpdate(idRow: 1, fileRowIds: {10, 11}),
-      ]);
-      final holding = origin(modId: 1, fileId: 10, versionLabel: 'SFW');
+      expect(remote.allFiles!.firstWhere((f) => f.idRow == 1485508).isArchived, isTrue);
+      expect(remote.currentFiles!.map((f) => f.idRow), contains(1485509));
 
       // The verdict is untouched — the archive flag is a fact and no grouping
-      // may argue with it. What changes is which file gets *named*.
-      final grouped =
-          checkForUpdate(origin: holding, remote: mod, releases: groups);
+      // may argue with it. What changes is which files get *offered*.
+      final grouped = checkForUpdate(
+        origin: holding,
+        remote: remote,
+        releases: releasesFrom(594083),
+      );
       expect(grouped.outcome, UpdateOutcome.updateAvailable);
-      expect(grouped.candidate, isNull);
-      expect(grouped.newerFiles, isEmpty);
+      expect(grouped.newerFiles.map((f) => f.idRow), isNot(contains(1485509)));
+      expect(grouped.newerFiles, isNotEmpty);
 
-      final ungrouped = checkForUpdate(origin: holding, remote: mod);
+      final ungrouped = checkForUpdate(origin: holding, remote: remote);
       expect(ungrouped.outcome, UpdateOutcome.updateAvailable);
-      expect(ungrouped.candidate?.idRow, 11);
+      expect(ungrouped.newerFiles.map((f) => f.idRow), contains(1485509));
     });
 
     test('a file taken down, with only files released with it left, can be ignored up to the newest of them', () {
@@ -589,7 +753,100 @@ void main() {
         const GbUpdate(idRow: 2, fileRowIds: {11}),
       ]);
       expect(groups.isEmpty, isTrue);
-      expect(groups.sameRelease(10, 11), isFalse);
+      expect(groups.sameRelease(10, 11, installedOffered: true), isFalse);
+    });
+  });
+
+  group('release group thresholds (hand-built boundaries)', () {
+    final posted = DateTime.utc(2026, 5, 1, 12);
+
+    /// One post at [postedAt] holding files 10 and 11, uploaded [at10] and [at11] after it.
+    ReleaseGroups onePost(Duration at10, Duration at11, {DateTime? postedAt}) => ReleaseGroups.fromUpdates([
+          GbUpdate(
+            idRow: 1,
+            dateAdded: postedAt,
+            fileRowIds: const {10, 11},
+            files: [GbFile(idRow: 10, dateAdded: posted.add(at10)), GbFile(idRow: 11, dateAdded: posted.add(at11))],
+          ),
+        ]);
+
+    test('a file counts as published with its post up to 15 minutes after it', () {
+      const late = Duration(minutes: 15);
+      expect(onePost(Duration.zero, late, postedAt: posted).sameRelease(10, 11, installedOffered: false), isTrue);
+      expect(
+        onePost(Duration.zero, late + const Duration(seconds: 1), postedAt: posted)
+            .sameRelease(10, 11, installedOffered: false),
+        isFalse,
+      );
+    });
+
+    test('two late files stay together up to 24 hours apart while the installed one is offered', () {
+      const hour = Duration(hours: 1);
+      const day = Duration(hours: 24);
+      expect(onePost(hour, hour + day, postedAt: posted).sameRelease(10, 11, installedOffered: true), isTrue);
+      expect(
+        onePost(hour, hour + day + const Duration(seconds: 1), postedAt: posted)
+            .sameRelease(10, 11, installedOffered: true),
+        isFalse,
+      );
+    });
+
+    test('a post with no date holds all its files together', () {
+      expect(onePost(Duration.zero, const Duration(days: 30)).sameRelease(10, 11, installedOffered: false), isTrue);
+    });
+  });
+
+  group('what an update post holds (canaries on captured feeds)', () {
+    // ReleaseGroups reads upload dates from a post's own `_aFiles`, and treats
+    // a file with no record there as one the page no longer lists.
+    test("a post's _aFiles are its listed files, with the page's dates", () {
+      final pages = <int, GbMod>{
+        715645: profile('mod_profile_715645'),
+        594083: multiRecord(594083),
+        638693: multiRecord(638693),
+      };
+      for (final MapEntry(key: modId, value: page) in pages.entries) {
+        final listed = {for (final f in page.allFiles!) f.idRow: f};
+        for (final post in feed(modId)) {
+          expect(
+            post.files.map((f) => f.idRow).toSet(),
+            post.fileRowIds.where(listed.containsKey).toSet(),
+            reason: 'mod $modId, post ${post.idRow}',
+          );
+          for (final file in post.files) {
+            expect(file.dateAdded, listed[file.idRow]!.dateAdded);
+          }
+        }
+      }
+    });
+
+    test('_aFileRowIds keeps the ids of deleted files', () {
+      final post = feed(715645).firstWhere((u) => u.idRow == 469400);
+      final page = profile('mod_profile_715645').allFiles!.map((f) => f.idRow);
+      for (final deleted in [1866574, 1866575]) {
+        expect(post.fileRowIds, contains(deleted));
+        expect(page, isNot(contains(deleted)));
+      }
+    });
+
+    test('a file attached after its post went up is an edit of the post', () {
+      var late = 0;
+      for (final modId in [715645, 641286, 638693, 753718, 537466, 594083, 750357, 675945, 549029]) {
+        for (final post in feed(modId)) {
+          for (final file in post.files) {
+            final at = file.dateAdded;
+            if (at == null || !at.isAfter(post.dateAdded!)) continue;
+            late++;
+            expect(post.dateModified, isNotNull, reason: 'post ${post.idRow}');
+            expect(post.dateModified!.isBefore(at), isFalse, reason: 'post ${post.idRow}');
+          }
+        }
+      }
+      expect(late, greaterThan(0), reason: 'the captures hold late files');
+      expect(
+        feed(715645).firstWhere((u) => u.idRow == 469400).dateModified,
+        DateTime.utc(2026, 11, 13, 5, 28, 54),
+      );
     });
   });
 

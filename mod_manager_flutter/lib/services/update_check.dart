@@ -29,8 +29,10 @@
 /// an inference about their habits.** There are two: `_aFileRowIds` from
 /// `Mod/<id>/Updates` ("I released these files together", see [ReleaseGroups]),
 /// and two still-offered files carrying an equal `_sVersion` ("these are the
-/// same version"). Both are declarative, both are checkable, neither has a
-/// threshold.
+/// same version"). Both are declarative and checkable. Release groups carry two
+/// thresholds, and neither groups files the author did not: a file attached to
+/// a post later stays grouped only within a day of the installed file, and
+/// only while that file is offered.
 ///
 /// That line is deliberate and two better-performing rules were rejected to
 /// hold it. Recorded because both are the obvious next idea:
@@ -82,35 +84,105 @@ import 'origin_resolution.dart' show OriginResolution;
 ///
 /// Both false positives found on a real library were exactly that — an
 /// `SFW Variants Only` install with an `NSFW Variants Included` published
-/// ninety seconds later, and a mod that shipped four proportion variants in one
-/// post. Under this rule both go quiet, and neither needed a heuristic tuned.
+/// ninety seconds later, and a mod that shipped three proportion variants in
+/// one post. Under this rule both go quiet.
+///
+/// **Not every file of a post is released with the others.** Authors also
+/// attach a new version to an old post by editing it, usually deleting the old
+/// file (mod 715645 put 1.2.2 into its 1.2.1 post sixteen days later). So two
+/// files of one post are released together only when either holds:
+///
+/// 1. both were there when the post went up: each was uploaded no later than
+///    [announcedSlack] after the post, or has no record in the post's own
+///    `_aFiles` (the page no longer lists it, so its date is unknown); or
+/// 2. the installed file is still offered, and both were uploaded within
+///    [offeredWindow] of each other. That keeps a variant attached shortly
+///    after posting from flagging. It is off for an archived install, so a
+///    replacement attached within a day is not hidden; a deleted install has
+///    no date and never reaches it.
+///
+/// Neither threshold groups files the post does not hold, so neither can hide
+/// more than reading the whole post as one release does. A post with no date,
+/// or with no embedded file records, groups all its files.
 ///
 /// Absent groups mean *no suppression*, never a suppressed flag: a mod with no
 /// update posts, or whose relevant post has scrolled off the feed's first page,
 /// simply gets the unrefined verdict. That is the safe direction — the rule can
 /// only ever remove a flag it can prove wrong.
 class ReleaseGroups {
-  const ReleaseGroups(this._groups);
+  const ReleaseGroups._(this._posts);
 
-  static const ReleaseGroups empty = ReleaseGroups(<Set<int>>[]);
+  static const ReleaseGroups empty = ReleaseGroups._(<_ReleasePost>[]);
+
+  /// How long after a post a file still counts as published with it. Measured:
+  /// mod 638693's likely replacement came 16 minutes after its post, so this
+  /// must not grow. A re-upload sooner than this stays grouped with the file it replaced
+  /// (mod 750357's, 7 minutes after its post).
+  static const Duration announcedSlack = Duration(minutes: 15);
+
+  /// How far apart two files of one post may be uploaded and stay together
+  /// while the installed file is still offered. Measured: companions attached
+  /// after a post came up to 10 hours after their siblings.
+  static const Duration offeredWindow = Duration(hours: 24);
 
   factory ReleaseGroups.fromUpdates(Iterable<GbUpdate> updates) =>
-      ReleaseGroups([
+      ReleaseGroups._([
         for (final update in updates)
-          if (update.fileRowIds.length > 1) update.fileRowIds,
+          if (update.fileRowIds.length > 1) _ReleasePost.of(update),
       ]);
 
-  final List<Set<int>> _groups;
+  final List<_ReleasePost> _posts;
 
-  bool get isEmpty => _groups.isEmpty;
+  bool get isEmpty => _posts.isEmpty;
 
-  /// Whether [a] and [b] shipped in the same release.
-  bool sameRelease(int a, int b) {
-    if (a == b) return true;
-    for (final group in _groups) {
-      if (group.contains(a) && group.contains(b)) return true;
+  /// Whether [other] was released together with [installed] in some post.
+  /// [installedOffered] is whether the mod page still offers [installed].
+  bool sameRelease(int installed, int other, {required bool installedOffered}) {
+    if (installed == other) return true;
+    for (final post in _posts) {
+      if (post.together(installed, other, installedOffered: installedOffered)) {
+        return true;
+      }
     }
     return false;
+  }
+}
+
+/// One update post's files, with the upload dates its own `_aFiles` carries.
+class _ReleasePost {
+  const _ReleasePost(this.fileIds, this.postedAt, this.uploadedAt);
+
+  factory _ReleasePost.of(GbUpdate update) => _ReleasePost(
+        update.fileRowIds,
+        update.dateAdded,
+        {
+          for (final file in update.files)
+            if (file.dateAdded case final at?) file.idRow: at,
+        },
+      );
+
+  final Set<int> fileIds;
+  final DateTime? postedAt;
+
+  /// Only files the page still lists have a record, so a deleted one is absent.
+  final Map<int, DateTime> uploadedAt;
+
+  bool _announced(int id) {
+    final posted = postedAt;
+    final at = uploadedAt[id];
+    if (posted == null || at == null) return true;
+    return !at.isAfter(posted.add(ReleaseGroups.announcedSlack));
+  }
+
+  bool together(int a, int b, {required bool installedOffered}) {
+    if (!fileIds.contains(a) || !fileIds.contains(b)) return false;
+    if (_announced(a) && _announced(b)) return true;
+    if (!installedOffered) return false;
+    final atA = uploadedAt[a];
+    final atB = uploadedAt[b];
+    return atA != null &&
+        atB != null &&
+        atA.difference(atB).abs() <= ReleaseGroups.offeredWindow;
   }
 }
 
@@ -927,12 +999,14 @@ _Installed _findInstalledFile(ModDownload download, List<GbFile> all) {
 ///    indistinguishable from here, and one of them is an update while the other
 ///    is not.
 ///
-/// [releases] is applied **before** any of them: a file the author shipped in
-/// the same post as the installed one is a sibling variant and cannot be an
+/// [releases] is applied **before** any of them: a file the author released
+/// together with the installed one is a sibling variant and cannot be an
 /// update of it, whatever its date or label says. That is the author's own
 /// grouping rather than a guess, so it filters the candidate pool outright
 /// instead of merely ranking it — which is why it can turn a flag off where
-/// nothing else in this file can.
+/// nothing else in this file can. Whether two files of one post count as
+/// released together depends on whether the installed file is still offered
+/// ([ReleaseGroups]), so that is worked out first.
 UpdateCheck _judgeAgainstFile({
   required ModDownload download,
   required GbMod remote,
@@ -985,14 +1059,16 @@ UpdateCheck _judgeAgainstFile({
   // untouched — which is also the state for every mod with no update feed.
   // [candidates] is [current] without the files another layer holds.
   final installedId = file?.idRow ?? download.fileId;
+  final stillOffered = file != null && !file.isArchived;
   final offered = installedId == null || releases.isEmpty
       ? candidates
       : [
           for (final f in candidates)
-            if (!releases.sameRelease(installedId, f.idRow)) f,
+            if (!releases.sameRelease(installedId, f.idRow,
+                installedOffered: stillOffered))
+              f,
         ];
 
-  final stillOffered = file != null && !file.isArchived;
   if (!stillOffered) {
     final byLabel = _newestWithLabel(offered, label);
     return result(
@@ -1029,9 +1105,9 @@ UpdateCheck _judgeAgainstFile({
   // the release groups above: two files stamped alike says something about
   // *those two files*, and against an archived install it would be arguing with
   // the archive flag. A release group survives onto that branch because it says
-  // something different — a sibling shipped alongside your file is the old build
+  // something different — a sibling published with your file is the old build
   // of the other variant, so it cannot be your replacement whatever happened to
-  // yours since.
+  // yours since. There it holds only for the files the post went up with.
   final mine = _versionKey(file.version);
   final newer = [
     for (final f in offered)

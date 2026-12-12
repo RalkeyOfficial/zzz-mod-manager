@@ -576,6 +576,31 @@ void main() {
       expect(updates.first.name, 'Version 1.5');
       // The field the whole variant-suppression rule rests on.
       expect(updates.first.fileRowIds, {1484606, 1484607});
+      // The post's own file records, which date each file against the post.
+      expect(updates.first.files.map((f) => f.idRow), [1484606, 1484607]);
+      expect(updates.first.files.first.description, 'SFW Variants Only');
+      expect(updates.first.files.first.dateAdded, isNotNull);
+      // Never edited: `_tsDateModified` reads 0.
+      expect(updates.first.dateModified, isNull);
+    });
+
+    test('modUpdates reads a post edited to attach files later', () async {
+      transport.stub(endpoints.modUpdates(715645),
+          body: loadGbFixture('mod_updates_715645'));
+
+      final post = (await buildClient().modUpdates(715645)).first;
+
+      expect(post.idRow, 469400);
+      expect(post.dateAdded, DateTime.utc(2026, 10, 28, 4, 3, 46));
+      expect(post.dateModified, DateTime.utc(2026, 11, 13, 5, 28, 54));
+      // The deleted 1.2.1 files are named, and only the listed 1.2.2 ones have a record.
+      expect(post.fileRowIds, {1866575, 1866574, 1887354, 1887353});
+      expect(post.files.map((f) => f.idRow), [1887354, 1887353]);
+      final sfw = post.files.first;
+      expect(sfw.version, '1.2.2');
+      expect(sfw.description, 'SFW Variants Only');
+      expect(sfw.dateAdded, DateTime.utc(2026, 11, 13, 5, 26, 44));
+      expect(sfw.isArchived, isFalse);
     });
 
     test('modUpdates reads the release notes in both shapes', () async {
