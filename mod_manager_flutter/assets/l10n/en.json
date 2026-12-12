@@ -1505,6 +1505,7 @@
       "intro": "These were uploaded after the file you have. Some may be other variants rather than updates.",
       "newer_label": "Newer on GameBanana",
       "compare_link": "Open the mod page to compare screenshots",
+      "open_on_gamebanana": "Open on GameBanana",
       "ignored_title": "Update ignored",
       "ignored_body_single": "This file won't show as an update for {mod} again; anything uploaded after it will.",
       "ignored_body_plural": "These {count} files won't show as an update for {mod} again; anything uploaded after them will.",

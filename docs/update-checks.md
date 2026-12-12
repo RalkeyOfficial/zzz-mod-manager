@@ -256,6 +256,9 @@ A layer whose answer is "I don't know which file" (`assumed_latest` with a basel
 record.** That is load-bearing rather than tidy: the strongest verdict is "the
 file you installed is gone from the mod page", and in exactly that case there is
 no published record left to read a label from.
+So re-picking the recorded file in the tracking dialog keeps its `version_label` where the page's row has lost its text ([`origin-tracking.md`](origin-tracking.md#what-it-is-allowed-to-write)).
+For the same reason a layer keeps its file's name and upload date (`file_name`, `file_uploaded_at`), and "You have" names a deleted file by them with its variant, saying it is no longer on its page; a layer written before they were kept shows its variant label, or says only that the file is no longer on its page ([`metadata-schema.md`](metadata-schema.md#the-origin-block)).
+Only a verdict that found the file gone says so (`UpdateCheck.installedFileGone`, which the update dialogs and the Updates page read): one that never looked, with tracking off, the page gone, no file list or only a patch's page to ask, names the file by them without the note, and with neither they nor a variant label kept says "unknown", as a version-unknown verdict does.
 
 ### When only a date is known
 
@@ -407,6 +410,8 @@ Eight rules:
   newest date listed, by the same rule as the button; taking the newest listed
   clears it instead. Without this the next check reported the file the user had
   just declined. [`applying-updates.md` §4](applying-updates.md#after-a-successful-update).
+  A Browse install follows the same rule against the files its page offers (`GbMod.currentFiles`): a file below the newest one there is the user picking an older file with the newer ones on screen, so its layer is dismissed up to the newest, and the next check does not flag a mod the user has just installed.
+  The newest file writes none. It is per layer, so a patch installed from Browse dismisses on its own layer only, and it shows on the History tab as an Ignored update with Stop ignoring like any other ([`marketplace.md`](marketplace.md) §5).
 - **"Patch added" writes one on the base layer.** An update run that puts a patch-shaped file on top of the mod it was for leaves the base layer's own file as it was, so the base would list the same files as newer; the run dates that layer up to the newest file the check listed, the value Ignore writes, even when the file taken is the newest listed ([`update-runs.md`](update-runs.md) §6). The placed file is never offered to the base anyway, since another layer of the folder records it, and a base file published after the dismissal speaks up again (`test/update_check_test.dart`). A patch put into a different mod writes nothing on the mod the update was for, which keeps its update.
 
 It is deliberately **not** `tracking: "off"`. That answer says the mod is not

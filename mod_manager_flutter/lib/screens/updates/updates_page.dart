@@ -35,6 +35,7 @@ import '../components/mod_thumb.dart';
 import '../components/progress_track.dart';
 import '../components/resolve/resolve_fragments.dart';
 import '../components/update_count_button.dart';
+import '../components/update_file_rows.dart' show YouHaveParts;
 import '../components/update_finished_detail.dart';
 import '../components/update_run_words.dart';
 import '../components/update_undo_action.dart';
@@ -789,6 +790,16 @@ class _NewerFileRow extends ConsumerWidget {
     final installed = check.installedFile;
     final compared = check.comparedAgainst;
     final byDate = check.comparedByDate;
+    // A file taken off its page is named by what the layer kept of it, by the update dialogs' rule.
+    final subject = check.subject;
+    if (YouHaveParts.recordedFile(loc, check, subject == null ? null : mod.origin?.downloadOf(subject)) case final kept?) {
+      return _FileColumn(
+        label: loc.t('library.updates.you_have'),
+        file: kept.name,
+        plain: null,
+        detail: [?kept.note, ?kept.uploaded].join(' · '),
+      );
+    }
     return _FileColumn(
       label: loc.t('library.updates.you_have'),
       file: installed == null ? null : fileDisplayName(installed),

@@ -213,6 +213,7 @@ ModOrigin? undoAssumeCurrent(ModOrigin? current, MarkedAsCurrent marked) {
   return current!.withBase(
     (download) => download
         .withVersionBaseline(before.versionConfidence, before.baselineRemoteDate)
-        .copyWith(fileId: before.fileId, version: before.version, versionLabel: before.versionLabel),
+        .copyWith(fileId: before.fileId, version: before.version, versionLabel: before.versionLabel)
+        .withFileFacts(fileName: before.fileName, fileUploadedAt: before.fileUploadedAt),
   );
 }

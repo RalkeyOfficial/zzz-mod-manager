@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
+import 'package:mod_manager_flutter/models/mod_download.dart';
+import 'package:mod_manager_flutter/models/mod_origin.dart';
+import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/dialogs/folders_modal.dart';
 import 'package:mod_manager_flutter/screens/dialogs/import_selection_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/install_archive_flow.dart';
@@ -39,13 +42,21 @@ void main() {
   // An `.ini` loading a texture the folder does not hold: a patch for another mod.
   const patchIni = '[TextureOverrideBody]\nps-t0 = R\n\n[R]\nfilename = Body.dds\n';
 
-  DownloadJob jobFor(File archive, {Object? prepared, InstallWait? wait, String? password}) => DownloadJob(
+  DownloadJob jobFor(
+    File archive, {
+    Object? prepared,
+    InstallWait? wait,
+    String? password,
+    GbMod mod = page,
+    GbFile? file,
+  }) =>
+      DownloadJob(
         seq: 1,
         request: DownloadRequest(url: Uri.parse('https://gamebanana.com/dl/700002')),
         intent: DownloadIntent.install,
         subject: 'Ellen Swimsuit',
-        file: GbFile(idRow: 700002, file: p.basename(archive.path)),
-        mod: page,
+        file: file ?? GbFile(idRow: 700002, file: p.basename(archive.path)),
+        mod: mod,
         characterId: 'ellen',
         state: DownloadJobState.installing,
         result: DownloadResult(file: archive, totalBytes: 1, requestedName: p.basename(archive.path)),
@@ -214,6 +225,47 @@ void main() {
     expect(done, isA<InstallEnds>());
     expect(temp.read('Ellen Maid', 'fix.ini'), patchIni, reason: 'the patch went in');
     expect(container.read(modUpdateChecksProvider).keys, ['Winter Maid']);
+  });
+
+  testWidgets('a patch below the newest file its page offers, put into a mod you have, ignores the newer ones on its own layer',
+      (tester) async {
+    await mount(tester);
+    temp.write('Ellen Maid', 'fix.ini', modIni);
+    temp.write('Ellen Maid', 'Body.dds', 'the mod');
+    const base = ModDownload(
+      modId: 500,
+      modIdConfidence: OriginConfidence.exact,
+      fileId: 5000,
+      versionConfidence: OriginConfidence.exact,
+    );
+    await tester.runAsync(
+      () => temp.writeOrigin('Ellen Maid', const ModOrigin(provenance: OriginProvenance.downloaded, downloads: [base])),
+    );
+    final older = GbFile(idRow: 700002, file: 'Ellen Fix.zip', description: 'Hair fix', dateAdded: DateTime.utc(2026, 3));
+    final newer = GbFile(idRow: 700003, file: 'Ellen Fix v2.zip', dateAdded: DateTime.utc(2026, 5));
+    final fixPage = GbMod(idRow: 700001, name: 'Ellen Fix', files: [older, newer]);
+    final archive = zipOf(File(p.join(downloads.path, 'Ellen Fix.zip')), {'Ellen Fix/fix.ini': patchIni});
+
+    final waits = await run(tester, jobFor(archive, mod: fixPage, file: older)) as InstallWaits;
+    late InstallAnswer given;
+    await tester.runAsync(() async {
+      given = await answerInstallQuestion(
+        context,
+        ref,
+        jobFor(archive, prepared: waits.prepared, wait: waits.wait, mod: fixPage, file: older),
+        prompt: (context, {required List<PatchInstallSubject> subjects, required List<ModInfo> library, bool combined = false}) async =>
+            const PatchPromptAnswer({'Ellen Fix': InstallIntoMod(modId: 'Ellen Maid', modName: 'Ellen Maid')}),
+      );
+    });
+    final done = await run(tester, jobFor(archive, prepared: (given as AnswerGiven).prepared, mod: fixPage, file: older));
+
+    expect(done, isA<InstallEnds>());
+    final origin = temp.originOf('Ellen Maid')!;
+    final patch = origin.downloadOf(const DownloadKey.patch(700001));
+    expect(patch?.updatesDismissedUntil, DateTime.utc(2026, 5), reason: 'the newer file was on screen beside it');
+    expect((patch?.fileName, patch?.fileUploadedAt, patch?.versionLabel), ('Ellen Fix.zip', DateTime.utc(2026, 3), 'Hair fix'));
+    expect(origin.base?.updatesDismissedUntil, isNull, reason: 'the mod it went into keeps its own updates');
+    expect(origin.base?.fileId, 5000);
   });
 
   testWidgets('a closed folder picker keeps the download waiting at that question', (tester) async {

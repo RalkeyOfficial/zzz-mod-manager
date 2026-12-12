@@ -282,6 +282,21 @@ void main() {
       expect(find.text('2 newer files'), findsOneWidget);
       expect(find.text('uploaded 2026-10-01'), findsOneWidget, reason: 'the newest of them');
     });
+
+    testWidgets('a file taken off its page is named by what its install kept, still saying it is gone', (tester) async {
+      final gone = UpdateCheck(
+        outcome: UpdateOutcome.updateAvailable,
+        evidence: InstalledFileEvidence.recorded,
+        newerFiles: [GbFile(idRow: 11, file: 'a.zip', dateAdded: DateTime.utc(2026, 9))],
+        subject: DownloadKey.base(1),
+      );
+      final origin = tracked(OriginConfidence.exact)
+          .withBase((base) => base.withFileFacts(fileName: 'coat_v1.zip', fileUploadedAt: DateTime.utc(2026, 4, 2)));
+      await pumpPage(tester, [mod('Coat', origin)], checks: {'Coat': gone});
+
+      expect(find.text('coat_v1.zip'), findsOneWidget);
+      expect(find.text('No longer on its page · uploaded 2026-04-02'), findsOneWidget);
+    });
   });
 
   testWidgets('while a check runs, nothing on the page can start another, and Ignore and Undo stay on', (tester) async {

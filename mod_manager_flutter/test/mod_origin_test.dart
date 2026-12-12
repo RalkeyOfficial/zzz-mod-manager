@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/installed_file.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
@@ -980,7 +981,7 @@ void main() {
       const layer = ModDownload(uid: '3f9a0c2e', modId: 1, fileId: 10);
       expect(layer.copyWith(fileId: 11).uid, '3f9a0c2e');
       expect(layer.boundTo(modId: 2, confidence: OriginConfidence.user).uid, '3f9a0c2e');
-      expect(layer.updatedTo(modId: 1, fileId: 12).uid, '3f9a0c2e');
+      expect(layer.updatedTo(modId: 1, file: const GbFile(idRow: 12)).uid, '3f9a0c2e');
       expect(layer.withDateOnly(DateTime.utc(2026)).uid, '3f9a0c2e');
       expect(layer.withVersionBaseline(OriginConfidence.unknown, null).uid, '3f9a0c2e');
       expect(layer.withUpdatesUndismissed().uid, '3f9a0c2e');

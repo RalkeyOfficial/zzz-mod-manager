@@ -23,6 +23,7 @@ import '../../services/mod_manager_service.dart';
 import '../../services/patch_scan.dart';
 import '../../services/update_apply/mod_activation_port.dart';
 import '../../services/update_apply/update_applier.dart';
+import '../../services/update_check.dart' show dismissalAfterTaking;
 import '../../utils/gamebanana_url.dart';
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
@@ -591,10 +592,9 @@ Future<InstallResult> _finish(BuildContext context, WidgetRef ref, DownloadJob j
       patch: PatchIdentity(
         modId: mod.idRow,
         name: mod.name,
-        fileId: file.idRow,
-        version: file.version,
-        versionLabel: file.description,
+        file: file,
         archiveMd5: archiveMd5,
+        updatesDismissedUntil: _passedOver(mod, file),
       ),
     );
 
@@ -633,12 +633,6 @@ Future<InstallResult> _finish(BuildContext context, WidgetRef ref, DownloadJob j
 /// Both confidences are `exact` and that is the honest tier, not an optimistic
 /// one: the user chose this row of this mod's file list and we fetched exactly
 /// that file id. Nothing here is inferred.
-///
-/// `version` and `versionLabel` map onto the two GameBanana strings that must
-/// never be conflated — `_sVersion` is a per-file version, `_sDescription` is
-/// the author's variant label ("white hair ver"). They are recorded separately
-/// because collapsing them would make two variants of one release look like two
-/// releases.
 ModOriginSeed _seedFor(GbMod mod, GbFile file, {String? archiveMd5}) {
   return ModOriginSeed(
     provenance: OriginProvenance.downloaded,
@@ -647,12 +641,15 @@ ModOriginSeed _seedFor(GbMod mod, GbFile file, {String? archiveMd5}) {
     modId: mod.idRow,
     modIdConfidence: OriginConfidence.exact,
     name: mod.name,
-    fileId: file.idRow,
-    version: file.version,
-    versionLabel: file.description,
+    file: file,
     versionConfidence: OriginConfidence.exact,
+    updatesDismissedUntil: _passedOver(mod, file),
   );
 }
+
+/// The dismissal a Browse install of [file] records: the newer files [mod]'s page lists were seen beside it and passed
+/// over, by the rule an update that takes a file below the newest uses. Null for the newest file.
+DateTime? _passedOver(GbMod mod, GbFile file) => dismissalAfterTaking(file, mod.currentFiles ?? const <GbFile>[]);
 
 /// The mod folders other downloads of [job]'s mod page installed this session, by the rows still in the queue.
 Set<String> _installedFromPage(ProviderContainer container, DownloadJob job) => {

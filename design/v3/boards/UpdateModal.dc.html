@@ -81,6 +81,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
             <b style="font-weight: 600">{{m.name}}</b>
             <span style="font-size: 12px; color: #80858F">{{m.char}}</span>
           </div>
+          <a class="btn btn-sm btn-ghost ibtn" href="https://gamebanana.com/mods/" target="_blank" rel="noopener" title="Open on GameBanana" aria-label="Open on GameBanana"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6"></path><path d="M20 4l-9 9"></path><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"></path></svg></a>
           <sc-if value="{{m.ignoredAll}}" hint-placeholder-val="{{false}}">
             <span style="font-size: 12px; color: #80858F">Update ignored · <button class="ign" style="color: var(--ac)" onClick="{{m.undo}}">Undo</button></span>
           </sc-if>

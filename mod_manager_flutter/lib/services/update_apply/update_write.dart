@@ -324,9 +324,7 @@ Future<UpdateReport> _writePatch(
     final updated = withDownloadUpdatedTo(
       current,
       layer: layer,
-      fileId: request.file.idRow,
-      version: request.file.version,
-      versionLabel: request.file.description,
+      file: request.file,
       archiveMd5: prepared.unpacked.archiveMd5,
       // This version's files replace the last one's: the paths move whenever the two authors' layouts differ.
       files: result.writtenFiles,
@@ -434,9 +432,7 @@ Future<AppliedUpdate> placeUpdateAsPatch(
       final patch = PatchIdentity(
         modId: request.remoteModId,
         name: target.mod.origin?.downloads.where((d) => d.modId == request.remoteModId).firstOrNull?.name,
-        fileId: file.idRow,
-        version: file.version,
-        versionLabel: file.description,
+        file: file,
         archiveMd5: prepared.unpacked.archiveMd5,
       );
       final (result, writesStarted) = await whileWritingModCounted(container, into.id, kind: ModWriteKind.patchInstall, () async {
@@ -506,9 +502,7 @@ Future<void> _recordOrigin({
     // The layer that was written, whether it is the bottom of the stack or one above it.
     ModDownload record(ModDownload download) => download.updatedTo(
           modId: remoteModId,
-          fileId: file.idRow,
-          version: file.version,
-          versionLabel: file.description,
+          file: file,
           archiveMd5: archiveMd5,
           files: files,
           updatesDismissedUntil: keepDismissal ? download.updatesDismissedUntil : dismissUntil,

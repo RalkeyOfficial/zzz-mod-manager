@@ -170,9 +170,7 @@ void main() {
 
   const patchFromAPage = PatchIdentity(
     modId: 5100,
-    fileId: 91000,
-    version: '1.2',
-    versionLabel: 'white hair ver',
+    file: GbFile(idRow: 91000, version: '1.2', description: 'white hair ver'),
     archiveMd5: 'abc123',
   );
 

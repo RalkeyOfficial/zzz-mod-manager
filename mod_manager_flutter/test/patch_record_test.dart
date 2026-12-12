@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/installed_file.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
@@ -327,9 +328,7 @@ void main() {
     ModOrigin? updated(ModOrigin? origin) => withDownloadUpdatedTo(
           origin,
           layer: const DownloadKey.patch(7100),
-          fileId: 900,
-          version: '2.0',
-          versionLabel: 'NSFW',
+          file: const GbFile(idRow: 900, version: '2.0', description: 'NSFW'),
           archiveMd5: 'deadbeef',
         );
 
@@ -405,7 +404,7 @@ void main() {
         ModDownload(role: DownloadRole.patch, modId: 4001, fileId: 77),
       ]);
       final amended = withDownloadUpdatedTo(samePage,
-          layer: const DownloadKey.patch(4001), fileId: 900)!;
+          layer: const DownloadKey.patch(4001), file: const GbFile(idRow: 900))!;
 
       expect(amended.downloads.map((d) => d.fileId), [samePage.base!.fileId, 900]);
     });

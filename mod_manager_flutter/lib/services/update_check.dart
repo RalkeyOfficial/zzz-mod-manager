@@ -362,6 +362,14 @@ class UpdateCheck {
   bool get comparedByDate =>
       installedFile == null && evidence == InstalledFileEvidence.none && comparedAgainst != null;
 
+  /// Whether the check found the file on record gone from its page: an update verdict with no installed file that was
+  /// not compared by date. A quiet verdict (tracking off, the page gone, no file list, a patch's page only) never
+  /// looked for the file, so it never says this.
+  bool get installedFileGone =>
+      installedFile == null &&
+      !comparedByDate &&
+      (outcome == UpdateOutcome.updateAvailable || outcome == UpdateOutcome.possiblyOutdated);
+
   /// What a dismissal would have to cover to silence this verdict — the date of
   /// the newest thing it is reporting.
   ///

@@ -6,9 +6,12 @@ import '../../core/palette.dart';
 import '../../core/type_scale.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/gamebanana/gamebanana.dart';
+import '../../models/mod_download.dart';
 import '../../services/gamebanana/file_selection.dart';
+import '../../services/origin_summary.dart';
 import '../../services/update_check.dart';
 import '../../utils/byte_format.dart';
+import '../dialogs/mod_update_parts.dart' show UpdateHint;
 import 'question_parts.dart' show ChoiceRadio;
 import 'resolve/resolve_fragments.dart' show formatResolveDate;
 import 'zenith_controls.dart' show ZenithBadge;
@@ -198,12 +201,19 @@ class VariantLine extends StatelessWidget {
 /// What a "You have" block says about the file a mod holds, for [YouHaveBox] and [YouHaveStrip].
 ///
 /// The installed file when the check found its record; otherwise what the mod holds without one: "Marked as current"
-/// with the day it was compared by, the version label the sidecar kept ([recordedLabel]), or that the file is no longer
-/// on its page.
+/// with the day it was compared by, or what the layer's own record kept of its file ([recordedFile]), else its version
+/// label, else that the file is no longer on its page when the check found it gone, and "unknown" otherwise.
 class YouHaveParts {
-  const YouHaveParts({required this.name, this.variant, this.uploaded, this.size, this.plainName = false});
+  const YouHaveParts({
+    required this.name,
+    this.variant,
+    this.uploaded,
+    this.size,
+    this.plainName = false,
+    this.note,
+  });
 
-  factory YouHaveParts.of(AppLocalizations loc, UpdateCheck check, {String? recordedLabel}) {
+  factory YouHaveParts.of(AppLocalizations loc, UpdateCheck check, {ModDownload? recorded}) {
     if (check.installedFile case final file?) {
       final date = file.dateAdded;
       return YouHaveParts(
@@ -220,12 +230,36 @@ class YouHaveParts {
         uploaded: loc.t('library.updates.newest_on', params: {'date': formatResolveDate(check.comparedAgainst!)}),
       );
     }
+    if (recordedFile(loc, check, recorded) case final kept?) return kept;
+    final recordedLabel = summarizeDownload(recorded).versionLabel;
     return YouHaveParts(
       name: recordedLabel != null && recordedLabel.isNotEmpty
           ? recordedLabel
-          : loc.t(check.outcome == UpdateOutcome.versionUnknown ? 'mods.update.unknown_file' : 'library.updates.file_gone'),
+          : loc.t(check.installedFileGone ? 'library.updates.file_gone' : 'mods.update.unknown_file'),
       plainName: true,
     );
+  }
+
+  /// What the layer's own record ([recorded]) kept of its file, for a check that found no published record of it: its
+  /// name, variant and upload date. Null when the check found the file or compared by date, or the layer kept no name.
+  ///
+  /// The note that the file is no longer on its page comes only with a verdict that found it gone
+  /// ([UpdateCheck.installedFileGone]).
+  static YouHaveParts? recordedFile(AppLocalizations loc, UpdateCheck check, ModDownload? recorded) {
+    if (check.installedFile != null || check.comparedByDate || check.outcome == UpdateOutcome.versionUnknown) {
+      return null;
+    }
+    if (recorded case ModDownload(fileId: _?, :final fileName?, :final fileUploadedAt)) {
+      return YouHaveParts(
+        name: fileName,
+        variant: summarizeDownload(recorded).versionLabel ?? '',
+        uploaded: fileUploadedAt == null
+            ? null
+            : loc.t('mods.update.uploaded', params: {'date': formatResolveDate(fileUploadedAt)}),
+        note: check.installedFileGone ? loc.t('library.updates.file_gone') : null,
+      );
+    }
+    return null;
   }
 
   final String name;
@@ -233,6 +267,9 @@ class YouHaveParts {
   final String? uploaded;
   final int? size;
   final bool plainName;
+
+  /// A line under the rest: that the file named is no longer on its page.
+  final String? note;
 }
 
 /// [YouHaveBox]'s content in the canvas's `.have`: a strip across the card of a mod in the bulk dialog, on the
@@ -282,6 +319,7 @@ class YouHaveStrip extends StatelessWidget {
                     if (parts.variant case final variant?) VariantLine(variant),
                     if (narrow && uploaded != null)
                       Text(uploaded, style: text.bodySmall?.copyWith(color: palette.text2)),
+                    if (parts.note case final note?) UpdateHint(note),
                   ],
                 ),
               ),
@@ -307,6 +345,7 @@ class YouHaveBox extends StatelessWidget {
     this.uploaded,
     this.size,
     this.plainName = false,
+    this.note,
   });
 
   /// The box for [file], the one the check matched the installed file to.
@@ -314,7 +353,8 @@ class YouHaveBox extends StatelessWidget {
     : name = fileDisplayName(file),
       variant = fileDisplayDetail(file) ?? '',
       size = file.filesize,
-      plainName = false;
+      plainName = false,
+      note = null;
 
   /// The box for what [parts] says the mod holds.
   YouHaveBox.parts(YouHaveParts parts, {super.key})
@@ -322,13 +362,15 @@ class YouHaveBox extends StatelessWidget {
       variant = parts.variant,
       uploaded = parts.uploaded,
       size = parts.size,
-      plainName = parts.plainName;
+      plainName = parts.plainName,
+      note = parts.note;
 
   final String name;
   final String? variant;
   final String? uploaded;
   final int? size;
   final bool plainName;
+  final String? note;
 
   @override
   Widget build(BuildContext context) {
@@ -365,6 +407,7 @@ class YouHaveBox extends StatelessWidget {
                         [?uploaded, if (size != null) formatBytes(size!)].join(' · '),
                         style: text.bodySmall?.copyWith(color: palette.text2),
                       ),
+                    if (note case final note?) UpdateHint(note),
                   ],
                 ),
               ),

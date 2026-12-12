@@ -254,16 +254,9 @@ class _CompanionResolveDialogState
           // `user`, never `exact` — see the class doc.
           modIdConfidence: OriginConfidence.user,
           name: _record?.name,
-          fileId: file?.idRow,
-          version: file?.version,
-          versionLabel: file?.description,
-          versionConfidence: file != null
-              ? OriginConfidence.user
-              : baseline != null
-                  ? OriginConfidence.assumedLatest
-                  : OriginConfidence.unknown,
+          versionConfidence: baseline != null ? OriginConfidence.assumedLatest : OriginConfidence.unknown,
           baselineRemoteDate: baseline,
-        ),
+        ).withFile(file, confidence: OriginConfidence.user),
         modName: _record?.name,
         file: file,
         author: author == null || author.trim().isEmpty ? null : author,

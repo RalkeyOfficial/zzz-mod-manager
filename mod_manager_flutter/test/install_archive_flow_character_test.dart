@@ -23,6 +23,9 @@ import 'support/temp_library.dart';
 /// A page that names no character carries Unassigned, which the import honours too. The member the job carries goes
 /// in beside its character.
 ///
+/// The origin record names the file taken, its name and upload date included, and a file below the newest its page
+/// lists records the newer ones as passed over.
+///
 /// The whole install over a real zip and a library in a temp directory, since the part worth trusting is the sidecar
 /// the import writes.
 void main() {
@@ -257,6 +260,53 @@ void main() {
       expect(temp.has(mod, 'mod.ini'), isTrue, reason: mod);
       expect(characterOf(mod), 'ellen', reason: mod);
     }
+  });
+
+  group('the origin record', () {
+    final older = GbFile(
+      idRow: 41,
+      file: 'ellen_v1.zip',
+      description: 'White hair ver.',
+      dateAdded: DateTime.utc(2026, 3, 1),
+    );
+    final newer = GbFile(idRow: 42, file: 'ellen_v2.zip', dateAdded: DateTime.utc(2026, 5, 1));
+    final archived = GbFile(idRow: 43, file: 'ellen_v3.zip', dateAdded: DateTime.utc(2026, 6, 1), isArchived: true);
+    final ellen = GbMod(idRow: 900030, name: 'Ellen Maid', files: [older, newer, archived]);
+
+    Map<String, dynamic> baseOf(String mod) =>
+        ((sidecarOf(mod)!['origin'] as Map)['downloads'] as List).first as Map<String, dynamic>;
+
+    testWidgets("keeps the file's name and upload date beside its id", (tester) async {
+      await mount(tester);
+      await run(tester, mod: ellen, file: newer, folder: 'Ellen Maid', characterId: 'ellen');
+      expect(
+        baseOf('Ellen Maid'),
+        allOf(
+          containsPair('file_id', 42),
+          containsPair('file_name', 'ellen_v2.zip'),
+          containsPair('file_uploaded_at', '2026-05-01T00:00:00.000Z'),
+        ),
+      );
+    });
+
+    testWidgets('the newest file the page offers records no dismissal', (tester) async {
+      await mount(tester);
+      await run(tester, mod: ellen, file: newer, folder: 'Ellen Maid', characterId: 'ellen');
+      expect(baseOf('Ellen Maid'), isNot(contains('updates_dismissed_until')),
+          reason: 'an archived file is not on offer, so it is not passed over');
+    });
+
+    testWidgets('an older file is dismissed up to the newest the page offers', (tester) async {
+      await mount(tester);
+      await run(tester, mod: ellen, file: older, folder: 'Ellen Maid', characterId: 'ellen');
+      expect(
+        baseOf('Ellen Maid'),
+        allOf(
+          containsPair('updates_dismissed_until', '2026-05-01T00:00:00.000Z'),
+          containsPair('version_label', 'White hair ver.'),
+        ),
+      );
+    });
   });
 
   testWidgets('a folder name another mod page installed is still left alone', (tester) async {

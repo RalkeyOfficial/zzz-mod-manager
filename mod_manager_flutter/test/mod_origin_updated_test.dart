@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
@@ -43,9 +44,7 @@ void main() {
   ModOrigin updated(ModOrigin origin) => origin
       .withBase((download) => download.updatedTo(
             modId: 700727,
-            fileId: 222,
-            version: '1.2',
-            versionLabel: 'Main file',
+            file: const GbFile(idRow: 222, version: '1.2', description: 'Main file'),
             archiveMd5: 'bbbb',
           ))
       .copyWith(
@@ -67,7 +66,7 @@ void main() {
     // clearing the old one — `dismissalAfterTaking` decides the value.
     final after = before().withBase((download) => download.updatedTo(
           modId: 700727,
-          fileId: 222,
+          file: const GbFile(idRow: 222),
           updatesDismissedUntil: DateTime.utc(2026, 9),
         ));
     expect(after.updatesDismissedUntil, DateTime.utc(2026, 9));
@@ -116,7 +115,7 @@ void main() {
     // Null-or-exact: a hash we could not compute must not erase one we have.
     final after = before().withBase((download) => download.updatedTo(
           modId: 700727,
-          fileId: 222,
+          file: const GbFile(idRow: 222),
         ));
     expect(after.archiveMd5, 'aaaa');
     expect(after.ingest?.folders, ['MiyabiStudent']);

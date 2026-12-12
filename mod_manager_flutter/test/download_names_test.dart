@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
+import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_mod.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
@@ -70,8 +71,8 @@ void main() {
 
     test('an update keeps it while the mod is the same one', () {
       const layer = ModDownload(modId: 1, name: 'Ellen Swimsuit');
-      expect(layer.updatedTo(modId: 1, fileId: 10).name, 'Ellen Swimsuit');
-      expect(layer.updatedTo(modId: 2, fileId: 10).name, isNull);
+      expect(layer.updatedTo(modId: 1, file: const GbFile(idRow: 10)).name, 'Ellen Swimsuit');
+      expect(layer.updatedTo(modId: 2, file: const GbFile(idRow: 10)).name, isNull);
       expect(layer.withUpdatesUndismissed().name, 'Ellen Swimsuit');
     });
   });

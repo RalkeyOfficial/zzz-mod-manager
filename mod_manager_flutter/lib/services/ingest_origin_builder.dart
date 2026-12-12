@@ -117,13 +117,11 @@ class IngestOriginBuilder {
             modId: seed.modId,
             modIdConfidence: seed.modIdConfidence,
             name: seed.name,
-            fileId: seed.fileId,
-            version: seed.version,
-            versionLabel: seed.versionLabel,
             versionConfidence: seed.versionConfidence,
             archiveMd5: seed.archiveMd5,
+            updatesDismissedUntil: seed.updatesDismissedUntil,
             files: files,
-          ),
+          ).withFile(seed.file, confidence: seed.versionConfidence),
         ],
       );
 

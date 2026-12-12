@@ -1,3 +1,4 @@
+import 'gamebanana/gb_file.dart';
 import 'origin_enums.dart';
 
 /// What the caller knows about a mod at the moment it is ingested.
@@ -18,10 +19,9 @@ class ModOriginSeed {
     this.modId,
     this.modIdConfidence = OriginConfidence.unknown,
     this.name,
-    this.fileId,
-    this.version,
-    this.versionLabel,
+    this.file,
     this.versionConfidence = OriginConfidence.unknown,
+    this.updatesDismissedUntil,
   });
 
   final OriginProvenance provenance;
@@ -45,10 +45,13 @@ class ModOriginSeed {
 
   /// The mod page's title, for `ModDownload.name`.
   final String? name;
-  final int? fileId;
-  final String? version;
-  final String? versionLabel;
+
+  /// The file of the page that was downloaded, recorded on the layer by `ModDownload.withFile` at [versionConfidence].
+  final GbFile? file;
   final OriginConfidence versionConfidence;
+
+  /// For `ModDownload.updatesDismissedUntil`: set when the file taken sits below newer ones its page lists.
+  final DateTime? updatesDismissedUntil;
 
   /// A seed for an archive the user supplied by hand.
   factory ModOriginSeed.importedArchive({String? archiveMd5}) =>

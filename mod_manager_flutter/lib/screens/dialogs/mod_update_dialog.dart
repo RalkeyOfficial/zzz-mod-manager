@@ -9,12 +9,10 @@ import '../../models/character_info.dart';
 import '../../models/gamebanana/gamebanana.dart';
 import '../../models/mod_download.dart';
 import '../../models/mod_origin.dart';
-import '../../models/origin_enums.dart';
 import '../../services/api_service.dart';
 import '../../services/download_names.dart';
 import '../../services/log/logger.dart';
 import '../../services/mod_manager_service.dart';
-import '../../services/origin_summary.dart';
 import '../../services/origin_write.dart';
 import '../../services/patch_removal.dart';
 import '../../services/update_apply/sibling_group.dart';
@@ -821,6 +819,7 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
       ),
       footerStart: view.footerStart,
       actions: view.actions ?? [_closeButton()],
+      headerAction: view.headerAction,
     );
   }
 
@@ -865,7 +864,7 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
         );
     final modId = widget.mod.origin?.base?.modId;
     if (!(check.hasUpdate || check.dismissed)) return _quietView(section, modId);
-    if (_ignoredHere) return _ignoredView(check, section);
+    if (_ignoredHere) return _ignoredView(check, section, modId);
 
     // **A verdict about either half of the folder can be installed**, because the write is chosen by which half it is:
     // base by layout with the patch placed back on top, patch by placement over the base. What is refused is a verdict
@@ -888,6 +887,7 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
         if (installable case final file?) ..._siblingNotice(file),
         if (files.isNotEmpty && writable) ..._standardFacts([route.kind]),
       ],
+      headerAction: modId == null ? null : OpenOnGameBananaButton(modId),
       footerStart: _ignoreButton(section, check, collapse: true),
       actions: [
         _laterButton(),
@@ -902,10 +902,11 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
   }
 
   /// The collapsed state after Ignore: what was ignored, and Undo.
-  _View _ignoredView(UpdateCheck check, _Section section) {
+  _View _ignoredView(UpdateCheck check, _Section section, int? modId) {
     final count = check.newerFiles.isEmpty ? 1 : check.newerFiles.length;
     return _View(
       title: loc.t('mods.update.ignored_title'),
+      headerAction: modId == null ? null : OpenOnGameBananaButton(modId),
       bodyPadding: const EdgeInsets.fromLTRB(24, 4, 24, 22),
       body: [
         UpdateHint(
@@ -1052,16 +1053,12 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
   /// The file the layer holds, preferring the published record and falling back to what the sidecar stored.
   ///
   /// The fallback is the interesting half: the strongest verdict this feature produces is "the file you installed is
-  /// gone from the mod page", and in exactly that case there is no published record left to describe. Saying
-  /// "unknown" there would contradict the verdict beside it.
+  /// gone from the mod page", and in exactly that case there is no published record left to describe, so the name,
+  /// variant and upload date kept at install are what names it.
   Widget _youHave(_Section section) {
-    // **This layer's own record, not the folder's.** Every layer carries its own `version` / `version_label`, and
-    // reading another's here would describe the wrong download.
-    final label = summarizeDownload(
-      section.download,
-      provenance: widget.mod.origin?.provenance ?? OriginProvenance.importedFolder,
-    ).versionLabel;
-    return YouHaveBox.parts(YouHaveParts.of(loc, section.check, recordedLabel: label));
+    // **This layer's own record, not the folder's.** Every layer carries its own file facts, and reading another's
+    // here would describe the wrong download.
+    return YouHaveBox.parts(YouHaveParts.of(loc, section.check, recorded: section.download));
   }
 
   /// "Ignore" against a live finding; "Stop ignoring it" once ignored. The undo sits in the same place as the thing it
@@ -1144,13 +1141,7 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
             ],
           ),
         ),
-        if (section.modId case final id?)
-          IconButton(
-            style: smallButtonStyle(context, iconOnly: true),
-            icon: const Icon(Icons.open_in_new_rounded),
-            tooltip: loc.t('mods.folder.open_page'),
-            onPressed: () => launchExternalUrl(context, gameBananaModUrl(id)),
-          ),
+        if (section.modId case final id?) OpenOnGameBananaButton(id),
         // **On the layer, not in the row of buttons below it.** Those two act on the update being reported; this acts
         // on whether the folder holds this patch at all, which is a different question about a different thing — and
         // the surface reporting a patch's update is where a user meets the patch they no longer have.
@@ -1234,6 +1225,7 @@ class _View {
   const _View({
     required this.title,
     required this.body,
+    this.headerAction,
     this.footerStart,
     this.actions,
     this.bodyPadding = const EdgeInsets.fromLTRB(24, 0, 24, 18),
@@ -1242,6 +1234,9 @@ class _View {
   final String title;
   final List<Widget> body;
   final Widget? footerStart;
+
+  /// Beside the header's close button: Open on GameBanana, in the views about one page's update.
+  final Widget? headerAction;
 
   /// Null leaves the dialog's one Close button.
   final List<Widget>? actions;

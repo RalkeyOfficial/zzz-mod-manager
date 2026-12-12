@@ -74,12 +74,12 @@ Four rules follow from the split, and they govern everything below:
 
 | Route | Writes | Confidence |
 |---|---|---|
-| **Marketplace download** | `source`, `mod_id`, `file_id`, `version`, `version_label`, `provenance: downloaded`, `archive_md5` | **`exact`** on both axes |
+| **Marketplace download** | `source`, `mod_id`, `file_id`, `version`, `version_label`, `file_name`, `file_uploaded_at`, `provenance: downloaded`, `archive_md5`, and `updates_dismissed_until` for a file below the newest its page offers | **`exact`** on both axes |
 | **Imported archive** | `provenance: imported_archive`, `ingest`, `installed_at`, `archive_md5` | `unknown` on both |
 | **Imported folder** | `provenance: imported_folder`, `ingest`, `installed_at` | `unknown` on both |
 | **Offline backfill** ([§3](#3-the-offline-backfill)) | `source`, `mod_id`, `installed_at` | `inferred` identity, no version |
 | **Resolve dialog** ([§5](#5-the-resolve-dialog)) | identity and/or version, or `tracking: "off"` | `user`, or `exact` on a hash match |
-| **Applied update** ([`applying-updates.md`](applying-updates.md)) | `source`, `mod_id`, `file_id`, `version`, `version_label`, `provenance: downloaded`, `archive_md5`, `ingest`, `installed_at` | **`exact`** on both axes |
+| **Applied update** ([`applying-updates.md`](applying-updates.md)) | `source`, `mod_id`, `file_id`, `version`, `version_label`, `file_name`, `file_uploaded_at`, `provenance: downloaded`, `archive_md5`, `ingest`, `installed_at` | **`exact`** on both axes |
 
 A download starts from a chosen row of a chosen mod's file list, so mod id, file id,
 version and variant label are all known before the first byte. `exact` there is the
@@ -106,8 +106,9 @@ Two fields are **cleared**, each of which would otherwise be a lie about the fol
 `tracking` survives untouched — it is the user's own statement about whether the mod should be watched at all.
 `ingest` is refreshed from the layout the update actually used, which is how a pre-`ingest` mod gains one.
 
-**`mod_id` is the only record of which mod a folder is, and every link is built from it.** `modPageUrl` (`utils/url_utils.dart`) is what each surface offering a mod's page asks — the context menu entry, the details panel's links — and it answers `gameBananaModUrl(base.mod_id)` or nothing.
+**`mod_id` is the only record of which mod a folder is, and every link is built from it.** `modPageUrl` (`utils/url_utils.dart`) is what each surface offering the folder's page asks — the context menu entry, the details panel's links — and it answers `gameBananaModUrl(base.mod_id)` or nothing.
 The id is the **base** layer's: a patch written on top modifies the mod, it does not change which page the folder belongs to.
+The update dialogs open the reported layer's page instead, through `gameBananaModUrl` of that layer's `mod_id`: a folder of two layers has two pages, and the update being read about is one layer's.
 
 There was a second answer, and losing it is the point. `source_url` was the mod's
 page as free text on the sidecar, shown as a link and editable in the edit dialog —
@@ -149,7 +150,7 @@ Two rules govern every decision:
   GameBanana / it's my own" is a decision the user made, and an id worked out from a
   link that was wrong is exactly why they might have made it.
 - **Re-pointing at a different mod clears what described the old one.**
-  `file_id`, `version`, `version_label` and `baseline_remote_date` mean something only relative to one mod page, so carrying them across a rebind would leave a block asserting that mod B ships file 555 of mod A.
+  `file_id`, `version`, `version_label`, `file_name`, `file_uploaded_at` and `baseline_remote_date` mean something only relative to one mod page, so carrying them across a rebind would leave a block asserting that mod B ships file 555 of mod A.
   `archive_md5` **survives**: it is a fact about the archive we extracted, not about which remote mod we currently believe it to be, so it can still be matched against the new mod's published checksums.
 - **Nothing derivable means nothing written.** No empty sidecar, no "already swept"
   marker. Re-sniffing on the next scan costs one string parse, and it keeps the
@@ -318,9 +319,9 @@ claim*.
 
 | Answer | Writes |
 |---|---|
-| Confirm / pick a mod page | `mod_id` at **`user`**. Rebinding to a *different* mod clears `file_id`, `version`, `version_label`, `baseline_remote_date` and `updates_dismissed_until`, puts `version_confidence` back to unknown and takes the new page's name (none without its record), and keeps `archive_md5` and `files`, which describe the bytes on disk. |
-| Pick a file | `file_id`, `version` (`_sVersion`), `version_label` (`_sDescription`) at **`user`** — or at **`exact`** when the row was matched by a banked `archive_md5`, **or when the row picked is the one already recorded at `exact`**. |
-| "I don't know which" | `version_confidence: assumed_latest` and `baseline_remote_date`. No file, no version: a `file_id`, `version` and `version_label` on record are cleared, since the update check reads a file before a date. `archive_md5` stays, a fact about the archive, and the check does not match it on a layer answered this way ([`update-checks.md`](update-checks.md#when-only-a-date-is-known)). The date is the install date floored at the page's creation date (`OriginResolution.datedBaseline`, which the check and the dated card use too). A base named under a patch takes the page's creation date alone, the folder's install date being the patch's. |
+| Confirm / pick a mod page | `mod_id` at **`user`**. Rebinding to a *different* mod clears `file_id`, `version`, `version_label`, `file_name`, `file_uploaded_at`, `baseline_remote_date` and `updates_dismissed_until`, puts `version_confidence` back to unknown and takes the new page's name (none without its record), and keeps `archive_md5` and `files`, which describe the bytes on disk. |
+| Pick a file | `file_id`, `version` (`_sVersion`), `version_label` (`_sDescription`), `file_name` and `file_uploaded_at` at **`user`** — or at **`exact`** when the row was matched by a banked `archive_md5`, **or when the row picked is the one already recorded at `exact`**. A different file replaces all five (`ModDownload.withFile`), and one the picked row lacks is cleared, so the old file's variant is never shown under the new file's name. Re-picking the recorded file keeps its recorded `version` and `version_label` where the row has none: an author blanking the row's text does not change what the file was, and the label is what the update check matches a successor by once the file is deleted ([`update-checks.md`](update-checks.md) §3). |
+| "I don't know which" | `version_confidence: assumed_latest` and `baseline_remote_date`. No file, no version: a `file_id`, `version`, `version_label`, `file_name` and `file_uploaded_at` on record are cleared, since the update check reads a file before a date. `archive_md5` stays, a fact about the archive, and the check does not match it on a layer answered this way ([`update-checks.md`](update-checks.md#when-only-a-date-is-known)). The date is the install date floored at the page's creation date (`OriginResolution.datedBaseline`, which the check and the dated card use too). A base named under a patch takes the page's creation date alone, the folder's install date being the patch's. |
 | "Not from GameBanana / it's my own" | `tracking: "off"`. Identity is left in place, so turning it back on is an undo. |
 
 Rules worth knowing before changing any of it:
@@ -479,7 +480,7 @@ Order is identity → file: a row that asks about its identity is filed there wh
 | Question | When | What ticking it writes |
 |---|---|---|
 | Confirm the identity | `mod_id_confidence` is weaker than `user` | `mod_id_confidence: user` |
-| Record the file | `version_confidence` is `unknown` and the page publishes files | `file_id`, `version`, `version_label`, at the tier below |
+| Record the file | `version_confidence` is `unknown` and the page publishes files | `file_id`, `version`, `version_label`, `file_name`, `file_uploaded_at`, at the tier below |
 
 A mod whose record says the page is **gone (private, trashed, or withheld by more than a softhold) gets no row**, and nothing is asked: its file list is empty, and an identity confirmed against it would be confirmed against a blank.
 It is counted on the "couldn't be checked" line, and not in `settled`, whose line tells the user the mod is already sorted out.
@@ -936,7 +937,7 @@ What it may write is narrower than the identity step:
 | Answer | Writes |
 |---|---|
 | Pick a mod page | A layer **inserted at index 0**, `mod_id` at **`user`**. Never `exact` — we did not download these bytes. What was the only layer becomes the patch above it, with no role field to rewrite. |
-| Pick a file | `file_id`, `version`, `version_label` at `user` on that layer. A banked-hash row's `exact` is discarded: the hash is a fact about the archive the layer *above* came from. |
+| Pick a file | `file_id`, `version`, `version_label`, `file_name`, `file_uploaded_at` at `user` on that layer. A banked-hash row's `exact` is discarded: the hash is a fact about the archive the layer *above* came from. |
 | "I don't know which" | `assumed_latest` plus the other mod's **own creation date** as the baseline. The folder's install date belongs to the download we performed. |
 | "This is just one mod after all" (step 3) | Removes the bottom layer and clears `patch_shaped`, and `ingest.patch_files` unless a patch left lists its own files to derive it from: the list named the folder's own files as the patch, and the next update would set them aside and write the old copies back. What is left is one download that patches nothing, which is an ordinary mod. A wrong answer has to be undoable, or naming one is a trap. Steps 1 and 2 are about the base that comes off, so Save writes only step 3 with it. |
 

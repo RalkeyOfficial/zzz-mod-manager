@@ -642,7 +642,13 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
     final modId = _modId;
     if (origin == null || modId == null) return true;
     final next = OriginResolution.pickFile(origin, modId: modId, file: file, exact: _selectionIsExact);
-    return next != null && next != origin;
+    if (next == null) return false;
+    // The file's name and upload date are copies for display: a re-pick that only fills them in saves nothing.
+    final recorded = origin.base;
+    return next.withBase(
+          (base) => base.withFileFacts(fileName: recorded?.fileName, fileUploadedAt: recorded?.fileUploadedAt),
+        ) !=
+        origin;
   }
 
   /// Whether the folder's bottom layer names a page: the dialog saves with Save rather than Start tracking.

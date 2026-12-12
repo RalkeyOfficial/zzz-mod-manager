@@ -154,7 +154,7 @@ void main() {
       modsPath: modsPath,
       applier: applier,
       amend: amend,
-      patch: PatchIdentity(modId: page, fileId: fileId, versionLabel: 'Hair fix'),
+      patch: PatchIdentity(modId: page, file: GbFile(idRow: fileId, description: 'Hair fix')),
     );
   }
 
@@ -209,7 +209,7 @@ void main() {
     await amend(
       'Ellen',
       (current) => withDownloadUpdatedTo(current,
-          layer: patch, fileId: fileB2, versionLabel: 'Hair fix', files: placed.writtenFiles),
+          layer: patch, file: GbFile(idRow: fileB2, description: 'Hair fix'), files: placed.writtenFiles),
     );
     expect((await origin())!.downloads.map((d) => d.fileId), [fileA, fileB2], reason: 'only B is replaced');
     expect((await origin())!.base!.files.map((f) => f.path), ['ellen.ini', 'Textures/Body.dds']);
@@ -231,7 +231,7 @@ void main() {
     expect(rewritten.placedFrom.keys, route.patchFiles.map(normalizeIniPath), reason: 'each by the path it came from');
     expect(rewritten.placedFrom.values, rewritten.placedPatchFiles);
     await amend('Ellen', (current) {
-      final updated = withDownloadUpdatedTo(current, layer: base, fileId: fileA2, files: rewritten.writtenFiles)!;
+      final updated = withDownloadUpdatedTo(current, layer: base, file: GbFile(idRow: fileA2), files: rewritten.writtenFiles)!;
       return withRebuiltPatchFiles(withPlacedPatches(updated, rewritten.placedFrom));
     });
     expect(read('ellen.ini'), 'B2 fix', reason: 'B2 is put back on top');

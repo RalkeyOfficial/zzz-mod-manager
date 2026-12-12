@@ -383,6 +383,18 @@ void main() {
       expect(temp.originOf(modName)?.fileId, 2, reason: 'the new file is recorded');
     });
 
+    test("records the new file's name and upload date, so a page that deletes it can still be read", () async {
+      final mod = await installed(origin: recordedOrigin());
+      final result = await prepare(
+        requestFor(mod, dateAdded: DateTime.utc(2026, 9, 1)),
+        zip('update.zip', {'Ellen/Ellen.ini': ini, 'Ellen/Body.dds': 'v2'}),
+      );
+      await write(result as PreparedFolders);
+      final base = temp.originOf(modName)?.base;
+      expect(base?.fileName, 'ellen2.zip');
+      expect(base?.fileUploadedAt, DateTime.utc(2026, 9, 1));
+    });
+
     test('adds linking it in for a mod that was on', () async {
       final mod = await installed(origin: recordedOrigin());
       expect(await temp.service.activateMod(modName), isTrue);
@@ -564,6 +576,7 @@ void main() {
       expect(temp.read(modName, 'Textures/Patch.dds'), 'v2');
       expect(temp.read(modName, 'Body.dds'), 'v1', reason: 'the base stays where it is');
       expect(temp.originOf(modName)?.downloadOf(DownloadKey.patch(patchId))?.fileId, 3);
+      expect(temp.originOf(modName)?.downloadOf(DownloadKey.patch(patchId))?.fileName, 'ellen3.zip');
     });
 
     test('reports no linking for a mod that stays off because another was turned on meanwhile', () async {

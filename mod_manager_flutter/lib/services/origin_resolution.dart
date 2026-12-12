@@ -276,7 +276,9 @@ class OriginResolution {
   /// `version` and `versionLabel` come from the two GameBanana strings that must
   /// never be conflated: `_sVersion` is a per-file version, `_sDescription` is
   /// the author's variant label ("white hair ver"). Collapsing them would make
-  /// two variants of one release look like two releases.
+  /// two variants of one release look like two releases. Re-picking the file on
+  /// record keeps its version and label where the page's row has none
+  /// ([ModDownload.withFile]).
   ///
   /// **Re-picking the file already on record never lowers its tier.** Confirming
   /// what we downloaded is [OriginConfidence.user]-grade evidence on its own, so
@@ -296,11 +298,9 @@ class OriginResolution {
     final rePickingRecorded = layer.fileId == file.idRow;
     return existing.withDownload(
       DownloadKey.base(modId),
-      (download) => download.copyWith(
-        fileId: file.idRow,
-        version: file.version,
-        versionLabel: file.description,
-        versionConfidence: exact ||
+      (download) => download.withFile(
+        file,
+        confidence: exact ||
                 (rePickingRecorded &&
                     download.versionConfidence == OriginConfidence.exact)
             ? OriginConfidence.exact
@@ -338,12 +338,7 @@ class OriginResolution {
     if (layer.versionConfidence != OriginConfidence.unknown) return null;
     return existing.withDownload(
       DownloadKey.base(modId),
-      (download) => download.copyWith(
-        fileId: file.idRow,
-        version: file.version,
-        versionLabel: file.description,
-        versionConfidence: OriginConfidence.inferred,
-      ),
+      (download) => download.withFile(file, confidence: OriginConfidence.inferred),
     );
   }
 

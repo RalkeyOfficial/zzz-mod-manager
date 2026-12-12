@@ -500,6 +500,8 @@ Two fields are **cleared**, and each would otherwise be a lie about the folder a
   and it clears whenever nothing can be shown to have been passed over: the
   pick is the newest listed, the list is empty (a repair), or a date is missing.
 
+`file_name` and `file_uploaded_at` are replaced with the new file's, so "You have" can name it after its author deletes it from the page ([`metadata-schema.md`](metadata-schema.md#the-origin-block)).
+
 `tracking` survives untouched: it is the user's own statement about whether this mod
 should be watched at all.
 

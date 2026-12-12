@@ -18,6 +18,7 @@
 /// summarises.
 library;
 
+import '../models/gamebanana/gb_file.dart';
 import '../models/installed_file.dart';
 import '../models/mod_download.dart';
 import '../models/mod_ingest.dart';
@@ -35,20 +36,22 @@ class PatchIdentity {
   const PatchIdentity({
     required this.modId,
     this.name,
-    this.fileId,
-    this.version,
-    this.versionLabel,
+    this.file,
     this.archiveMd5,
+    this.updatesDismissedUntil,
   });
 
   final int modId;
 
   /// The patch's mod page title, for the layer's `name`.
   final String? name;
-  final int? fileId;
-  final String? version;
-  final String? versionLabel;
+
+  /// The file of the page that was downloaded.
+  final GbFile? file;
   final String? archiveMd5;
+
+  /// Set when the file taken sits below newer ones its page lists (`dismissalAfterTaking`).
+  final DateTime? updatesDismissedUntil;
 
   /// **At `exact` on both axes**, which this is the one route to for a layer the user did not identify by hand:
   /// every other one is somebody telling us about bytes they moved in themselves.
@@ -58,12 +61,10 @@ class PatchIdentity {
         modId: modId,
         modIdConfidence: OriginConfidence.exact,
         name: name,
-        fileId: fileId,
-        version: version,
-        versionLabel: versionLabel,
         versionConfidence: OriginConfidence.exact,
         archiveMd5: archiveMd5,
-      );
+        updatesDismissedUntil: updatesDismissedUntil,
+      ).withFile(file, confidence: OriginConfidence.exact);
 }
 
 /// [current] recorded as **a patch whose base is missing**, with [base] named as
@@ -138,9 +139,7 @@ ModOrigin withAppliedPatch(ModOrigin? current, ModDownload patch) {
 ModOrigin? withDownloadUpdatedTo(
   ModOrigin? current, {
   required DownloadKey layer,
-  required int fileId,
-  String? version,
-  String? versionLabel,
+  required GbFile file,
   String? archiveMd5,
   List<InstalledFile>? files,
   DateTime? updatesDismissedUntil,
@@ -150,9 +149,7 @@ ModOrigin? withDownloadUpdatedTo(
     layer,
     (download) => download.updatedTo(
       modId: layer.modId,
-      fileId: fileId,
-      version: version,
-      versionLabel: versionLabel,
+      file: file,
       archiveMd5: archiveMd5,
       files: files,
       updatesDismissedUntil: updatesDismissedUntil,

@@ -18,6 +18,7 @@ import 'package:mod_manager_flutter/services/origin_write.dart';
 import 'package:mod_manager_flutter/screens/all_mods/all_mods_view.dart';
 import 'package:mod_manager_flutter/screens/components/library_actions_host.dart';
 import 'package:mod_manager_flutter/screens/components/mods_toolbar.dart';
+import 'package:mod_manager_flutter/screens/components/update_file_rows.dart' show YouHaveBox;
 import 'package:mod_manager_flutter/screens/components/zenith_controls.dart';
 import 'package:mod_manager_flutter/screens/dialogs/bulk_resolution_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/mod_update_dialog.dart';
@@ -931,6 +932,8 @@ void main() {
       expect(find.text('You can undo this here or from the mod\'s History tab.'), findsOneWidget);
       expect(find.text('Undo'), findsOneWidget);
       expect(find.text('Done'), findsOneWidget);
+      expect(find.byKey(const ValueKey('open_on_gamebanana_531649')), findsOneWidget,
+          reason: 'the page stays one press away after an Ignore');
 
       // Undo opens the files again, with the pick cleared.
       written.clear();
@@ -1252,6 +1255,78 @@ void main() {
         expect(find.text('your choice'), findsOneWidget);
         expect(find.text('matches your variant'), findsNothing);
         expect(updateEnabled(tester), isTrue);
+      });
+
+      testWidgets("the header opens the mod's GameBanana page, just left of the close button", (tester) async {
+        await pumpChecked(
+          tester,
+          UpdateCheck(outcome: UpdateOutcome.updateAvailable, candidate: file(20, 'SFW'), newerFiles: [file(20, 'SFW')]),
+        );
+
+        final button = find.byKey(const ValueKey('open_on_gamebanana_531649'));
+        expect(button, findsOneWidget);
+        expect(tester.widget<IconButton>(button).tooltip, 'Open on GameBanana');
+        expect(tester.widget<IconButton>(button).onPressed, isNotNull);
+        final close = find.byTooltip('Close');
+        expect(tester.getTopRight(button).dx, lessThanOrEqualTo(tester.getTopLeft(close).dx));
+        expect(tester.getCenter(button).dy, closeTo(tester.getCenter(close).dy, 1));
+        expect(find.text('Open the mod page to compare screenshots'), findsOneWidget, reason: 'the Browse link stays');
+      });
+
+      testWidgets('a file its author deleted from the page is named by what its install kept', (tester) async {
+        final kept = origin(fileId: 10).withBase(
+          (base) => base
+              .copyWith(versionLabel: 'SFW')
+              .withFileFacts(fileName: 'ellen_sfw.zip', fileUploadedAt: DateTime.utc(2026, 4, 2)),
+        );
+        await pumpChecked(
+          tester,
+          UpdateCheck(outcome: UpdateOutcome.updateAvailable, candidate: file(20, 'SFW'), newerFiles: [file(20, 'SFW')]),
+          folder: mod('Ellen', origin: kept),
+        );
+
+        expect(find.text('ellen_sfw.zip'), findsOneWidget);
+        expect(find.text('uploaded 2026-04-02'), findsOneWidget);
+        expect(find.text('No longer on its page'), findsOneWidget);
+      });
+
+      testWidgets('with no name kept, a deleted file still says only that it is gone', (tester) async {
+        await pumpChecked(
+          tester,
+          UpdateCheck(outcome: UpdateOutcome.updateAvailable, candidate: file(20, 'SFW'), newerFiles: [file(20, 'SFW')]),
+        );
+
+        final youHave = find.descendant(of: find.byType(YouHaveBox), matching: find.byType(Text));
+        expect(tester.widgetList<Text>(youHave).map((text) => text.data), ['No longer on its page'],
+            reason: 'no name, variant or upload date the layer never kept');
+      });
+
+      testWidgets('a verdict that never looked for the file names it by what its install kept, without calling it gone',
+          (tester) async {
+        final kept = origin(fileId: 10).withBase(
+          (base) => base
+              .copyWith(versionLabel: 'SFW')
+              .withFileFacts(fileName: 'ellen_sfw.zip', fileUploadedAt: DateTime.utc(2026, 4, 2)),
+        );
+        for (final outcome in [UpdateOutcome.indeterminate, UpdateOutcome.sourceGone, UpdateOutcome.trackingOff]) {
+          await pumpChecked(tester, UpdateCheck(outcome: outcome), folder: mod('Ellen', origin: kept));
+
+          expect(find.byKey(const ValueKey('update_apply')), findsNothing, reason: '$outcome is a quiet verdict');
+          expect(find.text('ellen_sfw.zip'), findsOneWidget, reason: '$outcome');
+          expect(find.text('uploaded 2026-04-02'), findsOneWidget, reason: '$outcome');
+          expect(find.text('No longer on its page'), findsNothing, reason: '$outcome found nothing gone');
+        }
+      });
+
+      testWidgets('a verdict that never looked for the file, with no name or label kept, calls it unknown, not gone',
+          (tester) async {
+        for (final outcome in [UpdateOutcome.indeterminate, UpdateOutcome.sourceGone, UpdateOutcome.trackingOff]) {
+          await pumpChecked(tester, UpdateCheck(outcome: outcome));
+
+          final youHave = find.descendant(of: find.byType(YouHaveBox), matching: find.byType(Text));
+          expect(tester.widgetList<Text>(youHave).map((text) => text.data), ['unknown'], reason: '$outcome');
+          expect(find.text('No longer on its page'), findsNothing, reason: '$outcome found nothing gone');
+        }
       });
 
       testWidgets('with several files and no candidate nothing is picked and Update waits', (tester) async {

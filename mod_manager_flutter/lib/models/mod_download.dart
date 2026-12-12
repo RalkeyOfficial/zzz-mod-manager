@@ -1,4 +1,5 @@
 import '../services/log/logger.dart';
+import 'gamebanana/gb_file.dart';
 import 'installed_file.dart';
 import 'origin_enums.dart';
 
@@ -110,6 +111,8 @@ class ModDownload {
     this.fileId,
     this.version,
     this.versionLabel,
+    this.fileName,
+    this.fileUploadedAt,
     this.versionConfidence = OriginConfidence.unknown,
     this.archiveMd5,
     this.baselineRemoteDate,
@@ -161,6 +164,16 @@ class ModDownload {
   /// like two releases.
   final String? versionLabel;
 
+  /// The filename GameBanana listed for [fileId] when the app downloaded it, for display only.
+  ///
+  /// Kept so "You have" can still name the file once the author deletes it from the page, where nothing else is left
+  /// to read a name from. Written with [fileId] by every write that records a file off a page ([withFile]), and
+  /// cleared wherever [fileId] is.
+  final String? fileName;
+
+  /// The upload date GameBanana listed for [fileId], kept beside [fileName] for the same reason.
+  final DateTime? fileUploadedAt;
+
   final OriginConfidence versionConfidence;
 
   /// md5 of the archive this layer came from. A **matching key, never an
@@ -210,6 +223,8 @@ class ModDownload {
         if (fileId != null) 'file_id': fileId,
         if (version != null) 'version': version,
         if (versionLabel != null) 'version_label': versionLabel,
+        if (fileName != null) 'file_name': fileName,
+        if (fileUploadedAt != null) 'file_uploaded_at': fileUploadedAt!.toUtc().toIso8601String(),
         if (versionConfidence != OriginConfidence.unknown)
           'version_confidence': versionConfidence.wire,
         if (archiveMd5 != null) 'archive_md5': archiveMd5,
@@ -252,6 +267,8 @@ class ModDownload {
       fileId: _int(raw['file_id']),
       version: _string(raw['version']),
       versionLabel: _string(raw['version_label']),
+      fileName: _string(raw['file_name']),
+      fileUploadedAt: _date(raw['file_uploaded_at']),
       versionConfidence: OriginConfidence.parse(raw['version_confidence']),
       archiveMd5: _string(raw['archive_md5']),
       baselineRemoteDate: _date(raw['baseline_remote_date']),
@@ -269,6 +286,8 @@ class ModDownload {
     int? fileId,
     String? version,
     String? versionLabel,
+    String? fileName,
+    DateTime? fileUploadedAt,
     OriginConfidence? versionConfidence,
     String? archiveMd5,
     DateTime? baselineRemoteDate,
@@ -284,6 +303,8 @@ class ModDownload {
         fileId: fileId ?? this.fileId,
         version: version ?? this.version,
         versionLabel: versionLabel ?? this.versionLabel,
+        fileName: fileName ?? this.fileName,
+        fileUploadedAt: fileUploadedAt ?? this.fileUploadedAt,
         versionConfidence: versionConfidence ?? this.versionConfidence,
         archiveMd5: archiveMd5 ?? this.archiveMd5,
         baselineRemoteDate: baselineRemoteDate ?? this.baselineRemoteDate,
@@ -326,6 +347,8 @@ class ModDownload {
       fileId: rebinding ? null : fileId,
       version: rebinding ? null : version,
       versionLabel: rebinding ? null : versionLabel,
+      fileName: rebinding ? null : fileName,
+      fileUploadedAt: rebinding ? null : fileUploadedAt,
       versionConfidence:
           rebinding ? OriginConfidence.unknown : versionConfidence,
       archiveMd5: archiveMd5,
@@ -355,9 +378,7 @@ class ModDownload {
   /// that file id.
   ModDownload updatedTo({
     required int modId,
-    required int fileId,
-    String? version,
-    String? versionLabel,
+    required GbFile file,
     String? archiveMd5,
     List<InstalledFile>? files,
     DateTime? updatesDismissedUntil,
@@ -369,19 +390,44 @@ class ModDownload {
         modIdConfidence: OriginConfidence.exact,
         // The old name only while it is still the same mod's.
         name: modId == this.modId ? name : null,
-        fileId: fileId,
-        version: version,
-        versionLabel: versionLabel,
-        versionConfidence: OriginConfidence.exact,
         archiveMd5: archiveMd5 ?? this.archiveMd5,
         updatesDismissedUntil: updatesDismissedUntil,
         // **Null keeps the old list.** A caller that cannot say what it wrote
         // knows less than the record does, and an empty list would claim this
         // layer put nothing in the folder.
         files: files ?? this.files,
-      );
+      ).withFile(file, confidence: OriginConfidence.exact);
 
-  /// "I don't know which file": `assumed_latest` with [baseline], and no file, version or label,
+  /// This layer holding [file] of its page at [confidence]: its `file_id`, `version` (`_sVersion`), `version_label`
+  /// (`_sDescription`), `file_name` and `file_uploaded_at`. This layer unchanged when [file] is null.
+  ///
+  /// The one place a page's file becomes a layer's record. A different file replaces all five, null included, so
+  /// nothing of the file the layer held before is left describing the one it holds now. The file already on record
+  /// keeps its recorded version and label where the page's row has none: the label is what the update check matches a
+  /// successor by once the file is deleted, and an author blanking the row's text does not change what the file was.
+  ModDownload withFile(GbFile? file, {required OriginConfidence confidence}) {
+    if (file == null) return this;
+    final same = file.idRow == fileId;
+    return ModDownload(
+      role: role,
+      uid: uid,
+      modId: modId,
+      modIdConfidence: modIdConfidence,
+      name: name,
+      fileId: file.idRow,
+      version: same ? file.version ?? version : file.version,
+      versionLabel: same ? file.description ?? versionLabel : file.description,
+      fileName: file.file,
+      fileUploadedAt: file.dateAdded,
+      versionConfidence: confidence,
+      archiveMd5: archiveMd5,
+      baselineRemoteDate: baselineRemoteDate,
+      updatesDismissedUntil: updatesDismissedUntil,
+      files: files,
+    );
+  }
+
+  /// "I don't know which file":`assumed_latest` with [baseline], and no file, version, label or file name,
   /// which [copyWith] cannot clear. A file left on record would be the answer the update check reads,
   /// and the date would go unused.
   ModDownload withDateOnly(DateTime baseline) => ModDownload(
@@ -408,9 +454,30 @@ class ModDownload {
         fileId: fileId,
         version: version,
         versionLabel: versionLabel,
+        fileName: fileName,
+        fileUploadedAt: fileUploadedAt,
         versionConfidence: confidence,
         archiveMd5: archiveMd5,
         baselineRemoteDate: baseline,
+        updatesDismissedUntil: updatesDismissedUntil,
+        files: files,
+      );
+
+  /// Sets [fileName] and [fileUploadedAt] to exactly these, null included, which [copyWith] cannot express.
+  ModDownload withFileFacts({required String? fileName, required DateTime? fileUploadedAt}) => ModDownload(
+        role: role,
+        uid: uid,
+        modId: modId,
+        modIdConfidence: modIdConfidence,
+        name: name,
+        fileId: fileId,
+        version: version,
+        versionLabel: versionLabel,
+        fileName: fileName,
+        fileUploadedAt: fileUploadedAt,
+        versionConfidence: versionConfidence,
+        archiveMd5: archiveMd5,
+        baselineRemoteDate: baselineRemoteDate,
         updatesDismissedUntil: updatesDismissedUntil,
         files: files,
       );
@@ -425,6 +492,8 @@ class ModDownload {
         fileId: fileId,
         version: version,
         versionLabel: versionLabel,
+        fileName: fileName,
+        fileUploadedAt: fileUploadedAt,
         versionConfidence: versionConfidence,
         archiveMd5: archiveMd5,
         baselineRemoteDate: baselineRemoteDate,
@@ -441,6 +510,8 @@ class ModDownload {
         fileId: fileId,
         version: version,
         versionLabel: versionLabel,
+        fileName: fileName,
+        fileUploadedAt: fileUploadedAt,
         versionConfidence: versionConfidence,
         archiveMd5: archiveMd5,
         baselineRemoteDate: baselineRemoteDate,
@@ -465,6 +536,8 @@ class ModDownload {
       other.fileId == fileId &&
       other.version == version &&
       other.versionLabel == versionLabel &&
+      other.fileName == fileName &&
+      other.fileUploadedAt == fileUploadedAt &&
       other.versionConfidence == versionConfidence &&
       other.archiveMd5 == archiveMd5 &&
       other.baselineRemoteDate == baselineRemoteDate &&
@@ -489,6 +562,8 @@ class ModDownload {
         fileId,
         version,
         versionLabel,
+        fileName,
+        fileUploadedAt,
         versionConfidence,
         archiveMd5,
         baselineRemoteDate,

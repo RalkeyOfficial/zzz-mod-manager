@@ -105,7 +105,7 @@ The origin block says which remote mod the folder is and which of its files. The
 
 | Cleared | Why |
 |---|---|
-| The base layer's `file_id`, `version` and `version_label`, its version confidence back to `unknown`, and `baseline_remote_date` | They describe the old bytes. Left in place they claim the folder holds a file it no longer holds. |
+| The base layer's `file_id`, `version`, `version_label`, `file_name` and `file_uploaded_at`, its version confidence back to `unknown`, and `baseline_remote_date` | They describe the old bytes. Left in place they claim the folder holds a file it no longer holds. |
 | The base layer's `archive_md5`, replaced by the dropped archive's when there was one | The old hash is a fact about an archive that is no longer what is in the folder. |
 | `ingest.sibling_group` | The folder is no longer a member of the archive that installed it, and a group update would write that archive's folder over it. |
 

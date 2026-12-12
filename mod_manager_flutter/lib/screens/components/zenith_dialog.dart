@@ -29,6 +29,7 @@ class ZenithDialog extends StatelessWidget {
     this.coverHeader = false,
     this.titleStyle,
     this.closeButton = true,
+    this.headerAction,
     this.bodyPadding = const EdgeInsets.fromLTRB(24, 0, 24, 18),
     this.footerStart,
     this.footerPadding = const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
@@ -61,6 +62,7 @@ class ZenithDialog extends StatelessWidget {
        coverHeader = false,
        titleStyle = null,
        closeButton = false,
+       headerAction = null,
        bodyPadding = EdgeInsets.zero,
        footerPadding = EdgeInsets.zero,
        footerDivider = false,
@@ -100,6 +102,9 @@ class ZenithDialog extends StatelessWidget {
 
   /// Whether the header has a close button; a dialog whose footer has Cancel can go without.
   final bool closeButton;
+
+  /// An icon button in the header, just before the close button.
+  final Widget? headerAction;
   final Widget body;
   final EdgeInsets bodyPadding;
 
@@ -223,7 +228,16 @@ class ZenithDialog extends StatelessWidget {
                     ? _titles(context, palette, text.titleLarge!, text.bodySmall!, 2, subtitleColor: palette.text3)
                     : _titles(context, palette, titleStyle ?? text.headlineSmall!, text.bodyMedium!, 4),
               ),
-              if (closeButton) _CloseButton(onPressed: busy ? null : (onClose ?? () => Navigator.of(context).maybePop())),
+              if (headerAction != null || closeButton)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    ?headerAction,
+                    if (closeButton)
+                      _CloseButton(onPressed: busy ? null : (onClose ?? () => Navigator.of(context).maybePop())),
+                  ],
+                ),
             ],
           ),
         ),

@@ -156,6 +156,45 @@ void main() {
     expect(find.textContaining('keys you rebound are replaced by the author'), findsOneWidget);
   });
 
+  testWidgets("each card opens its mod's GameBanana page from beside Ignore, and still does once ignored", (tester) async {
+    await open(tester);
+
+    for (final (id, page) in [('Shark', 100), ('Kimono', 200)]) {
+      final button = find.byKey(ValueKey('open_on_gamebanana_$page'));
+      expect(button, findsOneWidget);
+      expect(tester.widget<IconButton>(button).tooltip, 'Open on GameBanana');
+      expect(tester.widget<IconButton>(button).onPressed, isNotNull);
+      final ignore = find.byKey(ValueKey('ignore_$id'));
+      expect(tester.getTopRight(button).dx, lessThanOrEqualTo(tester.getTopLeft(ignore).dx), reason: id);
+      expect(tester.getCenter(button).dy, closeTo(tester.getCenter(ignore).dy, 1), reason: 'in the card header');
+    }
+
+    await tester.tap(find.byKey(const ValueKey('ignore_Kimono')));
+    await tester.pumpAndSettle();
+    final button = find.byKey(const ValueKey('open_on_gamebanana_200'));
+    expect(button, findsOneWidget);
+    expect(tester.getTopRight(button).dx, lessThanOrEqualTo(tester.getTopLeft(find.text('Update ignored ·')).dx));
+  });
+
+  testWidgets('a file its author deleted from the page is named by what its install kept', (tester) async {
+    final origin = originFixture(
+      modId: 100,
+      modIdConfidence: OriginConfidence.exact,
+      fileId: 1,
+      versionLabel: 'Hood up',
+      versionConfidence: OriginConfidence.exact,
+      provenance: OriginProvenance.downloaded,
+    ).withBase((base) => base.withFileFacts(fileName: 'SharkHoodie_v1.zip', fileUploadedAt: aug));
+    final remote = GbMod(idRow: 100, dateAdded: aug, files: [file(2, 'SharkHoodie_v2.1.7z', 'Hood up', oct)]);
+    final gone = mod('Shark', 'Shark Hoodie Recolor', origin);
+    await open(tester, mods: [gone], checks: {'Shark': checkForUpdate(origin: origin, remote: remote)});
+
+    expect(find.text('SharkHoodie_v1.zip'), findsOneWidget);
+    expect(find.text('Hood up'), findsNWidgets(2), reason: 'its variant under the name, and the newer file of it');
+    expect(find.text('uploaded 2026-08-12'), findsOneWidget);
+    expect(find.text('No longer on its page'), findsOneWidget);
+  });
+
   testWidgets('a sole newer file starts picked, and with several nothing is, so the button counts one mod',
       (tester) async {
     await open(tester);

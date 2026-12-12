@@ -2,6 +2,27 @@ import 'package:flutter/material.dart';
 
 import '../../core/palette.dart';
 import '../../core/type_scale.dart';
+import '../../l10n/app_localizations.dart';
+import '../../utils/gamebanana_url.dart';
+import '../../utils/url_utils.dart';
+import '../components/zenith_controls.dart' show smallButtonStyle;
+
+/// Opens mod [modId]'s GameBanana page in the browser, where the update's description and the page's history are
+/// read. The in-app Browse page is the compare link's.
+class OpenOnGameBananaButton extends StatelessWidget {
+  const OpenOnGameBananaButton(this.modId, {super.key});
+
+  final int modId;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        key: ValueKey('open_on_gamebanana_$modId'),
+        style: smallButtonStyle(context, iconOnly: true),
+        icon: const Icon(Icons.open_in_new_rounded),
+        tooltip: context.loc.t('mods.update.open_on_gamebanana'),
+        onPressed: () => launchExternalUrl(context, gameBananaModUrl(modId)),
+      );
+}
 
 /// A line of 12px grey text under a block of the update dialog: a caveat, a hint, a note. [prose] sets it at the
 /// 13px body size in the reading colour, for a sentence that is the point of its block.

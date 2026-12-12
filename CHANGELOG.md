@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A mod's page says when the mod is in your library, with Show, and Update when this session's update check found a newer file.
   - The Marketplace marks which mods and which files you have already installed.
   - Marketplace installs arrive with their description, screenshots and character tag filled in from the mod page.
+  - Installing a file older than the newest one on its page ignores the newer ones, so the mod isn't flagged for an update straight away; Stop ignoring on its History tab brings them back.
 - Downloads run in the background, two at a time, and install themselves as they land.
   - Downloads resume where they left off and survive the app closing.
   - A download that won't fit is refused before it starts, saying how much is needed and how much is free.
@@ -76,6 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - "Reinstall this file…" in a mod's right-click menu, or Reinstall on its History tab, empties the folder and puts the author's files back, without changing which version you have. It is offered once the mod names the file you have, and not for a mod marked Local. A card names the file and says what will happen first; the reinstall then runs in the background like an update, asks only what the card could not say, is called a reinstall on its row, in Downloads, in its questions and in its notifications, and keeps an update you ignored ignored. A reinstall whose mod changed version while it waited is skipped.
   - A mod whose file has been taken off GameBanana says so instead of quietly reinstalling a different version.
   - The dialog shows the author's latest update post when it is newer than your file, with a link to the mod's page in the Marketplace.
+  - The update dialog and each mod in the Update N list have a button that opens the mod's GameBanana page in your browser.
+  - A file its author deleted from GameBanana is still named under "You have", with its variant and upload date, and marked as no longer on its page.
   - Hotkeys the new version moved are listed after an update.
   - You're told what an update will do before it runs.
   - An update whose archive has several folders, with no record of which is the mod or a record that no longer matches, asks which folders are the mod and remembers the answer.

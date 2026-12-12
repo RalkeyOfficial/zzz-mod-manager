@@ -8,10 +8,8 @@ import '../../l10n/app_localizations.dart';
 import '../../models/character_info.dart';
 import '../../models/gamebanana/gamebanana.dart';
 import '../../models/mod_download.dart';
-import '../../models/origin_enums.dart';
 import '../../services/download/download_queue.dart';
 import '../../services/log/logger.dart';
-import '../../services/origin_summary.dart';
 import '../../services/origin_write.dart';
 import '../../services/update_apply/update_space.dart';
 import '../../services/update_check.dart';
@@ -24,6 +22,7 @@ import '../components/update_file_rows.dart';
 import '../components/update_press.dart';
 import '../components/zenith_controls.dart';
 import '../components/zenith_dialog.dart';
+import 'mod_update_parts.dart' show OpenOnGameBananaButton;
 
 final Logger _log = Logger('update');
 
@@ -335,6 +334,7 @@ class _ModCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (check.subjectModId case final id?) OpenOnGameBananaButton(id),
                 if (ignored)
                   Row(
                     mainAxisSize: MainAxisSize.min,
@@ -370,7 +370,7 @@ class _ModCard extends StatelessWidget {
                 child: Text(loc.t('mods.update.guess_caveat'), style: text.bodySmall?.copyWith(color: palette.text3)),
               ),
             YouHaveStrip(
-              YouHaveParts.of(loc, check, recordedLabel: _recordedLabel()),
+              YouHaveParts.of(loc, check, recorded: _recorded()),
               label: loc.t('mods.update.you_have'),
             ),
             FileRadioGroup(
@@ -393,11 +393,10 @@ class _ModCard extends StatelessWidget {
     );
   }
 
-  /// The layer's own recorded version label, for a mod whose installed file the check could not find.
-  String? _recordedLabel() {
+  /// The layer's own record, for a mod whose installed file the check could not find.
+  ModDownload? _recorded() {
     final subject = entry.check.subject;
-    final download = subject == null ? null : mod.origin?.downloadOf(subject);
-    return summarizeDownload(download, provenance: mod.origin?.provenance ?? OriginProvenance.importedFolder).versionLabel;
+    return subject == null ? null : mod.origin?.downloadOf(subject);
   }
 
   /// Why the app would suggest a file, on that file's row. It never picks it: the chip is shown only where there is a
