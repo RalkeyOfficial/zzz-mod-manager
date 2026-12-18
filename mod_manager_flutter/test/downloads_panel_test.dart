@@ -462,6 +462,22 @@ void main() {
       expect(calls(container), ['decline 1']);
     });
 
+    testWidgets('a patch asked again after its answer was refused says so in the amber line, with Choose…', (t) async {
+      final container = seeded([
+        job(
+          subject: 'Stocking Fix',
+          state: DownloadJobState.waiting,
+          wait: const InstallWait(InstallQuestion.patch, patchRefused: true),
+        ),
+      ]);
+      await pumpPanel(t, container);
+
+      const line = "It couldn't go where you chose, so nothing was installed. Choose again.";
+      expect(colorOf(t, line), dark.attention.foreground);
+      expect(find.text('Looks like a patch for another mod. Choose what it should patch.'), findsNothing);
+      expect(find.text('Choose…'), findsOneWidget);
+    });
+
     testWidgets('each question has its icon and its button', (t) async {
       final container = seeded([
         job(subject: 'Folders', state: DownloadJobState.waiting, wait: const InstallWait(InstallQuestion.severalFolders, folderCount: 3)),

@@ -851,9 +851,7 @@ Three consequences of the file-by-file copy:
   carrying one, and copying it over would replace the target's description, gallery
   and origin block.
 
-Where the placement cannot be settled without a guess, the install falls back to an
-ordinary new mod and says why — see
-[`origin-tracking.md` §10](origin-tracking.md#installing-a-patch-into-a-mod-that-already-works).
+Where the placement cannot be settled without a guess, nothing is installed and the patch question is asked again with the reason ([`origin-tracking.md` §10](origin-tracking.md#installing-a-patch-into-a-mod-that-already-works)).
 
 A mod the patch was written into loses its session verdict, as one a patch is taken out of does ([Taking a patch back out](#taking-a-patch-back-out)): the patch is a layer the verdict doesn't know.
 A write that failed keeps it, since no layer was recorded.

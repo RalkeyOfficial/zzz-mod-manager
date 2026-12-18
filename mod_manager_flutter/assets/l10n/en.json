@@ -905,12 +905,10 @@
       "patch_applied_body": "{mod} now has this patch over it. A copy of the folder was saved first, so you can put it back from the mod's backups.",
       "patch_applied_many_single": "{count} mod now has this patch over it. A copy of its folder was saved first, so you can put it back from its backups.",
       "patch_applied_many_plural": "{count} mods now have this patch over them. A copy of each folder was saved first, so you can put them back from their backups.",
-      "patch_wrong_mod_title": "That doesn't look like the right mod",
-      "patch_wrong_mod_body": "None of this patch's files exist in {mods}, so it is almost certainly for a different mod. It was installed as its own mod instead, and nothing was written to {mods}.",
-      "patch_broken_mod_title": "That mod's folder needs sorting out first",
-      "patch_broken_mod_body": "{mods} holds two copies of the files this patch replaces, which no install here produces — its folders were merged by hand. Sort that out and the patch can go in; for now it was installed as its own mod and nothing was written.",
-      "patch_gone_mod_title": "That mod isn't there any more",
-      "patch_gone_mod_body": "{mods} could not be found, so the patch was installed as its own mod.",
+      "patch_not_asked_title_single": "Not installed: {count} mod looks like a patch",
+      "patch_not_asked_title_plural": "Not installed: {count} mods look like patches",
+      "patch_not_asked_body_single": "{mods}. Drop it again to choose what it patches.",
+      "patch_not_asked_body_plural": "{mods}. Drop them again to choose what they patch.",
       "patch_write_failed_title": "Patch not applied",
       "patch_write_failed_body": "Nothing was written to {mods}. It is exactly as it was.",
       "import_asset_patch_title": "These files need another mod",
@@ -953,10 +951,6 @@
       "import_progress_single": "Importing {count} mod",
       "import_progress_plural": "Importing {count} mods",
       "import_progress_hint": "This may take a moment",
-      "import_not_as_asked": "Installed, but not as you asked",
-      "import_refused_heading": "A patch could not go into the mod you picked:",
-      "import_refused_line": "{reason} — {mods}",
-      "import_refused_instead": "It was installed as its own mod instead, and nothing was written to the mod you picked.",
       "import_ready": "Mods are ready to use!",
       "great": "Great!",
       "move_to_character": "Assign to {character}",
@@ -1269,6 +1263,12 @@
       "destination_required": "The patch's author lists this mod as required",
       "destination_match_single": "Holds the file this patch replaces",
       "destination_match_plural": "Holds {matched} of the {count} files this patch replaces"
+    },
+    "patch_refusal": {
+      "wrong_mod": "Nothing in {patch} matches a file in {mod}, so it's almost certainly for a different mod. Pick another.",
+      "broken_mod": "{mod} holds two copies of the files {patch} replaces, because its folders were merged by hand. Sort that out first, or pick another mod.",
+      "gone_mod": "{mod} isn't in your library any more. Pick another.",
+      "broken_base": "{file} holds two copies of the files {patch} replaces, so {patch} can't go on top of it. Pick another file or mod."
     },
     "patch_modal": {
       "title": "This looks like a patch",
@@ -2346,7 +2346,8 @@
       "already_installed": "This archive is byte-identical to the one you installed as {mods}.",
       "several_folders_single": "The archive has {count} folder. Pick which to install and how.",
       "several_folders_plural": "The archive has {count} folders. Pick which to install and how.",
-      "patch": "Looks like a patch for another mod. Choose what it should patch."
+      "patch": "Looks like a patch for another mod. Choose what it should patch.",
+      "patch_refused": "It couldn't go where you chose, so nothing was installed. Choose again."
     },
     "password": {
       "title": "Enter the archive's password",

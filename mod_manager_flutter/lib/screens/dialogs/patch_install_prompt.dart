@@ -4,6 +4,7 @@ import '../../models/character_info.dart';
 import '../../models/gamebanana/gamebanana.dart';
 import '../../models/mod_download.dart';
 import '../../services/patch_destination_ranking.dart';
+import '../../services/patch_refusal.dart';
 import 'patch_modal.dart';
 
 /// Which rule found a patch, and so what the prompt may say about it.
@@ -21,6 +22,8 @@ class PatchInstallSubject {
     required this.kind,
     this.destinations = const <DestinationRank>[],
     this.missingFiles = const <String>[],
+    this.previous,
+    this.refused,
   });
 
   /// The name the mod will have, which is what the prompt calls it.
@@ -52,6 +55,14 @@ class PatchInstallSubject {
   /// For a patch by its `.ini`, the files that `.ini` asks for and the download does not carry;
   /// for a patch of game files alone, those files. Lower-cased basenames, sorted; empty when not read.
   final List<String> missingFiles;
+
+  /// The user's earlier answer, for a question asked again because an answer could not be carried out. The window
+  /// opens on it: it is theirs, not a guess.
+  final PatchDestination? previous;
+
+  /// Why [previous] could not be carried out, when this subject's was the answer refused. Its window opens on that
+  /// answer's card with nothing picked in it and the reason at its top.
+  final PatchRefused? refused;
 }
 
 /// Where one patch's files go.

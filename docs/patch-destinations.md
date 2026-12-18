@@ -156,7 +156,8 @@ no fixture and no library; it is ~150 requests at a polite rate.
 | `services/library_file_index.dart` | The library walk: basenames per folder, no file contents |
 | `screens/dialogs/patch_install_flow.dart` | `rankPatchDestinations` — composition, and the one judgement that a folder answers for a requirement when its recorded origin is the mod linked |
 | `screens/dialogs/patch_modal.dart` | The patch window: the list, the hints, and nothing selected, for an install and for an update |
-| `screens/dialogs/patch_install_prompt.dart` | What an install's question is about and what it answers (`PatchInstallSubject`, `PatchDestination`) |
+| `screens/dialogs/patch_install_prompt.dart` | What an install's question is about and what it answers (`PatchInstallSubject`, `PatchDestination`), and for a question asked again, the earlier answer and why it was refused |
+| `services/patch_refusal.dart` | Why a picked folder can't take a patch (`patchRefusalFor`), for the finish and the drop; `checkPatchPlacement` also hands back the placement it resolved, which the write then uses |
 | `models/gamebanana/gb_requirement.dart` | `_aRequirements`, and what a url has to look like to name a mod |
 
 The fingerprint comes out of the **same walk the patch verdict was reached on**

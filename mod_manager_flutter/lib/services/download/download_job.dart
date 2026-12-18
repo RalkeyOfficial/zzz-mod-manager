@@ -127,6 +127,7 @@ class InstallWait {
     this.folderCount = 0,
     this.installedAs = const <String>[],
     this.passwordFailed = false,
+    this.patchRefused = false,
   });
 
   final InstallQuestion question;
@@ -139,6 +140,10 @@ class InstallWait {
 
   /// The password given last did not open the archive, for [InstallQuestion.password].
   final bool passwordFailed;
+
+  /// The patch question is asked again because the finish could not carry out its answer, for
+  /// [InstallQuestion.patch].
+  final bool patchRefused;
 }
 
 /// What a finished job came to, for the panel's Finished line.

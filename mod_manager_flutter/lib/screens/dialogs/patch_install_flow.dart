@@ -10,7 +10,8 @@
 ///
 /// - a folder going *into* an existing mod must be taken out of the import, or
 ///   it lands twice;
-/// - a folder whose write was refused must be left *in* it, or it is lost;
+/// - an answer that can't be carried out installs nothing and is asked again, so
+///   no install falls back to a folder of the patch alone;
 /// - nothing may be said or written about a mod the import did not create.
 ///
 /// The one thing the two entry points do not share is the patch's own identity:
@@ -38,6 +39,7 @@ import '../../services/patch_destination_ranking.dart';
 import '../../services/patch_detection.dart';
 import '../../services/patch_placement.dart';
 import '../../services/patch_record.dart';
+import '../../services/patch_refusal.dart';
 import '../../services/patch_scan.dart';
 import '../../services/update_apply/update_applier.dart';
 import '../../services/writes_in_flight.dart';
@@ -48,6 +50,7 @@ import 'named_base_flow.dart';
 import 'patch_install_prompt.dart';
 
 export '../../services/patch_record.dart' show PatchIdentity;
+export '../../services/patch_refusal.dart' show PatchRefusal, PatchRefused;
 
 /// The mods [plan] is about to create, in the shape the copy will create them.
 ///
@@ -89,33 +92,15 @@ class PatchWrite {
   final PatchPlacement placement;
 }
 
-/// Why a patch could not be written into the mod that was chosen for it.
-///
-/// Told apart because they call for different things from the user.
-enum PatchRefusal {
-  /// Nothing in the patch matches anything in the target — almost certainly the
-  /// wrong mod. A snapshot is not a reason to find out the expensive way.
-  wrongMod,
-
-  /// The target holds its own files **twice** (`sfw/body.dds` beside
-  /// `nsfw/body.dds`). No install path creates that shape: the import picker
-  /// settles separate-or-combined before anything is copied. So it was
-  /// assembled by hand outside that flow, and a patch written blind into a
-  /// folder that is already wrong makes it worse rather than better — the
-  /// folder is what needs sorting out, not this install.
-  brokenMod,
-
-  /// The chosen folder is not there any more.
-  goneMod,
-}
-
 /// Everything the patch question settled, before anything is copied.
 class PatchInstallDecision {
   const PatchInstallDecision({
     required this.scan,
     this.destinations = const <String, PatchDestination>{},
     this.writes = const <String, PatchWrite>{},
-    this.refused = const <PatchRefusal, List<String>>{},
+    this.refused = const <String, PatchRefused>{},
+    this.notAsked = const <String>[],
+    this.notAskedFolders = const <String>{},
   });
 
   /// What both patch rules concluded about the mods this import will create.
@@ -127,14 +112,22 @@ class PatchInstallDecision {
   /// The writes to perform after the copy, per planned mod name.
   final Map<String, PatchWrite> writes;
 
-  final Map<PatchRefusal, List<String>> refused;
+  /// The answers that can't be carried out, per planned mod name. Any at all means nothing may be installed: the
+  /// question is asked again with these on it.
+  final Map<String, PatchRefused> refused;
 
-  /// Whether [folder] must be left out of the import — its contents are going
-  /// into a mod that already exists, so no new folder is created for it.
+  /// The patch-shaped mods whose question could not be asked, by planned name. Nothing of them is installed.
+  final List<String> notAsked;
+
+  /// The source folders of [notAsked].
+  final Set<String> notAskedFolders;
+
+  /// Whether [folder] must be left out of the import: its contents are going into a mod that already exists, so no
+  /// new folder is created for it, or nobody could be asked where its patch goes.
   ///
   /// [names] is the import review's name for a folder's mod, where it is not the folder's own.
   bool excludes(String folder, {Map<String, String> names = const {}}) =>
-      writes.containsKey(names[folder] ?? path.basename(folder));
+      notAskedFolders.contains(folder) || writes.containsKey(names[folder] ?? path.basename(folder));
 
   /// What the user said each new folder patches, where they said. Only the
   /// new-folder destination has one; the other answer *is* the destination.
@@ -178,6 +171,9 @@ typedef PatchDestinationPrompt = Future<Map<String, PatchDestination>?>
 /// patch is a folder they may well not want, and this is the last point at which
 /// nothing has been written.
 ///
+/// **It asks until the answer can be carried out.** An answer refused by [resolvePatchDestinations] reopens the
+/// window on the answers given, with the reason on the refused one, so the decision it returns refuses nothing.
+///
 /// [patchModId] is the download's own mod page, when it has one; a hand-dragged
 /// folder simply has none. The page may be named as what the patch applies to,
 /// as a fix file on its base's own page is: only the patch's own file is
@@ -200,40 +196,59 @@ Future<PatchInstallDecision?> decidePatchInstall(
   // Scoped by the import picker, which is what decides where one resulting mod
   // ends and the next begins: judged folder by folder, an ordinary mod that
   // ships its textures in one folder and its `.ini` in another reads as a patch.
-  final scan = await scanPlannedMods(plannedMods(plan, folders, names: names));
+  final planned = plannedMods(plan, folders, names: names);
+  final scan = await scanPlannedMods(planned);
   if (scan.patchShaped.isEmpty) return PatchInstallDecision(scan: scan);
 
-  final question = await preparePatchQuestion(
-    scan: scan,
-    combined: plan.combine,
-    modsPath: modsPath,
-    patchModId: patchModId,
-    patchRequirements: patchRequirements,
-  );
+  var previous = const <String, PatchDestination>{};
+  var refusals = const <String, PatchRefused>{};
+  while (true) {
+    final question = await preparePatchQuestion(
+      scan: scan,
+      combined: plan.combine,
+      modsPath: modsPath,
+      patchModId: patchModId,
+      patchRequirements: patchRequirements,
+      previous: previous,
+      refusals: refusals,
+    );
 
-  // **Unable to ask is not the same as declined.** The scan is disk I/O and the
-  // caller's context can be gone by the time it finishes. Answering "no
-  // destinations" installs every folder as an ordinary mod, which is what would
-  // have happened without the prompt at all; cancelling would throw away a
-  // download because a tab was switched.
-  if (!context.mounted) return PatchInstallDecision(scan: scan);
+    // **Unable to ask is neither declined nor answered.** The scan is disk I/O and the caller's context can be gone
+    // by the time it finishes. Cancelling would throw away the whole drop because a tab was switched, and installing
+    // the patches as mods of their own makes folders that do nothing in the game; so the rest installs and the
+    // patches are left out, which the caller says.
+    if (!context.mounted) {
+      final patches = scan.patchShaped.toSet();
+      return PatchInstallDecision(
+        scan: scan,
+        notAsked: [for (final mod in planned) if (patches.contains(mod.name)) mod.name],
+        notAskedFolders: {
+          for (final mod in planned)
+            if (patches.contains(mod.name)) ...mod.sources.keys,
+        },
+      );
+    }
 
-  final answered = await prompt(
-    context,
-    subjects: question.subjects,
-    library: question.library,
-    combined: question.combined,
-  );
-  logPatchAnswer(question, answered);
-  if (answered == null) return null;
+    final answered = await prompt(
+      context,
+      subjects: question.subjects,
+      library: question.library,
+      combined: question.combined,
+    );
+    logPatchAnswer(question, answered);
+    if (answered == null) return null;
 
-  return resolvePatchDestinations(
-    scan: scan,
-    destinations: answered,
-    folders: folders,
-    modsPath: modsPath,
-    names: names,
-  );
+    final decision = await resolvePatchDestinations(
+      scan: scan,
+      destinations: answered,
+      folders: folders,
+      modsPath: modsPath,
+      names: names,
+    );
+    if (decision.refused.isEmpty) return decision;
+    previous = answered;
+    refusals = decision.refused;
+  }
 }
 
 /// What the patch prompt shows, read at the moment it opens.
@@ -259,6 +274,8 @@ class PatchQuestion {
 /// destinations. Shared by the drop's import and a waiting download's answer, so the two offer the same.
 ///
 /// [library] is for a question asked outside an install, where the library the app holds is current.
+/// [previous] and [refusals] are for a question asked again after an answer could not be carried out, per planned
+/// mod name: the window opens on them.
 Future<PatchQuestion> preparePatchQuestion({
   required PlannedPatchScan scan,
   required bool combined,
@@ -267,6 +284,8 @@ Future<PatchQuestion> preparePatchQuestion({
   int? patchFileId,
   List<GbRequirement> patchRequirements = const <GbRequirement>[],
   List<ModInfo>? library,
+  Map<String, PatchDestination> previous = const <String, PatchDestination>{},
+  Map<String, PatchRefused> refusals = const <String, PatchRefused>{},
 }) async {
   // **Read here rather than handed in** for an install, and after the scan has established there is something to ask about,
   // so an ordinary install pays nothing for it. See [_libraryNow]: what this prompt lists has to be the library as it is when the prompt opens.
@@ -294,6 +313,8 @@ Future<PatchQuestion> preparePatchQuestion({
           kind: scan.assetPatches.containsKey(name) ? PatchKind.assets : PatchKind.references,
           destinations: ranked[name] ?? const <DestinationRank>[],
           missingFiles: patchFilesNamed(scan.contents[name] ?? FolderContents.empty, assets: scan.assetPatches.containsKey(name)),
+          previous: previous[name],
+          refused: refusals[name],
         ),
     ],
     library: library,
@@ -338,6 +359,33 @@ void logPatchAnswer(PatchQuestion question, Map<String, PatchDestination>? answe
         });
   }
 }
+
+/// The drop's import after its patch answer, before the copy: takes the folders [decision] leaves out of [folders] (one
+/// going into a mod that exists, or a patch nobody could be asked about) and raises the card naming the patches left
+/// out that way.
+///
+/// [notify] is the center captured before the scan, since the page is gone when the window could not be asked.
+/// [names] is the import review's name for a folder's mod, where it is not the folder's own.
+void leavePatchesOutOfDrop(
+  AppLocalizations loc,
+  NotificationCenter notify,
+  PatchInstallDecision decision,
+  List<String> folders, {
+  Map<String, String> names = const {},
+}) {
+  if (patchNotAskedLine(loc, decision) case final line?) notify.warning(line.title, body: line.body);
+  folders.removeWhere((folder) => decision.excludes(folder, names: names));
+}
+
+/// What a drop says about the patches it left out because its window could not be asked; null when there were none.
+NotificationLines? patchNotAskedLine(AppLocalizations loc, PatchInstallDecision decision) => decision.notAsked.isEmpty
+    ? null
+    : NotificationLines(
+        loc.plural('mods.snackbar.patch_not_asked_title', decision.notAsked.length,
+            params: {'count': '${decision.notAsked.length}'}),
+        loc.plural('mods.snackbar.patch_not_asked_body', decision.notAsked.length,
+            params: {'mods': decision.notAsked.join(', ')}),
+      );
 
 /// The library as it is **on disk, at the moment the prompt opens**.
 ///
@@ -418,9 +466,8 @@ Future<Map<String, List<DestinationRank>>> rankPatchDestinations({
 
 /// What the answers mean for the copy that is about to run.
 ///
-/// Every write is resolved **before** any folder is taken out of the import, so
-/// a target the placement cannot settle still has a way back: the download
-/// becomes an ordinary new mod rather than being lost to a refusal.
+/// Every write is resolved **before** anything is copied, so an answer that can't be carried out installs nothing:
+/// any [PatchInstallDecision.refused] sends the question back to the user with its reason.
 Future<PatchInstallDecision> resolvePatchDestinations({
   required PlannedPatchScan scan,
   required Map<String, PatchDestination> destinations,
@@ -433,7 +480,7 @@ Future<PatchInstallDecision> resolvePatchDestinations({
   };
 
   final writes = <String, PatchWrite>{};
-  final refused = <PatchRefusal, List<String>>{};
+  final refused = <String, PatchRefused>{};
   for (final entry in destinations.entries) {
     if (entry.value is! InstallIntoMod) continue;
     final into = entry.value as InstallIntoMod;
@@ -448,7 +495,7 @@ Future<PatchInstallDecision> resolvePatchDestinations({
     if (outcome.write case final write?) {
       writes[entry.key] = write;
     } else {
-      refused.putIfAbsent(outcome.refusal!, () => <String>[]).add(into.modName);
+      refused[entry.key] = PatchRefused(outcome.refusal!, into.modName);
     }
   }
 
@@ -467,29 +514,18 @@ Future<({PatchWrite? write, PatchRefusal? refusal})> _planPatchWrite({
   required InstallIntoMod into,
 }) async {
   final target = Directory(path.join(modsPath, into.modId));
-  if (!await target.exists()) {
-    return (write: null, refusal: PatchRefusal.goneMod);
-  }
-
   final incoming = await readFolderContents(source);
-  final existing = await readFolderContents(target);
-  final placement = resolvePatchPlacement(
-    incoming: incoming.files,
-    target: existing.files,
-  );
-  if (placement.needsChoice) {
-    return (write: null, refusal: PatchRefusal.brokenMod);
-  }
-  if (placement.matchedNothing) {
-    return (write: null, refusal: PatchRefusal.wrongMod);
-  }
+  final existing = await target.exists() ? await readFolderContents(target) : null;
+  final check = checkPatchPlacement(incoming: incoming, existing: existing);
+  final placement = check.placement;
+  if (placement == null) return (write: null, refusal: check.refusal);
 
   return (
     write: PatchWrite(
       into: into,
       source: source,
       incoming: incoming,
-      existing: existing,
+      existing: existing!,
       placement: placement,
     ),
     refusal: null,
@@ -601,30 +637,6 @@ Future<List<NotificationLines>> applyPatchInstall(
   );
 }
 
-/// The refusals as **headlines**, for a report that has somewhere better than a
-/// notification to put them.
-///
-/// The drag/drop import ends in a dialog of its own, and a dialog that says
-/// "Imported successfully" over an install that did not do what it was told is
-/// the one thing it must not say. So it lists these, while the cards carry the
-/// full explanation and what to do about it — two copies of one paragraph on
-/// screen at once is clutter, and the short form is what a heading needs.
-List<String> patchRefusalHeadlines(
-  AppLocalizations loc,
-  Map<PatchRefusal, List<String>> refused,
-) =>
-    [
-      for (final entry in refused.entries)
-        loc.t('mods.dialog.import_refused_line', params: {
-          'reason': loc.t(switch (entry.key) {
-            PatchRefusal.wrongMod => 'mods.snackbar.patch_wrong_mod_title',
-            PatchRefusal.brokenMod => 'mods.snackbar.patch_broken_mod_title',
-            PatchRefusal.goneMod => 'mods.snackbar.patch_gone_mod_title',
-          }),
-          'mods': entry.value.join(', '),
-        }),
-    ];
-
 /// The [BaseInstaller] both import paths use: fetch the mod a patch applies to
 /// and write it into that patch's folder, then place the patch back on top.
 ///
@@ -733,30 +745,6 @@ List<NotificationLines> patchInstallLines(
         kind: NotificationKind.error,
         // The target's portrait, not the download's; several targets are no one character.
         characterId: writeFailures.length == 1 ? writeFailures.single.characterId : unknownCharacterId,
-      ),
-    // Each refusal names its own cause, because they ask different things of
-    // the user: one is "you picked the wrong mod", the other is "that mod's
-    // folder needs sorting out". Both explain a folder the user did not ask
-    // for — the download became an ordinary new mod rather than being lost.
-    if (decision.refused[PatchRefusal.wrongMod] case final mods?)
-      NotificationLines(
-        loc.t('mods.snackbar.patch_wrong_mod_title'),
-        loc.t('mods.snackbar.patch_wrong_mod_body',
-            params: {'mods': mods.join(', ')}),
-        stays: true,
-      ),
-    if (decision.refused[PatchRefusal.brokenMod] case final mods?)
-      NotificationLines(
-        loc.t('mods.snackbar.patch_broken_mod_title'),
-        loc.t('mods.snackbar.patch_broken_mod_body',
-            params: {'mods': mods.join(', ')}),
-        stays: true,
-      ),
-    if (decision.refused[PatchRefusal.goneMod] case final mods?)
-      NotificationLines(
-        loc.t('mods.snackbar.patch_gone_mod_title'),
-        loc.t('mods.snackbar.patch_gone_mod_body',
-            params: {'mods': mods.join(', ')}),
       ),
     // Not staying: this one describes a folder that is not a mod at all — a
     // `previews` folder installed on its own — where there is nothing to finish.

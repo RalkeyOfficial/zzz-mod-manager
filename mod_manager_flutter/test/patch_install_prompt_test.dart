@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/core/palette.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
+import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/components/mod_thumb.dart';
 import 'package:mod_manager_flutter/screens/components/question_parts.dart';
@@ -13,6 +15,7 @@ import 'package:mod_manager_flutter/services/bulk_update_check.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_endpoints.dart';
 import 'package:mod_manager_flutter/services/patch_destination_ranking.dart';
+import 'package:mod_manager_flutter/services/patch_refusal.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
 
@@ -719,6 +722,152 @@ void main() {
 
       expect(answer.returned, isTrue);
       expect(answer.prompt, isNull);
+    });
+  });
+
+  group('asked again after an answer could not be carried out', () {
+    PatchInstallSubject again(
+      String name, {
+      required PatchDestination previous,
+      PatchRefused? refused,
+    }) =>
+        PatchInstallSubject(
+          modName: name,
+          patchModId: 605460,
+          kind: PatchKind.assets,
+          missingFiles: const ['body.dds'],
+          previous: previous,
+          refused: refused,
+        );
+
+    const refusedIntoV1 = PatchRefused(PatchRefusal.wrongMod, 'Ellen v1');
+
+    testWidgets('the refused card is chosen with nothing picked, its reason painted at its top, and Install disabled',
+        (tester) async {
+      await open(tester, subjects: [
+        again('Ellen Patch', previous: const InstallIntoMod(modId: 'Ellen v1', modName: 'Ellen v1'), refused: refusedIntoV1),
+      ]);
+
+      final box = find.byKey(const ValueKey('patch-refusal-Ellen Patch'));
+      expect(box, findsOneWidget);
+      expect(
+        find.descendant(
+          of: box,
+          matching: find.text(
+              "Nothing in Ellen Patch matches a file in Ellen v1, so it's almost certainly for a different mod. Pick another."),
+        ),
+        findsOneWidget,
+      );
+      final decoration = tester.widget<Container>(box).decoration as BoxDecoration;
+      final palette = ZenithPalette.of(tester.element(box));
+      expect(decoration.color, palette.badgeMissing.background, reason: "the boards' problem fill, not a quiet note");
+      expect([for (final row in tester.widgetList<PickRow>(find.byType(PickRow))) if (row.selected) row.title], isEmpty,
+          reason: 'the refused pick is not picked again for the user');
+      expect(primary(tester).onPressed, isNull);
+    });
+
+    testWidgets('a new pick takes the reason away and is the answer', (tester) async {
+      final answer = await open(tester, subjects: [
+        again('Ellen Patch', previous: const InstallIntoMod(modId: 'Ellen v1', modName: 'Ellen v1'), refused: refusedIntoV1),
+      ]);
+      await tester.tap(find.text('Ellen v2'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('patch-refusal-Ellen Patch')), findsNothing);
+      await tester.tap(find.text('Patch Ellen v2'));
+      await tester.pumpAndSettle();
+      expect((answer.value!['Ellen Patch']! as InstallIntoMod).modId, 'Ellen v2');
+    });
+
+    testWidgets("the other subjects' earlier answers are kept, and only the refused one waits for an answer",
+        (tester) async {
+      final answer = await open(tester, subjects: [
+        again('Ellen Patch', previous: const InstallIntoMod(modId: 'Ellen v2', modName: 'Ellen v2')),
+        again('Ellen Patch NSFW', previous: const InstallIntoMod(modId: 'Ellen v1', modName: 'Ellen v1'), refused: refusedIntoV1),
+      ]);
+
+      expect(find.text('1 of 2 answered'), findsOneWidget);
+      expect(find.byKey(const ValueKey('patch-refusal-Ellen Patch')), findsNothing);
+      expect(find.byKey(const ValueKey('patch-refusal-Ellen Patch NSFW')), findsOneWidget);
+      expect(primary(tester).onPressed, isNull);
+
+      // The refused section's rows come second in the window.
+      await tester.ensureVisible(find.text('Ellen v2').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ellen v2').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Install'));
+      await tester.pumpAndSettle();
+      expect((answer.value!['Ellen Patch']! as InstallIntoMod).modId, 'Ellen v2');
+      expect((answer.value!['Ellen Patch NSFW']! as InstallIntoMod).modId, 'Ellen v2');
+    });
+
+    testWidgets('a refused library answer asks nothing of the new-mod card: switching to it is an answer',
+        (tester) async {
+      // Requiring a base there too left Install disabled with the reason out of sight on the library card.
+      final answer = await open(tester, subjects: [
+        again('Ellen Patch', previous: const InstallIntoMod(modId: 'Ellen v1', modName: 'Ellen v1'), refused: refusedIntoV1),
+      ]);
+      expect(primary(tester).onPressed, isNull);
+
+      await tester.tap(find.text(newMod));
+      await tester.pumpAndSettle();
+      expect(primary(tester).onPressed, isNotNull);
+
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      expect((answer.value!['Ellen Patch']! as InstallAsNewMod).base, isNull);
+    });
+
+    testWidgets('a refused new-mod answer still needs another base named, its reason on the new-mod card',
+        (tester) async {
+      const base = ModDownload(modId: 7100, modIdConfidence: OriginConfidence.user);
+      await open(tester, subjects: [
+        again(
+          'Ellen Patch',
+          previous: const InstallAsNewMod(base: base, baseName: 'Ellen'),
+          refused: const PatchRefused(PatchRefusal.brokenBase, 'Ellen', file: 'ellen.zip'),
+        ),
+      ]);
+
+      final box = find.byKey(const ValueKey('patch-refusal-Ellen Patch'));
+      expect(
+        find.descendant(of: box, matching: find.textContaining('ellen.zip holds two copies of the files Ellen Patch')),
+        findsOneWidget,
+      );
+      expect(primary(tester).onPressed, isNull, reason: 'the refused base is not offered again as the answer');
+    });
+
+    testWidgets(
+        'a refused library answer with no library mod left opens on the new-mod card, answerable, with the reason on it',
+        (tester) async {
+      // A library of one mod, answered into it and deleted before the finish: the library card can't be opened, so the
+      // reason has to be on the card that is chosen, and that card must not wait for a base.
+      final answer = await open(
+        tester,
+        mods: const [],
+        subjects: [
+          again(
+            'Ellen Patch',
+            previous: const InstallIntoMod(modId: 'Ellen v1', modName: 'Ellen v1'),
+            refused: const PatchRefused(PatchRefusal.goneMod, 'Ellen v1'),
+          ),
+        ],
+      );
+
+      final newModCard = find.widgetWithText(ChoiceCard, newMod);
+      expect(tester.widget<ChoiceCard>(newModCard).selected, isTrue);
+      final box = find.byKey(const ValueKey('patch-refusal-Ellen Patch'));
+      expect(find.descendant(of: newModCard, matching: box), findsOneWidget);
+      expect(
+        find.descendant(of: box, matching: find.text("Ellen v1 isn't in your library any more. Pick another.")),
+        findsOneWidget,
+      );
+      expect(primary(tester).onPressed, isNotNull);
+
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      expect(answer.value!['Ellen Patch'], isA<InstallAsNewMod>());
     });
   });
 }

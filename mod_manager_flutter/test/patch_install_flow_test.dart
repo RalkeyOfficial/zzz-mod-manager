@@ -358,10 +358,9 @@ void main() {
       expect(decision.refused, isEmpty);
     });
 
-    test('a folder whose write is refused stays in the import', () async {
-      // **Resolved before anything is removed**, so a target the placement
-      // cannot settle still has a way back: the download becomes an ordinary
-      // new mod rather than being lost.
+    test('an answer into a mod none of whose files the patch matches is refused with the names its sentence needs',
+        () async {
+      // Resolved before anything is copied, so the refusal can send the question back with nothing installed.
       library('Ellen', {'ellen.ini': 'x', 'Body.dds': 'v1'});
       final folder = incoming('Some Other Fix', {'Totally Unrelated.dds': 'x'});
 
@@ -374,8 +373,9 @@ void main() {
       );
 
       expect(decision.writes, isEmpty);
-      expect(decision.excludes(folder), isFalse);
-      expect(decision.refused[PatchRefusal.wrongMod], ['Ellen']);
+      expect(decision.refused.keys, ['Some Other Fix']);
+      expect(decision.refused['Some Other Fix']!.reason, PatchRefusal.wrongMod);
+      expect(decision.refused['Some Other Fix']!.mod, 'Ellen');
     });
 
     test('a mod folder holding its own files twice is refused, not asked about',
@@ -396,8 +396,8 @@ void main() {
         },
       );
 
-      expect(decision.refused[PatchRefusal.brokenMod], ['Ellen']);
-      expect(decision.excludes(folder), isFalse);
+      expect(decision.refused['Ellen Fix']?.reason, PatchRefusal.brokenMod);
+      expect(decision.writes, isEmpty);
     });
 
     test('a mod deleted between the question and the answer is refused',
@@ -411,7 +411,8 @@ void main() {
         },
       );
 
-      expect(decision.refused[PatchRefusal.goneMod], ['Gone']);
+      expect(decision.refused['Ellen Fix']?.reason, PatchRefusal.goneMod);
+      expect(decision.refused['Ellen Fix']?.mod, 'Gone');
     });
 
     test('naming what a patch applies to keeps it in the import', () async {
@@ -1088,31 +1089,59 @@ void main() {
       expect(lines.single.stays, isFalse);
     });
 
-    test('each refusal says which of the two it was', () async {
-      // They ask different things of the user: one is "you picked the wrong
-      // mod", the other is "that mod's folder needs sorting out".
-      final wrong = patchInstallLines(loc,
+    test('each refusal says which reason it was, in its own sentence naming the patch and the mod', () async {
+      // They ask different things of the user: "you picked the wrong mod", "that mod's folder needs sorting out",
+      // "pick another, that one is gone".
+      final sentences = {
+        for (final reason in PatchRefusal.values)
+          reason: loc.t(PatchRefused(reason, 'Ellen Maid', file: 'Maid v2.zip').messageKey,
+              params: {'patch': 'Ellen Fix', 'mod': 'Ellen Maid', 'file': 'Maid v2.zip'}),
+      };
+
+      expect(sentences.values.toSet(), hasLength(PatchRefusal.values.length));
+      for (final reason in [PatchRefusal.wrongMod, PatchRefusal.brokenMod, PatchRefusal.goneMod]) {
+        expect(sentences[reason], contains('Ellen Maid'), reason: '$reason');
+        expect(sentences[reason], isNot(contains('{')), reason: '$reason fills every name it takes');
+      }
+      expect(sentences[PatchRefusal.brokenBase], contains('Maid v2.zip'));
+    });
+
+    test('the install says nothing about a refusal, which asks again instead of installing', () async {
+      final lines = patchInstallLines(loc,
           decision: const PatchInstallDecision(
             scan: PlannedPatchScan(),
-            refused: {PatchRefusal.wrongMod: ['Ellen']},
+            refused: {'Ellen Fix': PatchRefused(PatchRefusal.wrongMod, 'Ellen')},
           ),
-          importedMods: const ['Ellen Fix'],
-          patchedInto: const {},
-          writeFailures: const []);
-      final broken = patchInstallLines(loc,
-          decision: const PatchInstallDecision(
-            scan: PlannedPatchScan(),
-            refused: {PatchRefusal.brokenMod: ['Ellen']},
-          ),
-          importedMods: const ['Ellen Fix'],
+          importedMods: const [],
           patchedInto: const {},
           writeFailures: const []);
 
-      expect(wrong.single.title, loc.t('mods.snackbar.patch_wrong_mod_title'));
-      expect(broken.single.title, loc.t('mods.snackbar.patch_broken_mod_title'));
-      expect(wrong.single.title, isNot(broken.single.title));
-      expect(wrong.single.stays, isTrue);
-      expect(broken.single.stays, isTrue);
+      expect(lines, isEmpty);
+    });
+
+    test('a drop that could not ask names the patches it left out, and says nothing when it asked', () async {
+      final line = patchNotAskedLine(
+        loc,
+        const PatchInstallDecision(scan: PlannedPatchScan(), notAsked: ['Ellen Fix', 'Hair Fix']),
+      );
+
+      expect(line?.title, 'Not installed: 2 mods look like patches');
+      expect(line?.body, 'Ellen Fix, Hair Fix. Drop them again to choose what they patch.');
+      expect(patchNotAskedLine(loc, const PatchInstallDecision(scan: PlannedPatchScan())), isNull);
+    });
+
+    test('the not-asked card is counted: one mod reads as one, and Ukrainian names the count at 21', () async {
+      final one = patchNotAskedLine(loc, const PatchInstallDecision(scan: PlannedPatchScan(), notAsked: ['Ellen Fix']));
+      expect(one?.title, 'Not installed: 1 mod looks like a patch');
+      expect(one?.body, 'Ellen Fix. Drop it again to choose what it patches.');
+
+      final uk = AppLocalizations(const Locale('uk'));
+      await uk.load();
+      final many = patchNotAskedLine(
+        uk,
+        PatchInstallDecision(scan: const PlannedPatchScan(), notAsked: [for (var i = 1; i <= 21; i++) 'Fix $i']),
+      );
+      expect(many?.title, 'Не встановлено: 21 мод схожий на патч');
     });
 
     test('a change with no card to look at reports its success', () async {

@@ -16,6 +16,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/character_info.dart';
 import '../../services/origin_summary.dart';
 import '../../services/patch_destination_ranking.dart';
+import '../../services/patch_refusal.dart';
 import '../../utils/byte_format.dart';
 import '../../utils/member_names.dart' show modCharacterName;
 import '../../utils/zzz_characters.dart';
@@ -146,9 +147,36 @@ class _PatchModalState extends State<PatchModal> {
   final Map<String, ModInfo> _picked = {};
   final Map<String, InstallAsNewMod> _named = {};
 
+  /// Why a subject's earlier answer could not be carried out, shown at the top of that answer's card until a new pick is made in it.
+  final Map<String, PatchRefused> _refused = {};
+
   /// Each subject's library search, kept while its card is closed so the box and the list it filters agree when it opens again.
   final Map<String, TextEditingController> _searches = {};
   final Set<String> _missingOpen = {};
+
+  /// A question asked again opens on the user's earlier answers, which are theirs and not guesses; a refused one's card is chosen with nothing picked in it.
+  @override
+  void initState() {
+    super.initState();
+    final question = _question;
+    if (question is! PatchInstallContext) return;
+    final byId = {for (final mod in question.library) mod.id: mod};
+    for (final subject in question.subjects) {
+      final name = subject.modName;
+      final refused = subject.refused;
+      if (refused != null) _refused[name] = refused;
+      switch (subject.previous) {
+        case InstallIntoMod(:final modId) when _canOfferLibrary:
+          _modes[name] = _Mode.library;
+          if (refused == null && byId[modId] != null) _picked[name] = byId[modId]!;
+        case final InstallAsNewMod named:
+          _modes[name] = _Mode.own;
+          if (refused == null && named.base != null) _named[name] = named;
+        case InstallIntoMod() || null:
+          break;
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -175,8 +203,14 @@ class _PatchModalState extends State<PatchModal> {
   _Mode _modeOf(PatchInstallSubject subject) =>
       _modes[subject.modName] ?? (_update ? _Mode.own : (_canOfferLibrary ? _Mode.library : _Mode.own));
 
-  bool _answered(PatchInstallSubject subject) =>
-      _modeOf(subject) == _Mode.own || _picked.containsKey(subject.modName);
+  bool _answered(PatchInstallSubject subject) => switch (_modeOf(subject)) {
+        // A refused new mod needs another base named; the refusal goes with the new name. A refused library answer
+        // asks nothing of this card.
+        _Mode.own => subject.previous is! InstallAsNewMod ||
+            !_refused.containsKey(subject.modName) ||
+            _named.containsKey(subject.modName),
+        _Mode.library => _picked.containsKey(subject.modName),
+      };
 
   void _confirm() {
     if (!_subjects.every(_answered)) return;
@@ -217,6 +251,7 @@ class _PatchModalState extends State<PatchModal> {
       switch (outcome) {
         case CompanionNamed(:final companion, :final modName, :final file):
           _named[subject.modName] = InstallAsNewMod(base: companion, baseName: modName, baseFile: file);
+          _refused.remove(subject.modName);
         case CompanionRemoved():
           _named.remove(subject.modName);
       }
@@ -324,13 +359,21 @@ class _PatchModalState extends State<PatchModal> {
               PatchUpdateContext() => 'mods.patch_modal.into_no_other',
             }),
       onTap: _canOfferLibrary ? () => setState(() => _modes[subject.modName] = _Mode.library) : null,
-      body: _LibraryPicker(
-        subject: subject,
-        question: question,
-        search: _searches.putIfAbsent(subject.modName, TextEditingController.new),
-        picked: _picked[subject.modName]?.id,
-        onQuery: (_) => setState(() {}),
-        onPick: (mod) => setState(() => _picked[subject.modName] = mod),
+      body: _withRefusal(
+        context,
+        subject,
+        of: _Mode.library,
+        _LibraryPicker(
+          subject: subject,
+          question: question,
+          search: _searches.putIfAbsent(subject.modName, TextEditingController.new),
+          picked: _picked[subject.modName]?.id,
+          onQuery: (_) => setState(() {}),
+          onPick: (mod) => setState(() {
+            _picked[subject.modName] = mod;
+            _refused.remove(subject.modName);
+          }),
+        ),
       ),
     );
     return Column(
@@ -359,10 +402,57 @@ class _PatchModalState extends State<PatchModal> {
                 title: loc.t('mods.patch_modal.new_mod'),
                 description: loc.t('mods.patch_modal.new_mod_desc'),
                 onTap: () => setState(() => _modes[subject.modName] = _Mode.own),
-                body: _baseRow(context, subject),
+                body: _withRefusal(context, subject, of: _Mode.own, _baseRow(context, subject)),
               ),
           ],
         ),
+      ],
+    );
+  }
+
+  /// [body], under the reason [subject]'s earlier answer was refused when that answer was this card's ([of]). A refused
+  /// library answer whose card can't be offered any more (the library has no mod left) shows its reason on the new-mod
+  /// card, the one chosen instead.
+  Widget _withRefusal(BuildContext context, PatchInstallSubject subject, Widget body, {required _Mode of}) {
+    final refused = _refused[subject.modName];
+    final refusedHere = switch (subject.previous) {
+      InstallIntoMod() => of == (_canOfferLibrary ? _Mode.library : _Mode.own),
+      InstallAsNewMod() => of == _Mode.own,
+      null => false,
+    };
+    if (refused == null || !refusedHere) return body;
+    final tone = ZenithPalette.of(context).badgeMissing;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        Container(
+          key: ValueKey('patch-refusal-${subject.modName}'),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: tone.background,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: tone.border ?? tone.foreground),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(Icons.error_outline_rounded, size: 16, color: tone.foreground),
+              ),
+              Expanded(
+                child: Text(
+                  context.loc.t(refused.messageKey,
+                      params: {'patch': subject.modName, 'mod': refused.mod, 'file': refused.file ?? ''}),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tone.foreground),
+                ),
+              ),
+            ],
+          ),
+        ),
+        body,
       ],
     );
   }

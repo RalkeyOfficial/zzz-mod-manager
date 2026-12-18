@@ -1159,9 +1159,7 @@ That base reads exactly as no record does: the mod is still untracked, the backf
 A write that stops after it, a snapshot that could not be taken included, leaves the unnamed base in place, which is harmless for the same reason.
 Taking the patch out later leaves the base too.
 
-Two placements are **refused rather than guessed**. The download becomes an
-ordinary new mod, nothing is written to the folder that was picked, and each
-refusal names its own cause — because they ask different things of the user:
+Two placements are **refused rather than guessed**. Nothing is installed and nothing is written to the folder that was picked; the question waits again with the reason on the refused answer (a Downloads job goes back to Needs your attention, a drop's window reopens). Each refusal names its own cause, because they ask different things of the user:
 
 - **Nothing in the patch matches anything in the target.** Almost certainly the
   wrong mod, and a snapshot is not a reason to find out the expensive way.
@@ -1175,6 +1173,9 @@ refusal names its own cause — because they ask different things of the user:
 That second one is why `resolvePatchPlacement` has no way to answer a
 `PatchPlacement.choices` and try again. It reports the candidates so the refusal
 can point at them, and there it stops.
+
+A mod gone by the finish is refused the same way. Nothing falls back to installing the patch as a mod of its own: a folder holding a patch alone does nothing in the game, so the user is asked again rather than handed one (`patchRefusalFor`, `services/patch_refusal.dart`).
+The window asked again holds back only the answer that was refused: a refused library mod leaves the new-mod card answerable as it always is, and only a refused base asks for another base before Install. The reason sits on the refused answer's card, or on the new-mod card when the library card can't be offered any more (the library's one mod is the one that went).
 
 Two rules it holds:
 

@@ -40,6 +40,7 @@ import 'patch_install_prompt.dart';
 import 'patch_modal.dart' show PatchSource;
 
 final Logger _files = Logger('fileops');
+final _log = Logger('install');
 
 /// What an install keeps between its runs in the install slot: what the unpack produced and the answers so far.
 ///
@@ -55,6 +56,8 @@ class PreparedInstall {
     this.plan,
     this.scan,
     this.destinations,
+    this.previousDestinations = const <String, PatchDestination>{},
+    this.patchRefusals = const <String, PatchRefused>{},
   });
 
   /// The unpacked folders in their `zzz_archive_extract_*` directory. Empty while the archive waits for its password.
@@ -78,14 +81,24 @@ class PreparedInstall {
   /// Where each patch goes; empty when nothing looked like a patch. Set once settled.
   final Map<String, PatchDestination>? destinations;
 
+  /// The patch answers the finish could not carry out, kept so the window asked again opens on them. Empty unless
+  /// the patch question is being asked again.
+  final Map<String, PatchDestination> previousDestinations;
+
+  /// Why, per planned mod name, for the refused answers among [previousDestinations].
+  final Map<String, PatchRefused> patchRefusals;
+
   bool get unpacked => folders.isNotEmpty;
 
+  /// [askAgain] opens the patch question again: [destinations] goes back to unanswered, and the refused answers are
+  /// kept with why.
   PreparedInstall copyWith({
     bool? duplicateAnswered,
     List<String>? installedAs,
     ImportPlan? plan,
     PlannedPatchScan? scan,
     Map<String, PatchDestination>? destinations,
+    ({Map<String, PatchDestination> previous, Map<String, PatchRefused> refusals})? askAgain,
   }) =>
       PreparedInstall(
         folders: folders,
@@ -95,8 +108,16 @@ class PreparedInstall {
         installedAs: installedAs ?? this.installedAs,
         plan: plan ?? this.plan,
         scan: scan ?? this.scan,
-        destinations: destinations ?? this.destinations,
+        destinations: askAgain != null ? null : destinations ?? this.destinations,
+        // A new answer replaces the refused one, so what was refused about the old one no longer applies.
+        previousDestinations: askAgain?.previous ??
+            (destinations == null ? previousDestinations : const <String, PatchDestination>{}),
+        patchRefusals: askAgain?.refusals ?? (destinations == null ? patchRefusals : const <String, PatchRefused>{}),
       );
+
+  /// This install with its patch question open again: [destinations] could not be carried out for [refusals].
+  PreparedInstall askPatchAgain(Map<String, PatchDestination> destinations, Map<String, PatchRefused> refusals) =>
+      copyWith(askAgain: (previous: destinations, refusals: refusals));
 }
 
 /// What one run of the install in the slot came to.
@@ -271,7 +292,10 @@ Future<InstallStep> runArchiveInstall(BuildContext context, WidgetRef ref, Downl
       final plan = prepared.plan!;
       final scan = prepared.scan ?? await scanPlannedMods(plannedMods(plan, plan.folders));
       if (scan.patchShaped.isNotEmpty) {
-        return InstallWaits(const InstallWait(InstallQuestion.patch), prepared.copyWith(scan: scan));
+        return InstallWaits(
+          InstallWait(InstallQuestion.patch, patchRefused: prepared.patchRefusals.isNotEmpty),
+          prepared.copyWith(scan: scan),
+        );
       }
       prepared = prepared.copyWith(scan: scan, destinations: const <String, PatchDestination>{});
     }
@@ -285,7 +309,7 @@ Future<InstallStep> runArchiveInstall(BuildContext context, WidgetRef ref, Downl
     return InstallEnds(InstallResult.cancelled());
   }
   container.read(downloadQueueProvider.notifier).installStage(job.seq, InstallStage.installing);
-  return InstallEnds(await _finish(context, ref, job, prepared));
+  return _finish(context, ref, job, prepared);
 }
 
 /// Answers a waiting job's question from [context], the host's, which outlives the panel.
@@ -377,8 +401,11 @@ Future<InstallAnswer> answerInstallQuestion(
         // What the author says this needs. For a patch that is sometimes the mod being patched, and where the
         // library holds it, it leads the destinations with the author's own words on it.
         patchRequirements: job.mod?.requirements ?? const <GbRequirement>[],
+        // Asked again after the finish refused an answer: the window opens on the answers with the reason.
+        previous: prepared.previousDestinations,
+        refusals: prepared.patchRefusals,
       );
-      const patchWait = InstallWait(InstallQuestion.patch);
+      final patchWait = InstallWait(InstallQuestion.patch, patchRefused: prepared.patchRefusals.isNotEmpty);
       if (!context.mounted) return AnswerKept(patchWait, prepared: prepared);
       final answer = prompt != null
           ? await prompt(context, subjects: question.subjects, library: question.library, combined: question.combined)
@@ -408,24 +435,27 @@ ImportPlan _singlePlan(List<String> folders) =>
     ImportPlan(folders: List<String>.from(folders), combine: false, combinedName: '');
 
 /// The finish, in the slot: the patch writes planned from the kept answers, the import, the metadata, the patch
-/// writes, the named base's download and the result. Deletes the unpacked folders once it has read them.
-Future<InstallResult> _finish(BuildContext context, WidgetRef ref, DownloadJob job, PreparedInstall prepared) async {
+/// writes, the named base's download and the result. Deletes the unpacked folders once it has read them, except when
+/// a patch answer can't be carried out: then nothing is installed and the job waits at the patch question again,
+/// keeping them.
+Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job, PreparedInstall prepared) async {
   final loc = context.loc;
   final container = ProviderScope.containerOf(context, listen: false);
   final mod = job.mod!;
   final file = job.file;
   final plan = prepared.plan!;
   final archiveMd5 = prepared.archiveMd5;
+  var keepUnpack = false;
 
   try {
     // Read again rather than taken from the prepare: the folder can change between the two.
     final modsPath = (await ApiService.getConfig())['mods_path'] ?? '';
     if (modsPath.isEmpty) {
-      return InstallResult.error(
+      return InstallEnds(InstallResult.error(
         loc.t('marketplace.install_missing_path_title'),
         loc.t('marketplace.install_missing_path_body'),
         actions: [openSettingsAction(loc, container)],
-      );
+      ));
     }
 
     // The character is often in the archive name rather than the inner folder (or vice versa), so pass the archive
@@ -445,6 +475,20 @@ Future<InstallResult> _finish(BuildContext context, WidgetRef ref, DownloadJob j
             folders: plan.folders,
             modsPath: modsPath,
           );
+    // **A refused answer installs nothing**, the other folders included, and the question waits again with the
+    // reason: nothing is imported yet, so the job holds nothing in the library while it waits.
+    if (decision.refused.isNotEmpty) {
+      keepUnpack = true;
+      _log.info('patch answer refused at the finish, asking again', fields: {
+        'mods': decision.refused.keys.join(', '),
+        'into': [for (final refused in decision.refused.values) refused.mod].join(', '),
+        'reasons': [for (final refused in decision.refused.values) refused.reason.name].join(', '),
+      });
+      return InstallWaits(
+        const InstallWait(InstallQuestion.patch, patchRefused: true),
+        prepared.askPatchAgain(destinations, decision.refused),
+      );
+    }
 
     // **The folders going into an existing mod are not imported at all.** No new mod folder exists at the end of
     // that branch — the library mod the user picked is the one that ends up holding both downloads — so they are
@@ -540,14 +584,14 @@ Future<InstallResult> _finish(BuildContext context, WidgetRef ref, DownloadJob j
         availableBytes: importResult.availableBytes,
         container: container,
       );
-      return InstallResult.error(lines.title, lines.body, actions: lines.actions);
+      return InstallEnds(InstallResult.error(lines.title, lines.body, actions: lines.actions));
     }
 
     if (importedMods.isEmpty && decision.writes.isEmpty) {
-      return InstallResult.note(
+      return InstallEnds(InstallResult.note(
         loc.t('marketplace.install_duplicate_title'),
         loc.t('marketplace.install_duplicate_body'),
-      );
+      ));
     }
 
     // The mod page we downloaded from knows everything a fresh install otherwise lacks — description, gallery,
@@ -608,7 +652,7 @@ Future<InstallResult> _finish(BuildContext context, WidgetRef ref, DownloadJob j
     // down. Success, not `cancelled()` — the mod is installed and its metadata is filled; the only thing lost is
     // the sentence describing it.
     if (!context.mounted) {
-      return InstallResult.success(importedMods, characterId: remote.characterId);
+      return InstallEnds(InstallResult.success(importedMods, characterId: remote.characterId));
     }
 
     // **Only what the user has to act on**, each its own warning beside the success.
@@ -621,10 +665,10 @@ Future<InstallResult> _finish(BuildContext context, WidgetRef ref, DownloadJob j
         ),
     ];
 
-    return InstallResult.success(importedMods, warnings: warnings, characterId: remote.characterId);
+    return InstallEnds(InstallResult.success(importedMods, warnings: warnings, characterId: remote.characterId));
   } finally {
-    // The import and the patch writes have read them.
-    await ArchiveService.deleteExtraction(prepared.folders);
+    // The import and the patch writes have read them; a job waiting again still needs them.
+    if (!keepUnpack) await ArchiveService.deleteExtraction(prepared.folders);
   }
 }
 

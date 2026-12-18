@@ -21,6 +21,7 @@ import 'package:mod_manager_flutter/screens/components/character_list.dart';
 import 'package:mod_manager_flutter/screens/components/character_pick.dart';
 import 'package:mod_manager_flutter/screens/components/member_choice.dart';
 import 'package:mod_manager_flutter/screens/components/question_parts.dart';
+import 'package:mod_manager_flutter/screens/dialogs/patch_modal.dart' show PatchModal;
 import 'package:mod_manager_flutter/screens/components/mod_card_widget.dart';
 import 'package:mod_manager_flutter/screens/components/mod_details_panel.dart';
 import 'package:mod_manager_flutter/screens/components/mods_toolbar.dart';
@@ -327,6 +328,61 @@ void main() {
       // Past the Done card's clock, so the test ends with nothing on one.
       await tester.pump(const Duration(seconds: 6));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets("of a patch put into a mod it can't go into reopens the window with why, and Don't install copies nothing",
+        (tester) async {
+      temp.write('Ellen Hair', 'Ellen Hair.ini', '[TextureOverrideHair]\n');
+      temp.write('Ellen Hair', 'Textures/Hair.dds', 'hair');
+      final fix = Directory(p.join(temp.root.path, 'Ellen Fix'));
+      File(p.join(fix.path, 'Textures', 'Body.dds'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('v2');
+      await pumpModsScreen(tester, temp, [mod('Ellen Hair')]);
+      clipboardHolds(tester, fix.path);
+
+      Future<void> pumpUntil(Finder finder) async {
+        for (var i = 0; i < 40 && finder.evaluate().isEmpty; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(finder, findsWidgets);
+      }
+
+      await pressPaste(tester, settle: false);
+      await confirmReview(tester);
+      await pumpUntil(find.text('Add it to a mod you already have'));
+      await tester.tap(find.widgetWithText(PickRow, 'Ellen Hair'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Patch Ellen Hair'));
+      await tester.pump();
+
+      final reason = find.byKey(const ValueKey('patch-refusal-Ellen Fix'));
+      await pumpUntil(reason);
+      // The first window's closing transition ends, so one window is left: the one asked again.
+      await tester.pumpAndSettle();
+      expect(find.byType(PatchModal), findsOneWidget);
+      expect(find.descendant(of: reason, matching: find.textContaining('Nothing in Ellen Fix matches a file in Ellen Hair')),
+          findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.descendant(
+              of: find.ancestor(of: reason, matching: find.byType(PatchModal)),
+              matching: find.byType(FilledButton),
+            ))
+            .onPressed,
+        isNull,
+        reason: 'the refused pick is not picked again',
+      );
+
+      await tester.tap(find.text("Don't install"));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PatchModal), findsNothing);
+      expect(temp.modFolder('Ellen Fix').existsSync(), isFalse, reason: 'no folder of the patch alone');
+      expect(temp.read('Ellen Hair', 'Textures/Hair.dds'), 'hair');
+      expect(temp.has('Ellen Hair', 'Textures/Body.dds'), isFalse, reason: 'nothing written to the picked mod');
     });
 
     testWidgets('of a folder named like a mod the library has updates that mod, snapshot first, and says so', (tester) async {

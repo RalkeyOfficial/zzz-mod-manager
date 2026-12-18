@@ -1185,6 +1185,7 @@ String _questionLine(AppLocalizations loc, InstallWait? wait) => switch (wait) {
         loc.t('downloads.question.already_installed', params: {'mods': installedAs.join(', ')}),
       InstallWait(question: InstallQuestion.severalFolders, :final folderCount) =>
         loc.plural('downloads.question.several_folders', folderCount, params: {'count': '$folderCount'}),
+      InstallWait(question: InstallQuestion.patch, patchRefused: true) => loc.t('downloads.question.patch_refused'),
       InstallWait(question: InstallQuestion.patch) => loc.t('downloads.question.patch'),
     };
 

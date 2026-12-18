@@ -13,7 +13,7 @@ A drop on the Library or the All mods table and Ctrl+V reach one function, and i
 4. **Already installed.** An archive whose md5 matches a file the library already holds asks whether to install it again. It is a question about the archive, so it comes before anything about the mods in it.
 5. **Folders.** Only when what came out holds more than one folder: which of them to install, and whether they become separate mods or one. It decides how many mods the next step lists.
 6. **Review.** One row per mod about to be created, for every drop ([§2](#2-the-review)).
-7. **Patch.** A folder that looks like a patch asks where it goes ([`origin-tracking.md`](origin-tracking.md) §10).
+7. **Patch.** A folder that looks like a patch asks where it goes ([`origin-tracking.md`](origin-tracking.md) §10). An answer that can't be carried out (the picked mod gone, or one the patch matches nothing in or whose matched files it holds twice) reopens the window with the reason. A drop whose window could not be asked, its screen gone during the scan, leaves the patches out and says so.
 8. **Write.** The blocking Importing dialog is up. New mods are copied, then each Update it is written ([§5](#5-update-it)), then patches into existing mods.
 9. **Turn on**, for the new mods, when the switch is on ([§6](#6-turn-on-after-import)).
 10. **Report.**

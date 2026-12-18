@@ -13,6 +13,7 @@ import 'package:mod_manager_flutter/screens/dialogs/folders_modal.dart';
 import 'package:mod_manager_flutter/screens/dialogs/import_selection_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/install_archive_flow.dart';
 import 'package:mod_manager_flutter/screens/dialogs/patch_install_prompt.dart';
+import 'package:mod_manager_flutter/services/patch_refusal.dart';
 import 'package:mod_manager_flutter/services/download/download_handle.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_request.dart';
@@ -316,5 +317,103 @@ void main() {
     await tapWithIo(tester, find.text("Don't install"));
 
     expect(answer, isA<AnswerDeclined>());
+  });
+
+  group('an answer the finish can no longer carry out', () {
+    /// Runs an archive of the patch and an ordinary mod up to its patch question, answered into [target], then
+    /// [beforeFinish], and runs the finish: the step it came to, and the archive.
+    Future<(InstallStep, File)> finishInto(WidgetTester tester, String target, {void Function()? beforeFinish}) async {
+      final archive = zipOf(File(p.join(downloads.path, 'Ellen Fix.zip')), {
+        'Ellen Fix/fix.ini': patchIni,
+        'Ellen Hat/hat.ini': modIni,
+      });
+      final folders = await run(tester, jobFor(archive)) as InstallWaits;
+      final planned = folders.prepared.copyWith(
+        plan: ImportPlan(folders: folders.prepared.folders, combine: false, combinedName: ''),
+      );
+      final patch = await run(tester, jobFor(archive, prepared: planned)) as InstallWaits;
+      expect(patch.wait.question, InstallQuestion.patch);
+      expect(patch.wait.patchRefused, isFalse);
+      final answered = patch.prepared.copyWith(
+        destinations: {'Ellen Fix': InstallIntoMod(modId: target, modName: target)},
+      );
+      beforeFinish?.call();
+      return (await run(tester, jobFor(archive, prepared: answered)), archive);
+    }
+
+    /// The job waiting again: nothing of it in the library, its unpack kept, and the refusal on the patch.
+    InstallWaits expectWaitsAgain(InstallStep step, PatchRefusal reason, {required String target}) {
+      expect(step, isA<InstallWaits>(), reason: 'a refused answer installs nothing and asks again');
+      final waits = step as InstallWaits;
+      expect(waits.wait.question, InstallQuestion.patch);
+      expect(waits.wait.patchRefused, isTrue);
+      expect(waits.prepared.destinations, isNull, reason: 'the question is open again');
+      expect(waits.prepared.patchRefusals['Ellen Fix']?.reason, reason);
+      expect(waits.prepared.patchRefusals['Ellen Fix']?.mod, target);
+      expect(waits.prepared.folders.every((f) => Directory(f).existsSync()), isTrue,
+          reason: 'the waiting job keeps its unpack for the answer');
+      expect(Directory(p.join(temp.mods.path, 'Ellen Fix')).existsSync(), isFalse,
+          reason: 'no folder of the patch alone');
+      expect(Directory(p.join(temp.mods.path, 'Ellen Hat')).existsSync(), isFalse,
+          reason: 'nothing of the job is imported while it waits');
+      return waits;
+    }
+
+    testWidgets('into a mod deleted before the finish: it waits again, and the window asked again installs it',
+        (tester) async {
+      await mount(tester);
+      temp.write('Ellen Maid', 'fix.ini', modIni);
+      temp.write('Ellen Winter', 'fix.ini', modIni);
+      temp.write('Ellen Winter', 'Body.dds', 'the mod');
+      // Deleted between the answer and the finish.
+      final (step, archive) = await finishInto(tester, 'Ellen Maid', beforeFinish: () => temp.deleteMod('Ellen Maid'));
+      final waits = expectWaitsAgain(step, PatchRefusal.goneMod, target: 'Ellen Maid');
+
+      late InstallAnswer answer;
+      PatchInstallSubject? asked;
+      await tester.runAsync(() async {
+        answer = await answerInstallQuestion(
+          context,
+          ref,
+          jobFor(archive, prepared: waits.prepared, wait: waits.wait),
+          prompt: (context, {required List<PatchInstallSubject> subjects, required List<ModInfo> library, bool combined = false}) async {
+            asked = subjects.single;
+            return const PatchPromptAnswer({'Ellen Fix': InstallIntoMod(modId: 'Ellen Winter', modName: 'Ellen Winter')});
+          },
+        );
+      });
+      expect(asked?.refused?.reason, PatchRefusal.goneMod, reason: 'the window opens with the reason');
+      expect((asked?.previous as InstallIntoMod?)?.modId, 'Ellen Maid', reason: 'and on the earlier answer');
+      final given = (answer as AnswerGiven).prepared!;
+      expect(given.patchRefusals, isEmpty, reason: 'a new answer clears the old reason');
+
+      final done = await run(tester, jobFor(archive, prepared: given));
+      expect(done, isA<InstallEnds>());
+      expect((done as InstallEnds).result.mods, ['Ellen Hat']);
+      expect(temp.read('Ellen Winter', 'fix.ini'), patchIni, reason: 'the patch went where the new answer said');
+      expect(waits.prepared.folders.every((f) => !Directory(f).existsSync()), isTrue,
+          reason: 'a finished install deletes its unpack');
+    });
+
+    testWidgets('into a mod none of whose files the patch matches any more: it waits again with wrongMod',
+        (tester) async {
+      await mount(tester);
+      temp.write('Ellen Maid', 'other.ini', modIni);
+      temp.write('Ellen Maid', 'Hair.dds', 'the mod');
+      final (step, _) = await finishInto(tester, 'Ellen Maid');
+
+      expectWaitsAgain(step, PatchRefusal.wrongMod, target: 'Ellen Maid');
+      expect(temp.read('Ellen Maid', 'other.ini'), modIni, reason: 'nothing written to the picked mod');
+    });
+
+    testWidgets('into a mod that now holds the files it replaces twice: it waits again with brokenMod', (tester) async {
+      await mount(tester);
+      temp.write('Ellen Maid', 'sfw/fix.ini', modIni);
+      temp.write('Ellen Maid', 'nsfw/fix.ini', modIni);
+      final (step, _) = await finishInto(tester, 'Ellen Maid');
+
+      expectWaitsAgain(step, PatchRefusal.brokenMod, target: 'Ellen Maid');
+      expect(temp.read('Ellen Maid', 'sfw/fix.ini'), modIni);
+    });
   });
 }

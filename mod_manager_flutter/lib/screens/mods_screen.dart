@@ -1447,10 +1447,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           await cleanupTempFolders();
           return;
         }
-        // A folder going into an existing mod creates no new mod folder, so it
-        // leaves the import entirely and is written afterwards.
-        final decision = patchDecision;
-        folderPaths.removeWhere((folder) => decision.excludes(folder, names: reviewedNames));
+        // A folder going into an existing mod creates no new mod folder, so it leaves the import entirely and is
+        // written afterwards; a patch nobody could be asked about is left out and named.
+        leavePatchesOutOfDrop(loc, notify, patchDecision, folderPaths, names: reviewedNames);
       }
 
       // Merging folders from different sources yields a mod that is only partly
@@ -1535,8 +1534,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           await cleanupTempFolders();
         }
 
-        // A row set to Update it was reported by its own card, whatever came of it.
-        if (mounted && updateRows.isEmpty && importResult.failure == null) {
+        // A row set to Update it was reported by its own card, whatever came of it, and a patch left out by its own.
+        if (mounted && updateRows.isEmpty && importResult.failure == null && (patchDecision?.notAsked.isEmpty ?? true)) {
           context.notify.note(
             loc.t('mods.snackbar.import_duplicates_title'),
             body: loc.t('mods.snackbar.import_duplicates_body'),
@@ -1672,15 +1671,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         await cleanupTempFolders();
       }
 
-      // **What the user asked for, and what they got instead.** A refusal means
-      // the install did something other than what it was told, so this report
-      // may not open with "Imported successfully" — it says so, and names which
-      // of the reasons it was.
-      final refusals = patchRefusalHeadlines(
-        loc,
-        patchDecision?.refused ?? const {},
-      );
-
       // Nothing new to report: every folder went into a mod that already
       // exists, and the change is not visible as a card. The "patch applied"
       // notification is the report for that, and a dialog announcing
@@ -1693,19 +1683,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           builder: (context) => AlertDialog(
             title: Row(
               children: [
-                Icon(
-                  refusals.isEmpty
-                      ? Icons.check_circle
-                      : Icons.warning_amber_rounded,
-                  color: refusals.isEmpty ? palette.accent : palette.amber,
-                  size: 28,
-                ),
+                Icon(Icons.check_circle, color: palette.accent, size: 28),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: Text(loc.t(refusals.isEmpty
-                      ? 'mods.snackbar.import_success_title'
-                      : 'mods.dialog.import_not_as_asked')),
-                ),
+                Expanded(child: Text(loc.t('mods.snackbar.import_success_title'))),
               ],
             ),
             content: Column(
@@ -1722,64 +1702,17 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                if (refusals.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: palette.amber.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: palette.amber.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          loc.t('mods.dialog.import_refused_heading'),
-                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        for (final line in refusals)
-                          Padding(
-                            padding:
-                                const EdgeInsets.symmetric(vertical: 2),
-                            child: Text('• $line',
-                                style: Theme.of(context).textTheme.bodySmall),
-                          ),
-                        const SizedBox(height: 6),
-                        Text(
-                          loc.t('mods.dialog.import_refused_instead'),
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                // Left out when something was refused: a patch installed as its
-                // own mod is not ready to use, and saying so under the
-                // explanation of why contradicts it.
-                if (refusals.isEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    loc.t('mods.dialog.import_ready'),
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: palette.text2),
-                  ),
-                ],
+                const SizedBox(height: 12),
+                Text(
+                  loc.t('mods.dialog.import_ready'),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: palette.text2),
+                ),
               ],
             ),
             actions: [
               FilledButton(
                 onPressed: () => Navigator.pop(context),
-                // **Nothing celebratory over a warning.** "Great!" is the app
-                // being pleased with itself about an install that did not do
-                // what it was told; the only honest button there acknowledges.
-                child: Text(loc.t(refusals.isEmpty
-                    ? 'mods.dialog.great'
-                    : 'mods.dialog.got_it')),
+                child: Text(loc.t('mods.dialog.great')),
               ),
             ],
           ),
