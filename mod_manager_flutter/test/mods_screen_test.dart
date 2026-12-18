@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart' show md5;
 // ignore: depend_on_referenced_packages
 import 'package:cross_file/cross_file.dart';
 import 'package:desktop_drop/desktop_drop.dart';
@@ -21,7 +22,13 @@ import 'package:mod_manager_flutter/screens/components/character_list.dart';
 import 'package:mod_manager_flutter/screens/components/character_pick.dart';
 import 'package:mod_manager_flutter/screens/components/member_choice.dart';
 import 'package:mod_manager_flutter/screens/components/question_parts.dart';
+import 'package:mod_manager_flutter/screens/dialogs/import_progress_dialog.dart' show ImportProgressDialog;
 import 'package:mod_manager_flutter/screens/dialogs/patch_modal.dart' show PatchModal;
+import 'package:mod_manager_flutter/services/bulk_update_check.dart' show updateCheckProperties;
+import 'package:mod_manager_flutter/services/download/download_queue.dart' show downloadServiceProvider;
+import 'package:mod_manager_flutter/services/download/download_service.dart';
+import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
+import 'package:mod_manager_flutter/services/gamebanana/gamebanana_endpoints.dart';
 import 'package:mod_manager_flutter/screens/components/mod_card_widget.dart';
 import 'package:mod_manager_flutter/screens/components/mod_details_panel.dart';
 import 'package:mod_manager_flutter/screens/components/mods_toolbar.dart';
@@ -42,7 +49,9 @@ import 'package:mod_manager_flutter/utils/zzz_characters.dart';
 import 'package:path/path.dart' as p;
 
 import 'support/all_mods_harness.dart';
-import 'support/fixtures.dart' show capturedCategoryChildren;
+import 'support/fake_download_transport.dart';
+import 'support/fake_http_transport.dart';
+import 'support/fixtures.dart' show capturedCategoryChildren, gbMultiRecordFixture, gbSearchOfMultiRecords;
 import 'support/held_write.dart';
 import 'support/library_override.dart';
 import 'support/link_fails_under.dart';
@@ -312,8 +321,7 @@ void main() {
       await pressPaste(tester, settle: false);
       await confirmReview(tester);
       await pumpUntil(find.text('Add it to a mod you already have'));
-      await tester.tap(find.widgetWithText(PickRow, 'Ellen Maid'));
-      await tester.pumpAndSettle();
+      await tapWithIo(tester, find.widgetWithText(PickRow, 'Ellen Maid'));
       await tester.tap(find.widgetWithText(FilledButton, 'Patch Ellen Maid'));
       await tester.pump();
       final applied = find.descendant(of: find.byType(NotificationOverlay), matching: find.text('Patch applied'));
@@ -330,7 +338,159 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets("of a patch put into a mod it can't go into reopens the window with why, and Don't install copies nothing",
+    group('of a patch answered as a new mod', () {
+      const baseModId = 528481;
+      const baseModName = 'Megalodon Maid Ellen';
+      final record = (jsonDecode(gbMultiRecordFixture(baseModId)) as List).single as Map<String, dynamic>;
+      final firstFile = (record['_aFiles'] as List).first as Map<String, dynamic>;
+      final baseUrl = Uri.parse(firstFile['_sDownloadUrl'] as String);
+      const patchFiles = {
+        'fix.ini': '[TextureOverrideBody]\nps-t0 = R\n\n[R]\nfilename = Body.dds\n',
+        'Hair.dds': 'patch hair',
+      };
+
+      List<int> zipOf(Map<String, String> files) {
+        final archive = Archive();
+        for (final entry in files.entries) {
+          final bytes = utf8.encode(entry.value);
+          archive.addFile(ArchiveFile(entry.key, bytes.length, bytes));
+        }
+        return ZipEncoder().encode(archive)!;
+      }
+
+      Future<void> pumpUntil(WidgetTester tester, Finder finder) async {
+        for (var i = 0; i < 60 && finder.evaluate().isEmpty; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(finder, findsWidgets);
+      }
+
+      /// Pastes [clip], a patch, over a library holding Ellen Hair, answers it as a new mod over [baseModId]'s one
+      /// file, which [downloads] serves, and presses Install.
+      Future<ProviderContainer> answerNewMod(WidgetTester tester, String clip, FakeDownloadTransport downloads) async {
+        final endpoints = GameBananaEndpoints(gameId: 19567);
+        final api = FakeHttpTransport()
+          ..stub(endpoints.search(baseModName), body: gbSearchOfMultiRecords(const [baseModId]))
+          ..stub(endpoints.modsMulti(const [baseModId], updateCheckProperties), body: jsonEncode([
+            {...record, '_aFiles': [firstFile]},
+          ]));
+        temp.write('Ellen Hair', 'Ellen Hair.ini', '[TextureOverrideHair]\n');
+        final container = await pumpModsScreen(tester, temp, [mod('Ellen Hair')], overrides: [
+          gameBananaClientProvider.overrideWithValue(GameBananaClient(transport: api, maxRetries: 0)),
+          downloadServiceProvider.overrideWith(
+            (ref) => DownloadService(
+              transport: downloads,
+              directory: Directory(p.join(temp.root.path, 'downloads')),
+              progressInterval: const Duration(milliseconds: 10),
+              freeSpace: (_) async => 1 << 40,
+            ),
+          ),
+        ]);
+        clipboardHolds(tester, clip);
+
+        const newMod = 'Install it as a new mod, with the mod it patches';
+        await pressPaste(tester, settle: false);
+        await confirmReview(tester);
+        await pumpUntil(tester, find.text(newMod));
+        await tester.tap(find.text(newMod));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.descendant(of: find.widgetWithText(ChoiceCard, newMod), matching: find.byType(TextField)), baseModName);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(baseModName).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Install as new mod'));
+        await tester.pump();
+        return container;
+      }
+
+      /// The patch as a folder on disk, to paste.
+      String patchFolder() {
+        final fix = Directory(p.join(temp.root.path, 'drop', 'Ellen Fix'));
+        for (final entry in patchFiles.entries) {
+          File(p.join(fix.path, entry.key))
+            ..createSync(recursive: true)
+            ..writeAsStringSync(entry.value);
+        }
+        return fix.path;
+      }
+
+      testWidgets(
+          'fetches its base before the Importing window, and a base holding the patch files twice reopens the window '
+          'with nothing copied', (tester) async {
+        // The base's one file holds the texture the patch brings twice, so it can't go on top.
+        final downloads = FakeDownloadTransport()
+          ..enqueue(baseUrl, body: zipOf({
+            'Ellen Maid/Ellen Maid.ini': '[TextureOverrideBody]\n',
+            'Ellen Maid/sfw/Hair.dds': 'sfw',
+            'Ellen Maid/nsfw/Hair.dds': 'nsfw',
+          }));
+        await answerNewMod(tester, patchFolder(), downloads);
+
+        final reason = find.byKey(const ValueKey('patch-refusal-Ellen Fix'));
+        await pumpUntil(tester, reason);
+        await tester.pumpAndSettle();
+        expect(
+            find.descendant(of: reason, matching: find.textContaining('holds two copies of the files Ellen Fix replaces')),
+            findsOneWidget);
+        expect(downloads.requests, isNotEmpty, reason: 'the base was downloaded');
+        expect(find.byType(ImportProgressDialog), findsNothing, reason: 'the base is fetched before the Importing window');
+        expect(temp.modFolder('Ellen Fix').existsSync(), isFalse, reason: 'nothing copied while it asks again');
+
+        await tester.tap(find.text("Don't install"));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+        await tester.pumpAndSettle();
+        expect(find.byType(PatchModal), findsNothing);
+        expect(temp.modFolder('Ellen Fix').existsSync(), isFalse);
+      });
+
+      testWidgets("unpacked from an archive, records the archive's md5 on the patch's layer", (tester) async {
+        final zipBytes = zipOf({for (final entry in patchFiles.entries) 'Ellen Fix/${entry.key}': entry.value});
+        final zip = File(p.join(temp.root.path, 'Ellen Fix.zip'))..writeAsBytesSync(zipBytes);
+        final downloads = FakeDownloadTransport()
+          ..enqueue(baseUrl, body: zipOf({'Ellen Maid/Ellen Maid.ini': '[TextureOverrideBody]\n', 'Ellen Maid/Hair.dds': 'base'}));
+        await answerNewMod(tester, zip.path, downloads);
+
+        for (var i = 0; i < 100 && temp.originOf('Ellen Fix') == null; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+        await tester.pumpAndSettle();
+
+        final [base, patch] = temp.originOf('Ellen Fix')!.downloads;
+        expect(base.modId, baseModId);
+        expect(patch.archiveMd5, md5.convert(zipBytes).toString(),
+            reason: 'what lets the patch be matched at exact, as an imported archive is');
+        expect(patch.name, 'Ellen Fix');
+        expect(temp.read('Ellen Fix', 'Hair.dds'), 'patch hair');
+      });
+
+      testWidgets('a base the user cancels in its wait window says nothing and installs nothing', (tester) async {
+        final stream = StreamController<List<int>>();
+        addTearDown(stream.close);
+        final downloads = FakeDownloadTransport()..enqueueControlled(baseUrl, stream, contentLength: 100);
+        final container = await answerNewMod(tester, patchFolder(), downloads);
+        final raised = <AppNotification>[];
+        container.listen(notificationsProvider, (_, next) => raised.addAll(next));
+
+        await pumpUntil(tester, find.text('Cancel download'));
+        await tester.runAsync(() => tester.tap(find.text('Cancel download')));
+        for (var i = 0; i < 20; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await tester.pumpAndSettle();
+
+        expect(temp.modFolder('Ellen Fix').existsSync(), isFalse);
+        expect(raised.where((n) => n.kind != NotificationKind.working), isEmpty,
+            reason: "the user's own cancel needs no card, not even that the library already had it");
+      });
+    });
+
+    testWidgets("of a patch picked into a mod it can't go into says why in the window, and Don't install copies nothing",
         (tester) async {
       temp.write('Ellen Hair', 'Ellen Hair.ini', '[TextureOverrideHair]\n');
       temp.write('Ellen Hair', 'Textures/Hair.dds', 'hair');
@@ -352,27 +512,19 @@ void main() {
       await pressPaste(tester, settle: false);
       await confirmReview(tester);
       await pumpUntil(find.text('Add it to a mod you already have'));
-      await tester.tap(find.widgetWithText(PickRow, 'Ellen Hair'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Patch Ellen Hair'));
-      await tester.pump();
+      // The pick is checked against the folder on disk as it is made.
+      await tapWithIo(tester, find.widgetWithText(PickRow, 'Ellen Hair'));
 
-      final reason = find.byKey(const ValueKey('patch-refusal-Ellen Fix'));
+      final reason = find.byKey(const ValueKey('library-pick-refused'));
       await pumpUntil(reason);
-      // The first window's closing transition ends, so one window is left: the one asked again.
-      await tester.pumpAndSettle();
-      expect(find.byType(PatchModal), findsOneWidget);
       expect(find.descendant(of: reason, matching: find.textContaining('Nothing in Ellen Fix matches a file in Ellen Hair')),
           findsOneWidget);
       expect(
         tester
-            .widget<FilledButton>(find.descendant(
-              of: find.ancestor(of: reason, matching: find.byType(PatchModal)),
-              matching: find.byType(FilledButton),
-            ))
+            .widget<FilledButton>(find.descendant(of: find.byType(PatchModal), matching: find.byType(FilledButton)))
             .onPressed,
         isNull,
-        reason: 'the refused pick is not picked again',
+        reason: 'a refused pick is not pressed',
       );
 
       await tester.tap(find.text("Don't install"));
@@ -446,8 +598,7 @@ void main() {
       await pressPaste(tester, settle: false);
       await confirmReview(tester);
       await pumpUntil(find.text('Add it to a mod you already have'));
-      await tester.tap(find.widgetWithText(PickRow, 'Ellen Maid'));
-      await tester.pumpAndSettle();
+      await tapWithIo(tester, find.widgetWithText(PickRow, 'Ellen Maid'));
       await tester.tap(find.widgetWithText(FilledButton, 'Patch Ellen Maid'));
       await tester.pump();
       await pumpUntil(find.descendant(of: find.byType(NotificationOverlay), matching: find.text('Patch applied')));

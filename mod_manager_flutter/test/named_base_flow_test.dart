@@ -30,6 +30,7 @@ import 'support/origin_shorthand.dart';
 import 'support/recording_service.dart';
 import 'support/system_temp.dart';
 import 'support/temp_library.dart';
+import 'support/named_base_write.dart';
 
 /// The base a dropped patch names, fetched and written in its own window (`fetchNamedBase`, `writeFetchedBase`), driven as the user meets
 /// it: the archive's password asked again and declined, and the choice of the archive's folders.
@@ -93,8 +94,8 @@ void main() {
     return ModInfo(id: modName, name: modName, characterId: 'ellen', isActive: false, origin: origin);
   }
 
-  /// What the flow answered, once it has.
-  bool? outcome;
+  /// What the flow answered, once it has: the fetch's answer, or the write's outcome.
+  Object? outcome;
 
   /// Whether the window the button is on is open; closing it unmounts the context the flow was given.
   late ValueNotifier<bool> window;
@@ -141,7 +142,7 @@ void main() {
   Future<void> start(WidgetTester tester, ModInfo mod, GbFile file) {
     outcome = null;
     return startWith(tester, (context, ref) async {
-      outcome = await fetchAndWriteNamedBase(context, ref, mod: mod, remoteModId: 100, file: file, patchFiles: const []);
+      outcome = await fetchThenWriteNamedBase(context, ref, mod: mod, remoteModId: 100, file: file, patchFiles: const []);
     });
   }
 
@@ -202,7 +203,7 @@ void main() {
 
       await answer(tester, 'SECRET');
       await pumpUntil(tester, ended);
-      expect(outcome, isTrue);
+      expect(outcome, isA<NamedBaseWritten>());
       expect(temp.read(modName, 'Ellen.ini'), ini);
     }, skip: skip != null);
 
@@ -217,7 +218,7 @@ void main() {
       await press(tester, find.text("Don't install"));
       await pumpUntil(tester, ended);
 
-      expect(outcome, isFalse);
+      expect(outcome, isA<BaseFetchDeclined>());
       expect(archivesLeft(), isEmpty);
       expect(temp.read(modName, 'Ellen.ini'), '[KeySwap]\nkey = VK_1\n');
       expect(container.read(downloadQueueProvider), isEmpty, reason: 'declined leaves the list');
@@ -234,7 +235,7 @@ void main() {
       await pumpUntil(tester, ended);
       await tester.pumpAndSettle();
 
-      expect(outcome, isFalse);
+      expect(outcome, isA<BaseFetchDeclined>());
       expect(archivesLeft(), isEmpty);
       expect(container.read(destinationProvider), AppDestination.browse);
       expect(container.read(marketplaceOpenModProvider), 100);
@@ -302,7 +303,7 @@ void main() {
       await press(tester, find.widgetWithText(FilledButton, 'Update Ellen'));
       await pumpUntil(tester, ended);
 
-      expect(outcome, isTrue);
+      expect(outcome, isA<NamedBaseWritten>());
       expect(find.byType(Dialog), findsNothing, reason: 'no window reports the write');
       expect(container.read(downloadQueueProvider).single.outcome, JobOutcome.baseInstalled);
       expect(temp.read(modName, 'Ellen.ini'), ini);
@@ -340,7 +341,7 @@ void main() {
       await press(tester, find.widgetWithText(FilledButton, 'Update Ellen'));
       await pumpUntil(tester, ended);
 
-      expect(outcome, isTrue);
+      expect(outcome, isA<NamedBaseWritten>());
       expect(temp.read(modName, 'Ellen.ini'), ini, reason: 'the folder the user ticked is the one written');
       expect(temp.originOf(modName)?.ingest?.folders, ['Ellen alt']);
       expect(unpacksLeft(), isEmpty);
@@ -357,7 +358,7 @@ void main() {
       await press(tester, find.text('Skip this update'));
       await pumpUntil(tester, ended);
 
-      expect(outcome, isFalse);
+      expect(outcome, isA<BaseFetchDeclined>());
       expect(temp.read(modName, 'Ellen.ini'), '[KeySwap]\nkey = VK_1\n');
       expect(temp.snapshotsOf(modName), isEmpty);
       expect(unpacksLeft(), isEmpty);

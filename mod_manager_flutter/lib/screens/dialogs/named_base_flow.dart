@@ -410,31 +410,6 @@ Future<NamedBaseOutcome> writeFetchedBase(
   }
 }
 
-/// [file] fetched as the base a patch names ([fetchNamedBase]) and written into [mod]'s folder ([writeFetchedBase]),
-/// for a folder whose record already names that base, so nothing goes in under it.
-///
-/// True when the base is in: written, its record saved or not, since a record that could not be written leaves the
-/// answer recorded before the fetch. A copy that stopped part-way counts as in too, as the folder may hold both.
-Future<bool> fetchAndWriteNamedBase(
-  BuildContext context,
-  WidgetRef ref, {
-  required ModInfo mod,
-  required int remoteModId,
-  required GbFile file,
-  required List<String> patchFiles,
-}) async {
-  final loc = context.loc;
-  final notify = context.notify;
-  final container = ProviderScope.containerOf(context, listen: false);
-  final fetch = await fetchNamedBase(context, ref, mod: mod, remoteModId: remoteModId, file: file, patchFiles: patchFiles);
-  if (fetch is! FetchedBase) return false;
-  return switch (await writeFetchedBase(container, loc, notify, fetch)) {
-    NamedBaseWritten() || NamedBaseNotRecorded() => true,
-    NamedBaseRefused() => false,
-    NamedBaseFailed(:final failure) => failure == UpdateApplyFailure.copy,
-  };
-}
-
 /// Open mod page in the password dialog, once the write has ended: every window over the pages closes, the install's
 /// own and the Downloads panel included, and the mod's page opens in Browse.
 void _openInBrowse(NavigatorState navigator, ProviderContainer container, int modId) {

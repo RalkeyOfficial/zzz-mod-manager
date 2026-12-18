@@ -33,6 +33,18 @@ import 'ini_files_stamp.dart';
 import 'ini_key_editor.dart';
 import 'ini_parser_service.dart';
 import 'writes_in_flight.dart';
+import '../models/gamebanana/gamebanana.dart';
+import '../models/layer_uid.dart';
+import '../models/mod_download.dart';
+import '../models/mod_ingest.dart';
+import '../models/origin_enums.dart';
+import '../utils/gamebanana_url.dart' show gameBananaSource;
+import 'folder_contents.dart';
+import 'ini_resources.dart' show normalizeIniPath;
+import 'patch_over_base.dart';
+import 'patch_record.dart' show withPatchShape;
+import 'update_apply/update_applier.dart' show UpdatePreview, copyByLayout, placeFileOver, placementOverBase, spellingOver;
+import 'update_apply/update_layout.dart' show ingestAfterUpdate;
 
 /// Головний сервіс для керування модами через symbolic links
 final Logger _log = Logger('mods');
@@ -1743,6 +1755,149 @@ class ModManagerService {
     } catch (e) {
       _log.error('combined import failed', error: e);
       return const ImportResult.failed(ImportFailure.copyFailed);
+    }
+  }
+
+  /// Makes the new folder [modName] of a base with a patch on top: the base fetched for it ([base], its files by its
+  /// layout), the patch's files ([patchSources], each source folder to the subfolder it lands in, as
+  /// `PlannedMod.sources`) placed over it with each base file a patch file replaces kept in the base's layer store, and
+  /// then one record of both (`docs/applying-updates.md`, An install makes its folder base first).
+  ///
+  /// [baseRecord] is the base as the user named it, recorded with [baseFile] and [baseMd5]; [patchLayer] is the
+  /// patch's own layer, its files and uid filled in here. [hint], [knownCharacter] and [knownMember] file the
+  /// character as `importMods` does.
+  ///
+  /// A name another folder has taken since it was picked is refused and that folder left alone, asked once at the start
+  /// and again right before the folder is made; so is a write that would not fit. A write that fails part-way, the
+  /// record included, removes the folder it made and only that one. Counted in
+  /// [WritesInFlight.shared], as [importMods] is.
+  Future<PatchOverBaseResult> importPatchOverBase(
+    String modName, {
+    required UpdatePreview base,
+    required ModDownload baseRecord,
+    required GbFile baseFile,
+    required String? baseMd5,
+    required Map<String, String> patchSources,
+    required ModDownload patchLayer,
+    String? hint,
+    String? knownCharacter,
+    String? knownMember,
+  }) =>
+      WritesInFlight.shared.track(() => _importPatchOverBase(
+            modName,
+            base: base,
+            baseRecord: baseRecord,
+            baseFile: baseFile,
+            baseMd5: baseMd5,
+            patchSources: patchSources,
+            patchLayer: patchLayer,
+            hint: hint,
+            knownCharacter: knownCharacter,
+            knownMember: knownMember,
+          ));
+
+  Future<PatchOverBaseResult> _importPatchOverBase(
+    String modName, {
+    required UpdatePreview base,
+    required ModDownload baseRecord,
+    required GbFile baseFile,
+    required String? baseMd5,
+    required Map<String, String> patchSources,
+    required ModDownload patchLayer,
+    String? hint,
+    String? knownCharacter,
+    String? knownMember,
+  }) async {
+    final (valid, _) = await validatePaths();
+    if (!valid) return const PatchOverBaseFailed(error: 'the library folder is not set or not there');
+    final targetDir = Directory(path.join(modsPath!, modName));
+    if (await FileSystemEntity.type(targetDir.path, followLinks: false) != FileSystemEntityType.notFound) {
+      _log.warning('a new folder for a patch was taken before it was made', fields: {'mod': modName});
+      return const PatchOverBaseNameTaken();
+    }
+    if (await _spaceShortfall([...base.sources.values, ...patchSources.keys]) case final shortfall?) {
+      return PatchOverBaseNoRoom(requiredBytes: shortfall.requiredBytes!, availableBytes: shortfall.availableBytes!);
+    }
+    final baseModId = baseRecord.modId;
+    if (baseModId == null) throw ArgumentError.value(baseRecord, 'baseRecord', 'names no mod page');
+
+    var made = false;
+    try {
+      // Every patch file, by the key it is compared under, with its file in the unpack and the spelling it came in.
+      final patch = <String, ({File source, String spelling})>{};
+      for (final MapEntry(key: dir, value: prefix) in patchSources.entries) {
+        final contents = await readWholeFolderContents(Directory(dir));
+        if (contents == null) throw FileSystemException('could not read the patch', dir);
+        for (final key in contents.files) {
+          final spelling = contents.onDisk(key);
+          final full = prefix.isEmpty ? spelling : '$prefix/$spelling';
+          patch[normalizeIniPath(full)] = (source: File(path.join(dir, spelling)), spelling: full);
+        }
+      }
+      final placement = placementOverBase(base, patch.keys);
+      // The fetch's check refused a placement that needs a choice before this was called, so one here is a failure.
+      if (placement.needsChoice) throw StateError('the patch has no single place over its base');
+
+      // Both made before the folder, so nothing in it is ever filed under a uid the record does not name.
+      final baseUid = newLayerUid(const {});
+      final patchUid = newLayerUid({baseUid});
+      // Asked again right before the folder is made, since reading the patch took time: a folder made meanwhile is
+      // someone else's, refused and left alone.
+      if (await FileSystemEntity.type(targetDir.path, followLinks: false) != FileSystemEntityType.notFound) {
+        _log.warning('a new folder for a patch was taken before it was made', fields: {'mod': modName});
+        return const PatchOverBaseNameTaken();
+      }
+      await targetDir.create();
+      made = true;
+      final written = await copyByLayout(base, targetDir);
+      // Before the patch: it drops every layer store in the folder, and the patch's step fills the base's.
+      await _recordTakenIn(targetDir, modName, {}, hint: hint, knownCharacter: knownCharacter, knownMember: knownMember);
+
+      final after = await readFolderContents(targetDir);
+      const store = LayerStore();
+      final placed = <InstalledFile>[];
+      for (final MapEntry(:key, value: file) in patch.entries) {
+        final target = placement.mapping[key] ?? key;
+        final over = await placeFileOver(
+          store: store,
+          modFolder: targetDir,
+          source: file.source,
+          onDisk: spellingOver(after, target, file.spelling),
+          keepUnder: baseUid,
+        );
+        placed.add(over.file);
+      }
+
+      final origin = withPatchShape(
+        ModOrigin(
+          source: gameBananaSource,
+          provenance: OriginProvenance.downloaded,
+          installedAt: DateTime.now().toUtc(),
+          ingest: ingestAfterUpdate(base.layout, const ModIngest()),
+          downloads: [patchLayer.copyWith(uid: patchUid, files: placed)],
+        ),
+        base: baseRecord
+            .withUid(baseUid)
+            .updatedTo(modId: baseModId, file: baseFile, archiveMd5: baseMd5, files: written),
+      );
+      final recorded = await updateModOrigin(modName, (_) => origin);
+      if (!recorded.ok) throw StateError('the record was not written: ${recorded.name}');
+
+      _log.info('made a new folder of a base with a patch on top',
+          fields: {'mod': modName, 'base_files': written.length, 'patch_files': placed.length});
+      return PatchOverBaseMade(modName);
+    } catch (e) {
+      _log.error('could not make a new folder of a base with a patch on top', error: e, fields: {'mod': modName});
+      final error = '$e';
+      if (!made) return PatchOverBaseFailed(error: error);
+      // Never linked and never snapshotted, so deleting it for good is the whole way back, the config keys the
+      // character filing set included.
+      final removal = await deleteMod(modName, forGood: true, deleteSnapshots: true);
+      if (removal.status == DeleteStatus.deleted || removal.status == DeleteStatus.missing) {
+        return PatchOverBaseFailed(error: error);
+      }
+      _log.error('could not remove a half-made folder', fields: {'mod': modName, 'status': removal.status.name});
+      return PatchOverBaseFailed(leftBehind: true, error: error);
     }
   }
 

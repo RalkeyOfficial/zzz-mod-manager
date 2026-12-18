@@ -9,7 +9,6 @@ import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
-import 'package:mod_manager_flutter/screens/dialogs/named_base_flow.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/download_service.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
@@ -22,6 +21,7 @@ import 'support/origin_shorthand.dart';
 import 'support/recording_service.dart';
 import 'support/system_temp.dart';
 import 'support/temp_library.dart';
+import 'support/named_base_write.dart';
 
 /// A write of the base a dropped patch names drops the mod's cached keys whether or not it lands: a write that failed
 /// part-way may still have changed the folder, and a file written over one of the same size can keep its times on
@@ -78,8 +78,8 @@ void main() {
   }
 
   /// Writes [file] as [mod]'s base from a button, with every origin write throwing once it starts, and waits for it to end.
-  Future<bool?> runFailingAtTheRecord(WidgetTester tester, ModInfo mod, GbFile file) async {
-    bool? changed;
+  Future<Object?> runFailingAtTheRecord(WidgetTester tester, ModInfo mod, GbFile file) async {
+    Object? changed;
     final container = ProviderContainer(overrides: [
       ...service.overrides,
       downloadServiceProvider.overrideWith(
@@ -99,7 +99,7 @@ void main() {
       tester,
       Consumer(
         builder: (context, ref, _) => ElevatedButton(
-          onPressed: () async => changed = await fetchAndWriteNamedBase(
+          onPressed: () async => changed = await fetchThenWriteNamedBase(
             context,
             ref,
             mod: mod,

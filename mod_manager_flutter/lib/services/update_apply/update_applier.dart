@@ -521,15 +521,12 @@ class UpdateApplier {
     final notPutBack = <String>[];
     for (final entry in aside.taken.entries) {
       final target = placement.mapping[entry.key] ?? entry.key;
-      // A file the base does not have keeps its own path, and keeps the spelling
-      // it arrived with — `onDisk` would answer the lower-cased comparison key
-      // for a path the walk has never seen.
-      final onDisk =
-          target == entry.key ? entry.value : after.onDisk(target);
+      final onDisk = spellingOver(after, target, entry.value);
       var stashed = false;
       try {
         // The new base may not ship the file this patch replaced in the old one, which is what the role answers.
         final over = await placeFileOver(
+          store: store,
           modFolder: modFolder,
           source: File(path.join(source.path, entry.value)),
           onDisk: onDisk,
@@ -558,39 +555,6 @@ class UpdateApplier {
       }
     }
     return (placed: placed, notPutBack: notPutBack);
-  }
-
-  /// Copies [source] to [onDisk] in [modFolder], keeping its times, with the file already there first kept in
-  /// [keepUnder]'s store. The role is `replaced` where a file was there and `added` where none was, and [kept] says
-  /// whether the file there went into the store. A copy that throws puts the kept file back and rethrows.
-  Future<({InstalledFile file, bool kept})> placeFileOver({
-    required Directory modFolder,
-    required File source,
-    required String onDisk,
-    required String? keepUnder,
-  }) async {
-    final destination = File(path.join(modFolder.path, onDisk));
-    // Asked before the copy: it is what sets the role.
-    final occupied = await destination.exists();
-    var kept = false;
-    try {
-      if (occupied && keepUnder != null) {
-        kept = await store.stash(modFolder: modFolder, uid: keepUnder, relativePath: onDisk);
-      }
-      await destination.parent.create(recursive: true);
-      final copied = await copyKeepingTime(source, destination.path);
-      return (
-        file: InstalledFile(
-          path: onDisk,
-          bytes: await _fileSize(copied),
-          role: occupied ? InstalledFileRole.replaced : InstalledFileRole.added,
-        ),
-        kept: kept,
-      );
-    } catch (_) {
-      if (kept) await store.raise(modFolder: modFolder, uid: keepUnder!, relativePath: onDisk);
-      rethrow;
-    }
   }
 
   /// Writes a **patch** into a mod folder that already works.
@@ -1132,17 +1096,6 @@ class UpdateApplier {
     }
   }
 
-  /// Zero rather than throwing: a size that could not be read is a weaker
-  /// record of a file that copied successfully, and failing the write over it
-  /// would trade a working install for a missing one.
-  Future<int> _fileSize(File file) async {
-    try {
-      return await file.length();
-    } catch (_) {
-      return 0;
-    }
-  }
-
   Future<List<KeybindInfo>> _keybindsIn(Directory dir, String modName) async {
     try {
       final parsed = await _iniParser.parseCharacterDirectory(modName, dir.path);
@@ -1150,6 +1103,58 @@ class UpdateApplier {
     } catch (_) {
       return const [];
     }
+  }
+}
+
+/// Zero rather than throwing: a size that could not be read is a weaker record of a file that copied successfully, and
+/// failing the write over it would trade a working install for a missing one.
+Future<int> _fileSize(File file) async {
+  try {
+    return await file.length();
+  } catch (_) {
+    return 0;
+  }
+}
+
+/// The path a patch file going to [target] is written at over the folder [over]: the spelling the folder already has
+/// for it, so it lands over that file whatever the case, or [arrived], the spelling it came in, where the folder has
+/// none. [target] is a comparison key, lower-cased, so it is never a spelling itself.
+String spellingOver(FolderContents over, String target, String arrived) =>
+    over.files.contains(target) ? over.onDisk(target) : arrived;
+
+/// Copies [source] to [onDisk] in [modFolder], keeping its times, with the file already there first kept in
+/// [keepUnder]'s store in [store]. The role is `replaced` where a file was there and `added` where none was, and `kept`
+/// says whether the file there went into the store. A copy that throws puts the kept file back and rethrows.
+///
+/// The one per-file step of a patch going over a base, for a base update's put-back and an install's new folder.
+Future<({InstalledFile file, bool kept})> placeFileOver({
+  required LayerStore store,
+  required Directory modFolder,
+  required File source,
+  required String onDisk,
+  required String? keepUnder,
+}) async {
+  final destination = File(path.join(modFolder.path, onDisk));
+  // Asked before the copy: it is what sets the role.
+  final occupied = await destination.exists();
+  var kept = false;
+  try {
+    if (occupied && keepUnder != null) {
+      kept = await store.stash(modFolder: modFolder, uid: keepUnder, relativePath: onDisk);
+    }
+    await destination.parent.create(recursive: true);
+    final copied = await copyKeepingTime(source, destination.path);
+    return (
+      file: InstalledFile(
+        path: onDisk,
+        bytes: await _fileSize(copied),
+        role: occupied ? InstalledFileRole.replaced : InstalledFileRole.added,
+      ),
+      kept: kept,
+    );
+  } catch (_) {
+    if (kept) await store.raise(modFolder: modFolder, uid: keepUnder!, relativePath: onDisk);
+    rethrow;
   }
 }
 

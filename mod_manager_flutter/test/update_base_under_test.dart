@@ -81,16 +81,20 @@ void main() {
 
   /// Prepares and writes the base archive into the folder, as the named base does: no origin on the request's mod,
   /// every file of the folder as the patch.
-  Future<UpdateReport> writeBase({BaseUnder? baseUnder}) async {
+  Future<UpdateReport> writeBase({
+    BaseUnder? baseUnder,
+    File? archive,
+    List<String> patchFiles = const ['Patch.ini', 'Body.dds'],
+  }) async {
     final request = UpdateRequest(
       mod: ModInfo(id: modName, name: modName, characterId: 'ellen', isActive: false),
       modsPath: temp.mods.path,
       remoteModId: 100,
       file: GbFile(idRow: 7, file: 'base.zip'),
-      patchFiles: const ['Patch.ini', 'Body.dds'],
+      patchFiles: patchFiles,
       asCompanion: true,
     );
-    final prepared = await prepareUpdate(container, request, archive: baseArchive());
+    final prepared = await prepareUpdate(container, request, archive: archive ?? baseArchive());
     expect(prepared, isA<PreparedFolders>());
     final ready = prepared as PreparedFolders;
     addTearDown(() => deleteExtraction(ready.unpacked.root));
@@ -161,6 +165,26 @@ void main() {
     expect(removed.success, isTrue);
     expect(temp.read(modName, 'Body.dds'), 'base body');
     expect(temp.has(modName, 'Patch.ini'), isFalse);
+  });
+
+  test("a put-back file whose case differs from the base's goes over the base's file, which is kept", () async {
+    temp.write(modName, 'Ellen.ini', 'patch ini');
+
+    await writeBase(
+      baseUnder: under(),
+      archive: zip('base.zip', {'Base/ellen.ini': 'base ini', 'Base/Body.dds': 'base body'}),
+      patchFiles: const ['Ellen.ini'],
+    );
+
+    final inis = [
+      for (final entry in temp.modFolder(modName).listSync())
+        if (p.basename(entry.path).endsWith('.ini')) p.basename(entry.path),
+    ];
+    expect(inis, ['ellen.ini'], reason: "one .ini, written over the base's, not a second beside it");
+    expect(temp.read(modName, 'ellen.ini'), 'patch ini');
+    final own = temp.originOf(modName)!.downloads[1];
+    expect({for (final f in own.files) f.path: f.role}, {'ellen.ini': InstalledFileRole.replaced});
+    expect(temp.read(modName, store(baseUid, 'ellen.ini')), 'base ini');
   });
 
   test('a folder with no record gains two layers, the base under the given uid and its own above with one of its own',

@@ -96,7 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Only one update list opens at a time, and pressing Update N while updates run adds the mods not already updating; a mod already updating, whose file is already in another download or that left the library is not added, and a notification says which and why.
   - The button counts the mods that have a file to install, which can be fewer than the Updates count in the sidebar.
 - An install that turns out to be a patch says so, and remembers it for later.
-  - Installing a patch asks where it goes: its own folder with the mod it patches fetched in for you, or straight into a mod you already have, picked from a searchable list with cover images.
+  - Installing a patch asks where it goes: a new mod made of the mod it patches with the patch on top, which downloads that mod first, or straight into a mod you already have, picked from a searchable list with cover images.
   - That list puts the folders holding the files the patch replaces first, and each one says how many it holds.
   - When the patch's page names a mod you already have, that mod goes to the top of the list.
   - A patch that can't go into the mod you picked installs nothing and asks again, saying why.

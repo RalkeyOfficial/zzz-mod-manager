@@ -4,7 +4,6 @@ import 'package:path/path.dart' as path;
 
 import '../models/installed_file.dart';
 import '../models/layer_uid.dart';
-import '../models/mod_download.dart';
 import '../models/mod_ingest.dart';
 import '../models/mod_origin.dart';
 import '../models/mod_origin_seed.dart';
@@ -111,18 +110,7 @@ class IngestOriginBuilder {
         // Observed, not derived from file timestamps — so no proxy flag. This
         // is also the first genuinely reliable install date the library has.
         installedAt: _now().toUtc(),
-        downloads: [
-          ModDownload(
-            uid: newLayerUid(const {}),
-            modId: seed.modId,
-            modIdConfidence: seed.modIdConfidence,
-            name: seed.name,
-            versionConfidence: seed.versionConfidence,
-            archiveMd5: seed.archiveMd5,
-            updatesDismissedUntil: seed.updatesDismissedUntil,
-            files: files,
-          ).withFile(seed.file, confidence: seed.versionConfidence),
-        ],
+        downloads: [seed.layer(uid: newLayerUid(const {}), files: files)],
       );
 
   /// Reduces several per-folder seeds to the one describing a combined mod.

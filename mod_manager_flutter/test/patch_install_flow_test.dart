@@ -17,9 +17,7 @@ import 'package:mod_manager_flutter/screens/dialogs/patch_install_prompt.dart';
 import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
 import 'package:mod_manager_flutter/services/folder_contents.dart';
 import 'package:mod_manager_flutter/services/layer_store.dart';
-import 'package:mod_manager_flutter/services/mod_metadata_repository.dart';
 import 'package:mod_manager_flutter/services/mod_metadata_service.dart';
-import 'package:mod_manager_flutter/services/origin_status.dart';
 import 'package:mod_manager_flutter/services/patch_destination_ranking.dart';
 import 'package:mod_manager_flutter/services/patch_detection.dart';
 import 'package:mod_manager_flutter/services/patch_placement.dart';
@@ -48,25 +46,6 @@ import 'support/origin_shorthand.dart';
 /// download from the Marketplace knows which mod page it came from, and a folder
 /// dragged off a disk does not. The second one still installs; it just has no
 /// identity to record.
-class _FakeTagStore implements ModCharacterTagStore {
-  final Map<String, String> tags = {};
-
-  @override
-  Map<String, String> get modCharacterTags => Map.of(tags);
-
-  @override
-  Future<bool> setModCharacterTag(String modId, String characterId) async {
-    tags[modId] = characterId;
-    return true;
-  }
-
-  @override
-  Future<bool> removeModCharacterTag(String modId) async {
-    tags.remove(modId);
-    return true;
-  }
-}
-
 class _FakeActivation implements ModActivationPort {
   final Set<String> active = {};
 
@@ -415,27 +394,25 @@ void main() {
       expect(decision.refused['Ellen Fix']?.mod, 'Gone');
     });
 
-    test('naming what a patch applies to keeps it in the import', () async {
-      // The other destination: its own folder, plus an answer about which mod
-      // it patches. Nothing is written over anything.
+    test('a new-mod answer leaves the import, to be made over its base', () async {
+      // Its folder is made base first after the import, so the import must not make one of the patch alone.
       final folder = incoming('Ellen Fix', {'fix.ini': 'x'});
 
       final decision = await decide(
         folders: [folder],
         answers: {
-          'Ellen Fix': const InstallAsNewMod(
-            base: ModDownload(
-              modId: 7100,
-              modIdConfidence: OriginConfidence.user,
-            ),
+          'Ellen Fix': InstallAsNewMod(
+            base: const ModDownload(modId: 7100, modIdConfidence: OriginConfidence.user),
             baseName: 'Ellen Swimsuit',
+            baseFile: const GbFile(idRow: 91000, file: 'ellen_swimsuit.zip'),
           ),
         },
       );
 
       expect(decision.writes, isEmpty);
-      expect(decision.excludes(folder), isFalse);
-      expect(decision.namedBases['Ellen Fix']!.modId, 7100);
+      expect(decision.excludes(folder), isTrue);
+      expect(decision.overBase['Ellen Fix']!.sources, {folder: ''});
+      expect(decision.newMods['Ellen Fix']!.base.modId, 7100);
     });
   });
 
@@ -743,213 +720,28 @@ void main() {
               'folder whether or not the folder was tracked');
     });
 
-    test('a new patch folder is marked, and the base named where it was given',
-        () async {
-      // The write that outlives the warning: a patch folder is legible exactly
-      // once, before the user drags the base mod's files in around it.
-      origins['Ellen Fix'] =
-          const ModOrigin(provenance: OriginProvenance.importedFolder);
-      origins['Some Patch'] =
-          const ModOrigin(provenance: OriginProvenance.importedFolder);
+    test('a new-mod answer writes nothing here: its folder is made base first', () async {
+      origins['Ellen Fix'] = const ModOrigin(provenance: OriginProvenance.importedFolder);
 
-      final decision = PatchInstallDecision(
-        scan: const PlannedPatchScan(iniPatches: {'Ellen Fix', 'Some Patch'}),
-        destinations: const {
-          'Ellen Fix': InstallAsNewMod(
-            base: ModDownload(
-              modId: 7100,
-              modIdConfidence: OriginConfidence.user,
-            ),
-            baseName: 'Ellen Swimsuit',
-          ),
-        },
-      );
-
-      await applyPatchInstall(
+      final lines = await applyPatchInstall(
         loc,
-        decision: decision,
-        importedMods: const ['Ellen Fix', 'Some Patch'],
+        decision: PatchInstallDecision(
+          scan: const PlannedPatchScan(iniPatches: {'Ellen Fix'}),
+          destinations: {
+            'Ellen Fix': InstallAsNewMod(
+              base: const ModDownload(modId: 7100, modIdConfidence: OriginConfidence.user),
+              baseFile: const GbFile(idRow: 91000, file: 'ellen_swimsuit.zip'),
+            ),
+          },
+        ),
+        importedMods: const ['Ellen Fix'],
         modsPath: modsPath,
         applier: applier,
         amend: amend,
       );
 
-      // **The flag is the question, and answering it retires it.** Naming the
-      // base puts that mod at the bottom of the stack, so there is nothing left
-      // to ask — and leaving the flag set would have the resolve dialog go on
-      // asking about a folder whose base is on file.
-      expect(origins['Ellen Fix']!.needsBase, isFalse,
-          reason: 'they just said what it patches');
-      expect(origins['Ellen Fix']!.base!.modId, 7100,
-          reason: 'and it went underneath');
-
-      expect(origins['Some Patch']!.ingest!.patchShaped, isTrue);
-      expect(origins['Some Patch']!.needsBase, isTrue,
-          reason: 'nobody said, so the question is still open');
-    });
-
-    test('the mark reaches the sidecar in a form the card reads', () async {
-      // Through the **real** repository and read back off the filesystem, not
-      // from the object that was written: the point of the mark is that it is
-      // there for a scan weeks later, and a fake amender cannot show that.
-      final repository = ModMetadataRepository(
-        _FakeTagStore(),
-        modsPath: () => modsPath,
-        legacyImagesPath: () => p.join(tmp.path, 'legacy'),
-      );
-      write(p.join(modsPath, 'Ellen Fix'), 'fix.ini',
-          '[TextureOverrideBody]\nps-t0 = R\n\n[R]\nfilename = Body.dds\n');
-      await repository.recordOrigin(
-        'Ellen Fix',
-        originFixture(
-          provenance: OriginProvenance.downloaded,
-          source: 'gamebanana',
-          modId: 5100,
-          modIdConfidence: OriginConfidence.exact,
-          fileId: 91000,
-          versionConfidence: OriginConfidence.exact,
-        ),
-      );
-
-      await applyPatchInstall(
-        loc,
-        decision: const PatchInstallDecision(
-          scan: PlannedPatchScan(iniPatches: {'Ellen Fix'}),
-        ),
-        importedMods: const ['Ellen Fix'],
-        modsPath: modsPath,
-        applier: applier,
-        amend: repository.updateOrigin,
-      );
-
-      final sidecar =
-          await ModMetadataService().read(p.join(modsPath, 'Ellen Fix'));
-      final origin = sidecar!.origin!;
-      expect(origin.ingest!.patchShaped, isTrue);
-      expect(origin.needsBase, isTrue);
-      expect(modOriginStatus(origin), ModOriginStatus.secondIdentityUnknown,
-          reason: 'the amber mark on the card, and its own sentence');
-      expect(modNeedsAttention(origin), isTrue,
-          reason: 'and it is counted, because naming the base clears it');
-    });
-
-    /// **Naming the base is an instruction to install it**, not a note about it.
-    /// A folder holding only a patch does nothing in the game, so recording the
-    /// answer and stopping there left the user exactly where they started.
-    group('the base the user named', () {
-      const base = ModDownload(
-        modId: 7100,
-        modIdConfidence: OriginConfidence.user,
-      );
-      final file = GbFile.fromJson(const {
-        '_idRow': 91000,
-        '_sFile': 'ellen_swimsuit.zip',
-      });
-
-      PatchInstallDecision decisionFor(PatchDestination destination) =>
-          PatchInstallDecision(
-            scan: const PlannedPatchScan(iniPatches: {'Ellen Fix'}),
-            destinations: {'Ellen Fix': destination},
-          );
-
-      test('it is fetched and written into that patch\'s folder', () async {
-        origins['Ellen Fix'] =
-            const ModOrigin(provenance: OriginProvenance.importedFolder);
-        final asked = <String>[];
-
-        final lines = await applyPatchInstall(
-          loc,
-          decision: decisionFor(
-            InstallAsNewMod(base: base, baseName: 'Ellen', baseFile: file),
-          ),
-          importedMods: const ['Ellen Fix'],
-          modsPath: modsPath,
-          applier: applier,
-          amend: amend,
-          installBase: (modName, named, chosen) async {
-            asked.add('$modName:${named.modId}:${chosen.idRow}');
-            return true;
-          },
-        );
-
-        expect(asked, ['Ellen Fix:7100:91000']);
-        expect(lines, isEmpty,
-            reason: 'the folder works now, so there is nothing to warn about');
-      });
-
-      test('the answer is recorded before the download starts', () async {
-        // A cancelled or failed fetch has to leave the answer the user gave.
-        // Written afterwards, it would be lost with the download.
-        origins['Ellen Fix'] =
-            const ModOrigin(provenance: OriginProvenance.importedFolder);
-
-        final lines = await applyPatchInstall(
-          loc,
-          decision: decisionFor(
-            InstallAsNewMod(base: base, baseName: 'Ellen', baseFile: file),
-          ),
-          importedMods: const ['Ellen Fix'],
-          modsPath: modsPath,
-          applier: applier,
-          amend: amend,
-          installBase: (modName, named, chosen) async => false,
-        );
-
-        expect(origins['Ellen Fix']!.base!.modId, base.modId,
-            reason: 'they said what it patches, and that stands');
-        // **The record is the answer, not a claim the bytes arrived.** The
-        // fetch failed, so the folder still holds only the patch — and the
-        // warning is what says so, exactly as it did before the record existed.
-        expect(lines.single.title, loc.t('mods.snackbar.import_patch_title'),
-            reason: 'the folder still does not work, so it still says so');
-      });
-
-      test('an answer with no file to install fetches nothing', () async {
-        // "I don't know which file" names the mod and stops there — there is
-        // nothing to install, and the newest is a guess this must not make.
-        origins['Ellen Fix'] =
-            const ModOrigin(provenance: OriginProvenance.importedFolder);
-        var called = false;
-
-        await applyPatchInstall(
-          loc,
-          decision: decisionFor(
-            const InstallAsNewMod(base: base, baseName: 'Ellen'),
-          ),
-          importedMods: const ['Ellen Fix'],
-          modsPath: modsPath,
-          applier: applier,
-          amend: amend,
-          installBase: (modName, named, chosen) async {
-            called = true;
-            return true;
-          },
-        );
-
-        expect(called, isFalse);
-        expect(origins['Ellen Fix']!.base!.modId, base.modId);
-      });
-
-      test('a mod the import never created is not fetched for', () async {
-        var called = false;
-
-        await applyPatchInstall(
-          loc,
-          decision: decisionFor(
-            InstallAsNewMod(base: base, baseName: 'Ellen', baseFile: file),
-          ),
-          importedMods: const [],
-          modsPath: modsPath,
-          applier: applier,
-          amend: amend,
-          installBase: (modName, named, chosen) async {
-            called = true;
-            return true;
-          },
-        );
-
-        expect(called, isFalse);
-      });
+      expect(origins['Ellen Fix']!.ingest, isNull, reason: 'no record-first write of the patch alone');
+      expect(lines, isEmpty);
     });
 
     test('nothing is said or written about a mod the import did not create',
@@ -983,96 +775,18 @@ void main() {
             decision: decision, importedMods: imported, patchedInto: const {},
             writeFailures: const []);
 
-    test('a patch nobody answered for stays until closed', () async {
-      // The mod does not work until the user puts the mod it patches in with
-      // it, and eight seconds is not long enough to find that out.
-      final lines = linesFor(
-        const PatchInstallDecision(
-          scan: PlannedPatchScan(iniPatches: {'Ellen Fix'}),
-        ),
-        imported: ['Ellen Fix'],
-      );
-
-      expect(lines.single.title, loc.t('mods.snackbar.import_patch_title'));
-      expect(lines.single.body, contains('Ellen Fix'));
-      expect(lines.single.stays, isTrue);
-    });
-
-    test('naming the base is not the same as having it', () async {
-      // **The warning is silenced by a folder that works, not by an answer about
-      // it.** Naming the base used to suppress this on its own — and the folder
-      // still did nothing in the game, with the one sentence that would have
-      // said so now gone.
-      final lines = linesFor(
-        const PatchInstallDecision(
-          scan: PlannedPatchScan(iniPatches: {'Ellen Fix'}),
-          destinations: {
-            'Ellen Fix': InstallAsNewMod(
-              base: ModDownload(
-                modId: 7100,
-                modIdConfidence: OriginConfidence.user,
-              ),
-            ),
-          },
-        ),
-        imported: ['Ellen Fix'],
-      );
-
-      expect(lines.single.title, loc.t('mods.snackbar.import_patch_title'),
-          reason: 'nothing was installed, so there is as much left to do as '
-              'if they had said nothing');
-    });
-
-    test('a base that was actually installed says nothing', () async {
-      // The folder holds both downloads now. There is nothing to act on, and a
-      // staying card saying otherwise is wrong rather than merely noisy.
-      final lines = patchInstallLines(
-        loc,
-        decision: const PatchInstallDecision(
-          scan: PlannedPatchScan(iniPatches: {'Ellen Fix'}),
-        ),
-        importedMods: const ['Ellen Fix'],
-        patchedInto: const {},
-        writeFailures: const [],
-        completed: const {'Ellen Fix'},
-      );
-
-      expect(lines, isEmpty);
-    });
-
-    test('an asset patch whose base arrived says nothing either', () async {
-      final lines = patchInstallLines(
-        loc,
-        decision: const PatchInstallDecision(
-          scan: PlannedPatchScan(
-            assetPatches: {'Retexture': AssetPatchAssessment(assets: 1)},
-          ),
-        ),
-        importedMods: const ['Retexture'],
-        patchedInto: const {},
-        writeFailures: const [],
-        completed: const {'Retexture'},
-      );
-
-      expect(lines, isEmpty);
-    });
-
-    test('an asset-only patch is named separately and stays too', () async {
-      // Different evidence: this download brought content nothing can load,
-      // rather than asking for content it did not bring.
+    test('no card calls an installed folder a patch: none is installed without its base', () async {
       final lines = linesFor(
         const PatchInstallDecision(
           scan: PlannedPatchScan(
+            iniPatches: {'Ellen Fix'},
             assetPatches: {'Retexture': AssetPatchAssessment(assets: 1)},
           ),
         ),
-        imported: ['Retexture'],
+        imported: ['Ellen Fix', 'Retexture'],
       );
 
-      expect(
-          lines.single.title, loc.t('mods.snackbar.import_asset_patch_title'));
-      expect(lines.single.stays, isTrue);
-      expect(lines.single.repeat?.key, 'asset-patch');
+      expect(lines, isEmpty);
     });
 
     test('a folder that is simply not a mod does not stay', () async {

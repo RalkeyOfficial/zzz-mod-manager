@@ -1,10 +1,14 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/core/palette.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
+import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
+import 'package:mod_manager_flutter/models/mod_ingest.dart';
+import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/components/mod_thumb.dart';
 import 'package:mod_manager_flutter/screens/components/question_parts.dart';
@@ -49,11 +53,23 @@ void main() {
   const baseModId = 528481;
   const baseModName = 'Megalodon Maid Ellen';
 
-  FakeHttpTransport transport() => FakeHttpTransport()
+  /// The base's record, with only its first file when [oneFile].
+  String baseRecord({bool oneFile = false}) {
+    if (!oneFile) return gbMultiRecordFixture(baseModId);
+    final record = (jsonDecode(gbMultiRecordFixture(baseModId)) as List).single as Map<String, dynamic>;
+    return jsonEncode([
+      {...record, '_aFiles': [(record['_aFiles'] as List).first]},
+    ]);
+  }
+
+  FakeHttpTransport transport({bool oneFile = false}) => FakeHttpTransport()
     ..stub(searchUrl, body: gbSearchOfMultiRecords(const [baseModId]))
+    ..stub(endpoints.search(baseModName), body: gbSearchOfMultiRecords(const [baseModId]))
+    // A linked mod's row reads its page for its name; the record's own fields are what it needs.
+    ..stub(endpoints.modProfile(baseModId), body: jsonEncode((jsonDecode(gbMultiRecordFixture(baseModId)) as List).single))
     ..stub(
       endpoints.modsMulti(const [baseModId], updateCheckProperties),
-      body: gbMultiRecordFixture(baseModId),
+      body: baseRecord(oneFile: oneFile),
     );
 
   PatchInstallSubject assetPatch({String name = 'Ellen Patch'}) => PatchInstallSubject(
@@ -103,6 +119,7 @@ void main() {
     String? characterId,
     String? patchAuthor,
     Size surfaceSize = const Size(1440, 900),
+    bool oneFile = false,
   }) async {
     final answer = _Answer();
     await pumpLocalized(
@@ -126,7 +143,7 @@ void main() {
       ),
       overrides: [
         gameBananaClientProvider.overrideWithValue(
-          GameBananaClient(transport: transport(), maxRetries: 0),
+          GameBananaClient(transport: transport(oneFile: oneFile), maxRetries: 0),
         ),
       ],
       surfaceSize: surfaceSize,
@@ -244,7 +261,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(newMod));
       await tester.pumpAndSettle();
-      expect(find.byType(TextField), findsNothing, reason: 'the library card is closed');
+      expect(find.widgetWithText(TextField, 'bikini'), findsNothing, reason: 'the library card is closed');
 
       await tester.tap(find.text(into));
       await tester.pumpAndSettle();
@@ -510,201 +527,183 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('naming it returns a mod underneath on its own folder', (tester) async {
-      // The patch gets its own folder, and what it patches is recorded there underneath it —
-      // at `user`, never `exact`, because we did not download those bytes.
-      final answer = await open(tester);
-      await chooseNewMod(tester);
-      await tester.tap(find.text('Find the mod it patches…'));
+    Future<void> search(WidgetTester tester, String query) async {
+      final field = find.descendant(of: find.widgetWithText(ChoiceCard, newMod), matching: find.byType(TextField));
+      await tester.enterText(field, query);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      await tester.tap(find.text(baseModName).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Add'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Install as new mod'));
-      await tester.pumpAndSettle();
+    }
 
-      final destination = answer.value!['Ellen Patch']!;
-      expect(destination, isA<InstallAsNewMod>());
-      final base = (destination as InstallAsNewMod).base!;
-      expect(base.modId, baseModId);
-      expect(base.modIdConfidence, OriginConfidence.user);
-    });
+    Future<void> pickBase(WidgetTester tester) async {
+      await search(tester, baseModName);
+      // The last: the first is the box the name was typed in.
+      await tester.tap(find.text(baseModName).last);
+      await tester.pumpAndSettle();
+    }
 
-    testWidgets('it is not asked once a library mod is the destination', (tester) async {
-      // Answered for free: that folder's own origin *is* the base mod, so
-      // asking again would be a second answer to a settled question — and a
-      // chance to give a contradictory one.
+    Future<void> openFiles(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('base-file-select')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Install stays disabled with nothing picked, and with a mod but no file', (tester) async {
       await open(tester);
-      expect(find.text('Find the mod it patches…'), findsNothing);
       await chooseNewMod(tester);
-      expect(find.text('Find the mod it patches…'), findsOneWidget);
-      await tester.tap(find.text(into));
-      await tester.pumpAndSettle();
-      expect(find.text('Find the mod it patches…'), findsNothing);
+      expect(primary(tester).onPressed, isNull);
+      expect(find.text('Find the mod it patches'), findsOneWidget);
+
+      await pickBase(tester);
+      expect(primary(tester).onPressed, isNull, reason: 'a patch is installed only over a file of its base');
+      expect(find.text('Pick a file of $baseModName'), findsOneWidget);
+      expect(find.text('Pick a file'), findsOneWidget, reason: 'the picked row offers its files, none picked');
     });
 
-    testWidgets('the row says which file, not only which mod', (tester) async {
-      // The pushed step asks for a file as well, and a row reporting only the
-      // mod leaves a recorded file indistinguishable from "I don't know" —
-      // states that are checked differently, one of which marks the card.
+    testWidgets('a mod and one of its files is the answer, at user, with the file whole', (tester) async {
       final answer = await open(tester);
       await chooseNewMod(tester);
-      await tester.tap(find.text('Find the mod it patches…'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(baseModName).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('v3.4').first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Add'));
+      await pickBase(tester);
+      await openFiles(tester);
+      expect(find.text('File of $baseModName'), findsOneWidget);
+      await tester.tap(find.text('v34.zip').last);
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('v3.4'), findsOneWidget);
-      expect(find.textContaining('the file you chose'), findsOneWidget,
-          reason: 'the same wording the resolve dialog uses for the same fact');
-      expect(find.textContaining('#$baseModId'), findsNothing);
-      expect(find.text('Change'), findsOneWidget);
-
-      // The picked row goes out whole, because installing it needs its url.
+      expect(find.text('v34.zip'), findsOneWidget, reason: 'the select names the file picked');
       await tester.tap(find.text('Install as new mod'));
       await tester.pumpAndSettle();
+
       final destination = answer.value!['Ellen Patch']! as InstallAsNewMod;
-      expect(destination.baseFile!.idRow, 1462303);
-      expect(destination.baseFile!.downloadUrl, isNotNull);
+      expect(destination.base.modId, baseModId);
+      expect(destination.base.modIdConfidence, OriginConfidence.user);
+      expect(destination.baseName, baseModName);
+      expect(destination.baseFile.idRow, 1462303);
+      expect(destination.baseFile.downloadUrl, isNotNull, reason: 'installing it needs its url');
     });
 
-    testWidgets('"I don\'t know which file" says so, with its cutoff', (tester) async {
+    testWidgets('the mods the page links are listed first and none is picked; a page of one file has it picked once its mod is',
+        (tester) async {
+      await open(tester, oneFile: true, subjects: [
+        PatchInstallSubject(
+          modName: 'Ellen Patch',
+          patchModId: 605460,
+          kind: PatchKind.assets,
+          suggestedBases: const [baseModId],
+        ),
+      ]);
+      await chooseNewMod(tester);
+
+      expect(find.text(baseModName), findsOneWidget);
+      expect(find.text("Linked from the patch's page"), findsOneWidget);
+      expect(find.byKey(const ValueKey('base-file-select')), findsNothing, reason: 'a linked mod is not a picked one');
+      expect(primary(tester).onPressed, isNull);
+
+      await tester.tap(find.text(baseModName));
+      await tester.pumpAndSettle();
+      expect(primary(tester).onPressed, isNotNull, reason: 'its one file is picked with it');
+    });
+
+    testWidgets('a pasted file link says it cannot name a mod', (tester) async {
       await open(tester);
       await chooseNewMod(tester);
-      await tester.tap(find.text('Find the mod it patches…'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(baseModName).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text("I don't know which file").last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Add'));
-      await tester.pumpAndSettle();
+      await search(tester, 'https://gamebanana.com/dl/1462303');
 
-      expect(find.textContaining('No file recorded'), findsOneWidget);
+      expect(find.textContaining('That link points at a file, not at a mod page'), findsOneWidget);
+      expect(primary(tester).onPressed, isNull);
     });
 
     testWidgets("the patch's own page can be named as what it patches, all but its own file", (tester) async {
-      // A lone fix file from the main file's page: the page is the base, and
-      // only the patch's own file is already in the folder.
-      await open(
-        tester,
-        subjects: const [
-          PatchInstallSubject(
-            modName: 'Ellen Patch',
-            // The id the search's result carries, so picking it is picking the patch's own page.
-            patchModId: baseModId,
-            patchFileId: 1462303,
-            kind: PatchKind.assets,
-          ),
-        ],
-      );
-      await chooseNewMod(tester);
-      await tester.tap(find.text('Find the mod it patches…'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(baseModName).first);
-      await tester.pumpAndSettle();
-
-      final held = find.text('v34.zip');
-      await tester.ensureVisible(held);
-      expect(tester.widget<Opacity>(find.ancestor(of: held, matching: find.byType(Opacity)).first).opacity, .5);
-      expect(find.text('Already in this folder'), findsOneWidget);
-
-      final other = find.text('v33.zip');
-      await tester.ensureVisible(other);
-      await tester.tap(other);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Add'));
-      await tester.pumpAndSettle();
-
-      expect(find.textContaining(baseModName), findsWidgets, reason: 'the page is named as the base');
-    });
-
-    testWidgets('a library mod whose base is this very file cannot be picked', (tester) async {
-      final same = ModInfo(
-        id: 'Ellen Main',
-        name: 'Ellen Main',
-        characterId: 'ellen',
-        isActive: false,
-        origin: originFixture(
-          source: 'gamebanana',
-          modId: baseModId,
-          fileId: 1462303,
-          modIdConfidence: OriginConfidence.exact,
-          provenance: OriginProvenance.downloaded,
-        ),
-      );
+      // A lone fix file from the main file's page: the page is the base, and only the patch's own file is in hand.
       await open(
         tester,
         subjects: const [
           PatchInstallSubject(modName: 'Ellen Patch', patchModId: baseModId, patchFileId: 1462303, kind: PatchKind.assets),
         ],
-        mods: [same, ...library],
       );
+      await chooseNewMod(tester);
+      await pickBase(tester);
+      await openFiles(tester);
 
-      expect(tester.widget<PickRow>(find.widgetWithText(PickRow, 'Ellen Main')).onTap, isNull);
+      final held = find.text('v34.zip').last;
+      expect(tester.widget<Opacity>(find.ancestor(of: held, matching: find.byType(Opacity)).first).opacity, .5);
       expect(find.text('Already in this folder'), findsOneWidget);
-      await tester.tap(find.text('Ellen Main'), warnIfMissed: false);
+      await tester.tap(held, warnIfMissed: false);
       await tester.pumpAndSettle();
-      expect(primary(tester).onPressed, isNull, reason: 'tapping it picked nothing');
-      expect(tester.widget<PickRow>(find.widgetWithText(PickRow, 'Ellen v1')).onTap, isNotNull,
-          reason: 'another mod of any page is an ordinary destination');
+      expect(primary(tester).onPressed, isNull, reason: 'its own file is not a base');
     });
+  });
 
-    testWidgets('a name out of an archive is searched as words', (tester) async {
-      // `Ellen_Patch` is what a folder inside an archive is actually called,
-      // and searched verbatim it finds nothing — leaving the user to retype
-      // what the app already knew. The stub answers the *spaced* url only, so
-      // results appearing at all is the assertion.
-      await open(tester, subjects: [assetPatch(name: 'Ellen_Patch')]);
-      await chooseNewMod(tester);
-      await tester.tap(find.text('Find the mod it patches…'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Ellen Patch'), findsOneWidget, reason: 'the box shows words, not the filename');
-      expect(find.text(baseModName), findsWidgets, reason: 'and the search that ran is the one that finds something');
-    });
-
-    testWidgets('a folder with no mod page of its own refuses nothing', (tester) async {
-      // A folder dragged off a disk. There is no identity to collide with, so
-      // any mod can be named as the one it patches — including one the user
-      // happens to have downloaded before.
-      await open(
-        tester,
-        subjects: const [PatchInstallSubject(modName: 'Ellen Patch', patchModId: null, kind: PatchKind.assets)],
+  group('the library list', () {
+    testWidgets('a mod whose base is missing is greyed with why, and cannot be picked', (tester) async {
+      final patchOnly = ModInfo(
+        id: 'Ellen Fix Only',
+        name: 'Ellen Fix Only',
+        characterId: 'ellen',
+        isActive: false,
+        origin: originFixture(
+          source: 'gamebanana',
+          modId: 222,
+          modIdConfidence: OriginConfidence.exact,
+          provenance: OriginProvenance.downloaded,
+          ingest: const ModIngest(patchShaped: true),
+        ),
       );
-      await chooseNewMod(tester);
-      await tester.tap(find.text('Find the mod it patches…'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(baseModName).first);
+      await open(tester, mods: [patchOnly, ...library]);
+
+      final row = find.widgetWithText(PickRow, 'Ellen Fix Only');
+      expect(tester.widget<PickRow>(row).onTap, isNull);
+      expect(find.descendant(of: row, matching: find.text('Name the mod this patches first.')), findsOneWidget);
+    });
+
+    testWidgets('a picked mod holding a patch of the same page says the new one goes on top of it', (tester) async {
+      final withPatch = ModInfo(
+        id: 'Ellen Patched',
+        name: 'Ellen Patched',
+        characterId: 'ellen',
+        isActive: false,
+        origin: ModOrigin(
+          provenance: OriginProvenance.downloaded,
+          source: 'gamebanana',
+          downloads: const [
+            ModDownload(modId: 111, modIdConfidence: OriginConfidence.exact),
+            ModDownload(modId: 605460, modIdConfidence: OriginConfidence.exact, fileId: 1),
+          ],
+        ),
+      );
+      await open(tester, mods: [withPatch, ...library]);
+      await tester.tap(find.text('Ellen Patched'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Already in this folder'), findsNothing);
-      expect(find.text('Add'), findsOneWidget, reason: 'the answer can be given, which is the whole point');
+      expect(find.byKey(const ValueKey('library-pick-same-page')), findsOneWidget);
+      expect(find.textContaining('Ellen Patched has a patch from this page'), findsOneWidget);
+      expect(primary(tester).onPressed, isNotNull, reason: 'a note, not a refusal');
+    });
+
+    testWidgets('a pick the check refuses shows why under the list and leaves Install disabled', (tester) async {
+      await open(tester, subjects: [
+        PatchInstallSubject(
+          modName: 'Ellen Patch',
+          patchModId: 605460,
+          kind: PatchKind.assets,
+          check: (mod) async => mod.id == 'Ellen v1' ? PatchRefused(PatchRefusal.wrongMod, mod.name) : null,
+        ),
+      ]);
+      await tester.tap(find.text('Ellen v1'));
+      await tester.pumpAndSettle();
+
+      final box = find.byKey(const ValueKey('library-pick-refused'));
+      expect(
+        find.descendant(of: box, matching: find.textContaining('Nothing in Ellen Patch matches a file in Ellen v1')),
+        findsOneWidget,
+      );
+      expect(primary(tester).onPressed, isNull);
+
+      await tester.tap(find.text('Ellen v2'));
+      await tester.pumpAndSettle();
+      expect(box, findsNothing);
+      expect(primary(tester).onPressed, isNotNull);
     });
   });
 
   group('the three outcomes', () {
-    testWidgets('installing on its own records nothing and is not a cancel', (tester) async {
-      // The difference the install flow acts on: a destination of "its own
-      // folder, nothing named" installs the mod with its warning, and null does
-      // not install it at all.
-      final answer = await open(tester);
-      await tester.tap(find.text(newMod));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Install on its own'));
-      await tester.pumpAndSettle();
-
-      expect(answer.returned, isTrue, reason: 'the future has to complete, or the install hangs');
-      final destination = answer.value!['Ellen Patch']!;
-      expect(destination, isA<InstallAsNewMod>());
-      expect((destination as InstallAsNewMod).base, isNull);
-    });
-
     testWidgets("Don't install is an answer of its own", (tester) async {
       // Asked before the copy, so "I don't want this" is an answer the install can still act on.
       final answer = await open(tester);
@@ -758,7 +757,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      final decoration = tester.widget<Container>(box).decoration as BoxDecoration;
+      final decoration =
+          tester.widget<Container>(find.descendant(of: box, matching: find.byType(Container)).first).decoration as BoxDecoration;
       final palette = ZenithPalette.of(tester.element(box));
       expect(decoration.color, palette.badgeMissing.background, reason: "the boards' problem fill, not a quiet note");
       expect([for (final row in tester.widgetList<PickRow>(find.byType(PickRow))) if (row.selected) row.title], isEmpty,
@@ -802,21 +802,45 @@ void main() {
       expect((answer.value!['Ellen Patch NSFW']! as InstallIntoMod).modId, 'Ellen v2');
     });
 
-    testWidgets('a refused library answer asks nothing of the new-mod card: switching to it is an answer',
+    testWidgets("another subject's new-mod answer is kept as it was, its mod's files read after the window opens",
         (tester) async {
-      // Requiring a base there too left Install disabled with the reason out of sight on the library card.
+      final record = (jsonDecode(gbMultiRecordFixture(baseModId)) as List).single as Map<String, dynamic>;
+      final first = GbFile.fromJson((record['_aFiles'] as List).first as Map<String, dynamic>)!;
       final answer = await open(tester, subjects: [
+        again(
+          'Ellen Patch',
+          previous: InstallAsNewMod(
+            base: const ModDownload(modId: baseModId, modIdConfidence: OriginConfidence.user, name: baseModName),
+            baseName: baseModName,
+            baseFile: first,
+          ),
+        ),
+        again('Ellen Patch NSFW', previous: const InstallIntoMod(modId: 'Ellen v1', modName: 'Ellen v1'), refused: refusedIntoV1),
+      ]);
+
+      expect(tester.takeException(), isNull, reason: 'the restored pick reads its files without rebuilding mid-build');
+      expect(find.text('1 of 2 answered'), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('base-file-select')), matching: find.text(first.file!)),
+          findsOneWidget);
+
+      await tester.ensureVisible(find.text('Ellen v2').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ellen v2').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Install'));
+      await tester.pumpAndSettle();
+      final kept = answer.value!['Ellen Patch']! as InstallAsNewMod;
+      expect(kept.base.modId, baseModId);
+      expect(kept.baseFile.idRow, first.idRow);
+    });
+
+    testWidgets('a refused library answer asks the new-mod card for a mod and a file too', (tester) async {
+      await open(tester, subjects: [
         again('Ellen Patch', previous: const InstallIntoMod(modId: 'Ellen v1', modName: 'Ellen v1'), refused: refusedIntoV1),
       ]);
-      expect(primary(tester).onPressed, isNull);
-
       await tester.tap(find.text(newMod));
       await tester.pumpAndSettle();
-      expect(primary(tester).onPressed, isNotNull);
-
-      await tester.tap(find.byType(FilledButton));
-      await tester.pumpAndSettle();
-      expect((answer.value!['Ellen Patch']! as InstallAsNewMod).base, isNull);
+      expect(primary(tester).onPressed, isNull, reason: 'no new mod is a patch alone');
     });
 
     testWidgets('a refused new-mod answer still needs another base named, its reason on the new-mod card',
@@ -825,7 +849,7 @@ void main() {
       await open(tester, subjects: [
         again(
           'Ellen Patch',
-          previous: const InstallAsNewMod(base: base, baseName: 'Ellen'),
+          previous: const InstallAsNewMod(base: base, baseName: 'Ellen', baseFile: GbFile(idRow: 1, file: 'ellen.zip')),
           refused: const PatchRefused(PatchRefusal.brokenBase, 'Ellen', file: 'ellen.zip'),
         ),
       ]);
@@ -839,11 +863,11 @@ void main() {
     });
 
     testWidgets(
-        'a refused library answer with no library mod left opens on the new-mod card, answerable, with the reason on it',
+        'a refused library answer with no library mod left opens on the new-mod card, with the reason on it',
         (tester) async {
       // A library of one mod, answered into it and deleted before the finish: the library card can't be opened, so the
-      // reason has to be on the card that is chosen, and that card must not wait for a base.
-      final answer = await open(
+      // reason has to be on the card that is chosen.
+      await open(
         tester,
         mods: const [],
         subjects: [
@@ -863,11 +887,7 @@ void main() {
         find.descendant(of: box, matching: find.text("Ellen v1 isn't in your library any more. Pick another.")),
         findsOneWidget,
       );
-      expect(primary(tester).onPressed, isNotNull);
-
-      await tester.tap(find.byType(FilledButton));
-      await tester.pumpAndSettle();
-      expect(answer.value!['Ellen Patch'], isA<InstallAsNewMod>());
+      expect(primary(tester).onPressed, isNull, reason: 'the new mod still needs its base and a file');
     });
   });
 }

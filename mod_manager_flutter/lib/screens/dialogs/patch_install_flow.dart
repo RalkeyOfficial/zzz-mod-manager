@@ -42,15 +42,23 @@ import '../../services/patch_record.dart';
 import '../../services/patch_refusal.dart';
 import '../../services/patch_scan.dart';
 import '../../services/update_apply/update_applier.dart';
-import '../../services/writes_in_flight.dart';
+import '../../services/download/download_queue.dart' show UpdateDeclined, UpdateEnd, UpdateFailed, UpdateWritten;
+import '../../services/gamebanana/file_selection.dart' show fileDisplayName;
+import '../../services/import_result.dart' show ImportFailure;
+import '../../services/mod_manager_service.dart' show ModManagerService;
+import '../../services/patch_over_base.dart';
+import '../../utils/notification_actions.dart' show copyDetailsAction;
 import '../../utils/notifications.dart';
 import '../../utils/zzz_characters.dart';
+import '../components/import_failure_message.dart';
 import 'import_selection_dialog.dart';
 import 'named_base_flow.dart';
 import 'patch_install_prompt.dart';
 
 export '../../services/patch_record.dart' show PatchIdentity;
 export '../../services/patch_refusal.dart' show PatchRefusal, PatchRefused;
+
+final _log = Logger('install');
 
 /// The mods [plan] is about to create, in the shape the copy will create them.
 ///
@@ -101,6 +109,7 @@ class PatchInstallDecision {
     this.refused = const <String, PatchRefused>{},
     this.notAsked = const <String>[],
     this.notAskedFolders = const <String>{},
+    this.overBase = const <String, PlannedMod>{},
   });
 
   /// What both patch rules concluded about the mods this import will create.
@@ -122,34 +131,25 @@ class PatchInstallDecision {
   /// The source folders of [notAsked].
   final Set<String> notAskedFolders;
 
-  /// Whether [folder] must be left out of the import: its contents are going into a mod that already exists, so no
-  /// new folder is created for it, or nobody could be asked where its patch goes.
+  /// The planned mods answered as a new mod over their base, by planned name: made after the import, base first
+  /// (`fetchPatchBases`, `writePatchesOverBases`), never by it.
+  final Map<String, PlannedMod> overBase;
+
+  /// Whether [folder] must be left out of the import: its contents are going into a mod that already exists, or
+  /// into a new folder made base first, or nobody could be asked where its patch goes.
   ///
   /// [names] is the import review's name for a folder's mod, where it is not the folder's own.
   bool excludes(String folder, {Map<String, String> names = const {}}) =>
-      notAskedFolders.contains(folder) || writes.containsKey(names[folder] ?? path.basename(folder));
+      notAskedFolders.contains(folder) ||
+      writes.containsKey(names[folder] ?? path.basename(folder)) ||
+      overBase.values.any((mod) => mod.sources.containsKey(folder));
 
-  /// What the user said each new folder patches, where they said. Only the
-  /// new-folder destination has one; the other answer *is* the destination.
-  Map<String, ModDownload> get namedBases => <String, ModDownload>{
+  /// The new-mod answers, by planned name: each names the base and the file to fetch.
+  Map<String, InstallAsNewMod> get newMods => <String, InstallAsNewMod>{
         for (final entry in destinations.entries)
-          if (entry.value case InstallAsNewMod(base: final base?))
-            entry.key: base,
+          if (entry.value case final InstallAsNewMod answer) entry.key: answer,
       };
 }
-
-/// Fetches the mod a patch applies to and writes it into that patch's folder,
-/// **base first, then the patch back on top**. True when the folder now holds
-/// both.
-///
-/// A seam because the download needs a context and a progress dialog, and this
-/// file's job is to decide *what* happens rather than to run it. Absent means
-/// naming the base only records it — the behaviour before an install existed.
-typedef BaseInstaller = Future<bool> Function(
-  String modName,
-  ModDownload base,
-  GbFile file,
-);
 
 /// Raises the destination prompt. A seam so the phases can be tested without
 /// driving a modal.
@@ -173,6 +173,8 @@ typedef PatchDestinationPrompt = Future<Map<String, PatchDestination>?>
 ///
 /// **It asks until the answer can be carried out.** An answer refused by [resolvePatchDestinations] reopens the
 /// window on the answers given, with the reason on the refused one, so the decision it returns refuses nothing.
+/// [previous] and [refusals] open it that way from the start, for a base the drop fetched and refused
+/// ([fetchPatchBases]).
 ///
 /// [patchModId] is the download's own mod page, when it has one; a hand-dragged
 /// folder simply has none. The page may be named as what the patch applies to,
@@ -192,6 +194,8 @@ Future<PatchInstallDecision?> decidePatchInstall(
   List<GbRequirement> patchRequirements = const <GbRequirement>[],
   PatchDestinationPrompt prompt = showPatchInstallPrompt,
   Map<String, String> names = const {},
+  Map<String, PatchDestination> previous = const <String, PatchDestination>{},
+  Map<String, PatchRefused> refusals = const <String, PatchRefused>{},
 }) async {
   // Scoped by the import picker, which is what decides where one resulting mod
   // ends and the next begins: judged folder by folder, an ordinary mod that
@@ -200,8 +204,6 @@ Future<PatchInstallDecision?> decidePatchInstall(
   final scan = await scanPlannedMods(planned);
   if (scan.patchShaped.isEmpty) return PatchInstallDecision(scan: scan);
 
-  var previous = const <String, PatchDestination>{};
-  var refusals = const <String, PatchRefused>{};
   while (true) {
     final question = await preparePatchQuestion(
       scan: scan,
@@ -244,6 +246,7 @@ Future<PatchInstallDecision?> decidePatchInstall(
       folders: folders,
       modsPath: modsPath,
       names: names,
+      planned: planned,
     );
     if (decision.refused.isEmpty) return decision;
     previous = answered;
@@ -302,6 +305,12 @@ Future<PatchQuestion> preparePatchQuestion({
           patchRequirements: patchRequirements,
         );
 
+  // The mods the page links, which the new-mod card lists first. Linked is not named: none is picked.
+  final suggested = {
+    for (final requirement in patchRequirements)
+      if (requirement.modId case final id?) id,
+  }.toList();
+
   return PatchQuestion(
     scan: scan,
     subjects: [
@@ -315,12 +324,25 @@ Future<PatchQuestion> preparePatchQuestion({
           missingFiles: patchFilesNamed(scan.contents[name] ?? FolderContents.empty, assets: scan.assetPatches.containsKey(name)),
           previous: previous[name],
           refused: refusals[name],
+          suggestedBases: suggested,
+          // On the scan's own walk, the check the finish makes again (`patchRefusalFor`).
+          check: combined ? null : (mod) => checkPickedMod(scan.contents[name] ?? FolderContents.empty, mod, modsPath: modsPath),
         ),
     ],
     library: library,
     combined: combined,
     ranked: ranked,
   );
+}
+
+/// Why the library mod [mod] can't take a patch of [incoming], read from its folder now; null when it can.
+Future<PatchRefused?> checkPickedMod(FolderContents incoming, ModInfo mod, {required String modsPath}) async {
+  final folder = Directory(path.join(modsPath, mod.id));
+  final existing = await folder.exists() ? await readFolderContents(folder) : null;
+  return switch (patchRefusalFor(incoming: incoming, existing: existing)) {
+    final reason? => PatchRefused(reason, mod.name),
+    null => null,
+  };
 }
 
 /// What the patch window lists under its disclosure, lower-cased basenames sorted:
@@ -355,7 +377,7 @@ void logPatchAnswer(PatchQuestion question, Map<String, PatchDestination>? answe
         fields: {
           'destination': into is InstallIntoMod ? into.modName : 'new folder',
           if (into is InstallIntoMod) 'rank_of_choice': order.indexWhere((r) => r.modId == into.modId) + 1,
-          if (into is InstallAsNewMod) 'base_named': into.base != null,
+          if (into is InstallAsNewMod) ...{'base_mod': into.base.modId, 'base_file': into.baseFile.idRow},
         });
   }
 }
@@ -406,7 +428,7 @@ Future<List<ModInfo>> _libraryNow() async {
   try {
     return await ApiService.getMods();
   } catch (e) {
-    Logger('install').warning('could not read the library for the patch prompt',
+    _log.warning('could not read the library for the patch prompt',
         error: e);
     return const <ModInfo>[];
   }
@@ -474,14 +496,23 @@ Future<PatchInstallDecision> resolvePatchDestinations({
   required List<String> folders,
   required String modsPath,
   Map<String, String> names = const {},
+  List<PlannedMod>? planned,
 }) async {
   final sourceOfPlanned = <String, String>{
     for (final dir in folders) names[dir] ?? path.basename(dir): dir,
   };
+  final plannedByName = {
+    for (final mod in planned ?? plannedMods(_singlePlan(folders), folders, names: names)) mod.name: mod,
+  };
 
   final writes = <String, PatchWrite>{};
   final refused = <String, PatchRefused>{};
+  final overBase = <String, PlannedMod>{};
   for (final entry in destinations.entries) {
+    if (entry.value is InstallAsNewMod) {
+      if (plannedByName[entry.key] case final mod?) overBase[entry.key] = mod;
+      continue;
+    }
     if (entry.value is! InstallIntoMod) continue;
     final into = entry.value as InstallIntoMod;
     final source = sourceOfPlanned[entry.key];
@@ -504,8 +535,11 @@ Future<PatchInstallDecision> resolvePatchDestinations({
     destinations: destinations,
     writes: writes,
     refused: refused,
+    overBase: overBase,
   );
 }
+
+ImportPlan _singlePlan(List<String> folders) => ImportPlan(folders: folders, combine: false, combinedName: '');
 
 /// Works out where a patch's files would land, or **why they cannot**.
 Future<({PatchWrite? write, PatchRefusal? refusal})> _planPatchWrite({
@@ -532,13 +566,11 @@ Future<({PatchWrite? write, PatchRefusal? refusal})> _planPatchWrite({
   );
 }
 
-/// **Phase two: every write the answers imply, once the copy has run.**
+/// **Phase two: the writes into library mods, once the copy has run.**
 ///
-/// Two kinds, and they act on different mods. A patch going into an existing mod
-/// is written **update-shaped** — deactivate, snapshot, place, reactivate —
-/// because it overwrites a folder the user is already using and the snapshot is
-/// the only way back. A patch that became a folder of its own is only *marked*,
-/// which is the one thing that outlives the warning.
+/// A patch going into an existing mod is written **update-shaped** — deactivate, snapshot, place, reactivate —
+/// because it overwrites a folder the user is already using and the snapshot is the only way back. A patch answered
+/// as a new mod is not here: its folder is made base first ([writePatchesOverBases]).
 ///
 /// Returns what to tell the user, in the order it should be told. [onPatched] is told each existing mod a patch was
 /// written into, or failed to be, so its cached in-game keys are read again. [onPatchedInto] is told only the ones it
@@ -552,7 +584,6 @@ Future<List<NotificationLines>> applyPatchInstall(
   required UpdateApplier applier,
   required OriginWriter amend,
   PatchIdentity? patch,
-  BaseInstaller? installBase,
   void Function(String modId)? onPatched,
   void Function(String modId)? onPatchedInto,
 
@@ -598,93 +629,12 @@ Future<List<NotificationLines>> applyPatchInstall(
     patchedInto[entry.key] = write.into;
   }
 
-  // The scan ran against what the install *planned*, and a folder that already
-  // existed was skipped rather than replaced — so nothing may be said or
-  // written about a mod that is not actually here.
-  final imported = importedMods.toSet();
-  final namedBases = decision.namedBases;
-  for (final name in decision.scan.patchShaped) {
-    if (!imported.contains(name)) continue;
-    // A sidecar write, counted so closing the app waits for it.
-    await WritesInFlight.shared.track(() => amend(
-          name,
-          (current) => withPatchShape(current, base: namedBases[name]),
-        ));
-  }
-
-  // **Recorded first, then fetched.** The companion is written at `user` before
-  // the download starts, so a cancelled or failed install leaves the answer the
-  // user gave rather than nothing; a successful one upgrades that entry to
-  // `exact` on its way past.
-  final completed = <String>{};
-  if (installBase != null) {
-    for (final entry in decision.destinations.entries) {
-      if (!imported.contains(entry.key)) continue;
-      if (entry.value
-          case InstallAsNewMod(base: final base?, baseFile: final file?)) {
-        if (await installBase(entry.key, base, file)) completed.add(entry.key);
-      }
-    }
-  }
-
   return patchInstallLines(
     loc,
     decision: decision,
     importedMods: importedMods,
     patchedInto: patchedInto,
     writeFailures: writeFailures,
-    completed: completed,
-  );
-}
-
-/// The [BaseInstaller] both import paths use: fetch the mod a patch applies to
-/// and write it into that patch's folder, then place the patch back on top.
-///
-/// **The patch is everything in the folder**, because the import has just created
-/// it and put nothing else there. That is what lets this reuse the update's
-/// write — the folder is set aside, the base is written as any download is,
-/// and the patch goes back onto its layout ([fetchAndWriteNamedBase]).
-///
-/// No confirmation: the user answered this in the prompt a moment ago, and asking
-/// again is asking twice. A cancelled download is not a failure of anything — the
-/// patch stays installed and the base stays recorded, exactly as before this
-/// existed.
-Future<bool> installNamedBase(
-  BuildContext context,
-  WidgetRef ref, {
-  required String modName,
-  required String modsPath,
-  required ModDownload base,
-  required GbFile file,
-  String? characterId,
-  String? characterMember,
-}) async {
-  final folder = Directory(path.join(modsPath, modName));
-  final contents = await readFolderContents(folder);
-  if (contents.files.isEmpty) return false;
-  // The download needs a progress dialog and this context is gone. Reporting
-  // "not installed" is honest — nothing was — and leaves the warning standing.
-  if (!context.mounted) return false;
-
-  return fetchAndWriteNamedBase(
-    context,
-    ref,
-    // The folder exists and its sidecar is written, but nothing has rescanned
-    // yet — so this is assembled from what the install already knows rather than
-    // read back. Only the id, the name and the portrait are used.
-    mod: ModInfo(
-      id: modName,
-      name: modName,
-      characterId: characterId ?? unknownCharacterId,
-      characterMember: characterMember,
-      isActive: false,
-    ),
-    // Non-null by construction: this runs only for a base the user named off a
-    // mod page, and naming one is what produces the id.
-    remoteModId: base.modId!,
-    file: file,
-    // On-disk spelling: these paths open files.
-    patchFiles: contents.actualPaths.values.toList(),
   );
 }
 
@@ -702,22 +652,9 @@ List<NotificationLines> patchInstallLines(
   required Iterable<String> importedMods,
   required Map<String, InstallIntoMod> patchedInto,
   required List<InstallIntoMod> writeFailures,
-
-  /// Mods whose base was actually fetched and written in, so the folder works
-  /// and there is nothing left to warn about.
-  Set<String> completed = const <String>{},
 }) {
   final imported = importedMods.toSet();
   final scan = decision.scan;
-  // **Silenced by a folder that works, never by an answer about it.** Naming the
-  // base suppressed this warning on its own, and the folder still did nothing in
-  // the game — with the one sentence that would have said so now gone. Named but
-  // not installed (no file they could pick, or a download they cancelled) leaves
-  // exactly as much for the user to do as saying nothing did.
-  final iniPatches = [
-    for (final name in scan.iniPatches)
-      if (imported.contains(name) && !completed.contains(name)) name,
-  ];
 
   return <NotificationLines>[
     // **A change the user cannot see reports its success.** The patch went into
@@ -755,36 +692,245 @@ List<NotificationLines> patchInstallLines(
         loc.t('mods.snackbar.import_no_ini_body',
             params: {'mods': mods.join(', ')}),
       ),
-    // **Only the ones nobody answered for.** A patch whose base mod the user
-    // just named in a modal has been told about already, and its card carries
-    // the mark; a staying card repeating it is nagging.
-    if (iniPatches.isNotEmpty)
-      NotificationLines(
-        loc.t('mods.snackbar.import_patch_title'),
-        loc.t('mods.snackbar.import_patch_body',
-            params: {'mods': iniPatches.join(', ')}),
-        // The install warnings that must not time out: the mod does not work
-        // until the user acts, and this card is raised beside the success line
-        // they were actually waiting for.
-        stays: true,
-      ),
-    // Named separately from the `.ini` case because the evidence is different:
-    // this download brought content nothing can load, rather than asking for
-    // content it did not bring.
-    for (final name in scan.assetPatches.keys)
-      if (imported.contains(name) && !completed.contains(name))
-        NotificationLines(
-          loc.t('mods.snackbar.import_asset_patch_title'),
-          loc.t('mods.snackbar.import_asset_patch_body',
-              params: {'mod': name}),
-          stays: true,
-          // Several in a row count on one card, which lists the folders.
-          repeat: NotificationRepeat(
-            'asset-patch',
-            subjects: [name],
-            body: (count) =>
-                loc.plural('mods.snackbar.import_asset_patch_many', count, params: {'count': '$count'}),
-          ),
-        ),
   ];
+}
+
+/// The character and member a planned mod is filed under, as the import is told them; null fields leave them to
+/// the name.
+typedef PatchFiling = ({String? character, String? member}) Function(String planned);
+
+/// [fetchNamedBase]'s shape.
+typedef NamedBaseFetcher = Future<BaseFetch> Function(
+  BuildContext context,
+  WidgetRef ref, {
+  required ModInfo mod,
+  required int remoteModId,
+  required GbFile file,
+  required List<String> patchFiles,
+});
+
+/// The bases the new-mod answers name, fetched and checked before anything of an install is written.
+sealed class PatchBases {
+  const PatchBases();
+}
+
+/// Every base was fetched, declined or failed, or not fetched for a taken name, and none was refused.
+final class PatchBasesFetched extends PatchBases {
+  const PatchBasesFetched({
+    this.fetched = const <String, FetchedBase>{},
+    this.declined = const <String>{},
+    this.failed = const <String, String>{},
+    this.taken = const <String>{},
+  });
+
+  static const PatchBasesFetched none = PatchBasesFetched();
+
+  /// The bases ready to be written, by planned name; each row stays in progress until [writePatchesOverBases] ends it.
+  final Map<String, FetchedBase> fetched;
+
+  /// The planned mods whose base the user ended: nothing of them installs.
+  final Set<String> declined;
+
+  /// The planned mods whose base fetch failed, each with the title of the card that said so: nothing of them installs.
+  final Map<String, String> failed;
+
+  /// The planned mods whose folder name another folder of the library has: their base is not downloaded, and nothing
+  /// of them installs.
+  final Set<String> taken;
+}
+
+/// A base the user picked can't take its patch: every base fetched is ended, and the question is asked again with
+/// these on it.
+final class PatchBasesRefused extends PatchBases {
+  const PatchBasesRefused(this.refused);
+
+  final Map<String, PatchRefused> refused;
+}
+
+/// Fetches the base of each new-mod answer in [decision], one at a time, each in its own wait window
+/// ([fetchNamedBase]), and checks the patch can go over it. A base that gives no folder to write as the mod is
+/// `unusableBase`, and one whose file holds the patch's files twice is `brokenBase`: either ends every base fetched so
+/// far and returns [PatchBasesRefused].
+///
+/// [folderNames] is each planned mod's folder name where the install changed it; a name another folder in [modsPath]
+/// already has is not fetched for. [filing] is the character and member it is filed under, the portrait its window
+/// shows. [fetchBase] is [fetchNamedBase] but in a test.
+Future<PatchBases> fetchPatchBases(
+  BuildContext context,
+  WidgetRef ref, {
+  required PatchInstallDecision decision,
+  required String modsPath,
+  Map<String, String> folderNames = const {},
+  PatchFiling? filing,
+  @visibleForTesting NamedBaseFetcher fetchBase = fetchNamedBase,
+}) async {
+  final answers = decision.newMods;
+  if (answers.isEmpty) return PatchBasesFetched.none;
+  final loc = context.loc;
+  final notify = context.notify;
+  final fetched = <String, FetchedBase>{};
+  final declined = <String>{};
+  final failed = <String, String>{};
+  final taken = <String>{};
+
+  Future<PatchBasesRefused> refuse(String planned, FetchedBase base, PatchRefusal reason) async {
+    await base.end(const UpdateDeclined());
+    for (final other in fetched.values) {
+      await other.end(const UpdateDeclined());
+    }
+    final answer = answers[planned]!;
+    _log.info('a base cannot take its patch, asking again', fields: {
+      'mod': planned,
+      'base_mod': answer.base.modId,
+      'base_file': answer.baseFile.idRow,
+      'reason': reason.name,
+    });
+    return PatchBasesRefused({
+      planned: PatchRefused(
+        reason,
+        answer.baseName ?? answer.base.name ?? '#${answer.base.modId}',
+        file: fileDisplayName(answer.baseFile),
+      ),
+    });
+  }
+
+  for (final MapEntry(key: planned, value: answer) in answers.entries) {
+    final name = folderNames[planned] ?? planned;
+    // Asked before the download, as the import asks before its copy: the folder there is someone else's.
+    if (await FileSystemEntity.type(path.join(modsPath, name), followLinks: false) != FileSystemEntityType.notFound) {
+      _log.info('a new mod for a patch has a taken name, its base not fetched', fields: {'mod': name});
+      taken.add(planned);
+      continue;
+    }
+    final filed = filing?.call(planned);
+    // A folder that does not exist yet, with no origin: a recorded ingest would be the patch's layout, replayed
+    // against the base's archive.
+    final mod = ModInfo(
+      id: name,
+      name: name,
+      characterId: filed?.character ?? unknownCharacterId,
+      characterMember: filed?.member,
+      isActive: false,
+    );
+    if (!context.mounted) {
+      // Said here, as the fetch says its own failures: the job's result does not repeat it.
+      final title = loc.t('mods.update_apply.base_window_closed_title');
+      notify.error(title, body: name, characterId: mod.characterId);
+      failed[planned] = title;
+      continue;
+    }
+    final fetch = await fetchBase(
+      context,
+      ref,
+      mod: mod,
+      remoteModId: answer.base.modId!,
+      file: answer.baseFile,
+      patchFiles: const <String>[],
+    );
+    switch (fetch) {
+      case BaseFetchDeclined():
+        declined.add(planned);
+      case BaseFetchFailed(:final title):
+        failed[planned] = title;
+      case final FetchedBase base:
+        if (!base.ready.primary.canProceed) return refuse(planned, base, PatchRefusal.unusableBase);
+        final files = decision.scan.contents[planned]?.files ?? const <String>{};
+        if (placementOverBase(base.ready.primary.preview, files).needsChoice) {
+          return refuse(planned, base, PatchRefusal.brokenBase);
+        }
+        fetched[planned] = base;
+    }
+  }
+  return PatchBasesFetched(fetched: fetched, declined: declined, failed: failed, taken: taken);
+}
+
+/// What writing the fetched bases came to: the folders made, and a card for each one that was not, but for a base the
+/// user ended or whose fetch said its own failure.
+class PatchBaseWrites {
+  const PatchBaseWrites({this.made = const <String>[], this.lines = const <NotificationLines>[]});
+
+  /// The folders made, by their final names.
+  final List<String> made;
+
+  final List<NotificationLines> lines;
+}
+
+/// Makes a new folder for each base in [bases] (`ModManagerService.importPatchOverBase`), its patch's files over it,
+/// and ends each base's row: written, or failed with the reason. A name found taken, before the fetch or at the write,
+/// gets its own card, as does a write that failed.
+///
+/// [patchLayer] is each patch's own layer by planned name: its page and file for a download, what its drop's archive
+/// told for a drop. [folderNames], [hint] and [filing] are what the import is told.
+Future<PatchBaseWrites> writePatchesOverBases(
+  AppLocalizations loc,
+  ModManagerService mods, {
+  required PatchInstallDecision decision,
+  required PatchBasesFetched bases,
+  required ModDownload Function(String planned) patchLayer,
+  required ProviderContainer container,
+  Map<String, String> folderNames = const {},
+  String? hint,
+  PatchFiling? filing,
+}) async {
+  final notify = container.read(notificationsProvider.notifier);
+  final made = <String>[];
+  final lines = <NotificationLines>[];
+  NotificationLines nameTaken(String name) => NotificationLines(
+        loc.t('mods.snackbar.patch_name_taken_title'),
+        loc.t('mods.snackbar.patch_name_taken_body', params: {'mod': name}),
+      );
+  for (final planned in bases.taken) {
+    lines.add(nameTaken(folderNames[planned] ?? planned));
+  }
+  for (final MapEntry(key: planned, value: fetched) in bases.fetched.entries) {
+    final name = folderNames[planned] ?? planned;
+    final answer = decision.newMods[planned]!;
+    final filed = filing?.call(planned);
+    UpdateEnd end = UpdateFailed(loc.t('mods.snackbar.patch_over_base_failed_title'));
+    try {
+      final result = await mods.importPatchOverBase(
+        name,
+        base: fetched.ready.primary.preview,
+        baseRecord: answer.base,
+        baseFile: answer.baseFile,
+        baseMd5: fetched.download.md5,
+        patchSources: decision.overBase[planned]?.sources ?? const <String, String>{},
+        patchLayer: patchLayer(planned),
+        hint: hint,
+        knownCharacter: filed?.character,
+        knownMember: filed?.member,
+      );
+      switch (result) {
+        case PatchOverBaseMade():
+          made.add(name);
+          end = UpdateWritten(mods: [name]);
+        case PatchOverBaseNoRoom(:final requiredBytes, :final availableBytes):
+          final message = importFailureMessage(loc, ImportFailure.notEnoughSpace,
+              requiredBytes: requiredBytes, availableBytes: availableBytes, container: container);
+          lines.add(message);
+          end = UpdateFailed(message.title);
+        case PatchOverBaseFailed(:final leftBehind, :final error):
+          final title = loc.t(
+              leftBehind ? 'mods.snackbar.patch_cleanup_failed_title' : 'mods.snackbar.patch_over_base_failed_title');
+          final body = loc.t(
+            leftBehind ? 'mods.snackbar.patch_cleanup_failed_body' : 'mods.snackbar.patch_over_base_failed_body',
+            params: {'mod': name},
+          );
+          lines.add(NotificationLines(
+            title,
+            body,
+            kind: NotificationKind.error,
+            actions: [copyDetailsAction(loc, notify, title: title, body: error ?? body)],
+          ));
+          end = UpdateFailed(title);
+        case PatchOverBaseNameTaken():
+          final message = nameTaken(name);
+          lines.add(message);
+          end = UpdateFailed(message.title);
+      }
+    } finally {
+      await fetched.end(end);
+    }
+  }
+  return PatchBaseWrites(made: made, lines: lines);
 }

@@ -28,11 +28,10 @@ The rest of the long work that nothing else on screen shows raises one as well, 
 - the All mods bulk actions, Enable, Disable, Delete and Mark N as current, with a bar per mod ([`library-screen.md`](library-screen.md) §16), Mark all as current on the Updates page, and a loadout's Apply ([`loadouts.md`](loadouts.md) §5.5);
 - a restore and a patch taken out, each with Undo on its result, and that Undo itself (§8, [`library-screen.md`](library-screen.md) §15);
 - Reinstall's fetch of the mod page, until its card asks;
-- the base a dropped patch names, written behind a Working card once its wait window closes;
 - a drop or paste: unpacking its archives before the import window, and writing a patch into the mods it goes into after it.
 
 Every update and reinstall is a job of an update run, which has its own deck of Working cards (§6, [`update-runs.md`](update-runs.md) §5).
-Work under a window that blocks the app, such as the drop's import itself or the download of the base a dropped patch names, raises none: the window is its report.
+Work under a window that blocks the app, such as the drop's import itself or the download of a named base, raises none: the window is its report.
 
 **The F10 reminder is the one success a switch speaks.** Turning a mod on or off is a change the user can see, so it says nothing, except while the game is running: the game only picks the change up on F10, which the app never presses ([`mod-reload.md`](mod-reload.md)), and the switch gives no sign of that.
 Then a Note says "Ellen Swimsuit is on" or "is off" over "Press F10 in game to apply the change", with the keycap and an Undo that presses the switch again.
@@ -150,6 +149,7 @@ It goes once nothing waits. Closed while downloads still wait, it comes back whe
 
 **Changing the kind turns the card into its result.** `update(kind: done)` (or note, warning, error) drops the bar, takes the new kind's clock, and moves the card to the newest place, so it concludes the burst (§2).
 A download's card becomes "Mod installed" this way, and a failed tag save becomes its error instead of raising a second card beside the first.
+A failure has one card. An install that failed at a step whose own card already said why, such as the download of the mod a patch patches, ends with its Working card dismissed rather than turned into the same failure again (`InstallResult.failedAsSaid`).
 A result given a repeat that a card in the stack already holds is counted on that card instead (§7), so two downloads in a row end as one "2 mods installed".
 
 **In a Working card the body is what stays put.** The drag-a-mod-onto-a-character flow raises "Saving tag… / Ellen Swimsuit" and, because the card visibly moves on success, simply `dismiss()`es. Where an update *is* wanted, it rewrites the title and the subject carries over untouched.

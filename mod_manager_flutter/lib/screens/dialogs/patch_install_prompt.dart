@@ -5,6 +5,7 @@ import '../../models/gamebanana/gamebanana.dart';
 import '../../models/mod_download.dart';
 import '../../services/patch_destination_ranking.dart';
 import '../../services/patch_refusal.dart';
+import '../components/library_mod_picker.dart' show LibraryPickCheck;
 import 'patch_modal.dart';
 
 /// Which rule found a patch, and so what the prompt may say about it.
@@ -24,6 +25,8 @@ class PatchInstallSubject {
     this.missingFiles = const <String>[],
     this.previous,
     this.refused,
+    this.suggestedBases = const <int>[],
+    this.check,
   });
 
   /// The name the mod will have, which is what the prompt calls it.
@@ -63,6 +66,13 @@ class PatchInstallSubject {
   /// Why [previous] could not be carried out, when this subject's was the answer refused. Its window opens on that
   /// answer's card with nothing picked in it and the reason at its top.
   final PatchRefused? refused;
+
+  /// The mods the patch's page lists as required, by page id: the new-mod card lists them first, and picks none.
+  final List<int> suggestedBases;
+
+  /// Why a library mod picked for this patch can't take it, asked as the pick is made. Null checks nothing, and the
+  /// finish still does.
+  final LibraryPickCheck? check;
 }
 
 /// Where one patch's files go.
@@ -75,26 +85,22 @@ sealed class PatchDestination {
   const PatchDestination();
 }
 
-/// A folder of its own, the one destination that cannot destroy anything.
+/// A new folder, made of the mod the patch patches with the patch on top: the one destination that cannot destroy
+/// anything.
 ///
-/// [base] is what the user said it patches, when they said. It is recorded as a
-/// layer **underneath** the patch on the new folder: a statement about what that
-/// folder is *going* to hold, since the patch alone does nothing until the mod
-/// it patches is in there with it.
+/// Both [base] and [baseFile] are required, because no install makes a folder of a patch alone: the install downloads
+/// [baseFile] first, writes it into the new folder, places the patch over it and records both after the files.
 class InstallAsNewMod extends PatchDestination {
-  const InstallAsNewMod({this.base, this.baseName, this.baseFile});
+  const InstallAsNewMod({required this.base, this.baseName, required this.baseFile});
 
-  final ModDownload? base;
+  /// The mod it patches, as the user named it; recorded underneath the patch once its file is written.
+  final ModDownload base;
 
-  /// The base mod page's own name, for the row to say.
+  /// The base mod page's own name.
   final String? baseName;
 
-  /// The file of the base mod the install should **fetch and write into this
-  /// folder first**, when the user picked one.
-  ///
-  /// Null means they could not say which file, so there is nothing to fetch:
-  /// the answer is recorded and the folder stays as it is.
-  final GbFile? baseFile;
+  /// The file of the base mod the install fetches and writes into the new folder before the patch.
+  final GbFile baseFile;
 }
 
 /// Into a library mod's folder, which ends up holding both downloads.

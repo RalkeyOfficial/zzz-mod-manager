@@ -1071,31 +1071,16 @@ own `origin` *is* the base), so it stops being asked.
 
 | Answer | What the install does |
 |---|---|
-| Its own folder, naming what it patches **and which file** | Writes `patch_shaped` and inserts that mod as the bottom layer, then **fetches that file and writes it into the folder** — base first, patch placed back over it. No warning: the folder works |
-| Its own folder, naming the mod but not the file | Writes `patch_shaped` and inserts the layer. Nothing to fetch, so the warning that stays until closed stands |
-| Its own folder, saying nothing | Writes `patch_shaped` only, and the warning that stays until closed stands |
-| Into a library mod | **No new folder at all** — see below |
+| A new mod, with the mod it patches and one of its files | **Downloads and unpacks that file first**, then makes the folder: the base written by its layout, the patch placed over it by basename, and one record after the files, with `patch_shaped`: the base at the bottom at `exact`, and the patch above it with its page and file at `exact` for a Browse download, or for a drop the name it was dropped as and, when it came out of an archive, that archive's md5, which a check can match at `exact` later. The folder works, so there is no warning |
+| Into a library mod | **No new folder at all**, see below |
 | Declines | Nothing is copied. A patch with nothing to patch is a folder the user may well not want |
 
-**Naming the base is an instruction, not a note.** It recorded the answer and
-installed nothing, which left the folder doing nothing in the game — the thing
-naming it was supposed to fix. `installNamedBase` is that install, and it is the
-update's write (`fetchNamedBase`, then `writeFetchedBase`) with the whole folder passed as the patch: the folder holds
-only the patch at that moment, so the folder is wiped, the base is written, and the
-patch comes back from the snapshot onto the base's layout
-([`applying-updates.md` §6](applying-updates.md#base-first-then-patch--for-both-halves-of-a-mixed-folder)).
-No second confirmation — they answered this a moment ago in the prompt.
+**A patch is installed only over its base.** The new-mod answer's Install stays disabled until the mod it patches and one of its files are picked, and no answer, refusal or failure installs the patch alone: patch detection's misses install as ordinary mods, so what it does find is a patch, and a folder holding a patch alone does nothing in the game. The base's download keeps its wait window, its password and its folders question (`fetchNamedBase`), with no second confirmation, since the user answered a moment before. A base that is cancelled, fails to download or unpack, is empty, or has its password or folders question declined installs nothing of the patch: no folder and no record. A Browse download of that patch alone then ends, as declined for a cancel and as failed otherwise, with no Try again, since its transfer did not fail; downloading it again asks again. Each failure says so once, on the card of the step that failed, and the user's own cancel says nothing; where the archive held other mods, they install. A base that gives no folder to write as the mod is a refusal, as one holding the patch's files twice is: the question is asked again with the reason. A new mod whose folder name the library already has is not downloaded, and its card says the name is taken. The new folder's write is [`applying-updates.md`'s](applying-updates.md#base-first-then-patch--for-both-halves-of-a-mixed-folder): it removes the folder it made when it stops part-way or its record can't be written.
 
 Two consequences worth stating:
 
-- **The warning is silenced by a folder that works, never by an answer about
-  one.** Naming the base used to suppress it on its own, and the folder still did
-  nothing — with the one sentence that would have said so now gone. A cancelled
-  download or an unpickable file leaves as much to do as saying nothing did, so
-  the warning stands.
-- **The answer is recorded before the download starts**, so a cancelled or failed fetch leaves the layer the user named rather than nothing.
-  A successful one upgrades that layer to `exact` on its way past — the second route to `exact` for a layer nobody identified by hand, and for the same reason as the first: we fetched those bytes.
-  The record is the *answer*, never a claim the bytes arrived; the warning that stays until closed is what says the folder still does not work.
+- **The record is written after the files, never before.** A record naming a base the folder does not hold would have a check watch it and an update install it, and nothing in the folder would say it was never there.
+- **No warning stands for a patch the install made**, since every folder it makes works. The warnings that stay are for a folder holding a patch with no base, which only a person makes, by copying files or by "This is just one mod after all".
 
 The second destination is not offered when the import picker already chose to
 combine several folders into one mod (different destinations), or when the library
@@ -1159,7 +1144,7 @@ That base reads exactly as no record does: the mod is still untracked, the backf
 A write that stops after it, a snapshot that could not be taken included, leaves the unnamed base in place, which is harmless for the same reason.
 Taking the patch out later leaves the base too.
 
-Two placements are **refused rather than guessed**. Nothing is installed and nothing is written to the folder that was picked; the question waits again with the reason on the refused answer (a Downloads job goes back to Needs your attention, a drop's window reopens). Each refusal names its own cause, because they ask different things of the user:
+Two placements are **refused rather than guessed**. Nothing is installed and nothing is written to the folder that was picked; the question waits again with the reason on the refused answer (a Downloads job goes back to Needs your attention, a drop's window reopens), and the window checks each pick as it is made, so a refused one is seldom pressed at all. Each refusal names its own cause, because they ask different things of the user:
 
 - **Nothing in the patch matches anything in the target.** Almost certainly the
   wrong mod, and a snapshot is not a reason to find out the expensive way.
@@ -1174,8 +1159,8 @@ That second one is why `resolvePatchPlacement` has no way to answer a
 `PatchPlacement.choices` and try again. It reports the candidates so the refusal
 can point at them, and there it stops.
 
-A mod gone by the finish is refused the same way. Nothing falls back to installing the patch as a mod of its own: a folder holding a patch alone does nothing in the game, so the user is asked again rather than handed one (`patchRefusalFor`, `services/patch_refusal.dart`).
-The window asked again holds back only the answer that was refused: a refused library mod leaves the new-mod card answerable as it always is, and only a refused base asks for another base before Install. The reason sits on the refused answer's card, or on the new-mod card when the library card can't be offered any more (the library's one mod is the one that went).
+A mod gone by the finish is refused the same way. Nothing falls back to installing the patch as a mod of its own: a folder holding a patch alone does nothing in the game, so the user is asked again rather than handed one (`patchRefusalFor`, `services/patch_refusal.dart`). A mod recorded as a patch with nothing named under it is greyed in the list rather than refused after the pick: the bottom layer of a record is its base, so a patch placed on top would make the stack read the patch as the base ([Adding a patch by hand](#adding-a-patch-by-hand)).
+The window asked again opens on the answers given, the refused one's card chosen with nothing picked in it and the reason at its top, or on the new-mod card when the library card can't be offered any more (the library's one mod is the one that went). The new-mod card asks for a mod and a file whichever answer was refused.
 
 Two rules it holds:
 
@@ -1190,9 +1175,7 @@ Two rules it holds:
 An unanswered prompt is the user declining to say, which is not the same as saying
 there is nothing — so the write only ever *adds* a layer and never clears one.
 
-Once answered, the row states **both axes**: which mod, and which file of it.
-Naming only the mod leaves a recorded file indistinguishable from "I don't know which" — two states that are checked differently and one of which puts a blue mark on the card.
-The file half is phrased by `describeRecordedFile`, the same function the resolve dialog's own "currently tracked" line uses (`summarizeDownload` folds a layer into the summary that feeds it), so "the file you chose" cannot come to mean one thing about one layer of a folder and something else about another.
+The new-mod answer names both axes, which mod and which file of it, before Install is live: a mod with no file is nothing to download. A base page with one file has it picked when the mod is picked, as the tracking dialog does ([§5](#the-steps)); otherwise nothing is.
 
 ### An update that turns out to be a patch
 

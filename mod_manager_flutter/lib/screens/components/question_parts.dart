@@ -389,13 +389,49 @@ class DashedHint extends StatelessWidget {
   }
 }
 
+/// Why an answer can't be carried out, in the boards' problem colours (`badgeMissing`): a pick refused in a list, or an
+/// earlier answer refused at the finish.
+class ProblemBox extends StatelessWidget {
+  const ProblemBox(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = ZenithPalette.of(context).badgeMissing;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: tone.background,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tone.border ?? tone.foreground),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(Icons.error_outline_rounded, size: 16, color: tone.foreground),
+          ),
+          Expanded(
+            child: Text(text, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tone.foreground)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The library search over a list of rows (the boards' `.inp`): a search icon and a field.
 /// [controller] holds what was typed, so the box still says it after the card it is in closes and opens again.
+/// [onSubmitted] is told Enter, for a search that runs on asking rather than on each key.
 class QuestionSearchField extends StatelessWidget {
-  const QuestionSearchField({super.key, required this.hint, required this.onChanged, this.controller});
+  const QuestionSearchField({super.key, required this.hint, this.onChanged, this.onSubmitted, this.controller});
 
   final String hint;
-  final ValueChanged<String> onChanged;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
   final TextEditingController? controller;
 
   @override
@@ -418,6 +454,7 @@ class QuestionSearchField extends StatelessWidget {
             child: TextField(
               controller: controller,
               onChanged: onChanged,
+              onSubmitted: onSubmitted,
               style: text.bodyMedium?.copyWith(color: palette.text),
               decoration: InputDecoration(
                 isCollapsed: true,

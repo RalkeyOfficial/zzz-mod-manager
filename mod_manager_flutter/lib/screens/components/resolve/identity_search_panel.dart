@@ -25,6 +25,23 @@ import 'resolve_fragments.dart';
 String searchSeedFromName(String name) =>
     name.replaceAll('_', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
+/// What a GameBanana search box holds: a pasted mod page link, which names the mod without searching; a pasted `/dl/`
+/// file link, which can't name one, since it is a file id in a different id space and neither API says which mod owns
+/// it; or words to search for, when both are null and false.
+({int? modId, bool fileLink}) readModSearch(String query) {
+  final trimmed = query.trim();
+  if (gameBananaModIdFromUrl(trimmed) case final id?) return (modId: id, fileLink: false);
+  return (modId: null, fileLink: gameBananaFileIdFromUrl(trimmed) != null);
+}
+
+/// The content filter as a search for a mod the user means to name applies it: blurred, never left out. Elsewhere
+/// `hide` drops a flagged mod from a listing; doing that here would make that mod impossible to name, with no hint as
+/// to why.
+ContentTreatment searchTreatment(GbMod mod, ContentFilterMode filter) => contentTreatment(
+      mod.visibility ?? GbVisibility.warn,
+      filter == ContentFilterMode.hide ? ContentFilterMode.blur : filter,
+    );
+
 /// "Which remote mod is this?" — the search box, its results, and the two ways
 /// a pasted url is answered without searching at all.
 ///
@@ -101,8 +118,9 @@ class _IdentitySearchPanelState extends ConsumerState<IdentitySearchPanel> {
       _error = null;
     });
 
+    final pasted = readModSearch(query);
     // A pasted mod page resolves without searching at all.
-    if (gameBananaModIdFromUrl(query) case final pastedId?) {
+    if (pasted.modId case final pastedId?) {
       if (widget.refusedIds.contains(pastedId)) {
         setState(() {
           _pastedRefused = true;
@@ -113,7 +131,7 @@ class _IdentitySearchPanelState extends ConsumerState<IdentitySearchPanel> {
       widget.onPicked(pastedId, null);
       return;
     }
-    if (gameBananaFileIdFromUrl(query) != null) {
+    if (pasted.fileLink) {
       setState(() {
         _pastedFileLink = true;
         _results = const <GbMod>[];
@@ -201,11 +219,7 @@ class _IdentitySearchPanelState extends ConsumerState<IdentitySearchPanel> {
     final loc = context.loc;
     final palette = ZenithPalette.of(context);
     final filter = ref.watch(contentFilterProvider);
-    // Never omit here — see the class doc.
-    final treatment = contentTreatment(
-      mod.visibility ?? GbVisibility.warn,
-      filter == ContentFilterMode.hide ? ContentFilterMode.blur : filter,
-    );
+    final treatment = searchTreatment(mod, filter);
     final refused = widget.refusedIds.contains(mod.idRow);
     final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: palette.line));
     final detail = [

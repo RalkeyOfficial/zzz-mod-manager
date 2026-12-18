@@ -18,6 +18,7 @@ import '../models/mod_download.dart';
 import '../models/mod_origin_seed.dart';
 import '../services/api_service.dart';
 import '../services/archive_service.dart';
+import '../services/download/download_queue.dart' show UpdateDeclined;
 import '../services/import_result.dart';
 import '../services/import_review.dart';
 import '../services/ingest_origin_builder.dart';
@@ -69,6 +70,7 @@ import 'dialogs/member_move_flow.dart';
 import 'dialogs/mod_context_menu.dart';
 import 'dialogs/mod_update_dialog.dart';
 import 'dialogs/patch_install_flow.dart';
+import 'dialogs/patch_install_prompt.dart' show PatchDestination;
 import 'dialogs/reinstall_flow.dart';
 import 'dialogs/remove_patch_flow.dart';
 import 'dialogs/resolve_origin_dialog.dart';
@@ -1118,6 +1120,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     final loc = this.loc;
     NotificationHandle? unpacking;
     NotificationHandle? applying;
+    // The bases fetched for new-mod answers, ended in the `finally` if a return comes before their write.
+    var bases = PatchBasesFetched.none;
 
     final droppedOn = _dropPlace(at);
     setState(() {
@@ -1429,28 +1433,64 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       // the patch by the name it was dropped as and the files it placed, with no page. Nothing else about the two
       // flows differs.
       PatchInstallDecision? patchDecision;
+      PatchFiling? filing;
       if (modsPath != null && folderPaths.isNotEmpty) {
         if (!mounted) {
           await cleanupTempFolders();
           return;
         }
-        patchDecision = await decidePatchInstall(
-          context,
-          plan: reviewedPlan,
-          folders: folderPaths,
-          modsPath: modsPath,
-          names: reviewedNames,
-        );
-        // Only this prompt can offer "don't install it at all", and only here,
-        // where nothing has been written yet.
-        if (patchDecision == null) {
-          await cleanupTempFolders();
-          return;
+        // **Each named base is fetched and checked before the Importing window**, and one that can't take its patch
+        // reopens the patch window with the reason, nothing copied.
+        var previous = const <String, PatchDestination>{};
+        // The review's character and member for the planned mod: the combined mod's, or its folder's.
+        filing = (planned) {
+          if (combine) return (character: combinedCharacter, member: combinedMember);
+          final folder = reviewedNames.entries.where((entry) => entry.value == planned).map((entry) => entry.key).firstOrNull ??
+              folderPaths.where((folder) => path.basename(folder) == planned).firstOrNull;
+          return (character: reviewedCharacters[folder], member: reviewedMembers[folder]);
+        };
+        var refusals = const <String, PatchRefused>{};
+        while (true) {
+          if (!mounted) {
+            await cleanupTempFolders();
+            return;
+          }
+          patchDecision = await decidePatchInstall(
+            context,
+            plan: reviewedPlan,
+            folders: folderPaths,
+            modsPath: modsPath,
+            names: reviewedNames,
+            previous: previous,
+            refusals: refusals,
+          );
+          // Only this prompt can offer "don't install it at all", and only here,
+          // where nothing has been written yet.
+          if (patchDecision == null || !mounted) {
+            await cleanupTempFolders();
+            return;
+          }
+          final decided = patchDecision;
+          final fetched = await fetchPatchBases(
+            context,
+            ref,
+            decision: decided,
+            modsPath: modsPath,
+            filing: filing,
+          );
+          if (fetched case PatchBasesRefused(:final refused)) {
+            previous = decided.destinations;
+            refusals = refused;
+            continue;
+          }
+          bases = fetched as PatchBasesFetched;
+          break;
         }
         // A folder going into an existing mod creates no new mod folder, so it leaves the import entirely and is
         // written afterwards; a patch nobody could be asked about is left out and named.
         leavePatchesOutOfDrop(loc, notify, patchDecision, folderPaths, names: reviewedNames);
       }
+      final overBaseCount = bases.fetched.length;
 
       // Merging folders from different sources yields a mod that is only partly
       // from any one archive, so combineSeeds drops to the least-trusted answer
@@ -1461,7 +1501,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       );
 
       // Every mod the write touches, the updated ones included.
-      final expectedCount = (combine ? (folderPaths.isEmpty ? 0 : 1) : folderPaths.length) + updateRows.length;
+      final expectedCount =
+          (combine ? (folderPaths.isEmpty ? 0 : 1) : folderPaths.length) + updateRows.length + overBaseCount;
 
       if (mounted) {
         dialogShown = true;
@@ -1503,12 +1544,37 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         originSeeds: originSeeds,
       );
 
+      // **The new folders made base first**, after the new mods and the Update it rows and before the writes into
+      // library mods. A dropped folder has no page, so its patch layer is what its seed knows, the archive's md5 for
+      // one unpacked from an archive, named after what it was dropped as.
+      final decided = patchDecision;
+      final overBase = decided == null
+          ? const PatchBaseWrites()
+          : await writePatchesOverBases(
+              loc,
+              modManagerService,
+              decision: decided,
+              bases: bases,
+              patchLayer: (planned) {
+                final sources = decided.overBase[planned]?.sources.keys ?? const <String>[];
+                final layer = IngestOriginBuilder.combineSeeds(sources.map((folder) => originSeeds[folder])).layer();
+                return layer.copyWith(name: layer.name ?? planned);
+              },
+              filing: filing,
+              container: container,
+            );
+      bases = PatchBasesFetched.none;
+
       if (mounted && dialogShown) {
         Navigator.of(context).pop();
         dialogShown = false;
       }
 
-      final importedMods = importResult.imported;
+      final importedMods = [...importResult.imported, ...overBase.made];
+      if (mounted) {
+        // A base the user ended says nothing, and one whose fetch failed said so in its own card.
+        showNotificationLines(context, overBase.lines);
+      }
       if (mounted && updates.failures.isNotEmpty) showNotificationLines(context, updates.failures);
 
       // A refusal says what it was, beside whatever the updates came to. Only a genuine "you already have these"
@@ -1534,8 +1600,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           await cleanupTempFolders();
         }
 
-        // A row set to Update it was reported by its own card, whatever came of it, and a patch left out by its own.
-        if (mounted && updateRows.isEmpty && importResult.failure == null && (patchDecision?.notAsked.isEmpty ?? true)) {
+        // A row set to Update it was reported by its own card, whatever came of it, and a patch left out by its own;
+        // a new mod made base first that did not come is not a mod the library already had.
+        if (mounted &&
+            updateRows.isEmpty &&
+            importResult.failure == null &&
+            (patchDecision?.notAsked.isEmpty ?? true) &&
+            (patchDecision?.newMods.isEmpty ?? true)) {
           context.notify.note(
             loc.t('mods.snackbar.import_duplicates_title'),
             body: loc.t('mods.snackbar.import_duplicates_body'),
@@ -1556,11 +1627,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         );
       }
 
-      // **Everything the patch answers imply, now the folders exist.** Writes
-      // into an existing mod are update-shaped — deactivate, snapshot, place,
-      // reactivate — and every new patch folder is marked, which is the record
-      // that outlives the warning. Shared with the marketplace install, so the
-      // two cannot do different things with the same answer.
+      // **The writes into library mods, now the new folders exist.** They are update-shaped — deactivate, snapshot,
+      // place, reactivate. Shared with the marketplace install, so the two cannot do different things with the same
+      // answer.
       if (patchDecision != null && modsPath != null) {
         final targets = [for (final write in patchDecision.writes.values) write.into];
         if (targets.isNotEmpty) {
@@ -1586,21 +1655,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           onPatched: modManagerService.invalidateKeybinds,
           onPatchedInto: (modId) => forgetUpdateCheck(container, modId),
           whileWriting: (modId, write) => whileWritingMod(container, modId, write, kind: ModWriteKind.patchInstall),
-          // Naming what a patch patches installs that mod into the folder, the
-          // same as it does for a download from the Marketplace.
-          installBase: (modName, base, baseFile) {
-            // Down before the download's modal goes up.
-            applying?.dismiss();
-            applying = null;
-            return installNamedBase(
-              context,
-              ref,
-              modName: modName,
-              modsPath: modsPath,
-              base: base,
-              file: baseFile,
-            );
-          },
         );
         // One write's own line comes first (`patchInstallLines`), and the card becomes it below the rest.
         final card = applying;
@@ -1735,6 +1789,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     } finally {
       unpacking?.dismiss();
       applying?.dismiss();
+      for (final base in bases.fetched.values) {
+        await base.end(const UpdateDeclined());
+      }
       if (mounted) {
         setState(() {
           _isOperationInProgress = false;

@@ -35,6 +35,7 @@ import '../components/import_failure_message.dart';
 import 'archive_password_dialog.dart';
 import 'duplicate_archive_dialog.dart';
 import 'import_selection_dialog.dart';
+import 'named_base_flow.dart' show FetchedBase;
 import 'patch_install_flow.dart';
 import 'patch_install_prompt.dart';
 import 'patch_modal.dart' show PatchSource;
@@ -434,10 +435,10 @@ Future<InstallAnswer> answerInstallQuestion(
 ImportPlan _singlePlan(List<String> folders) =>
     ImportPlan(folders: List<String>.from(folders), combine: false, combinedName: '');
 
-/// The finish, in the slot: the patch writes planned from the kept answers, the import, the metadata, the patch
-/// writes, the named base's download and the result. Deletes the unpacked folders once it has read them, except when
-/// a patch answer can't be carried out: then nothing is installed and the job waits at the patch question again,
-/// keeping them.
+/// The finish, in the slot: the patch writes planned from the kept answers, the folder names, each named base's
+/// download and its check, the import, the new folders made base first, the metadata, the patch writes into library
+/// mods and the result. Deletes the unpacked folders once it has read them, except when a patch answer can't be
+/// carried out: then nothing is installed and the job waits at the patch question again, keeping them.
 Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job, PreparedInstall prepared) async {
   final loc = context.loc;
   final container = ProviderScope.containerOf(context, listen: false);
@@ -446,6 +447,8 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
   final plan = prepared.plan!;
   final archiveMd5 = prepared.archiveMd5;
   var keepUnpack = false;
+  // Ended in the `finally` when a return comes before their write, so no row stays in progress.
+  PatchBasesFetched? fetchedBases;
 
   try {
     // Read again rather than taken from the prepare: the folder can change between the two.
@@ -467,6 +470,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
     // gone by then is the `goneMod` refusal.
     final destinations = prepared.destinations ?? const <String, PatchDestination>{};
     final scan = prepared.scan ?? await scanPlannedMods(plannedMods(plan, plan.folders));
+    final planned = plannedMods(plan, plan.folders);
     final decision = destinations.isEmpty
         ? PatchInstallDecision(scan: scan)
         : await resolvePatchDestinations(
@@ -474,6 +478,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
             destinations: destinations,
             folders: plan.folders,
             modsPath: modsPath,
+            planned: planned,
           );
     // **A refused answer installs nothing**, the other folders included, and the question waits again with the
     // reason: nothing is imported yet, so the job holds nothing in the library while it waits.
@@ -536,6 +541,34 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
         if (name != path.basename(dir)) targetNames[dir] = name;
       }
     }
+    // The new folders made base first are named as the import names its own.
+    final overBaseNames = <String, String>{
+      for (final planned in decision.overBase.keys) planned: await nameFor(planned),
+    };
+
+    // **Every base is fetched and checked before anything is imported**, so a base that can't take its patch leaves
+    // the library as it was while the question waits again.
+    final PatchBasesFetched bases;
+    // Only while the app shuts down: under `DownloadQueueHost` the context lives as long as the app.
+    if (decision.newMods.isNotEmpty && !context.mounted) return InstallEnds(InstallResult.cancelled());
+    switch (await fetchPatchBases(
+      context,
+      ref,
+      decision: decision,
+      modsPath: modsPath,
+      folderNames: overBaseNames,
+      filing: (_) => (character: job.characterId, member: job.characterMember),
+    )) {
+      case PatchBasesRefused(:final refused):
+        keepUnpack = true;
+        return InstallWaits(
+          const InstallWait(InstallQuestion.patch, patchRefused: true),
+          prepared.askPatchAgain(destinations, refused),
+        );
+      case final PatchBasesFetched fetched:
+        bases = fetched;
+        fetchedBases = fetched;
+    }
 
     final ModManagerService modManager = await ref.read(modManagerServiceProvider.future);
     // The auto-tag map the import returns is deliberately dropped here: the character is the mod page's, or
@@ -587,7 +620,44 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
       return InstallEnds(InstallResult.error(lines.title, lines.body, actions: lines.actions));
     }
 
-    if (importedMods.isEmpty && decision.writes.isEmpty) {
+    // This download came off a mod page, so the patch has an identity to record against the folder it went into.
+    final patch = PatchIdentity(
+      modId: mod.idRow,
+      name: mod.name,
+      file: file,
+      archiveMd5: archiveMd5,
+      updatesDismissedUntil: _passedOver(mod, file),
+    );
+    final overBase = await writePatchesOverBases(
+      loc,
+      modManager,
+      decision: decision,
+      bases: bases,
+      patchLayer: (_) => patch.layer,
+      folderNames: overBaseNames,
+      hint: archiveBaseName,
+      filing: (_) => (character: character, member: member),
+      container: container,
+    );
+    final newMods = [...importedMods, ...overBase.made];
+
+    if (newMods.isEmpty && decision.writes.isEmpty) {
+      // The first card is the job's own result, the others beside it.
+      if (overBase.lines case [final first, ...final others]) {
+        final notify = container.read(notificationsProvider.notifier);
+        for (final lines in others) {
+          notify.show(lines.kind, lines.title, body: lines.body, actions: lines.actions);
+        }
+        return InstallEnds(InstallResult.error(first.title, first.body, actions: first.actions));
+      }
+      // Nothing else to install, and its base did not come: a base that failed ends the job failed with no second
+      // card, its own having said why, and the user ending the base ends it as Don't install does.
+      if (decision.newMods.isNotEmpty) {
+        if (bases.failed.values.firstOrNull case final title?) {
+          return InstallEnds(InstallResult.failedAsSaid(title));
+        }
+        return InstallEnds(InstallResult.cancelled());
+      }
       return InstallEnds(InstallResult.note(
         loc.t('marketplace.install_duplicate_title'),
         loc.t('marketplace.install_duplicate_body'),
@@ -599,14 +669,13 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
     // better than ours). After the import, deliberately: the folders have to exist.
     //
     // Its result is not reported: filling in a description and a gallery is what an install is *for*.
-    await modManager.applyRemoteMetadata(importedMods, remote);
+    await modManager.applyRemoteMetadata(newMods, remote);
     // The page is in hand, so the card and the details panel can name its file and author now rather than after a
     // check.
     keepModPages(ref, {mod.idRow: mod});
 
     // Shared with the drag/drop import: the writes into an existing mod are update-shaped (deactivate → snapshot →
-    // place → reactivate, because this overwrites a folder the user is already using), and the new folders are
-    // marked as patch-shaped, which is the record that outlives the warning.
+    // place → reactivate, because this overwrites a folder the user is already using).
     final patchLines = await applyPatchInstall(
       loc,
       decision: decision,
@@ -620,26 +689,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
       onPatched: modManager.invalidateKeybinds,
       onPatchedInto: (modId) => forgetUpdateCheck(container, modId),
       whileWriting: (modId, write) => whileWritingMod(container, modId, write, kind: ModWriteKind.patchInstall),
-      // Naming what a patch patches is an instruction to install that mod into the folder, not just a note about
-      // it. Its download keeps its window, since the user asked for it in the answer a moment before.
-      installBase: (modName, base, baseFile) => installNamedBase(
-        context,
-        ref,
-        modName: modName,
-        modsPath: modsPath,
-        base: base,
-        file: baseFile,
-        characterId: remote.characterId,
-        characterMember: remote.characterMember,
-      ),
-      // This download came off a mod page, so the patch has an identity to record against the mod it went into.
-      patch: PatchIdentity(
-        modId: mod.idRow,
-        name: mod.name,
-        file: file,
-        archiveMd5: archiveMd5,
-        updatesDismissedUntil: _passedOver(mod, file),
-      ),
+      patch: patch,
     );
 
     // Drained, so it is reported at most once: nothing re-attempts an origin write, because it happens at ingest and
@@ -652,11 +702,12 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
     // down. Success, not `cancelled()` — the mod is installed and its metadata is filled; the only thing lost is
     // the sentence describing it.
     if (!context.mounted) {
-      return InstallEnds(InstallResult.success(importedMods, characterId: remote.characterId));
+      return InstallEnds(InstallResult.success(newMods, characterId: remote.characterId));
     }
 
     // **Only what the user has to act on**, each its own warning beside the success.
     final warnings = <NotificationLines>[
+      ...overBase.lines,
       ...patchLines,
       if (originFailures.isNotEmpty)
         NotificationLines(
@@ -665,8 +716,11 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
         ),
     ];
 
-    return InstallEnds(InstallResult.success(importedMods, warnings: warnings, characterId: remote.characterId));
+    return InstallEnds(InstallResult.success(newMods, warnings: warnings, characterId: remote.characterId));
   } finally {
+    for (final base in fetchedBases?.fetched.values ?? const <FetchedBase>[]) {
+      await base.end(const UpdateDeclined());
+    }
     // The import and the patch writes have read them; a job waiting again still needs them.
     if (!keepUnpack) await ArchiveService.deleteExtraction(prepared.folders);
   }

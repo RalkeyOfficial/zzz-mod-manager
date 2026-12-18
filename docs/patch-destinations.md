@@ -1,10 +1,6 @@
 # Patch destinations
 
-**Which mod folder a patch is installed into, and how the app orders that
-choice.** One question, asked once, at the moment an install finds a patch: the
-prompt in `patch_install_prompt.dart` offers *its own folder* or *into a mod you
-already have*, and the second answer needs a folder picked out of the whole
-library.
+**Which mod folder a patch is installed into, and how the app orders that choice.** One question, asked at the moment an install finds a patch: the prompt in `patch_install_prompt.dart` offers *a new mod, with the mod it patches* or *into a mod you already have*, and the second answer needs a folder picked out of the whole library.
 
 Not in scope: how the app **decides** a download is a patch
 ([`applying-updates.md`](applying-updates.md) §2 — the two rules), where the
@@ -114,6 +110,9 @@ This settles the whole design:
 - **an update's own mod is not a row.** In the patch window's update context the mod the update is for is the preselected card above the list ("Put it on top of <mod>"),
   since the user picked this file for that mod: that is the user's evidence, not a ranking.
   The list under "Add it to a different mod you have" is the rest of the library, ranked, with nothing picked ([`update-runs.md`](update-runs.md) §6).
+- **a row that can't take the patch is greyed, never hidden**, and says why: a mod recorded as a patch with nothing named under it, and a mod whose base is the patch's own file. Hiding it would read as the app not knowing the mod.
+- **a pick is checked as it is made.** The placement is resolved against the picked folder, and a refusal (nothing matches, or the matched files are there twice) shows under the list with the button disabled. The check is about the one folder picked; it reorders nothing and picks nothing.
+- **a picked mod already holding a patch from the same page says so**: the new patch goes on top as a patch of its own, and neither can be updated while both are there.
 
 A narrowing control, if one is ever added, is a visible toggle the user can switch
 off — never the default state of the list.
@@ -155,9 +154,11 @@ no fixture and no library; it is ~150 requests at a polite rate.
 | `services/patch_destination_ranking.dart` | The fingerprint and the order. Pure — sets of names in, an order out |
 | `services/library_file_index.dart` | The library walk: basenames per folder, no file contents |
 | `screens/dialogs/patch_install_flow.dart` | `rankPatchDestinations` — composition, and the one judgement that a folder answers for a requirement when its recorded origin is the mod linked |
-| `screens/dialogs/patch_modal.dart` | The patch window: the list, the hints, and nothing selected, for an install and for an update |
+| `screens/dialogs/patch_modal.dart` | The patch window, for an install and for an update |
+| `screens/components/library_mod_picker.dart` | The list, the hints, the greyed rows, the check on a pick and nothing selected |
+| `screens/components/base_picker.dart` | Naming the mod a patch patches: the GameBanana search, the mods its page links, and the file |
 | `screens/dialogs/patch_install_prompt.dart` | What an install's question is about and what it answers (`PatchInstallSubject`, `PatchDestination`), and for a question asked again, the earlier answer and why it was refused |
-| `services/patch_refusal.dart` | Why a picked folder can't take a patch (`patchRefusalFor`), for the finish and the drop; `checkPatchPlacement` also hands back the placement it resolved, which the write then uses |
+| `services/patch_refusal.dart` | Why a picked folder can't take a patch (`patchRefusalFor`), for the check on a pick, the finish and the drop; `checkPatchPlacement` also hands back the placement it resolved, which the write then uses |
 | `models/gamebanana/gb_requirement.dart` | `_aRequirements`, and what a url has to look like to name a mod |
 
 The fingerprint comes out of the **same walk the patch verdict was reached on**

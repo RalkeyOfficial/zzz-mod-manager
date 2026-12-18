@@ -17,6 +17,7 @@ class InstallResult {
     this.failure,
     this.failureKind,
     this.characterId,
+    this.failureSaid = false,
   });
 
   /// Names of the mods that were created.
@@ -40,6 +41,9 @@ class InstallResult {
   /// saying whether that is a problem or merely a note.
   final NotificationLines? failure;
   final NotificationKind? failureKind;
+
+  /// The [failure]'s own card was already raised by the step that failed, so reporting the result raises none.
+  final bool failureSaid;
 
   /// The character every folder in this archive was filed under, when the
   /// install knew it. One archive comes from one mod page, so a result naming
@@ -77,6 +81,15 @@ class InstallResult {
         mods: const [],
         failure: NotificationLines(title, body, kind: NotificationKind.error, actions: actions),
         failureKind: NotificationKind.error,
+      );
+
+  /// Nothing installed because a step failed that raised its own card, titled [title]: the job ends failed with that
+  /// title, and no second card says the same.
+  factory InstallResult.failedAsSaid(String title) => InstallResult._(
+        mods: const [],
+        failure: NotificationLines(title, '', kind: NotificationKind.error),
+        failureKind: NotificationKind.error,
+        failureSaid: true,
       );
 
   /// No-op result (e.g. the user cancelled the folder-selection dialog):

@@ -17,7 +17,8 @@ import 'temp_library.dart';
 /// Mount it with [overrides] after [install]: the flows reach it through `modManagerServiceProvider`, and a switch
 /// press through `ApiService`.
 class RecordingService extends ModManagerService {
-  RecordingService(this.temp)
+  /// [freeSpace] answers the free-space query a write asks before it copies, in place of the disk's.
+  RecordingService(this.temp, {super.freeSpace})
       : super(
           temp.config,
           shaderFixes: ShaderFixesService(recordPath: p.join(temp.root.path, 'shader_fixes.json')),

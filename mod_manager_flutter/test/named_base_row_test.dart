@@ -24,6 +24,7 @@ import 'support/localized_harness.dart';
 import 'support/origin_shorthand.dart';
 import 'support/recording_service.dart';
 import 'support/temp_library.dart';
+import 'support/named_base_write.dart';
 
 /// The download of the base a dropped patch names stays on the panel until its write ends, and every way the write
 /// ends ends it: Finished as the base installed, failed with its own headline, or off the list when declined
@@ -78,14 +79,14 @@ void main() {
 
   /// Presses a button running [flow], and pumps until it ends or [until] says to stop. [closeWhen] says when the
   /// window the flow runs on closes, and [afterClose] runs a pump later.
-  Future<bool?> run(
+  Future<Object?> run(
     WidgetTester tester,
-    Future<bool> Function(BuildContext context, WidgetRef ref) flow, {
+    Future<Object> Function(BuildContext context, WidgetRef ref) flow, {
     bool Function()? until,
     bool Function()? closeWhen,
     void Function()? afterClose,
   }) async {
-    bool? changed;
+    Object? changed;
     final window = ValueNotifier(true);
     addTearDown(window.dispose);
     container = ProviderContainer(overrides: [
@@ -146,8 +147,8 @@ void main() {
     return changed;
   }
 
-  Future<bool> named(BuildContext context, WidgetRef ref, ModInfo mod, GbFile file) =>
-      fetchAndWriteNamedBase(context, ref, mod: mod, remoteModId: 100, file: file, patchFiles: const []);
+  Future<Object> named(BuildContext context, WidgetRef ref, ModInfo mod, GbFile file) =>
+      fetchThenWriteNamedBase(context, ref, mod: mod, remoteModId: 100, file: file, patchFiles: const []);
 
   List<DownloadJob> jobs() => container.read(downloadQueueProvider);
 
@@ -160,7 +161,7 @@ void main() {
 
     final changed = await run(tester, (context, ref) => named(context, ref, mod, file));
 
-    expect(changed, isTrue);
+    expect(changed, isA<NamedBaseWritten>());
     final job = jobs().single;
     expect(job.state, DownloadJobState.done);
     expect(job.outcome, JobOutcome.baseInstalled);
@@ -181,7 +182,7 @@ void main() {
 
     final changed = await run(tester, (context, ref) => named(context, ref, mod, file));
 
-    expect(changed, isFalse);
+    expect(changed, isA<NamedBaseFailed>());
     final job = jobs().single;
     expect(job.state, DownloadJobState.failed);
     expect(job.error, isA<InstallFailure>());
@@ -194,7 +195,7 @@ void main() {
 
     final changed = await run(tester, (context, ref) => named(context, ref, mod, file));
 
-    expect(changed, isFalse);
+    expect(changed, isA<BaseFetchFailed>());
     expect(jobs().single.state, DownloadJobState.failed);
   });
 
@@ -206,7 +207,7 @@ void main() {
     transport.enqueueControlled(url, stream, contentLength: 100);
     final held = GbFile(idRow: 6, file: 'ellen6.zip', filesize: 100, downloadUrl: '$url');
 
-    final outcomes = <bool>[];
+    final outcomes = <Object>[];
     await run(
       tester,
       (context, ref) async {
@@ -221,7 +222,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
     }
-    expect(outcomes, [false]);
+    expect(outcomes, [isA<BaseFetchDeclined>()]);
     expect(jobs(), isEmpty, reason: 'a cancel leaves the list');
 
     final broken = Uri.parse('https://gamebanana.com/dl/7');
@@ -230,7 +231,7 @@ void main() {
       tester,
       (context, ref) => named(context, ref, mod, GbFile(idRow: 7, file: 'ellen7.zip', filesize: 10, downloadUrl: '$broken')),
     );
-    expect(failed, isFalse);
+    expect(failed, isA<BaseFetchFailed>());
     expect(temp.read(modName, 'Ellen.ini'), '[KeySwap]\nkey = VK_1\n');
   });
 
@@ -272,7 +273,7 @@ void main() {
       tester,
       // Started from a window of its own, as an install's finish is.
       (context, ref) {
-        final done = Completer<bool>();
+        final done = Completer<Object>();
         showDialog<void>(
           context: context,
           builder: (_) => _InstallWindow(
@@ -322,8 +323,8 @@ final bool _writesZip = _sevenZip != null;
 class _InstallWindow extends ConsumerStatefulWidget {
   const _InstallWindow({required this.flow, required this.done});
 
-  final Future<bool> Function(BuildContext context, WidgetRef ref) flow;
-  final Completer<bool> done;
+  final Future<Object> Function(BuildContext context, WidgetRef ref) flow;
+  final Completer<Object> done;
 
   @override
   ConsumerState<_InstallWindow> createState() => _InstallWindowState();

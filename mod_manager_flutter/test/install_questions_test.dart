@@ -192,10 +192,15 @@ void main() {
 
     expect(await answerWith(const PatchPromptAnswer.declined()), isA<AnswerDeclined>());
 
-    final given = await answerWith(const PatchPromptAnswer({'Ellen Fix': InstallAsNewMod()}));
+    temp.write('Ellen Maid', 'mod.ini', modIni);
+    temp.write('Ellen Maid', 'fix.ini', 'an older fix');
+    final given = await answerWith(const PatchPromptAnswer(
+        {'Ellen Fix': InstallIntoMod(modId: 'Ellen Maid', modName: 'Ellen Maid', characterId: 'ellen')}));
     expect(given, isA<AnswerGiven>());
     final done = await run(tester, jobFor(archive, prepared: (given as AnswerGiven).prepared));
-    expect((done as InstallEnds).result.mods, ['Ellen Fix']);
+    expect(done, isA<InstallEnds>());
+    expect(File(p.join(temp.mods.path, 'Ellen Maid', 'fix.ini')).readAsStringSync(), patchIni);
+    expect(Directory(p.join(temp.mods.path, 'Ellen Fix')).existsSync(), isFalse);
   });
 
   testWidgets("a patch put into a mod you already have drops that mod's update verdict, and only its", (tester) async {

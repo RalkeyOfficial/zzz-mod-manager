@@ -157,7 +157,8 @@ enum JobOutcome {
   /// An update run's job of the kind `UpdateKind.reinstall` wrote the installed file over the mod again.
   reinstalled,
 
-  /// The mod a dropped patch names was written into that patch's folder (`writeFetchedBase`).
+  /// The mod a patch patches was written as the bottom of a new folder with the patch over it
+  /// (`ModManagerService.importPatchOverBase`), or under a folder that exists (`writeFetchedBase`).
   baseInstalled,
 
   /// The archive was kept in the app's downloads folder.

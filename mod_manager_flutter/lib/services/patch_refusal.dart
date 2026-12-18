@@ -27,6 +27,10 @@ enum PatchRefusal {
 
   /// The base file named for a new mod holds the patch's files twice, so the patch has no one place to go over it.
   brokenBase,
+
+  /// The base file named for a new mod gives no folder that can be written as the mod, so there is nothing for the
+  /// patch to go over.
+  unusableBase,
 }
 
 /// One refused answer, with the names its sentence needs.
@@ -38,7 +42,7 @@ class PatchRefused {
   /// The mod the patch was answered to go into, or the named base's page, as the user knows it.
   final String mod;
 
-  /// The base's file name, for [PatchRefusal.brokenBase].
+  /// The base's file name, for [PatchRefusal.brokenBase] and [PatchRefusal.unusableBase].
   final String? file;
 
   /// The l10n key of the sentence that says why, which takes `{patch}`, `{mod}` and, for a base, `{file}`.
@@ -47,6 +51,7 @@ class PatchRefused {
         PatchRefusal.brokenMod => 'mods.patch_refusal.broken_mod',
         PatchRefusal.goneMod => 'mods.patch_refusal.gone_mod',
         PatchRefusal.brokenBase => 'mods.patch_refusal.broken_base',
+        PatchRefusal.unusableBase => 'mods.patch_refusal.unusable_base',
       };
 }
 

@@ -26,8 +26,12 @@ void showInstallResult(
 }) {
   final notify = context.notify;
 
-  // A cancelled install reports nothing, and the card it was handed goes with it.
-  if (result.mods.isEmpty && result.failure == null) into?.dismiss();
+  // A cancelled install reports nothing, and the card it was handed goes with it; so does a failure whose own card
+  // was raised where it happened.
+  if (result.mods.isEmpty && (result.failure == null || result.failureSaid)) {
+    into?.dismiss();
+    return;
+  }
 
   result.when(
     success: (mods, warnings, installedFor) {
