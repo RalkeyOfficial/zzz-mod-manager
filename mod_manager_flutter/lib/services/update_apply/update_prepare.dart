@@ -2,12 +2,12 @@
 ///
 /// [prepareUpdate] unpacks the downloaded archive, previews what it would do to the mod's folder, and says what only the user can answer.
 /// It never asks: a question comes back as a value, the caller gets the answer however it likes, and calls again with it.
-/// The update run's stages and the base a dropped patch names (`writeNamedBase`) are its callers.
+/// The update run's stages and the base a dropped patch names (`fetchNamedBase`) are its callers.
 ///
 /// Nothing here writes to a mod folder: the unpack goes to a temp directory, the previews only read, and a question leaves the mod as it was.
 /// `update_write.dart` is the half that writes.
 ///
-/// A caller owns what an unpack leaves behind ([UpdateUnpacked]) and ends it with [deleteExtraction] and [deleteConsumedArchive] on every path, as `writeNamedBase` does in a `finally`.
+/// A caller owns what an unpack leaves behind ([UpdateUnpacked]) and ends it with [deleteExtraction] and [deleteConsumedArchive] on every path, as a named base does (`FetchedBase.end`).
 library;
 
 import 'dart:io';

@@ -85,7 +85,7 @@ final modsToUpdateProvider = Provider<List<(ModInfo, UpdateCheck)>>((ref) {
 /// How many mods [modsToUpdateProvider] holds: the N of "Update N".
 final modsToUpdateCountProvider = Provider<int>((ref) => ref.watch(modsToUpdateProvider).length);
 
-/// How the download of a named base (`writeNamedBase`) ended, told to [DownloadQueue.endUpdate].
+/// How the download of a named base (`fetchNamedBase`) ended, told to [DownloadQueue.endUpdate].
 sealed class UpdateEnd {
   const UpdateEnd();
 }
@@ -886,14 +886,14 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
 
   // ── The named base's half ──────────────────────────────────────────────────
 
-  /// The step a named base's download is on, while `writeNamedBase` unpacks, asks and writes.
+  /// The step a named base's download is on, while `fetchNamedBase` unpacks and asks and `writeFetchedBase` writes.
   void updateStep(int seq, UpdateStep step) {
     final job = _jobOf(seq);
     if (job == null || job.state != DownloadJobState.updating) return;
     _replace(seq, (j) => j.copyWith(updateStep: step));
   }
 
-  /// Ends a named base's download, which `writeNamedBase` does on every path once its bytes are handed over.
+  /// Ends a named base's download, which its fetch, its write or `FetchedBase.end` does on every path once its bytes are handed over.
   void endUpdate(int seq, UpdateEnd end) {
     final job = _jobOf(seq);
     if (job == null || job.state != DownloadJobState.updating) return;
@@ -955,7 +955,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     final job = _jobOf(seq);
     if (job == null) return;
     _timeStage(job, 'download');
-    // `callerHandles` is handed to `writeNamedBase` the moment the bytes land,
+    // `callerHandles` is handed to `fetchNamedBase` the moment the bytes land,
     // and stays on the panel until that flow ends it.
     final next = job.intent == DownloadIntent.callerHandles
         ? DownloadJobState.updating

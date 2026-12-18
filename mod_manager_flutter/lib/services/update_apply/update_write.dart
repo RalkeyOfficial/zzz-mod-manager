@@ -25,6 +25,7 @@ import '../../utils/state_providers.dart';
 import '../download/download_job.dart';
 import '../folder_contents.dart';
 import '../mod_manager_service.dart';
+import '../origin_write.dart';
 import '../patch_placement.dart';
 import '../patch_record.dart';
 import '../update_check.dart';
@@ -115,6 +116,13 @@ GroupWriteOutcome _withPlacement(GroupWriteOutcome before, List<AppliedUpdate> a
   );
 }
 
+/// A base going in under a folder whose record names none (`docs/applying-updates.md` §6): `uid`, which its kept files
+/// are filed under and the record inserts it with, made by the caller against the folder's record, and `template`, the
+/// layer it is recorded from (the page's name). It applies to the mod's own folder only, never to one of the archive's
+/// other mods, and the write refuses it, with nothing changed, unless the record read at the write holds at most one
+/// layer and not the base's page.
+typedef BaseUnder = ({String uid, ModDownload template});
+
 /// Writes what [prepared] found.
 ///
 /// A base ([PreparedFolders]) is written into [targets], the folders the caller chose, and nothing is chosen for it: the primary is one of the targets only when the caller passes it.
@@ -130,12 +138,15 @@ GroupWriteOutcome _withPlacement(GroupWriteOutcome before, List<AppliedUpdate> a
 ///
 /// A reinstall ([UpdateRequest.reinstall]) keeps the dismissal the layer holds, since the same file written again passes nothing over.
 /// Its job carries no published list either, so nothing it writes, a patch it places included, records a dismissal of its own.
+///
+/// [baseUnder] writes a base under the mod's own folder's stack, for a folder whose record names none ([BaseUnder]); a patch ignores it.
 Future<UpdateReport> writeUpdate(
   ProviderContainer container,
   UpdatePrepared prepared, {
   required List<UpdateTarget> targets,
   void Function(ModInfo mod, UpdateWriteStep step)? onStep,
   bool Function(ModInfo mod)? skipWhen,
+  BaseUnder? baseUnder,
 }) => switch (prepared) {
   final PreparedFolders folders => _writeFolders(
     container,
@@ -143,6 +154,7 @@ Future<UpdateReport> writeUpdate(
     targets: targets,
     onStep: onStep,
     skipWhen: skipWhen,
+    baseUnder: baseUnder,
   ),
   // The prune and the record are part of the write, so closing the app waits for them too.
   final PreparedPatch patch => WritesInFlight.shared.track(
@@ -156,6 +168,7 @@ Future<UpdateReport> _writeFolders(
   required List<UpdateTarget> targets,
   required void Function(ModInfo mod, UpdateWriteStep step)? onStep,
   required bool Function(ModInfo mod)? skipWhen,
+  required BaseUnder? baseUnder,
 }) async {
   if (targets.isEmpty) throw ArgumentError.value(targets, 'targets', 'a base is written into at least one folder');
   if (targets.any((target) => !target.canProceed)) {
@@ -182,6 +195,7 @@ Future<UpdateReport> _writeFolders(
     archiveMd5: prepared.unpacked.archiveMd5,
     asCompanion: request.asCompanion,
     primary: prepared.primary,
+    baseUnder: baseUnder,
     onStep: onStep,
   );
 
@@ -223,6 +237,9 @@ Future<void> _writeAll({
   required String? archiveMd5,
   required bool asCompanion,
   required UpdateTarget primary,
+
+  /// The base going in under [primary]'s folder; the archive's other mods never take it.
+  required BaseUnder? baseUnder,
   required void Function(ModInfo mod, UpdateWriteStep step)? onStep,
 }) async {
   final (:mods, :snapshots, :applier) = services;
@@ -231,6 +248,7 @@ Future<void> _writeAll({
       skipped.add(target.mod);
       continue;
     }
+    final under = target.mod.id == primary.mod.id ? baseUnder : null;
 
     // The prune and the record are part of the folder's write, so closing the app waits for them too.
     await WritesInFlight.shared.track(() async {
@@ -245,6 +263,7 @@ Future<void> _writeAll({
           patchFiles: target.patchFiles,
           previousVersion: target.mod.origin?.base?.version,
           previousVersionLabel: target.mod.origin?.base?.versionLabel,
+          baseUnder: under == null ? null : (uid: under.uid, layer: DownloadKey.base(remoteModId)),
           onStep: onStep == null ? null : (step) => onStep(target.mod, step),
         ),
       );
@@ -260,7 +279,7 @@ Future<void> _writeAll({
       }
       if (!result.success) return;
 
-      await _recordOrigin(
+      final recorded = await _recordOrigin(
         mods: mods,
         mod: target.mod,
         remoteModId: remoteModId,
@@ -275,7 +294,10 @@ Future<void> _writeAll({
         patchFiles: target.patchFiles.isEmpty ? null : result.patchFiles,
         files: result.writtenFiles,
         placedFrom: target.patchFiles.isEmpty ? null : result.placedFrom,
+        // The write's own decision, made from the record it read: the files went under the stack only when it says so.
+        baseUnder: result.baseUnder == null ? null : under,
       );
+      applied.last = applied.last.withRecorded(recorded);
     });
   }
 }
@@ -480,7 +502,14 @@ DownloadKey _layerKey(int modId, {required bool asCompanion}) =>
 /// It is written against the identity that was written, because stamping a companion's file id onto the primary would claim the folder is that other mod.
 /// `ingest` is refreshed from what happened, so a mod with no layout on record has one for its next update.
 /// [files] is what this write laid down, the base, and [placedFrom] is where each patch ended up on top of it.
-Future<void> _recordOrigin({
+///
+/// [baseUnder] is given only when the write put the base's files under the stack (`UpdateApplyResult.baseUnder`), which
+/// it decided from the record it read. The base is then inserted under the stack with that uid (`withPatchShape`),
+/// `patch_shaped` set, and the folder's `sibling_group` dropped: it named the archive of the download that is no longer
+/// at the bottom, and a group update of that archive would otherwise write into this folder as a member. A folder with
+/// no record gains a layer for its own download above the base.
+/// Returns how the write went.
+Future<OriginWriteResult> _recordOrigin({
   required ModManagerService mods,
   required ModInfo mod,
   required int remoteModId,
@@ -493,9 +522,10 @@ Future<void> _recordOrigin({
   required bool keepDismissal,
   List<InstalledFile>? files,
   Map<String, InstalledFile>? placedFrom,
+  BaseUnder? baseUnder,
 }) async {
   final now = DateTime.now();
-  await mods.updateModOrigin(mod.id, (current) {
+  return mods.updateModOrigin(mod.id, (current) {
     var block = current ??
         const ModOrigin(provenance: OriginProvenance.downloaded);
 
@@ -510,17 +540,24 @@ Future<void> _recordOrigin({
     // This write is always the bottom layer's (`applyBaseThenPatch`), whatever [asCompanion] says about the wording.
     final layer = DownloadKey.base(remoteModId);
     final written = block.downloadOf(layer);
-    block = written == null
-        // Not on record at all: the layer it wrote is what the folder now is.
-        ? block.withBase(record)
-        : block.withDownload(layer, record);
+    if (baseUnder != null) {
+      // The page id first, so the update keeps the template's name.
+      final base = record(baseUnder.template.copyWith(modId: remoteModId).withUid(baseUnder.uid));
+      block = withPatchShape(block, base: base)!;
+    } else {
+      block = written == null
+          // Not on record at all: the layer it wrote is what the folder now is.
+          ? block.withBase(record)
+          : block.withDownload(layer, record);
+    }
 
     // The layers above moved onto the new base's layout, so their records are rewritten in the same write.
     if (placedFrom != null) block = withPlacedPatches(block, placedFrom);
 
+    final ingest = ingestAfterUpdate(layout, block.ingest, patchFiles: patchFiles);
     block = block.copyWith(
       source: gameBananaSource,
-      ingest: ingestAfterUpdate(layout, block.ingest, patchFiles: patchFiles),
+      ingest: baseUnder != null ? ingest?.withoutSiblingGroup() : ingest,
     );
 
     // Only when what the folder is was written: a patch arriving on top does not re-date it.

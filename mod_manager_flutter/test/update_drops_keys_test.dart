@@ -99,7 +99,7 @@ void main() {
       tester,
       Consumer(
         builder: (context, ref, _) => ElevatedButton(
-          onPressed: () async => changed = await writeNamedBase(
+          onPressed: () async => changed = await fetchAndWriteNamedBase(
             context,
             ref,
             mod: mod,

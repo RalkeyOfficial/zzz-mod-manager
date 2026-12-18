@@ -266,6 +266,11 @@ class UpdateApplier {
   /// degrades to exactly [apply] — the caller is the one that has to have told the
   /// user that.
   /// The layers' stores follow the put-back ([_putPatchBack]), read from the record as it is on disk at the write.
+  /// [baseUnder] is a base going in under a folder whose record names none (`docs/applying-updates.md` §6): `uid`, which
+  /// the record written after the files gives it, and `layer`, the base's page. It is decided once, from the record read
+  /// here: one of more than one layer, or one already holding [baseUnder]'s page, is refused as a layout failure with
+  /// nothing changed, and a write that goes ahead says so in [UpdateApplyResult.baseUnder]. Null for a base the record
+  /// already holds.
   /// [onStep] is told which part of the write is starting, see [UpdateWriteStep].
   Future<UpdateApplyResult> applyBaseThenPatch({
     required String modName,
@@ -274,6 +279,7 @@ class UpdateApplier {
     required Iterable<String> patchFiles,
     String? previousVersion,
     String? previousVersionLabel,
+    ({String uid, DownloadKey layer})? baseUnder,
     void Function(UpdateWriteStep step)? onStep,
   }) =>
       _write(
@@ -283,6 +289,7 @@ class UpdateApplier {
         previousVersion: previousVersion,
         previousVersionLabel: previousVersionLabel,
         patchFiles: patchFiles,
+        baseUnder: baseUnder,
         onStep: onStep,
       );
 
@@ -293,6 +300,7 @@ class UpdateApplier {
     required Iterable<String> patchFiles,
     String? previousVersion,
     String? previousVersionLabel,
+    ({String uid, DownloadKey layer})? baseUnder,
     void Function(UpdateWriteStep step)? onStep,
   }) async {
     if (!preview.layout.canProceed) {
@@ -304,18 +312,24 @@ class UpdateApplier {
     final (:ready, :turnedOff) = await readyLayers(modName, modFolder);
     if (ready.failure case final failure?) return UpdateApplyResult.failed(_notReady(failure));
 
+    // The one decision both the put-back and the record after the files follow. A deeper stack already has its base,
+    // and one holding the page is that base, so either would file the base's files under a uid no layer is given.
+    final origin = ready.origin;
+    if (baseUnder != null &&
+        origin != null &&
+        (origin.downloads.length > 1 || origin.downloadOf(baseUnder.layer) != null)) {
+      await _reactivate(modName, wasActive: turnedOff, onStep: onStep);
+      return UpdateApplyResult.failed(UpdateApplyFailure.layout);
+    }
+    final under = baseUnder?.uid;
+
     // **Resolved before the folder is touched at all**, because a placement that
     // cannot be settled has to stop this *now*: past the wipe below there is a
     // folder with the patch gone and nowhere to put it back. Judged against what
     // the copy lays down and nothing else, since that is all the folder will
     // hold by then.
     final recorded = patchFiles.toList();
-    final placement = recorded.isEmpty
-        ? PatchPlacement.nothing
-        : resolvePatchPlacement(
-            incoming: {for (final file in recorded) normalizeIniPath(file)},
-            target: preview.incoming.files,
-          );
+    final placement = placementOverBase(preview, recorded);
     if (placement.needsChoice) {
       await _reactivate(modName, wasActive: turnedOff, onStep: onStep);
       return UpdateApplyResult.failed(UpdateApplyFailure.layout);
@@ -373,23 +387,7 @@ class UpdateApplier {
       );
     }
     try {
-      for (final mapping in preview.layout.mappings) {
-        final source = preview.sources[mapping]!;
-        final target = mapping.isRoot
-            ? modFolder
-            : Directory(path.join(modFolder.path, mapping.targetSubPath));
-        written.addAll(installedFilesUnderPrefix(
-          await copyDirectory(
-            Directory(source),
-            target,
-            skipRelative: _isSidecar,
-          ),
-          // Lifted to the mod root here rather than at the far end: a combined
-          // install's mappings each land in their own subfolder, and a record
-          // relative to one of those names a file the folder does not have.
-          mapping.isRoot ? '' : mapping.targetSubPath,
-        ));
-      }
+      written.addAll(await copyByLayout(preview, modFolder));
     } catch (e) {
       _log.error('update failed',
           error: e, fields: {'mod': modName, 'phase': 'copy'});
@@ -407,6 +405,7 @@ class UpdateApplier {
       aside: aside,
       placement: placement,
       origin: ready.origin,
+      baseUnder: under,
     );
     final placed = placedFrom.values.toList();
     final reactivated = await _reactivate(modName, wasActive: wasActive, onStep: onStep);
@@ -441,6 +440,7 @@ class UpdateApplier {
         after: await _keybindsIn(modFolder, modName),
       ),
       reactivated: reactivated,
+      baseUnder: under,
     );
   }
 
@@ -490,23 +490,28 @@ class UpdateApplier {
   /// version of the mod that is in the folder now. Each patch's own copies stay: they do not depend on the base. Where
   /// the new layout moves a path, the copies other patches hold of it follow, and where the patch's file was already
   /// gone, they go. Each path's role is set against the new base, the same for every layer recording it.
+  ///
+  /// With [baseUnder], the base goes in under the whole stack: its files are kept under that uid, every layer recorded
+  /// counts as a patch above it, and no store is emptied, since none is the new base's yet and the bottom layer's
+  /// belongs to what becomes a patch.
   Future<({Map<String, InstalledFile> placed, List<String> notPutBack})> _putPatchBack({
     required Directory modFolder,
     required ModSnapshot snapshot,
     required _PatchAside aside,
     required PatchPlacement placement,
     required ModOrigin? origin,
+    required String? baseUnder,
   }) async {
     final stack = origin == null ? const <LayerView>[] : LayerFacts.of(origin)?.stack ?? const <LayerView>[];
-    final base = stack.isEmpty ? null : stack.first.uid;
-    if (base != null) await store.discardLayer(modFolder, base);
+    final base = baseUnder ?? (stack.isEmpty ? null : stack.first.uid);
+    if (baseUnder == null && base != null) await store.discardLayer(modFolder, base);
     if (aside.taken.isEmpty && aside.missing.isEmpty) {
       return (placed: const <String, InstalledFile>{}, notPutBack: const <String>[]);
     }
 
     // The patches recording [key], bottom first; the last is the one whose file is put back.
     List<String> recordersOf(String key) => [
-          for (final layer in stack.skip(1))
+          for (final layer in baseUnder == null ? stack.skip(1) : stack)
             if (layer.files.containsKey(key)) layer.uid,
         ];
 
@@ -523,24 +528,15 @@ class UpdateApplier {
           target == entry.key ? entry.value : after.onDisk(target);
       var stashed = false;
       try {
-        final destination = File(path.join(modFolder.path, onDisk));
-        // Asked before the copy, and it answers a real question here: the new
-        // base may not ship the file this patch replaced in the old one.
-        final occupied = await destination.exists();
-        if (occupied && base != null) {
-          stashed = await store.stash(modFolder: modFolder, uid: base, relativePath: onDisk);
-        }
-        await destination.parent.create(recursive: true);
-        final copied = await copyKeepingTime(
-          File(path.join(source.path, entry.value)),
-          destination.path,
+        // The new base may not ship the file this patch replaced in the old one, which is what the role answers.
+        final over = await placeFileOver(
+          modFolder: modFolder,
+          source: File(path.join(source.path, entry.value)),
+          onDisk: onDisk,
+          keepUnder: base,
         );
-        placed[entry.key] = InstalledFile(
-          path: onDisk,
-          bytes: await _fileSize(copied),
-          role:
-              occupied ? InstalledFileRole.replaced : InstalledFileRole.added,
-        );
+        stashed = over.kept;
+        placed[entry.key] = over.file;
         if (onDisk != entry.value) {
           final recorders = recordersOf(entry.key);
           for (final uid in recorders.take(recorders.isEmpty ? 0 : recorders.length - 1)) {
@@ -562,6 +558,39 @@ class UpdateApplier {
       }
     }
     return (placed: placed, notPutBack: notPutBack);
+  }
+
+  /// Copies [source] to [onDisk] in [modFolder], keeping its times, with the file already there first kept in
+  /// [keepUnder]'s store. The role is `replaced` where a file was there and `added` where none was, and [kept] says
+  /// whether the file there went into the store. A copy that throws puts the kept file back and rethrows.
+  Future<({InstalledFile file, bool kept})> placeFileOver({
+    required Directory modFolder,
+    required File source,
+    required String onDisk,
+    required String? keepUnder,
+  }) async {
+    final destination = File(path.join(modFolder.path, onDisk));
+    // Asked before the copy: it is what sets the role.
+    final occupied = await destination.exists();
+    var kept = false;
+    try {
+      if (occupied && keepUnder != null) {
+        kept = await store.stash(modFolder: modFolder, uid: keepUnder, relativePath: onDisk);
+      }
+      await destination.parent.create(recursive: true);
+      final copied = await copyKeepingTime(source, destination.path);
+      return (
+        file: InstalledFile(
+          path: onDisk,
+          bytes: await _fileSize(copied),
+          role: occupied ? InstalledFileRole.replaced : InstalledFileRole.added,
+        ),
+        kept: kept,
+      );
+    } catch (_) {
+      if (kept) await store.raise(modFolder: modFolder, uid: keepUnder!, relativePath: onDisk);
+      rethrow;
+    }
   }
 
   /// Writes a **patch** into a mod folder that already works.
@@ -1124,6 +1153,37 @@ class UpdateApplier {
   }
 }
 
+/// Where a patch's recorded files go over the base [preview] lays down: by basename, each where the base keeps a file of
+/// that name (`patch_placement.dart`). Nothing when [patchFiles] is empty.
+///
+/// The one check, so a caller that asks before a write and the write itself cannot disagree: a placement that
+/// [PatchPlacement.needsChoice] is refused by both.
+PatchPlacement placementOverBase(UpdatePreview preview, Iterable<String> patchFiles) {
+  final recorded = patchFiles.toList();
+  if (recorded.isEmpty) return PatchPlacement.nothing;
+  return resolvePatchPlacement(
+    incoming: {for (final file in recorded) normalizeIniPath(file)},
+    target: preview.incoming.files,
+  );
+}
+
+/// Copies what [preview] maps onto the mod into [modFolder] by its layout, the sidecar left out, and returns what it
+/// wrote relative to the mod folder's root. Throws on a copy that fails, which may have written part of it.
+Future<List<InstalledFile>> copyByLayout(UpdatePreview preview, Directory modFolder) async {
+  final written = <InstalledFile>[];
+  for (final mapping in preview.layout.mappings) {
+    final source = preview.sources[mapping]!;
+    final target = mapping.isRoot ? modFolder : Directory(path.join(modFolder.path, mapping.targetSubPath));
+    written.addAll(installedFilesUnderPrefix(
+      await copyDirectory(Directory(source), target, skipRelative: _isSidecar),
+      // Lifted to the mod root here rather than at the far end: a combined install's mappings each land in their own
+      // subfolder, and a record relative to one of those names a file the folder does not have.
+      mapping.isRoot ? '' : mapping.targetSubPath,
+    ));
+  }
+  return written;
+}
+
 /// `.zzz-mod-manager/` is **ours, and the archive's copy of it is a stranger's.**
 ///
 /// The sidecar holds the description, the user's imported gallery, the tags and
@@ -1235,6 +1295,7 @@ class UpdateApplyResult {
     this.missingPatchFiles = const <String>[],
     this.layerUid,
     this.snapshotNoRoom,
+    this.baseUnder,
   });
 
   factory UpdateApplyResult.failed(
@@ -1329,6 +1390,10 @@ class UpdateApplyResult {
 
   /// Set with [UpdateApplyFailure.snapshot] when the snapshot was refused for space, with both figures. Nothing was written.
   final SnapshotNoRoom? snapshotNoRoom;
+
+  /// The uid the base's kept files went under when [UpdateApplier.applyBaseThenPatch] wrote it under the folder's stack,
+  /// which the record after the files inserts it with. Null for every other write.
+  final String? baseUnder;
 
   bool get success => failure == null;
 }

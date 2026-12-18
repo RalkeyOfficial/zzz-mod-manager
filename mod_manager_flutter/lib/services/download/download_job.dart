@@ -22,7 +22,7 @@ enum DownloadIntent {
   keepArchive,
 
   /// A caller is awaiting [DownloadQueue.completionOf] and owns everything from
-  /// the bytes onwards — the base a dropped patch names (`writeNamedBase`),
+  /// the bytes onwards — the base a dropped patch names (`fetchNamedBase`),
   /// written into that patch's folder rather than imported as a new one.
   callerHandles,
 
@@ -82,7 +82,7 @@ enum DownloadJobState {
   installing,
 
   /// An update past its download ([DownloadJob.updateStep] says where).
-  /// For a named base's download (`writeNamedBase`), the flow is unpacking, asking or writing, and ends it.
+  /// For a named base's download (`fetchNamedBase`, `writeFetchedBase`), the flow is unpacking, asking or writing, and ends it.
   /// For an update run's job, the host is unpacking it, it is unpacked and waits for the install lane, or the host is writing it.
   updating,
 
@@ -152,7 +152,7 @@ enum JobOutcome {
   /// An update run's job of the kind `UpdateKind.reinstall` wrote the installed file over the mod again.
   reinstalled,
 
-  /// The mod a dropped patch names was written into that patch's folder (`writeNamedBase`).
+  /// The mod a dropped patch names was written into that patch's folder (`writeFetchedBase`).
   baseInstalled,
 
   /// The archive was kept in the app's downloads folder.

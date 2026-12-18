@@ -1683,6 +1683,7 @@
     },
     "update_apply": {
       "writing_base_title": "Встановлюємо мод, який він виправляє…",
+      "base_window_closed_title": "Зупинено до встановлення мода, який він виправляє",
       "action": "Оновити",
       "cancel": "Скасувати",
       "mod_missing_title": "Мода більше немає",

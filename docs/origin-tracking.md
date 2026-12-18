@@ -1080,7 +1080,7 @@ own `origin` *is* the base), so it stops being asked.
 **Naming the base is an instruction, not a note.** It recorded the answer and
 installed nothing, which left the folder doing nothing in the game — the thing
 naming it was supposed to fix. `installNamedBase` is that install, and it is the
-update's write (`writeNamedBase`) with the whole folder passed as the patch: the folder holds
+update's write (`fetchNamedBase`, then `writeFetchedBase`) with the whole folder passed as the patch: the folder holds
 only the patch at that moment, so the folder is wiped, the base is written, and the
 patch comes back from the snapshot onto the base's layout
 ([`applying-updates.md` §6](applying-updates.md#base-first-then-patch--for-both-halves-of-a-mixed-folder)).

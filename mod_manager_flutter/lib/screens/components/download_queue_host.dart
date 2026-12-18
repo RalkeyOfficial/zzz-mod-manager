@@ -449,7 +449,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   ///
   /// A paused download has no card, since its spinner and bar would claim work that is not happening, and Resume
   /// raises it again as a download becoming active. A waiting download is on the Needs you card instead, and a named
-  /// base's card goes once its bytes are handed over, since `writeNamedBase` reports it.
+  /// base's card goes once its bytes are handed over, since its fetch and write report it (`fetchNamedBase`, `writeFetchedBase`).
   /// An update run's jobs have a deck of their own ([_syncUpdates]).
   void _syncCards(List<DownloadJob> jobs) {
     _reportFailedTransfers(jobs);
@@ -577,7 +577,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// leaves the deck as its own card.
   ///
   /// Install failures are reported where the install ran, a named base's
-  /// download by `writeNamedBase`, and one that failed as it was
+  /// download by `fetchNamedBase`, and one that failed as it was
   /// queued, which never had a card, by the button that queued it.
   void _reportFailedTransfers(List<DownloadJob> jobs) {
     for (final job in jobs) {
@@ -879,7 +879,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
 
   /// `Installing Victorian Ballgown`, or `Downloading …` for a download that
   /// installs nothing here: one kept as an archive, or a named base
-  /// `writeNamedBase` writes. The mod stays in the title while the line under it moves on.
+  /// `writeFetchedBase` writes. The mod stays in the title while the line under it moves on.
   static String _loneTitle(AppLocalizations loc, DownloadJob job) =>
       loc.t(
         job.intent == DownloadIntent.install

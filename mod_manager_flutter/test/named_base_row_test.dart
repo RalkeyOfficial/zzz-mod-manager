@@ -147,7 +147,7 @@ void main() {
   }
 
   Future<bool> named(BuildContext context, WidgetRef ref, ModInfo mod, GbFile file) =>
-      writeNamedBase(context, ref, mod: mod, remoteModId: 100, file: file, patchFiles: const []);
+      fetchAndWriteNamedBase(context, ref, mod: mod, remoteModId: 100, file: file, patchFiles: const []);
 
   List<DownloadJob> jobs() => container.read(downloadQueueProvider);
 

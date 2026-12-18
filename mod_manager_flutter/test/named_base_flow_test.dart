@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -5,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/l10n/app_localizations.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
@@ -14,6 +16,10 @@ import 'package:mod_manager_flutter/screens/dialogs/named_base_flow.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/download_service.dart';
+import 'package:mod_manager_flutter/services/update_apply/update_applier.dart';
+import 'package:mod_manager_flutter/services/update_apply/update_layout.dart';
+import 'package:mod_manager_flutter/services/update_apply/update_prepare.dart';
+import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/marketplace_providers.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
@@ -25,7 +31,7 @@ import 'support/recording_service.dart';
 import 'support/system_temp.dart';
 import 'support/temp_library.dart';
 
-/// The base a dropped patch names, fetched and written in its own window (`writeNamedBase`), driven as the user meets
+/// The base a dropped patch names, fetched and written in its own window (`fetchNamedBase`, `writeFetchedBase`), driven as the user meets
 /// it: the archive's password asked again and declined, and the choice of the archive's folders.
 void main() {
   const modName = 'Ellen';
@@ -90,10 +96,16 @@ void main() {
   /// What the flow answered, once it has.
   bool? outcome;
 
-  /// Presses a button that writes [file] as [mod]'s base, on the app's own window.
-  Future<void> start(WidgetTester tester, ModInfo mod, GbFile file) async {
-    outcome = null;
+  /// Whether the window the button is on is open; closing it unmounts the context the flow was given.
+  late ValueNotifier<bool> window;
+
+  /// Presses a button that runs [action] on the app's own window.
+  Future<void> startWith(WidgetTester tester, Future<void> Function(BuildContext context, WidgetRef ref) action,
+      {List<Override> extra = const []}) async {
+    window = ValueNotifier(true);
+    addTearDown(window.dispose);
     container = ProviderContainer(overrides: [
+      ...extra,
       ...service.overrides,
       downloadServiceProvider.overrideWith(
         (ref) => DownloadService(
@@ -107,24 +119,30 @@ void main() {
     addTearDown(container.dispose);
     await pumpLocalized(
       tester,
-      Consumer(
-        builder: (context, ref, _) => ElevatedButton(
-          onPressed: () async => outcome = await writeNamedBase(
-            context,
-            ref,
-            mod: mod,
-            remoteModId: 100,
-            file: file,
-            patchFiles: const [],
-          ),
-          child: const Text('install'),
-        ),
+      ValueListenableBuilder<bool>(
+        valueListenable: window,
+        builder: (context, open, _) => !open
+            ? const SizedBox()
+            : Consumer(
+                builder: (context, ref, _) => ElevatedButton(
+                  onPressed: () => action(context, ref),
+                  child: const Text('install'),
+                ),
+              ),
       ),
       container: container,
     );
     expectBuilt(ElevatedButton);
     // The download's progress window spins until the flow asks, so the frames are pumped by hand.
     await tester.runAsync(() => tester.tap(find.text('install')));
+  }
+
+  /// Presses a button that fetches and writes [file] as [mod]'s base, as an install does.
+  Future<void> start(WidgetTester tester, ModInfo mod, GbFile file) {
+    outcome = null;
+    return startWith(tester, (context, ref) async {
+      outcome = await fetchAndWriteNamedBase(context, ref, mod: mod, remoteModId: 100, file: file, patchFiles: const []);
+    });
   }
 
   Future<void> pumpUntil(WidgetTester tester, bool Function() done, {String reason = 'it never happened'}) async {
@@ -222,6 +240,39 @@ void main() {
       expect(container.read(marketplaceOpenModProvider), 100);
       expect(temp.read(modName, 'Ellen.ini'), '[KeySwap]\nkey = VK_1\n');
     }, skip: skip != null);
+
+    testWidgets('a window gone before the password is asked is a failed fetch, not a declined password', (tester) async {
+      final mod = await installed(tester, ingest: const ModIngest(folders: [modName]));
+      await locked(tester);
+      // The locked archive's bytes, held back until the window is gone.
+      late List<int> body;
+      await tester.runAsync(() async => body = File(p.join(temp.root.path, 'locked.zip')).readAsBytesSync());
+      final stream = StreamController<List<int>>();
+      addTearDown(stream.close);
+      final url = Uri.parse('https://gamebanana.com/dl/8');
+      transport.enqueueControlled(url, stream, contentLength: body.length);
+      final file = GbFile(idRow: 8, file: 'ellen8.zip', filesize: body.length, downloadUrl: '$url');
+
+      BaseFetch? fetched;
+      await startWith(tester, (context, ref) async {
+        fetched = await fetchNamedBase(context, ref, mod: mod, remoteModId: 100, file: file, patchFiles: const []);
+      });
+      await pumpUntil(tester, () => find.text('Cancel download').evaluate().isNotEmpty, reason: 'no wait window');
+      window.value = false;
+      await tester.pump();
+      await tester.runAsync(() async {
+        stream.add(body);
+        await stream.close();
+      });
+      await pumpUntil(tester, () => fetched != null);
+
+      const title = 'Stopped before installing the mod it patches';
+      expect(fetched, isA<BaseFetchFailed>().having((f) => f.title, 'title', title));
+      expect(find.byType(TextField), findsNothing, reason: 'no password was asked');
+      expect(container.read(notificationsProvider).single.title, title);
+      expect(container.read(downloadQueueProvider).single.state, DownloadJobState.failed);
+      expect(archivesLeft(), isEmpty);
+    }, skip: skip != null);
   });
 
   group('the archive has two folders and the mod records none', () {
@@ -314,4 +365,223 @@ void main() {
       expect(container.read(downloadQueueProvider), isEmpty, reason: 'declined leaves the list');
     });
   });
+
+  group('the fetch apart from the write', () {
+    /// What the fetch came to, once it has.
+    BaseFetch? fetched;
+
+    /// What the window the fetch ran from speaks with, for the write after it.
+    late AppLocalizations loc;
+    late NotificationCenter notify;
+
+    Future<void> fetch(WidgetTester tester, ModInfo mod, GbFile file, {List<Override> extra = const []}) {
+      fetched = null;
+      return startWith(tester, (context, ref) async {
+        loc = context.loc;
+        notify = context.notify;
+        fetched = await fetchNamedBase(context, ref, mod: mod, remoteModId: 100, file: file, patchFiles: const []);
+      }, extra: extra);
+    }
+
+    bool rowInProgress() => container.read(downloadQueueProvider).any((job) => job.state == DownloadJobState.updating);
+
+    testWidgets('a folders question declined is a declined fetch, its row off the list, its unpack and archive gone',
+        (tester) async {
+      final mod = await installed(tester);
+      await fetch(tester, mod, serve(2, {'Ellen/Ellen.ini': ini, 'Ellen previews/preview.png': 'png'}));
+      await pumpUntil(tester, () => find.text('Pick what to install').evaluate().isNotEmpty, reason: 'no folders question');
+
+      await press(tester, find.text('Skip this update'));
+      await pumpUntil(tester, () => fetched != null);
+
+      expect(fetched, isA<BaseFetchDeclined>());
+      expect(container.read(downloadQueueProvider), isEmpty);
+      expect(unpacksLeft(), isEmpty);
+      expect(archivesLeft(), isEmpty);
+    });
+
+    testWidgets('a fetched base nobody writes, once ended, leaves no row in progress and nothing on disk', (tester) async {
+      final mod = await installed(tester);
+      await fetch(tester, mod, serve(2, {'Ellen/Ellen.ini': ini}));
+      await pumpUntil(tester, () => fetched != null);
+
+      final base = fetched! as FetchedBase;
+      expect(rowInProgress(), isTrue, reason: 'the row stays in progress until the fetch is ended');
+      expect(unpacksLeft(), hasLength(1));
+      expect(find.byType(Dialog), findsNothing, reason: 'the wait window is down once the fetch hands back');
+
+      await tester.runAsync(() => base.end(const UpdateDeclined()));
+      expect(rowInProgress(), isFalse);
+      expect(container.read(downloadQueueProvider), isEmpty, reason: 'declined leaves the list');
+      expect(unpacksLeft(), isEmpty);
+      expect(archivesLeft(), isEmpty);
+      expect(temp.read(modName, 'Ellen.ini'), '[KeySwap]\nkey = VK_1\n');
+    });
+
+    testWidgets('a write whose layout cannot proceed is refused with the folder untouched, not a thrown error',
+        (tester) async {
+      final mod = await installed(tester);
+      await fetch(tester, mod, serve(2, {'Ellen/Ellen.ini': ini, 'Ellen previews/preview.png': 'png'}));
+      await pumpUntil(tester, () => find.text('Pick what to install').evaluate().isNotEmpty, reason: 'no folders question');
+      await tester.tap(find.text('Ellen/').last);
+      await tester.pump();
+      await press(tester, find.widgetWithText(FilledButton, 'Update Ellen'));
+      await pumpUntil(tester, () => fetched != null);
+      final base = fetched! as FetchedBase;
+      // The same unpack previewed with a pick none of its folders answers: a layout of two folders that names neither.
+      late PreparedFolders unplaceable;
+      await tester.runAsync(() async {
+        unplaceable = await prepareUpdate(
+          container,
+          base.ready.request,
+          foldersAnswer: FoldersAnswer(unpacked: base.ready.unpacked, folders: const ['Gone']),
+        ) as PreparedFolders;
+      });
+      expect(unplaceable.primary.preview.layout.problem, UpdateLayoutProblem.layoutChanged);
+      expect(unplaceable.primary.canProceed, isFalse);
+
+      NamedBaseOutcome? written;
+      await tester.runAsync(() async {
+        written = await writeFetchedBase(container, loc, notify, base.withReady(unplaceable));
+      });
+
+      expect(written, isA<NamedBaseRefused>());
+      expect(temp.read(modName, 'Ellen.ini'), '[KeySwap]\nkey = VK_1\n');
+      expect(temp.snapshotsOf(modName), isEmpty, reason: 'refused before the snapshot');
+      final card = container.read(notificationsProvider).single;
+      expect(card.kind, NotificationKind.error);
+      expect(card.body, isNot(contains('ArgumentError')));
+      expect(container.read(downloadQueueProvider).single.state, DownloadJobState.failed);
+      expect(unpacksLeft(), isEmpty);
+    });
+
+    testWidgets('a write that throws after the copy reads the library again', (tester) async {
+      final mod = await installed(tester);
+      var builds = 0;
+      await fetch(tester, mod, serve(2, {'Ellen/Ellen.ini': ini}),
+          extra: [libraryProvider.overrideWith(() => _CountedLibrary(() => builds++))]);
+      await pumpUntil(tester, () => fetched != null);
+      container.read(libraryProvider);
+      expect(builds, 1);
+      service.originWriteError = StateError('the record write threw');
+
+      NamedBaseOutcome? written;
+      await tester.runAsync(() async {
+        written = await writeFetchedBase(container, loc, notify, fetched! as FetchedBase);
+      });
+
+      expect(written, isA<NamedBaseFailed>().having((f) => f.filesMoved, 'filesMoved', isTrue));
+      expect(temp.read(modName, 'Ellen.ini'), ini, reason: 'the files landed before the record threw');
+      container.read(libraryProvider);
+      expect(builds, 2, reason: 'the folder differs, so the library is read again');
+    });
+
+    testWidgets('a copy that stops part-way reports files moved, reads the library again and offers Copy details',
+        (tester) async {
+      final mod = await installed(tester);
+      var builds = 0;
+      await fetch(tester, mod, serve(2, {'Ellen/Ellen.ini': ini, 'Ellen/Body.dds': 'body'}),
+          extra: [libraryProvider.overrideWith(() => _CountedLibrary(() => builds++))]);
+      await pumpUntil(tester, () => fetched != null);
+      container.read(libraryProvider);
+      expect(builds, 1);
+      final base = fetched! as FetchedBase;
+      // A file of the unpack the copy can't read.
+      final unreadable = File(p.join(base.ready.primary.preview.sources.values.single, 'Body.dds'));
+      await tester.runAsync(() => Process.run('chmod', ['000', unreadable.path]));
+      addTearDown(() => Process.runSync('chmod', ['644', unreadable.path]));
+
+      NamedBaseOutcome? written;
+      await tester.runAsync(() async {
+        written = await writeFetchedBase(container, loc, notify, base);
+      });
+
+      expect(
+        written,
+        isA<NamedBaseFailed>()
+            .having((f) => f.failure, 'failure', UpdateApplyFailure.copy)
+            .having((f) => f.filesMoved, 'filesMoved', isTrue),
+      );
+      final card = container.read(notificationsProvider).single;
+      expect(card.title, 'The update failed part-way');
+      expect(card.actions.map((a) => a.label), contains('Copy details'));
+      container.read(libraryProvider);
+      expect(builds, 2, reason: 'the copy moved files, so the library is read again');
+    });
+
+    testWidgets("the user's Cancel in the wait window is a declined fetch", (tester) async {
+      final mod = await installed(tester);
+      final stream = StreamController<List<int>>();
+      addTearDown(stream.close);
+      final url = Uri.parse('https://gamebanana.com/dl/6');
+      transport.enqueueControlled(url, stream, contentLength: 100);
+
+      await fetch(tester, mod, GbFile(idRow: 6, file: 'ellen6.zip', filesize: 100, downloadUrl: '$url'));
+      await pumpUntil(tester, () => find.text('Cancel download').evaluate().isNotEmpty, reason: 'no wait window');
+      await press(tester, find.text('Cancel download'));
+      await pumpUntil(tester, () => fetched != null);
+
+      expect(fetched, isA<BaseFetchDeclined>());
+      expect(container.read(notificationsProvider), isEmpty, reason: 'the user ended it, so nothing is said');
+    });
+
+    testWidgets('a file another download is fetching is a failed fetch, not a declined one', (tester) async {
+      final mod = await installed(tester);
+      // Never closed: the other download may be cancelled before it reads it, and closing a stream nobody listened to
+      // waits forever.
+      final url = Uri.parse('https://gamebanana.com/dl/6');
+      transport.enqueueControlled(url, StreamController<List<int>>(), contentLength: 100);
+      final file = GbFile(idRow: 6, file: 'ellen6.zip', filesize: 100, downloadUrl: '$url');
+
+      fetched = null;
+      await startWith(tester, (context, ref) async {
+        ref.read(downloadQueueProvider.notifier).enqueue(file: file, subject: 'Elsewhere', intent: DownloadIntent.keepArchive);
+        fetched = await fetchNamedBase(context, ref, mod: mod, remoteModId: 100, file: file, patchFiles: const []);
+      });
+      await pumpUntil(tester, () => fetched != null);
+
+      expect(fetched, isA<BaseFetchFailed>().having((f) => f.title, 'title', 'Already downloading'));
+      expect(container.read(downloadQueueProvider).single.subject, 'Elsewhere', reason: 'the job in flight is left alone');
+      unawaited(container.read(downloadQueueProvider.notifier).cancel(container.read(downloadQueueProvider).single.seq));
+      await pumpUntil(tester, () => container.read(downloadQueueProvider).isEmpty, reason: 'the other download never ended');
+    });
+
+    testWidgets('a window gone before the folders question is a failed fetch, with its row failed and nothing left',
+        (tester) async {
+      final mod = await installed(tester);
+      // The fetch waits here, after its download and unpacking and before the question, until the window is gone.
+      service.holdLookup = Completer<void>();
+      await fetch(tester, mod, serve(2, {'Ellen/Ellen.ini': ini, 'Ellen previews/preview.png': 'png'}));
+      await pumpUntil(tester, rowInProgress, reason: 'the download never landed');
+
+      window.value = false;
+      await tester.pump();
+      service.holdLookup!.complete();
+      await pumpUntil(tester, () => fetched != null);
+
+      const title = 'Stopped before installing the mod it patches';
+      expect(fetched, isA<BaseFetchFailed>().having((f) => f.title, 'title', title));
+      final card = container.read(notificationsProvider).single;
+      expect(card.title, title);
+      expect(card.body, modName);
+      expect(container.read(downloadQueueProvider).single.state, DownloadJobState.failed);
+      expect(find.text('Pick what to install'), findsNothing, reason: 'nothing was asked');
+      expect(unpacksLeft(), isEmpty);
+      expect(archivesLeft(), isEmpty);
+      expect(temp.read(modName, 'Ellen.ini'), '[KeySwap]\nkey = VK_1\n');
+    });
+  });
+}
+
+/// A library that counts its builds, so a read after an invalidate shows it was invalidated.
+class _CountedLibrary extends LibraryNotifier {
+  _CountedLibrary(this.onBuild);
+
+  final void Function() onBuild;
+
+  @override
+  FutureOr<List<ModInfo>> build() {
+    onBuild();
+    return const <ModInfo>[];
+  }
 }

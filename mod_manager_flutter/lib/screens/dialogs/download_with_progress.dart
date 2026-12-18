@@ -21,7 +21,7 @@ import 'progress_modal.dart';
 /// dialog in front of it.
 ///
 /// The one remaining foreground transfer, and the exception rather than the rule: every download the user starts goes to the queue and runs in the background, an update run's included.
-/// This exists for the base a dropped patch names (`writeNamedBase`), which runs inside an install's finish with that install's window still in front of the user.
+/// This exists for the base a dropped patch names (`fetchNamedBase`), which runs inside an install's finish with that install's window still in front of the user.
 ///
 /// It still goes through the queue, so the panel shows every transfer the app is
 /// making and the concurrency cap covers all of them. A
@@ -30,8 +30,8 @@ import 'progress_modal.dart';
 /// asked for now, and parked behind two background transfers it would say
 /// "waiting for a slot" until an unrelated download ended.
 ///
-/// Returns null when the user cancelled or the transfer failed — a notification
-/// has already said which. Otherwise the job stays on the panel as
+/// Returns null when the user cancelled, the transfer failed or the file is already being downloaded. A notification
+/// has already said so for all but a cancel, and [onFailed] is told its title. Otherwise the job stays on the panel as
 /// [DownloadJobState.updating], and the caller reports its steps to the queue and
 /// ends it with [DownloadQueue.endUpdate] on every path.
 Future<ForegroundDownload?> downloadFileWithProgress(
@@ -56,6 +56,10 @@ Future<ForegroundDownload?> downloadFileWithProgress(
   /// closes here, which is what a caller with nothing further to do wants. See
   /// [ProgressHold].
   ProgressHold? hold,
+
+  /// Told the title of the card raised when the transfer ends for any reason but the user's Cancel: it failed, or the
+  /// file is already being downloaded. So a caller can tell those from a cancel.
+  void Function(String title)? onFailed,
 }) async {
   final loc = context.loc;
   // Read before the first await and kept: the dialog this runs behind can be
@@ -65,8 +69,10 @@ Future<ForegroundDownload?> downloadFileWithProgress(
   final navigator = Navigator.of(context, rootNavigator: true);
 
   final body = subject ?? file.file ?? loc.t('marketplace.unknown_file');
-  void report(String title) =>
-      notify.error(title, body: body, characterId: characterId);
+  void report(String title) {
+    notify.error(title, body: body, characterId: characterId);
+    onFailed?.call(title);
+  }
 
   final queue = ref.read(downloadQueueProvider.notifier);
 
@@ -85,6 +91,7 @@ Future<ForegroundDownload?> downloadFileWithProgress(
       characterId: characterId,
       actions: [openDownloadsAction(loc, ProviderScope.containerOf(context, listen: false))],
     );
+    onFailed?.call(loc.t('marketplace.download_already_queued_title'));
     return null;
   }
 
@@ -163,6 +170,7 @@ Future<ForegroundDownload?> downloadFileWithProgress(
         body: loc.t('marketplace.download_stalled_body'),
         characterId: characterId,
       );
+      onFailed?.call(loc.t('marketplace.download_stalled_title'));
     } else if (e is InsufficientSpaceException) {
       // The numbers rather than the mod's name: nothing was attempted, so what
       // the user needs is how much short they are.
@@ -174,6 +182,7 @@ Future<ForegroundDownload?> downloadFileWithProgress(
         }),
         characterId: characterId,
       );
+      onFailed?.call(loc.t('marketplace.download_space_title'));
     } else {
       report(loc.t('marketplace.download_failed_title'));
     }

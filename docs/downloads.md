@@ -304,7 +304,7 @@ there. `DownloadIntent`, fixed when the user presses the button, says which of f
 |---|---|
 | `install` | the host, through `dialogs/install_archive_flow.dart` (§10) |
 | `keepArchive` | the host — one notification naming the path |
-| `callerHandles` | the caller awaiting `completionOf`, i.e. `writeNamedBase`, the base a dropped patch names, which ends the job itself (§13) |
+| `callerHandles` | the caller awaiting `completionOf`, i.e. `fetchNamedBase`, the base a dropped patch names, which hands the job to the fetched base and its write to end (§13) |
 | `update` | the host, unpacking it in the update unpack lane and writing it on the install chain ([`update-runs.md`](update-runs.md) §11); Update N, one mod's Update and Reinstall enqueue them |
 
 **What else a job carries is fixed at the same press**, for the same reason: the page that knew may be gone when the bytes land. Besides the file and the mod page (for the origin block and the autofill), an install job carries `characterId`, the character the mod page showed, which is the GameBanana category's, Unassigned when it names none, or the user's Install for pick, and the host hands it to the import as the character to file every new mod under; `characterMember` beside it, the member of that agent the GameBanana category names or the user's Install for pick, null for the whole agent, which the import is handed too, kept only when the agent lists it ([`agent-members.md`](agent-members.md) §5); and `turnOn`, the mod page's Turn on after installing, after which the host turns each new mod on through `ApiService.enableMod` ([`marketplace.md`](marketplace.md) §5).
@@ -365,7 +365,7 @@ Three surfaces, and they answer different questions. The **wait modal** says *yo
 
 ### The wait modal: one window from the press to the write
 
-`ProgressModal` covers the whole wait the named base's foreground transfer puts the user in (`writeNamedBase`),
+`ProgressModal` covers the whole wait the named base's foreground transfer puts the user in (`fetchNamedBase`),
 and it has **two phases and one window**:
 
 1. the transfer — a rate and an ETA rather than only a bar, for the reason in
@@ -511,7 +511,7 @@ It asks for passwords too: every dropped archive is listed before any is unpacke
 Each listing goes on to its unpack (`ArchiveService.listArchive`, then `extractArchive(listing:)`), so an archive is listed once per drop; only one whose listing said nothing is listed again with its password: encrypted headers, a failed or timed-out listing, or no 7-Zip. A password that did not open its archive asks again during the unpack. A dropped archive has no mod page, so its dialog has no Open mod page.
 A drop whose every password was declined shows no Unpacking card and no "Nothing to import": the user said no, and nothing else happened.
 
-The base a dropped patch names (`writeNamedBase`) asks for a password the same way, over its wait window, and again after one that did not open the archive, since the user is in front of the install's window. Don't install there ends the write, and so does Open mod page, which then closes every window over the pages, the install's own and the Downloads panel included, and opens the page in Browse. An update run's password is a question of its job instead ([`update-runs.md`](update-runs.md) §6).
+The base a dropped patch names (`fetchNamedBase`) asks for a password the same way, over its wait window, and again after one that did not open the archive, since the user is in front of the install's window. Don't install there ends the fetch, and so does Open mod page, which then closes every window over the pages, the install's own and the Downloads panel included, and opens the page in Browse. An update run's password is a question of its job instead ([`update-runs.md`](update-runs.md) §6).
 A file another download is fetching can't be fetched for a named base: it says "Already downloading", since the job in flight belongs to someone else, who deletes the archive when it is done with it.
 
 The Needs you card is [`notifications.md`](notifications.md) §4.
@@ -656,8 +656,8 @@ A failed update offers Try again only for a failed transfer, and not while anoth
 ### The named base's download
 
 One mod's Update and Reinstall are update run jobs and read as the rows above ([`update-runs.md`](update-runs.md) §9), a reinstall's Finished line "Reinstalled · the old file is a snapshot".
-The one download a flow still owns is the base a dropped patch names (`writeNamedBase`), and **it stays on the panel until its write ends**, rather than ending when its bytes land, which leaves a Finished row for a write the user may still decline.
-Its bytes landing moves it to `updating`. The flow reports its steps (unpacking, a question, writing) and ends the job in a `finally`, so no path leaves a row in progress: `done` as the base installed (`JobOutcome.baseInstalled`), off the list when the user declined or cancelled, or `failed` with the flow's own headline and no Try again. A transfer that fails before the handover stays as a failed row with Dismiss, since the flow that would consume a retry has already ended.
+The one download a flow still owns is the base a dropped patch names (`fetchNamedBase`), and **it stays on the panel until its write ends**, rather than ending when its bytes land, which leaves a Finished row for a write the user may still decline.
+Its bytes landing moves it to `updating`. The flow reports its steps (unpacking, a question, writing). A fetch that ends with no base ends the job in a `finally`, and a fetched base is ended by its write (`writeFetchedBase`) or, when its caller writes nothing, by `FetchedBase.end`, so no path leaves a row in progress: `done` as the base installed (`JobOutcome.baseInstalled`), off the list when the user declined or cancelled, or `failed` with the flow's own headline and no Try again. A transfer that fails before the handover stays as a failed row with Dismiss, since the flow that would consume a retry has already ended.
 The flow's window and cards report it, and the host raises no card for it after the handover. The row has no controls: the window has Cancel, and a write is not stopped half way.
 
 - Rejected: leaving that download off the panel. The Waiting rows' "starts after the current download" would point at a download nobody can see, and the panel is the session's record of what changed.

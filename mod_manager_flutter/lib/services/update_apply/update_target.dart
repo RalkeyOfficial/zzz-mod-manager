@@ -13,6 +13,7 @@
 library;
 
 import '../../models/character_info.dart';
+import '../origin_write.dart';
 import 'sibling_group.dart';
 import 'update_applier.dart';
 
@@ -56,7 +57,7 @@ class UpdateTarget {
 /// one failing leaves the others correctly updated. A single number could not
 /// say which.
 class AppliedUpdate {
-  const AppliedUpdate({required this.mod, required this.result, this.newLayer = false, this.writesStarted});
+  const AppliedUpdate({required this.mod, required this.result, this.newLayer = false, this.writesStarted, this.recorded});
 
   final ModInfo mod;
   final UpdateApplyResult result;
@@ -68,6 +69,13 @@ class AppliedUpdate {
   /// The folder's write counter as this write started, its own count included (`whileWritingModCounted`).
   /// Null when another write was running on the folder then, or when this one never started.
   final int? writesStarted;
+
+  /// How the record after a base write went, null when none was attempted: the write did not land, or it placed a
+  /// patch. Only the named base reads it; an update run's write does not.
+  final OriginWriteResult? recorded;
+
+  AppliedUpdate withRecorded(OriginWriteResult recorded) =>
+      AppliedUpdate(mod: mod, result: result, newLayer: newLayer, writesStarted: writesStarted, recorded: recorded);
 }
 
 /// What a write into one or more folders adds up to.

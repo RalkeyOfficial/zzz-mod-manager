@@ -1546,6 +1546,7 @@
     },
     "update_apply": {
       "writing_base_title": "Installing the mod it patches…",
+      "base_window_closed_title": "Stopped before installing the mod it patches",
       "action": "Update",
       "cancel": "Cancel",
       "mod_missing_title": "The mod is no longer there",

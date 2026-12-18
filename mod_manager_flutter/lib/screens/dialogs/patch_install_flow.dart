@@ -25,7 +25,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
 import '../../l10n/app_localizations.dart';
-import '../../models/app_notification.dart';
 import '../../models/character_info.dart';
 import '../../models/gamebanana/gamebanana.dart';
 import '../../models/mod_download.dart';
@@ -42,6 +41,7 @@ import '../../services/patch_record.dart';
 import '../../services/patch_scan.dart';
 import '../../services/update_apply/update_applier.dart';
 import '../../services/writes_in_flight.dart';
+import '../../utils/notifications.dart';
 import '../../utils/zzz_characters.dart';
 import 'import_selection_dialog.dart';
 import 'named_base_flow.dart';
@@ -631,7 +631,7 @@ List<String> patchRefusalHeadlines(
 /// **The patch is everything in the folder**, because the import has just created
 /// it and put nothing else there. That is what lets this reuse the update's
 /// write — the folder is set aside, the base is written as any download is,
-/// and the patch goes back onto its layout ([writeNamedBase]).
+/// and the patch goes back onto its layout ([fetchAndWriteNamedBase]).
 ///
 /// No confirmation: the user answered this in the prompt a moment ago, and asking
 /// again is asking twice. A cancelled download is not a failure of anything — the
@@ -654,7 +654,7 @@ Future<bool> installNamedBase(
   // "not installed" is honest — nothing was — and leaves the warning standing.
   if (!context.mounted) return false;
 
-  return writeNamedBase(
+  return fetchAndWriteNamedBase(
     context,
     ref,
     // The folder exists and its sidecar is written, but nothing has rescanned

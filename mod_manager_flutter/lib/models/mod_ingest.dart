@@ -104,8 +104,8 @@ class ModIngest {
   ///
   /// The alternative — rebuilding the object at each call site — drops any
   /// field the caller forgot, and the fields here describe an install that
-  /// cannot be observed a second time. Clearing [siblingGroup] is deliberately
-  /// not offered: null means "keep", and nothing has cause to unset a group.
+  /// cannot be observed a second time. Null means "keep", so clearing
+  /// [siblingGroup] is [withoutSiblingGroup].
   ModIngest copyWith({
     IngestMode? mode,
     List<String>? folders,
@@ -120,6 +120,10 @@ class ModIngest {
         patchShaped: patchShaped ?? this.patchShaped,
         patchFiles: patchFiles ?? this.patchFiles,
       );
+
+  /// The same ingest in no sibling group: for a folder whose bottom layer is no longer the archive the group names.
+  ModIngest withoutSiblingGroup() =>
+      ModIngest(mode: mode, folders: folders, patchShaped: patchShaped, patchFiles: patchFiles);
 
   /// Value equality, so [ModOrigin] can have it — see the note there.
   @override
