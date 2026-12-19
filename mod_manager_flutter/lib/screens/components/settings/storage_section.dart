@@ -14,7 +14,6 @@ import '../../../services/platform_service_factory.dart';
 import '../../../services/storage/storage_providers.dart';
 import '../../../services/storage/storage_usage.dart';
 import '../../../utils/byte_format.dart';
-import '../../../utils/categories.dart';
 import '../../../utils/member_names.dart' show modCharacterName;
 import '../../../utils/notifications.dart';
 import '../../../utils/state_providers.dart';
@@ -140,12 +139,7 @@ class _StorageSectionState extends ConsumerState<StorageSection> {
   }
 
   /// Shows [mod]'s page in the Library's Characters view: Settings is a page of its own, so the view is switched too.
-  void _openMod(ModInfo mod) {
-    ref.read(selectedCharacterIdProvider.notifier).state = libraryGroupOf(mod.characterId);
-    ref.read(selectedModIdProvider.notifier).state = mod.id;
-    ref.read(openModPageProvider.notifier).state = ModPageRequest(mod.id, pageKey: mod.uid ?? mod.id);
-    ref.read(destinationProvider.notifier).state = AppDestination.characters;
-  }
+  void _openMod(ModInfo mod) => showModPage(ProviderScope.containerOf(context, listen: false), mod);
 
   @override
   Widget build(BuildContext context) {

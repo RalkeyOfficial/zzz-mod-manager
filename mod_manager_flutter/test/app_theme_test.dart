@@ -58,11 +58,15 @@ void main() {
       expect(light.link, const Color(0xFF5A35C8));
     });
 
-    test("the Downloads panel's scrim and shadow and a badge over art take the artboards' values", () {
+    test("the Downloads panel's scrim and shadow, the command palette and a badge over art take the artboards' values", () {
       final dark = ZenithPalette.dark(AccentChoice.violet);
       // `Downloads`: rgba(4,5,6,.6) behind the panel, rgba(0,0,0,.5) for its shadow.
       expect(dark.downloadsScrim, const Color(0x99040506));
       expect(dark.downloadsShadow, const Color(0x80000000));
+      // `Palette`: #111214 for the dialog, #1E2125 for the current row, rgba(0,0,0,.65) for its shadow.
+      expect(dark.commandSurface, const Color(0xFF111214));
+      expect(dark.commandCurrent, const Color(0xFF1E2125));
+      expect(dark.commandShadow, const Color(0xA6000000));
       // `.b-off` on Browse and BrowseCreator: rgba(11,12,14,.75), the same over art in either theme.
       for (final palette in [dark, ZenithPalette.light(AccentChoice.violet)]) {
         expect(palette.badgeOverArt.background, const Color(0xBF0B0C0E));

@@ -79,10 +79,7 @@ class ModHistoryTab extends ConsumerWidget {
           aside: loc.t('library.history.retention', params: {'count': '${ref.watch(snapshotsToKeepProvider)}'}),
           asideLink: (
             label: loc.t('library.history.retention_change'),
-            onTap: () {
-              ref.read(settingsSectionProvider.notifier).state = SettingsSection.mods;
-              ref.read(destinationProvider.notifier).state = AppDestination.settings;
-            },
+            onTap: () => openSettings(ProviderScope.containerOf(context, listen: false), SettingsSection.mods),
           ),
         ),
         _Box(

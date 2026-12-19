@@ -26,6 +26,7 @@ import '../../../utils/markdown_editor.dart';
 import '../../../utils/marketplace_providers.dart' show characterSkinsTreeOrEmpty;
 import '../../../utils/member_moves.dart';
 import '../../../utils/member_names.dart';
+import '../../../utils/mod_tags.dart';
 import '../../../utils/notification_actions.dart';
 import '../../../utils/notifications.dart';
 import '../../../utils/state_providers.dart';
@@ -214,22 +215,10 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
   }
 
   /// Tags that other mods carry and this one lacks, the most used first.
-  List<String> _suggestions() {
-    final have = {for (final tag in _tags) tag.toLowerCase()};
-    final counts = <String, ({String name, int count})>{};
-    for (final other in ref.read(modsProvider)) {
-      if (other.id == _mod.id) continue;
-      for (final tag in other.tags) {
-        final key = tag.toLowerCase();
-        if (have.contains(key)) continue;
-        final seen = counts[key];
-        counts[key] = (name: seen?.name ?? tag, count: (seen?.count ?? 0) + 1);
-      }
-    }
-    final ranked = counts.values.toList()
-      ..sort((a, b) => b.count != a.count ? b.count.compareTo(a.count) : a.name.compareTo(b.name));
-    return [for (final tag in ranked.take(3)) tag.name];
-  }
+  List<String> _suggestions() => [
+    for (final tag in libraryTagCounts(ref.read(modsProvider), excludingMod: _mod.id, excludingTags: _tags).take(3))
+      tag.tag,
+  ];
 
   bool get _imagesChanged {
     if (_images.length != _mod.images.length) return true;

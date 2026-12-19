@@ -309,13 +309,6 @@ class _CharacterRow extends StatelessWidget {
     );
   }
 
-  String _meta(AppLocalizations loc) {
-    if (counts.mods == 0) return loc.t('library.list.no_mods');
-    final mods = loc.plural('library.list.mods', counts.mods, params: {'count': '${counts.mods}'});
-    if (counts.active == 0) return mods;
-    return '$mods · ${loc.t('library.list.active_count', params: {'count': '${counts.active}'})}';
-  }
-
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
@@ -356,7 +349,7 @@ class _CharacterRow extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: text.bodyMedium?.copyWith(color: palette.text, fontWeight: FontWeight.w600),
                         ),
-                        Text(_meta(loc), style: text.bodySmall?.copyWith(color: palette.text3)),
+                        Text(libraryGroupMeta(loc, counts), style: text.bodySmall?.copyWith(color: palette.text3)),
                       ],
                     ),
                   ),

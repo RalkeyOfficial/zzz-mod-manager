@@ -414,6 +414,54 @@ void main() {
       await launch(tester, umu: true);
       expect(platform.requests.single.useUmu, isTrue);
     });
+
+    testWidgets("one start at a time: a second door does nothing while the first waits, and the sidebar's is off", (
+      tester,
+    ) async {
+      container = launchContainer();
+      final gate = Completer<void>();
+      final held = _FakePlatform(const LaunchResult(LaunchOutcome.started), gate: gate);
+      late WidgetRef ref;
+      late BuildContext context;
+      await pumpLocalized(
+        tester,
+        Stack(
+          children: [
+            const Align(alignment: Alignment.topLeft, child: SizedBox(height: 760, child: AppSidebar())),
+            Consumer(
+              builder: (c, r, _) {
+                ref = r;
+                context = c;
+                return const SizedBox();
+              },
+            ),
+          ],
+        ),
+        container: container,
+      );
+      expectBuilt(AppSidebar);
+      FilledButton launchButton() =>
+          tester.widget<FilledButton>(find.ancestor(of: find.text('Launch game'), matching: find.byType(FilledButton)));
+      expect(launchButton().onPressed, isNotNull);
+
+      // The palette's door: held at the launcher's start.
+      final first = launchGame(context, ref, platform: held);
+      // The launcher beside ZZMI is looked for first, then the start begins and the sidebar rebuilds.
+      await tester.pump();
+      await tester.pump();
+      expect(container.read(launchStartingProvider), isTrue);
+      expect(launchButton().onPressed, isNull, reason: "the sidebar's button is off while the other start runs");
+
+      await launchGame(context, ref, platform: held);
+      expect(held.requests, hasLength(1), reason: 'the second call starts nothing');
+
+      gate.complete();
+      await first;
+      await tester.pump();
+      expect(container.read(launchStartingProvider), isFalse);
+      expect(launchButton().onPressed, isNotNull);
+      expect(held.requests, hasLength(1));
+    });
   });
 
   group('Settings › Launching', () {
@@ -692,10 +740,13 @@ void main() {
 }
 
 class _FakePlatform implements PlatformService {
-  _FakePlatform(this.result, {this.throughWine = true});
+  _FakePlatform(this.result, {this.throughWine = true, this.gate});
 
   final LaunchResult result;
   final bool throughWine;
+
+  /// Holds every start until it completes.
+  final Completer<void>? gate;
   final requests = <LaunchRequest>[];
 
   @override
@@ -705,6 +756,7 @@ class _FakePlatform implements PlatformService {
     ProcessProbe probe = const ProcessProbe(),
   }) async {
     requests.add(request);
+    await gate?.future;
     return result;
   }
 

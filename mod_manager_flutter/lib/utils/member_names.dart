@@ -1,12 +1,22 @@
 import '../l10n/app_localizations.dart';
 import '../models/character_info.dart';
 import 'categories.dart';
+import 'state_providers.dart' show LibraryGroupCounts;
 import 'zzz_characters.dart';
 
 /// The name the character list and a character's header show for [groupId].
 String libraryGroupName(String groupId, AppLocalizations loc) {
   if (groupId == unknownCharacterId) return loc.t('library.list.unassigned');
   return characterById(groupId)?.fullName ?? categoryDisplayName(groupId, loc);
+}
+
+/// The count line under a row of the character list, which the command palette's character rows show too: "No mods
+/// yet", "3 mods" or "3 mods · 1 active".
+String libraryGroupMeta(AppLocalizations loc, LibraryGroupCounts counts) {
+  if (counts.mods == 0) return loc.t('library.list.no_mods');
+  final mods = loc.plural('library.list.mods', counts.mods, params: {'count': '${counts.mods}'});
+  if (counts.active == 0) return mods;
+  return '$mods · ${loc.t('library.list.active_count', params: {'count': '${counts.active}'})}';
 }
 
 /// The word for every member of an agent with [count] members: "Both", "All three", "All four", "All five", then

@@ -23,16 +23,18 @@ class UpdateCountButton extends ConsumerWidget {
     final count = ref.watch(modsToUpdateCountProvider);
     if (count == 0) return const SizedBox.shrink();
     return FilledButton.icon(
-      onPressed: () => unawaited(_open(context)),
+      onPressed: () => unawaited(openUpdateList(context)),
       icon: const Icon(Icons.arrow_circle_up_outlined),
       label: Text(context.loc.t('library.all.update_n', params: {'count': '$count'})),
     );
   }
+}
 
-  Future<void> _open(BuildContext context) async {
-    final actions = LibraryActionsHost.of(context);
-    final picks = await showUpdateModal(context);
-    if (picks == null || picks.isEmpty) return;
-    actions.updateMods(picks);
-  }
+/// The press of [UpdateCountButton]: opens [UpdateModal] and hands what the user picked to the [LibraryActionsHost]
+/// above [context].
+Future<void> openUpdateList(BuildContext context) async {
+  final actions = LibraryActionsHost.of(context);
+  final picks = await showUpdateModal(context);
+  if (picks == null || picks.isEmpty) return;
+  actions.updateMods(picks);
 }

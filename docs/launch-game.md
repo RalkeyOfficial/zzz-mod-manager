@@ -164,6 +164,7 @@ Not used:
 
 `PlatformService.launchGame` answers with a `LaunchOutcome`, and the button reports only a failure: a game that starts is its own feedback ([`notifications.md`](notifications.md)).
 While the launcher is being started the button shows it working, once the start has taken 200 ms, and ignores a press, so a slow Proton start can't be started twice. The question for a launcher before it and the container's check after it are not part of that.
+One start at a time from either door: the command palette's Launch game ([`command-palette.md`](command-palette.md) §6) runs the same `launchGame`, which does nothing while another start is under way (`launchStartingProvider`), and the sidebar's button is off while a start from the palette runs.
 
 | Outcome | Shown |
 |---|---|

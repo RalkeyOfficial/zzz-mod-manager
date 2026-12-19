@@ -9,6 +9,9 @@ import '../../utils/state_providers.dart';
 import 'downloads_panel.dart';
 import 'sidebar_nav_item.dart';
 
+/// The Downloads row's icon, which the command palette's Pages group shows too.
+const IconData kDownloadsIcon = Icons.download_rounded;
+
 /// The sidebar's Downloads row, and the way to the panel.
 ///
 /// One badge at a time, the first that applies (`docs/downloads.md` §14): an amber pill with the downloads waiting
@@ -64,7 +67,7 @@ class _DownloadsNavItemState extends ConsumerState<DownloadsNavItem> {
     };
 
     return SidebarNavItem(
-      icon: Icons.download_rounded,
+      icon: kDownloadsIcon,
       label: loc.t('navigation.downloads'),
       count: waiting == 0 && active > 0 ? active : null,
       badge: badge,

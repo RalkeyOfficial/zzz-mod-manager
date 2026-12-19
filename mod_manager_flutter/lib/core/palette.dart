@@ -136,6 +136,9 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     required this.notificationShadow,
     required this.downloadsScrim,
     required this.downloadsShadow,
+    required this.commandSurface,
+    required this.commandCurrent,
+    required this.commandShadow,
     required this.noteMissing,
     required this.attention,
     required this.attentionTile,
@@ -351,12 +354,21 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
   /// The shadow a notification card casts.
   final Color notificationShadow;
 
-  /// The scrim over the page behind the Downloads panel, lighter than a dialog's [overlay].
+  /// The scrim over the page behind the Downloads panel and the command palette, lighter than a dialog's [overlay].
   final Color downloadsScrim;
 
   /// The shadow the Downloads panel casts over the page to its left, and the one under the Storage meter's tooltip,
   /// About's logo and the Library's hint bar while a card drags.
   final Color downloadsShadow;
+
+  /// The command palette's ground.
+  final Color commandSurface;
+
+  /// The command palette's current row.
+  final Color commandCurrent;
+
+  /// The shadow the command palette casts over the page.
+  final Color commandShadow;
 
   /// The note that explains a missing mod folder.
   final TonePair noteMissing;
@@ -550,6 +562,9 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       notificationShadow: const Color(0x73000000),
       downloadsScrim: const Color(0x99040506),
       downloadsShadow: const Color(0x80000000),
+      commandSurface: const Color(0xFF111214),
+      commandCurrent: const Color(0xFF1E2125),
+      commandShadow: const Color(0xA6000000),
       noteMissing: const TonePair(Color(0xFF1A0F0D), Color(0xFFE8C4BF), Color(0xFF3A2420)),
       attention: const TonePair(Color(0xFF17120A), Color(0xFFE6D3B3), Color(0xFF5A4215)),
       attentionTile: const TonePair(Color(0xFF2A1F0A), Color(0xFFFFC870)),
@@ -700,6 +715,9 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       notificationShadow: const Color(0x6615161C),
       downloadsScrim: const Color(0x6615161C),
       downloadsShadow: const Color(0x6615161C),
+      commandSurface: const Color(0xFFF6F3EE),
+      commandCurrent: const Color(0xFFFBF9F6),
+      commandShadow: const Color(0x6615161C),
       noteMissing: const TonePair(Color(0xFFFBEDEA), Color(0xFF7A2A1C), Color(0xFFEDC6BE)),
       attention: const TonePair(Color(0xFFFBF1DF), Color(0xFF6B4510), Color(0xFFE8C98E)),
       attentionTile: const TonePair(Color(0xFFF4E0B8), Color(0xFF7A4600)),
@@ -792,6 +810,9 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
     notificationShadow: notificationShadow,
     downloadsScrim: downloadsScrim,
     downloadsShadow: downloadsShadow,
+    commandSurface: commandSurface,
+    commandCurrent: commandCurrent,
+    commandShadow: commandShadow,
     noteMissing: noteMissing,
     attention: attention,
     attentionTile: attentionTile,
@@ -892,6 +913,9 @@ class ZenithPalette extends ThemeExtension<ZenithPalette> {
       notificationShadow: c(notificationShadow, other.notificationShadow),
       downloadsScrim: c(downloadsScrim, other.downloadsScrim),
       downloadsShadow: c(downloadsShadow, other.downloadsShadow),
+      commandSurface: c(commandSurface, other.commandSurface),
+      commandCurrent: c(commandCurrent, other.commandCurrent),
+      commandShadow: c(commandShadow, other.commandShadow),
       noteMissing: TonePair.lerp(noteMissing, other.noteMissing, t),
       attention: TonePair.lerp(attention, other.attention, t),
       attentionTile: TonePair.lerp(attentionTile, other.attentionTile, t),

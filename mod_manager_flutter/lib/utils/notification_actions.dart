@@ -67,10 +67,7 @@ NotificationAction openSettingsAction(
   AppLocalizations loc,
   ProviderContainer container, {
   SettingsSection section = SettingsSection.folders,
-}) => NotificationAction(loc.t('notifications.actions.open_settings'), () {
-  container.read(settingsSectionProvider.notifier).state = section;
-  container.read(destinationProvider.notifier).state = AppDestination.settings;
-});
+}) => NotificationAction(loc.t('notifications.actions.open_settings'), () => openSettings(container, section));
 
 /// **Open Downloads**: opens the sidebar's Downloads panel, which keeps the per-download view. [label] names it on a
 /// card where the panel is where to see what the card counts, as a finished update's Show.

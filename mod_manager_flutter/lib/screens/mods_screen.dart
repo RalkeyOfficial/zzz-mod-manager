@@ -25,13 +25,10 @@ import '../services/ingest_origin_builder.dart';
 import '../services/log/confirmations.dart';
 import '../services/log/logger.dart';
 import '../services/mod_manager_service.dart' show ModManagerService;
-import '../services/platform_service.dart' show NetworkLinkRefused;
-import '../services/shader_fixes/shader_fixes_service.dart';
 import '../services/update_apply/mod_activation_port.dart';
 import '../services/update_apply/update_applier.dart';
 import '../utils/categories.dart' show libraryGroupOf;
 import '../utils/directory_size.dart';
-import '../utils/f10_reminder.dart';
 import '../utils/member_names.dart';
 import '../utils/marketplace_providers.dart' show showBrowseFor;
 import '../utils/member_tabs.dart';
@@ -52,8 +49,7 @@ import 'components/mod_card_widget.dart';
 import 'components/mod_details_panel.dart';
 import 'components/mod_thumb.dart';
 import 'components/mods_toolbar.dart';
-import 'components/network_link_notice.dart';
-import 'components/shader_fixes_notices.dart';
+import 'components/mod_switch_press.dart';
 import 'components/threshold_draggable.dart';
 import 'components/zenith_controls.dart';
 import 'all_mods/all_mods_view.dart';
@@ -65,7 +61,6 @@ import 'dialogs/import_progress_dialog.dart';
 import 'dialogs/import_update_flow.dart';
 import 'dialogs/import_review_dialog.dart';
 import 'dialogs/import_selection_dialog.dart';
-import 'dialogs/member_clash_modal.dart';
 import 'dialogs/member_move_flow.dart';
 import 'dialogs/make_patch_flow.dart';
 import 'dialogs/mod_context_menu.dart';
@@ -339,119 +334,18 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     _publish(allMods);
   }
 
-  /// Turns [mod] on or off. Turning one on under a character whose One at a time switch is on turns the
-  /// character's mods that clash with it off first, asking first when one of them covers other members of an agent
-  /// than it does (`docs/library-screen.md` §10).
-  ///
-  /// Presses run in turn, each on the library the one before left ([LibraryToggles]), and none is dropped. A press on
-  /// a mod whose folder an update, install or restore is writing waits for that write. A press asks for the opposite
-  /// of what its switch showed, so pressing again before the first press lands asks for the same thing twice rather
-  /// than undoing it.
-  Future<void> toggleMod(ModInfo mod) async {
+  /// Turns [mod] on or off: the switch's press ([pressModSwitch]), its popup over this page, and a failure reloading
+  /// the page while it is up.
+  Future<void> toggleMod(ModInfo mod) {
     final container = ProviderScope.containerOf(context, listen: false);
-    // The switches are greyed out while a bulk action runs, so only a call from outside them gets here then.
-    if (container.read(allModsBulkRunningProvider)) return;
-    final turnOn = !mod.isActive;
-    final notify = context.notify;
-    final loc = this.loc;
-    await container
-        .read(libraryTogglesProvider.notifier)
-        .run(mod.id, () => _toggle(container, notify, loc, mod.id, turnOn: turnOn));
-  }
-
-  /// One press of [toggleMod], on the library as it is when its turn comes. Reads the app's [container] rather than
-  /// [ref], so a press still lands, and says so if it fails, after the page is gone. False when a write began on the
-  /// mod while the popup was open, so the press runs again after it ([LibraryToggles.run]).
-  Future<bool> _toggle(
-    ProviderContainer container,
-    NotificationCenter notify,
-    AppLocalizations loc,
-    String modId, {
-    required bool turnOn,
-  }) async {
-    final mod = container.read(modsProvider).where((m) => m.id == modId).firstOrNull;
-    // Gone, or already as asked: a press before this one got there first.
-    if (mod == null || mod.isActive == turnOn) return true;
-    // Shows what is really on after a failure: with One at a time, the others may already be off.
-    Future<void> reload() => mounted ? loadMods() : container.read(libraryProvider.notifier).rescan();
-
-    try {
-      final library = container.read(modsProvider);
-      final switchOff = switchOffFor(container, library, mod);
-      // Turning off a mod another of an agent's members wears asks first. With the page gone, the press does nothing.
-      if (turnOn) {
-        switch (await askMemberClash(mounted ? context : null, library, mod, switchOff)) {
-          case MemberClashAnswer.noClash || MemberClashAnswer.confirmed:
-            break;
-          case MemberClashAnswer.declined || MemberClashAnswer.cannotAsk:
-            return true;
-          case MemberClashAnswer.writeBegan:
-            return false;
-        }
-      }
-      final failedTitle = loc.t(turnOn ? 'library.card.enable_failed_title' : 'library.card.disable_failed_title');
-      final done = turnOn
-          // A mod being written is turned off at once all the same, and its write leaves it off.
-          ? await ApiService.enableMod(
-              mod.id,
-              switchOff: switchOff,
-              whileWritten: (other) => turnOffDuringWrite(container, other),
-            )
-          : await ApiService.disableMod(mod.id);
-      if (!done) {
-        notify.error(failedTitle, body: mod.name, characterId: mod.characterId);
-        await reload();
-        return true;
-      }
-
-      // Flip the flags in the library rather than rescanning: the toggle is one
-      // link, plus the set of mods the enable just turned off.
-      final allMods = container.read(libraryProvider).valueOrNull;
-      if (allMods != null) {
-        container.read(libraryProvider.notifier).put([
-          for (final candidate in allMods)
-            if (candidate.id == mod.id)
-              candidate.copyWith(isActive: turnOn)
-            else if (switchOff.contains(candidate.id))
-              candidate.copyWith(isActive: false)
-            else
-              candidate,
-        ]);
-      }
-      // Undo presses the switch again, in [toggleMod]'s own queue so it lands after any press still waiting.
-      unawaited(
-        remindF10(
-          container,
-          notify,
-          loc,
-          mod,
-          turnedOn: turnOn,
-          switchedOthersOff: switchOff.isNotEmpty,
-          undo: () => unawaited(
-            container
-                .read(libraryTogglesProvider.notifier)
-                .run(mod.id, () => _toggle(container, notify, loc, mod.id, turnOn: !turnOn)),
-          ),
-        ),
-      );
-    } on ShaderPlacementRefused catch (refusal) {
-      reportShaderRefusal(loc, notify, refusal, characterId: mod.characterId, container: container);
-      // The dry run passed and the enable was still refused, possibly after
-      // the character's other mods were turned off: the cards must show that.
-      await reload();
-    } on NetworkLinkRefused {
-      reportNetworkLinkRefused(loc, notify, [mod.name], characterId: mod.characterId);
-      await reload();
-    } catch (e) {
-      final title = loc.t('mods.errors.generic_title');
-      final library = container.read(modsPathProvider);
-      notify.error(title, body: e.toString(), characterId: mod.characterId, actions: [
-        if (library.isNotEmpty) openFolderAction(loc, notify, path.join(library, mod.id)),
-        copyDetailsAction(loc, notify, title: title, body: e.toString()),
-      ]);
-      await reload();
-    }
-    return true;
+    return pressModSwitch(
+      container,
+      context.notify,
+      loc,
+      mod,
+      askOver: context,
+      reload: () => mounted ? loadMods() : container.read(libraryProvider.notifier).rescan(),
+    );
   }
 
   /// Whether a bulk action is turning mods on or off, so the switches are greyed out.

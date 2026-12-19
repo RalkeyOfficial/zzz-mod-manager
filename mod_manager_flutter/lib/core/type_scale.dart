@@ -82,6 +82,7 @@ class ZenithType extends ThemeExtension<ZenithType> {
     required this.heroTagline,
     required this.heroLead,
     required this.introTitle,
+    required this.commandInput,
   });
 
   /// A section label such as LIBRARY or IN-GAME KEYS. The widget upper-cases the text; the style only tracks it out.
@@ -146,6 +147,9 @@ class ZenithType extends ThemeExtension<ZenithType> {
 
   /// The left panel's title on first run's first step, a size under the other steps' `displayLarge`.
   final TextStyle introTitle;
+
+  /// What is typed in the command palette's field.
+  final TextStyle commandInput;
 
   static final ZenithType standard = ZenithType(
     caps: const TextStyle(
@@ -241,6 +245,7 @@ class ZenithType extends ThemeExtension<ZenithType> {
       height: 1.05,
       letterSpacing: 36 * -0.01,
     ),
+    commandInput: const TextStyle(fontFamily: kUiFont, fontSize: 16, fontWeight: FontWeight.w400, height: 1.3),
   );
 
   static ZenithType of(BuildContext context) => Theme.of(context).extension<ZenithType>() ?? standard;
@@ -268,6 +273,7 @@ class ZenithType extends ThemeExtension<ZenithType> {
     TextStyle? heroTagline,
     TextStyle? heroLead,
     TextStyle? introTitle,
+    TextStyle? commandInput,
   }) => ZenithType(
     caps: caps ?? this.caps,
     mono: mono ?? this.mono,
@@ -290,6 +296,7 @@ class ZenithType extends ThemeExtension<ZenithType> {
     heroTagline: heroTagline ?? this.heroTagline,
     heroLead: heroLead ?? this.heroLead,
     introTitle: introTitle ?? this.introTitle,
+    commandInput: commandInput ?? this.commandInput,
   );
 
   @override

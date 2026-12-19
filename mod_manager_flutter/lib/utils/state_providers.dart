@@ -349,14 +349,44 @@ Future<ShowModResult> showModInCharacters(ProviderContainer container, String mo
   final mod = library.requireValue.where((m) => m.id == modId).firstOrNull;
   if (mod == null) return ShowModResult.notInLibrary;
   container.read(openModPageProvider.notifier).state = null;
+  _selectMod(container, mod);
+  container.read(destinationProvider.notifier).state = AppDestination.characters;
+  return ShowModResult.shown;
+}
+
+/// Puts [mod]'s character on screen with [mod] selected. For an agent with members, the tab on screen stays when it
+/// shows the mod, and the mod's own tab opens when it doesn't.
+void _selectMod(ProviderContainer container, ModInfo mod) {
   final group = libraryGroupOf(mod.characterId);
   container.read(selectedCharacterIdProvider.notifier).state = group;
   if (container.read(currentMemberTabProvider) case final tab? when !tab.shows(mod)) {
     pickMemberTab(container, group, MemberTab.of(mod));
   }
-  container.read(selectedModIdProvider.notifier).state = modId;
-  container.read(destinationProvider.notifier).state = AppDestination.characters;
-  return ShowModResult.shown;
+  container.read(selectedModIdProvider.notifier).state = mod.id;
+}
+
+/// Opens [mod]'s page on Overview, over the Library view on screen, or over Characters from any other page. Its
+/// character is on screen and it is selected, so Back lands on it with its details panel open; for an agent with
+/// members, the mod's own tab opens when the tab on screen doesn't show it, as [showModInCharacters] does.
+void showModPage(ProviderContainer container, ModInfo mod) {
+  _selectMod(container, mod);
+  container.read(openModPageProvider.notifier).state = ModPageRequest(mod.id, pageKey: mod.uid ?? mod.id);
+  if (!isLibraryView(container.read(destinationProvider))) {
+    container.read(destinationProvider.notifier).state = AppDestination.characters;
+  }
+}
+
+/// Goes to the Library's [view] as the sidebar's row does: picked while on the Library it closes a mod's page, as the
+/// page's own Back does; picked from another page it returns to whatever the Library showed, a mod's page included.
+void goToLibraryView(ProviderContainer container, AppDestination view) {
+  if (isLibraryView(container.read(destinationProvider))) container.read(openModPageProvider.notifier).state = null;
+  container.read(destinationProvider.notifier).state = view;
+}
+
+/// Opens Settings on [section], its first unless told otherwise.
+void openSettings(ProviderContainer container, [SettingsSection section = SettingsSection.folders]) {
+  container.read(settingsSectionProvider.notifier).state = section;
+  container.read(destinationProvider.notifier).state = AppDestination.settings;
 }
 
 /// Every mod in the library, once each — as far as a synchronous reader is
@@ -873,6 +903,10 @@ final zzmiFoundProvider = FutureProvider<bool>((ref) async {
 /// The file the sidebar's Launch game button starts when one is chosen; empty means the XXMI Launcher beside the
 /// ZZMI folder ([xxmiLauncherProvider]). See `docs/launch-game.md`.
 final launchTargetProvider = StateProvider<String>((ref) => '');
+
+/// Whether a Launch game is waiting for the launcher to start, so a second one, from the sidebar or the command
+/// palette, does nothing until it has.
+final launchStartingProvider = StateProvider<bool>((ref) => false);
 
 /// The XXMI Launcher beside the configured ZZMI folder, or null when there is none there.
 final xxmiLauncherProvider = FutureProvider<String?>((ref) async {

@@ -146,6 +146,7 @@ that owns its reasoning:
 | `metadata_autofill.dart` | what may an install copy from a mod page? | [metadata-autofill](metadata-autofill.md) |
 | `update_apply/` + `backup/` | how is an update written, and undone? | [applying-updates](applying-updates.md) |
 | `folder_contents.dart` | the one walk of a mod-shaped folder | [applying-updates](applying-updates.md) |
+| `palette_search.dart` | what does a palette query find, and in what order? | [command-palette](command-palette.md) |
 
 ### The library is a provider, and the root of everything about it
 

@@ -52,7 +52,8 @@ Future<void> writeLaunchSetting(LaunchSetting setting, String? value) => switch 
 /// game's anti-cheat will cause when names can't be looked up inside umu-run's container.
 ///
 /// [work] marks the wait for the launcher to start, which the button shows as working; the question for a launcher
-/// and the container's name check after the start stay outside it.
+/// and the container's name check after the start stay outside it. One start at a time, from either door: a call
+/// while that wait runs ([launchStartingProvider]) does nothing.
 Future<void> launchGame(
   BuildContext context,
   WidgetRef ref, {
@@ -62,6 +63,7 @@ Future<void> launchGame(
   WorkSpan? work,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
+  if (container.read(launchStartingProvider)) return;
   var target = ref.read(launchTargetProvider);
   // Looked for again on every press, so a launcher installed since the last look is found.
   if (target.isEmpty) target = await ref.refresh(xxmiLauncherProvider.future) ?? '';
@@ -81,7 +83,16 @@ Future<void> launchGame(
     useUmu: ref.read(wineUseUmuProvider),
   );
   final service = platform ?? PlatformServiceFactory.getInstance();
-  final result = work == null ? await service.launchGame(request) : await work(() => service.launchGame(request));
+  // Asked again, since another start may have begun while the question for a launcher was open.
+  if (container.read(launchStartingProvider)) return;
+  final starting = container.read(launchStartingProvider.notifier);
+  starting.state = true;
+  final LaunchResult result;
+  try {
+    result = work == null ? await service.launchGame(request) : await work(() => service.launchGame(request));
+  } finally {
+    starting.state = false;
+  }
   if (!context.mounted) return;
 
   final loc = context.loc;

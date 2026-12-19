@@ -12,6 +12,16 @@ import '../components/sidebar_nav_item.dart';
 import 'keycap.dart';
 import 'launch_game.dart';
 
+/// The sidebar's icon for [destination], which the command palette's Pages group shows too.
+IconData destinationIcon(AppDestination destination) => switch (destination) {
+  AppDestination.characters => Icons.grid_view_rounded,
+  AppDestination.allMods => Icons.format_list_bulleted_rounded,
+  AppDestination.updates => Icons.arrow_circle_up_rounded,
+  AppDestination.loadouts => Icons.layers_outlined,
+  AppDestination.browse => Icons.explore_outlined,
+  AppDestination.settings => Icons.tune_rounded,
+};
+
 /// The app's main navigation, down the left of every page.
 /// Characters, All mods and Updates are the Library's three views; Loadouts sits under them.
 class AppSidebar extends ConsumerWidget {
@@ -40,14 +50,9 @@ class AppSidebar extends ConsumerWidget {
     final stored = storedLoadouts(ref.watch(loadoutsProvider));
     final loadouts = stored == null ? null : stored.length + 1;
 
+    final container = ProviderScope.containerOf(context, listen: false);
     void go(AppDestination to) => ref.read(destinationProvider.notifier).state = to;
-
-    // Pressed on the Library, a Library row goes back from a mod's page as the page's own Back does; from another
-    // page it returns to whatever the Library showed, a mod's page included.
-    void goToLibrary(AppDestination view) {
-      if (isLibraryView(destination)) ref.read(openModPageProvider.notifier).state = null;
-      go(view);
-    }
+    void goToLibrary(AppDestination view) => goToLibraryView(container, view);
 
     return Container(
       width: width,
@@ -68,21 +73,21 @@ class AppSidebar extends ConsumerWidget {
                 children: [
                   _SectionLabel(loc.t('navigation.library'), top: 6),
                   SidebarNavItem(
-                    icon: Icons.grid_view_rounded,
+                    icon: destinationIcon(AppDestination.characters),
                     label: loc.t('navigation.characters'),
                     count: characters,
                     selected: destination == AppDestination.characters,
                     onTap: () => goToLibrary(AppDestination.characters),
                   ),
                   SidebarNavItem(
-                    icon: Icons.format_list_bulleted_rounded,
+                    icon: destinationIcon(AppDestination.allMods),
                     label: loc.t('navigation.all_mods'),
                     count: scanned ? modCount : null,
                     selected: destination == AppDestination.allMods,
                     onTap: () => goToLibrary(AppDestination.allMods),
                   ),
                   SidebarNavItem(
-                    icon: Icons.arrow_circle_up_rounded,
+                    icon: destinationIcon(AppDestination.updates),
                     label: loc.t('navigation.updates'),
                     count: updates > 0 ? updates : null,
                     hot: true,
@@ -90,7 +95,7 @@ class AppSidebar extends ConsumerWidget {
                     onTap: () => goToLibrary(AppDestination.updates),
                   ),
                   SidebarNavItem(
-                    icon: Icons.layers_outlined,
+                    icon: destinationIcon(AppDestination.loadouts),
                     label: loc.t('navigation.loadouts'),
                     count: loadouts,
                     selected: destination == AppDestination.loadouts,
@@ -98,7 +103,7 @@ class AppSidebar extends ConsumerWidget {
                   ),
                   _SectionLabel(loc.t('navigation.gamebanana'), top: 18),
                   SidebarNavItem(
-                    icon: Icons.explore_outlined,
+                    icon: destinationIcon(AppDestination.browse),
                     label: loc.t('navigation.browse'),
                     selected: destination == AppDestination.browse,
                     onTap: () => go(AppDestination.browse),
@@ -108,13 +113,10 @@ class AppSidebar extends ConsumerWidget {
                   const _ZzmiCard(),
                   const SizedBox(height: 8),
                   SidebarNavItem(
-                    icon: Icons.tune_rounded,
+                    icon: destinationIcon(AppDestination.settings),
                     label: loc.t('navigation.settings'),
                     selected: destination == AppDestination.settings,
-                    onTap: () {
-                      ref.read(settingsSectionProvider.notifier).state = SettingsSection.folders;
-                      go(AppDestination.settings);
-                    },
+                    onTap: () => openSettings(container),
                   ),
                 ],
               ),
@@ -202,7 +204,8 @@ class _ZzmiCard extends ConsumerWidget {
           SizedBox(
             height: 40,
             child: WorkingAction(
-              onPressed: (work) => launchGame(context, ref, work: work),
+              // Off while a start from the command palette runs; its own start keeps drawing its wait.
+              onPressed: ref.watch(launchStartingProvider) ? null : (work) => launchGame(context, ref, work: work),
               builder: (context, onPressed) => FilledButton.icon(
                 onPressed: onPressed,
                 icon: const WorkingIcon(Icon(Icons.play_arrow_rounded, size: 18)),

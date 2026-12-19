@@ -1,5 +1,12 @@
 import '../models/character_info.dart';
 
+/// A to Z without regard to case, spellings that differ only in case then in a fixed order, so a sort never leaves
+/// two names to chance.
+int compareIgnoringCase(String a, String b) {
+  final lower = a.toLowerCase().compareTo(b.toLowerCase());
+  return lower != 0 ? lower : a.compareTo(b);
+}
+
 /// Ordering the library by when each mod arrived, newest first.
 ///
 /// Pure, and separate from the provider that calls it, because the interesting
