@@ -211,7 +211,8 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       builder: (context, child) => KeyboardFocusHighlight(
         child: Column(
           children: [
-            const ZenithTitleBar(),
+            // The search field only where `AppHome` shows the main screen, the one screen that hosts the palette.
+            ZenithTitleBar(search: !_isLoading && !_isFirstRun),
             Expanded(child: NotificationHost(child: child!)),
           ],
         ),

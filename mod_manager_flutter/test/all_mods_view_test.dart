@@ -183,6 +183,78 @@ void main() {
     });
   });
 
+  group('the tag filter (docs/command-palette.md §8)', () {
+    List<ModInfo> tagged() => [
+      ModInfo(id: 'maid one', name: 'maid one', characterId: 'ellen', isActive: true, tags: const ['Maid']),
+      ModInfo(id: 'maid two', name: 'maid two', characterId: 'ellen', isActive: false, tags: const [' maid']),
+      ModInfo(id: 'plain', name: 'plain', characterId: 'ellen', isActive: false),
+    ];
+    Finder tagChip() => find.widgetWithText(ZenithChip, 'Tag: Maid');
+    int? allCount(WidgetTester tester) => tester.widget<ZenithChip>(find.widgetWithText(ZenithChip, 'All')).count;
+
+    testWidgets('narrows the table under a selected chip whose × clears it, and the chip counts stay whole', (
+      tester,
+    ) async {
+      final container = await pumpAllModsTable(tester, tagged());
+      expect(tagChip(), findsNothing, reason: 'no chip without a tag');
+      final countWithout = allCount(tester);
+
+      container.read(allModsTagProvider.notifier).state = 'Maid';
+      await tester.pumpAndSettle();
+
+      expect(rowBox('maid one'), findsOneWidget);
+      expect(rowBox('maid two'), findsOneWidget);
+      expect(rowBox('plain'), findsNothing);
+      final chip = tester.widget<ZenithChip>(tagChip());
+      expect(chip.selected, isTrue);
+      expect(find.descendant(of: tagChip(), matching: find.byIcon(Icons.close_rounded)), findsOneWidget);
+      expect(allCount(tester), countWithout, reason: "the chips count the whole table, not the tag's rows");
+      final semantics = tester.ensureSemantics();
+      expect(find.bySemanticsLabel(RegExp('Remove the tag filter')), findsOneWidget);
+      semantics.dispose();
+
+      await tester.tap(tagChip());
+      await tester.pumpAndSettle();
+      expect(container.read(allModsTagProvider), isNull);
+      expect(tagChip(), findsNothing);
+      expect(rowBox('plain'), findsOneWidget);
+    });
+
+    testWidgets('Show all on an empty table clears it with the search and the filter', (tester) async {
+      final container = await pumpAllModsTable(tester, tagged());
+      container.read(allModsTagProvider.notifier).state = 'Maid';
+      container.read(allModsFilterProvider.notifier).state = AllModsFilter.favorites;
+      await tester.pumpAndSettle();
+      expect(find.text('No mods match'), findsOneWidget);
+
+      await tester.tap(find.text('Show all'));
+      await tester.pumpAndSettle();
+      expect(container.read(allModsTagProvider), isNull);
+      expect(rowBox('plain'), findsOneWidget);
+    });
+
+    testWidgets('opening All mods on a filter clears it', (tester) async {
+      final container = await pumpAllModsTable(tester, tagged());
+      container.read(allModsTagProvider.notifier).state = 'Maid';
+      await tester.pumpAndSettle();
+
+      openAllModsFiltered(tester.element(find.byType(AllModsView)) as WidgetRef, AllModsFilter.active);
+      await tester.pumpAndSettle();
+      expect(container.read(allModsTagProvider), isNull);
+      expect(tagChip(), findsNothing);
+    });
+
+    testWidgets('select all ticks only the rows the tag shows', (tester) async {
+      final container = await pumpAllModsTable(tester, tagged());
+      container.read(allModsTagProvider.notifier).state = 'maid';
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byWidgetPredicate((w) => w is Checkbox && w.semanticLabel == 'Select every mod shown'));
+      await tester.pumpAndSettle();
+      expect(container.read(allModsSelectionProvider), {'maid one', 'maid two'});
+    });
+  });
+
   group("the Can't be checked filter", () {
     testWidgets('shows with its count while some mods need attention', (tester) async {
       await pumpAllMods(tester, [

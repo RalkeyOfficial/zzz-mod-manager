@@ -258,6 +258,18 @@ class ZenithChip extends StatelessWidget {
   }
 }
 
+/// A short upright rule in a row of [ZenithChip]s, parting one filter's chip from another's, such as Browse's
+/// character chip from its type chips.
+class ZenithChipDivider extends StatelessWidget {
+  const ZenithChipDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 4),
+    child: SizedBox(width: 1, height: 20, child: ColoredBox(color: ZenithPalette.of(context).line)),
+  );
+}
+
 /// A 22px status badge in one of the palette's pairs: [ZenithPalette.badgeOn], `badgeUpdate`, `badgeInfo`,
 /// `badgeNeutral`, `badgeMissing`, or an element tile.
 class ZenithBadge extends StatelessWidget {

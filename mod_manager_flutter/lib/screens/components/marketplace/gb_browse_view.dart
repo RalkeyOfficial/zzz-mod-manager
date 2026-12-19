@@ -408,7 +408,8 @@ class _Header extends ConsumerStatefulWidget {
 }
 
 class _HeaderState extends ConsumerState<_Header> {
-  final TextEditingController _search = TextEditingController();
+  /// Starts on the search set before Browse was opened, such as the command palette's Search GameBanana.
+  late final TextEditingController _search = TextEditingController(text: ref.read(marketplaceQueryProvider).text);
 
   @override
   void dispose() {
@@ -430,14 +431,20 @@ class _HeaderState extends ConsumerState<_Header> {
     final text = Theme.of(context).textTheme;
     final searching = ref.watch(marketplaceQueryProvider.select((q) => q.hasText));
 
-    // The empty state's "Clear search" lifts the filter from outside this widget, so the box has to stop showing a
-    // term that is no longer being applied.
+    // A search set or lifted from outside this widget, such as the palette's Search GameBanana or the empty state's
+    // "Clear search", shows in the box. Only a change of the search itself: a chip or the sort changing leaves text
+    // being typed alone, and the box's own submit, already showing that text, is not rewritten.
     //
-    // Through `ref.listen`, never inline in build. `_search.clear()` notifies the controller's listeners, one of
-    // which is the TextField built right below it — so clearing during build scheduled another build, every frame,
+    // Through `ref.listen`, never inline in build. Setting the text notifies the controller's listeners, one of
+    // which is the TextField built right below it, so setting it during build schedules another build, every frame,
     // forever. `ref.listen`'s callback runs after the provider changes, outside the build phase.
     ref.listen(marketplaceQueryProvider, (previous, next) {
-      if (!next.hasText && _search.text.isNotEmpty) _search.clear();
+      if (next.text != previous?.text && next.text != _search.text.trim()) _search.text = next.text;
+    });
+    // A search set from outside the box shows even when its text is the query's already, over an unsubmitted edit.
+    ref.listen(marketplaceSearchSetProvider, (_, _) {
+      final text = ref.read(marketplaceQueryProvider).text;
+      if (_search.text != text) _search.text = text;
     });
 
     const fieldHeight = 40.0;
@@ -543,11 +550,7 @@ class _FilterBar extends ConsumerWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             GbCharacterPicker(query: query, onChanged: setQuery),
-            if (roots.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: SizedBox(width: 1, height: 20, child: ColoredBox(color: palette.line)),
-              ),
+            if (roots.isNotEmpty) const ZenithChipDivider(),
             // The live roots decide which types exist; the order and the short labels are the map's.
             for (final root in _inChipOrder(roots))
               ZenithChip(

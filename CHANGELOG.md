@@ -163,6 +163,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings' Mods section has **One active mod per character**, which sets the default for every character you haven't switched yourself.
 - **Remind me to press F10** says "Ellen Swimsuit is on, press F10 in game to apply the change" after you turn a mod on or off while the game is running, with an Undo.
 - Settings › About shows the version and links to the source code, the issue tracker and the repository's page for the license, and **Check for updates** asks GitHub for a newer release when pressed. Nothing is downloaded or installed.
+- A command palette on Ctrl K, also opened from the search field in the title bar, finds characters, mods, tags, pages and actions, opens what it finds, and turns a mod on or off from the keyboard.
 - Edit info edits a mod's name, cover, author, tags, description and in-game keys in one window.
   - Name renames the folder; the mod keeps its on or off state, favourite, note and place in the list.
   - Author is stored with the mod and shown on its card, panel and page; an install fills it from the mod page.
@@ -198,6 +199,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Downloaded archives land in the app's own downloads folder and are deleted once installed. Anything left over is cleared when you next start the app.
 - The title bar shows the Zenith logo and its own window buttons. Dragging it moves the window, a double-click maximises it, and a right-click opens the window menu.
 - The ALL tab is All mods in the sidebar, a table of every mod, with a search.
+- Mods are filtered by tag on All mods, one tag at a time, picked in the command palette, instead of from a menu above the mods.
 - The sidebar is laid out in Library and GameBanana sections. Characters shows how many agents there are, All mods how many mods, and Updates opens the Updates page.
 - Pressing a mod card selects it and opens its details; the switch on the card turns it on and off.
 - Dragging a mod card in the Library starts as soon as the card moves, rather than after holding it for half a second.
@@ -231,7 +233,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Source link box in a mod's Edit dialog. Which mod page a mod belongs to is set by "Update tracking…" now, which is also what decides where updates are checked.
 - Collapsing the sidebar.
 - The Library's Refresh button.
-- The tag filter above the mods.
 - The ↗ button on mod cards. A mod's GameBanana page opens from its details panel.
 - Editing a description from a mod's details. Edit info edits it.
 - Tags on mod cards. A mod's tags are in its details panel.

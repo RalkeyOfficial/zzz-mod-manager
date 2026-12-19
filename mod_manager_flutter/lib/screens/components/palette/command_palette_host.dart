@@ -79,8 +79,7 @@ class _CommandPaletteHostState extends ConsumerState<CommandPaletteHost> {
     final container = ProviderScope.containerOf(context, listen: false);
     switch (choice) {
       case PaletteSearchChoice(:final text):
-        final query = ref.read(marketplaceQueryProvider.notifier);
-        query.state = query.state.withText(text);
+        setMarketplaceSearch(container, text);
         ref.read(marketplaceRoutesProvider.notifier).toGrid();
         ref.read(destinationProvider.notifier).state = AppDestination.browse;
       case PaletteEntryChoice(:final entry):

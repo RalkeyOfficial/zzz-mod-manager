@@ -36,6 +36,7 @@ void main() {
     bool active = false,
     bool favorite = false,
     int? modId,
+    List<String> tags = const [],
   }) =>
       ModInfo(
         id: name,
@@ -44,6 +45,7 @@ void main() {
         characterMember: member,
         isActive: active,
         isFavorite: favorite,
+        tags: tags,
         origin: modId == null
             ? null
             : originFixture(
@@ -73,6 +75,7 @@ void main() {
     String search = '',
     AllModsSort sort = const AllModsSort(AllModsColumn.name, descending: false),
     AllModsContext? context,
+    String? tag,
   }) =>
       visibleAllModsRows(
         mods: mods,
@@ -81,6 +84,7 @@ void main() {
         search: search,
         sort: sort,
         session: context ?? session(),
+        tag: tag,
       );
 
   group('the counts', () {
@@ -168,6 +172,30 @@ void main() {
       expect(rowBox('Battle Maid'), findsOneWidget);
       expect(rowBox('Gala Night'), findsNothing);
       expect(rowBox('Kimono'), findsNothing);
+    });
+  });
+
+  group('the tag (docs/command-palette.md §8)', () {
+    final library = [
+      mod('Winter Maid Uniform', active: true, tags: ['Maid']),
+      mod('Battle Maid', tags: [' maid ', 'Outfit']),
+      mod('Maid Cafe Sign', characterId: 'cat_ui', tags: ['Sign']),
+      mod('Kimono', characterId: 'miyabi', active: true, tags: ['MAID']),
+    ];
+
+    test('keeps the mods carrying it, whatever its case and spaces, and not a mod with it only in its name', () {
+      expect(names(visible(mods: library, tag: ' mAid')), ['Battle Maid', 'Kimono', 'Winter Maid Uniform']);
+    });
+
+    test('hides a missing folder, which has no tags', () {
+      expect(names(visible(mods: library, dead: missing, tag: 'Maid')), isNot(contains('Gone')));
+      expect(names(visible(mods: library, dead: missing)), contains('Gone'), reason: 'listed without a tag');
+    });
+
+    test('composes with the filter and the search', () {
+      expect(names(visible(mods: library, tag: 'maid', filter: AllModsFilter.active)), ['Kimono', 'Winter Maid Uniform']);
+      expect(names(visible(mods: library, tag: 'maid', search: 'miyabi')), ['Kimono']);
+      expect(names(visible(mods: library, tag: 'outfit', filter: AllModsFilter.active)), isEmpty);
     });
   });
 

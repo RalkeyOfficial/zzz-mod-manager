@@ -319,6 +319,66 @@ void main() {
       final row = tester.getRect(find.byWidgetPredicate((w) => w is PaletteRow && w.current));
       expect(view.top <= row.top && row.bottom <= view.bottom, isTrue, reason: 'the current row $row is out of $view');
     });
+
+    testWidgets('a typed change starts on the first row, even when the current entry is still listed', (tester) async {
+      await pumpPaletteHost(tester, [
+        ModInfo(id: 'Beach Day', name: 'Beach Day', characterId: 'ellen', isActive: false, isFavorite: true),
+        mod('Winter Maid Uniform', active: true),
+      ]);
+      await openPalette(tester);
+      expect(currentRow(tester).title.toPlainText(), 'Beach Day', reason: 'the favourite heads the empty list');
+
+      await typeInPalette(tester, 'ell');
+      expect(currentRow(tester).title.toPlainText(), 'Ellen Joe');
+    });
+
+    testWidgets('Down to Launch game, then ">", lands on the first action with Space back in the field', (tester) async {
+      await pumpBoard(tester);
+      await openPalette(tester);
+      for (var i = 0; i < 30 && currentRow(tester).title.toPlainText() != 'Launch game'; i++) {
+        await pressInPalette(tester, LogicalKeyboardKey.arrowDown);
+      }
+      expect(currentRow(tester).title.toPlainText(), 'Launch game');
+
+      await typeInPalette(tester, '>');
+      final first = tester.widgetList<PaletteRow>(find.byType(PaletteRow)).first;
+      expect(first.current, isTrue, reason: 'the first action, not Launch game further down');
+      expect(first.title.toPlainText(), isNot('Launch game'));
+    });
+
+    testWidgets('a library change that drops the current mod moves to the first row and gives Space back', (
+      tester,
+    ) async {
+      final mods = [mod('Beach Ball', characterId: 'cat_misc'), mod('Beach Day', characterId: 'cat_misc')];
+      final container = await pumpPaletteHost(tester, mods);
+      await openPalette(tester);
+      await typeInPalette(tester, 'beach');
+      await pressInPalette(tester, LogicalKeyboardKey.arrowDown);
+      expect(currentRow(tester).title.toPlainText(), 'Beach Day');
+      expect(find.text('Turn on or off'), findsOneWidget, reason: 'Space is armed on the mod Down reached');
+
+      container.read(libraryProvider.notifier).put([mods.first]);
+      await tester.pumpAndSettle();
+      expectBuilt(CommandPalette);
+
+      expect(currentRow(tester).title.toPlainText(), 'Beach Ball');
+      expect(find.text('Turn on or off'), findsNothing, reason: 'no arrow key reached Beach Ball');
+      expect(await pressInPalette(tester, LogicalKeyboardKey.space), isFalse, reason: 'Space is the field\'s again');
+    });
+
+    testWidgets('a library change that keeps the current mod keeps it and the arrow-key state', (tester) async {
+      final mods = [mod('Beach Ball', characterId: 'cat_misc'), mod('Beach Day', characterId: 'cat_misc')];
+      final container = await pumpPaletteHost(tester, mods);
+      await openPalette(tester);
+      await typeInPalette(tester, 'beach');
+      await pressInPalette(tester, LogicalKeyboardKey.arrowDown);
+
+      container.read(libraryProvider.notifier).put([...mods, mod('Beach Umbrella', characterId: 'cat_misc')]);
+      await tester.pumpAndSettle();
+
+      expect(currentRow(tester).title.toPlainText(), 'Beach Day');
+      expect(find.text('Turn on or off'), findsOneWidget);
+    });
   });
 
   group('Space', () {
@@ -679,6 +739,7 @@ void main() {
 
       expect(container.read(marketplaceQueryProvider).text, 'zzqx');
       expect(container.read(marketplaceQueryProvider).typeId, 7, reason: 'the chips stay as they were');
+      expect(container.read(marketplaceSearchSetProvider), 1, reason: "Browse's box is told to show it");
       expect(container.read(destinationProvider), AppDestination.browse);
     });
   });

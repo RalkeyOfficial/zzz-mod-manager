@@ -86,6 +86,7 @@ void main() {
     List<GbCategoryNode>? rootNodes,
     bool memberTree = false,
     Future<List<GbCategoryNode>> Function(int id)? children,
+    MarketplaceQuery? query,
   }) async {
     final container = ProviderContainer(
       overrides: [
@@ -111,6 +112,8 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    // A query set before Browse opens, as the command palette's Search GameBanana sets one.
+    if (query != null) container.read(marketplaceQueryProvider.notifier).state = query;
     await pumpLocalized(
       tester,
       GbBrowseView(
@@ -382,6 +385,70 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.text('ellen'), findsNothing);
+    });
+
+    String box(WidgetTester tester) => tester.widget<TextField>(find.byType(TextField)).controller!.text;
+
+    testWidgets('the box shows a search set before Browse opened, as the command palette sets one', (tester) async {
+      await pumpBrowse(
+        tester,
+        listing: _Listing({
+          1: page([1], complete: true),
+        }),
+        query: const MarketplaceQuery(text: 'maid', typeId: 29874),
+      );
+
+      expect(box(tester), 'maid');
+    });
+
+    testWidgets('the box follows a search set from elsewhere while Browse is on screen', (tester) async {
+      final container = await pumpBrowse(
+        tester,
+        listing: _Listing({
+          1: page([1], complete: true),
+        }),
+      );
+
+      final query = container.read(marketplaceQueryProvider.notifier);
+      query.state = query.state.withText('maid');
+      await tester.pumpAndSettle();
+      expect(box(tester), 'maid');
+    });
+
+    testWidgets('a search set from elsewhere replaces an unsubmitted edit, even when it is the one applied', (
+      tester,
+    ) async {
+      final container = await pumpBrowse(
+        tester,
+        listing: _Listing({
+          1: page([1], complete: true),
+        }),
+      );
+      await tester.enterText(find.byType(TextField), 'maid');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'mai');
+      await tester.pumpAndSettle();
+
+      setMarketplaceSearch(container, 'maid');
+      await tester.pumpAndSettle();
+      expect(box(tester), 'maid');
+      expect(container.read(marketplaceQueryProvider).text, 'maid');
+    });
+
+    testWidgets('text being typed is left alone when only the chips change', (tester) async {
+      await pumpBrowse(
+        tester,
+        listing: _Listing({
+          1: page([1], complete: true),
+        }),
+      );
+      await tester.enterText(find.byType(TextField), 'ell');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Misc'));
+      await tester.pumpAndSettle();
+      expect(box(tester), 'ell', reason: 'not submitted, and the search itself did not change');
     });
   });
 

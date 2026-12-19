@@ -125,12 +125,10 @@ the user's application menu.
 
 ## 4. The app draws its own title bar
 
-**`ZenithTitleBar` (`lib/screens/shell/title_bar.dart`) is the window's only
-title bar**: the logo, the ZENITH wordmark, and minimise, maximise and close. It
-is mounted in `MaterialApp.builder`, above every page, because the first-run
-screen and the loading spinner need it as much as the main screen does. Dragging
-it moves the window, a double-click maximises or restores, and a right-click
-opens the desktop's window menu.
+**`ZenithTitleBar` (`lib/screens/shell/title_bar.dart`) is the window's only title bar**: the logo, the ZENITH wordmark, the search field that opens the command palette on the main screen ([`command-palette.md`](command-palette.md)), and minimise, maximise and close.
+It is mounted in `MaterialApp.builder`, above every page, because the first-run screen and the loading spinner need it as much as the main screen does; they show it without the field.
+Dragging it moves the window, a double-click maximises or restores, and a right-click opens the desktop's window menu, anywhere but the field and the window buttons: beside the field, and above and below it.
+The field sits among the drag areas, never inside one: a detector with a double-tap holds a single tap back until the double-tap timeout has passed, about 300 ms, so a field inside it would open the palette late.
 
 ### The hazard: hiding a title bar on Wayland can take the resize edge with it
 

@@ -154,7 +154,11 @@ class _CommandPaletteState extends ConsumerState<CommandPalette> {
     _rows = [for (final group in _results.groups) ...group.entries];
     _pageLabels = {for (final page in pages) page.page: page.label};
     _globalLabels = {for (final action in globals) action.kind: action.label};
-    final kept = previous == null ? -1 : _rows.indexOf(previous);
+    // A typed change starts on the first row. A library change under a standing query keeps the current entry when
+    // it is still listed; a row the cursor lands on by itself was reached by no arrow key, so Space goes back to the
+    // field.
+    final kept = previous == null || text != _frozenText ? -1 : _rows.indexOf(previous);
+    if (kept < 0) _navigated = false;
     _current = kept >= 0 ? kept : 0;
     _rowKeys.clear();
     _frozenText = text;

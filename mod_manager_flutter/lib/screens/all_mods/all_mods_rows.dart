@@ -8,6 +8,7 @@ import '../../services/platform_service.dart';
 import '../../services/update_check.dart';
 import '../../utils/categories.dart';
 import '../../utils/member_names.dart';
+import '../../utils/mod_tags.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
 
@@ -185,10 +186,11 @@ AllModsCounts countAllMods(List<ModInfo> mods, List<DeadModLink> missing, Map<St
   );
 }
 
-/// The rows [filter] and [search] keep, sorted by [sort].
+/// The rows [filter], [search] and [tag] keep, sorted by [sort].
 ///
 /// A missing folder is listed under All and Folder missing only: it has no state to be on, off, starred or checked.
-/// The search matches the name and the character or type.
+/// The search matches the name and the character or type. [tag] keeps the mods carrying it, compared trimmed and
+/// without regard to case; a missing folder has no tags, so a tag hides it.
 List<AllModsRow> visibleAllModsRows({
   required List<ModInfo> mods,
   required List<DeadModLink> missing,
@@ -196,7 +198,10 @@ List<AllModsRow> visibleAllModsRows({
   required String search,
   required AllModsSort sort,
   required AllModsContext session,
+  String? tag,
 }) {
+  final wantedTag = tag == null ? null : tagKey(tag);
+  bool carriesTag(ModInfo mod) => wantedTag == null || mod.tags.any((t) => tagKey(t) == wantedTag);
   bool keepMod(ModInfo mod) => switch (filter) {
     AllModsFilter.all => true,
     AllModsFilter.active => mod.isActive,
@@ -214,9 +219,10 @@ List<AllModsRow> visibleAllModsRows({
   final rows = <AllModsRow>[
     for (final mod in mods)
       if (keepMod(mod) &&
+          carriesTag(mod) &&
           (query.isEmpty || matches(mod.name) || matches(session.characterOf(mod))))
         ModRow(mod),
-    if (keepMissing)
+    if (keepMissing && wantedTag == null)
       for (final link in missing)
         if (query.isEmpty || matches(link.name)) MissingRow(link),
   ];

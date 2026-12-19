@@ -191,6 +191,18 @@ class MarketplaceQuery {
   int get hashCode => Object.hash(text, typeId, character, member, sort);
 }
 
+/// Raised when Browse's search is set from outside its box, so the box shows the search even when the query's text is
+/// unchanged and the box holds an edit not yet submitted.
+final marketplaceSearchSetProvider = StateProvider<int>((ref) => 0);
+
+/// Sets Browse's search to [text] from outside its box, the chips and the sort kept, and has the box show it: the
+/// command palette's Search GameBanana.
+void setMarketplaceSearch(ProviderContainer container, String text) {
+  final query = container.read(marketplaceQueryProvider.notifier);
+  query.state = query.state.withText(text);
+  container.read(marketplaceSearchSetProvider.notifier).state++;
+}
+
 /// Opens Browse on [characterId]'s mods, the grid filtered to that agent and, for an agent with members, to [tab]:
 /// what the Library's Find mods does. The search text goes, since it would hide some of them; the sort stays.
 ///
@@ -206,6 +218,7 @@ Future<void> showBrowseFor(ProviderContainer container, String characterId, {Mem
   MarketplaceQuery filtered(CharacterSkinsTree tree) => _browseQuery(unfiltered, tree, characterId, tab);
   final loaded = container.read(characterSkinsTreeProvider).valueOrNull;
   query.state = loaded == null ? unfiltered : filtered(loaded);
+  container.read(marketplaceSearchSetProvider.notifier).state++;
   container.read(marketplaceRoutesProvider.notifier).toGrid();
   container.read(destinationProvider.notifier).state = AppDestination.browse;
   return afterCharacterSkinsTree(container, (tree) => query.state = filtered(tree));

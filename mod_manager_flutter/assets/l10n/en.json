@@ -161,6 +161,8 @@
       "check_all": "Check all for updates",
       "update_n": "Update {count}",
       "search_hint": "Name or character",
+      "tag_filter": "Tag: {tag}",
+      "tag_filter_clear": "Remove the tag filter",
       "off": "Off",
       "folder_missing": "Folder missing",
       "cant_check": "Can't be checked",

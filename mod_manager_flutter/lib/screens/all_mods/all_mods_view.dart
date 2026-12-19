@@ -109,6 +109,7 @@ class _AllModsViewState extends ConsumerState<AllModsView> {
       search: ref.watch(allModsSearchProvider),
       sort: ref.watch(allModsSortProvider) ?? AllModsSort.byDefault,
       session: session,
+      tag: ref.watch(allModsTagProvider),
     );
     final unfolded = unfoldedAllModsRows(rows, ref.watch(allModsGroupingProvider), ref.watch(allModsCollapsedProvider), loc);
     final shown = [for (final row in unfolded) if (row case ModRow(:final mod)) mod];
@@ -225,6 +226,7 @@ class _AllModsViewState extends ConsumerState<AllModsView> {
                 onPressed: () {
                   ref.read(allModsSearchProvider.notifier).state = '';
                   ref.read(allModsFilterProvider.notifier).state = AllModsFilter.all;
+                  ref.read(allModsTagProvider.notifier).state = null;
                 },
                 child: Text(loc.t('library.grid.show_all')),
               ),
@@ -623,7 +625,7 @@ class _HeaderState extends ConsumerState<_Header> {
   }
 }
 
-/// The search, the filter chips and the grouping.
+/// The search, the tag the table is narrowed to, the filter chips and the grouping.
 class _FilterRow extends ConsumerWidget {
   const _FilterRow({required this.controller, required this.counts});
 
@@ -637,6 +639,7 @@ class _FilterRow extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final filter = ref.watch(allModsFilterProvider);
     final grouping = ref.watch(allModsGroupingProvider);
+    final tag = ref.watch(allModsTagProvider);
 
     Widget chip(AllModsFilter value, String key, {Color? countColor}) => ZenithChip(
       label: loc.t(key),
@@ -677,6 +680,20 @@ class _FilterRow extends ConsumerWidget {
                     ),
                   ),
                 ),
+                // Set from the command palette's Tags group; pressing it clears the tag. A rule parts it from the
+                // filter chips, as Browse parts its character chip from the type chips, since both are on at once.
+                if (tag != null) ...[
+                  Semantics(
+                    label: loc.t('library.all.tag_filter_clear'),
+                    child: ZenithChip(
+                      label: loc.t('library.all.tag_filter', params: {'tag': tag}),
+                      selected: true,
+                      trailing: const Icon(Icons.close_rounded),
+                      onTap: () => ref.read(allModsTagProvider.notifier).state = null,
+                    ),
+                  ),
+                  const ZenithChipDivider(),
+                ],
                 chip(AllModsFilter.all, 'library.grid.all'),
                 chip(AllModsFilter.active, 'library.grid.active'),
                 chip(AllModsFilter.off, 'library.all.off'),

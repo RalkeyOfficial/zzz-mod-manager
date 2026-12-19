@@ -2,7 +2,7 @@
 
 **Scope:** the palette that finds characters, mods, tags, pages and actions from anywhere on the main screen, and the search field in the title bar that opens it: how it opens, what it lists and in what order, the keys, what each result runs and which code it shares, what it does while other work runs, and the All mods tag filter it sets. The look is the canvas's (`design/v3/boards/Palette.dc.html`, and the field on `Main.dc.html`); the rules are here.
 
-Status: built, on Ctrl K. Not built yet: the search field in the title bar, and the All mods tag filter and its chip (§8) that a tag row sets.
+Status: built, checked in widget tests and renders, not yet in the running app or on Windows.
 
 Not in scope: the character list's filter and All mods' search ([`library-screen.md`](library-screen.md) §2, §16), the right-click menu's keys (§5.1 there), and how the title bar handles the window ([`desktop-integration.md`](desktop-integration.md) §4).
 
@@ -47,7 +47,7 @@ The groups come in a fixed order, and a group with nothing in it is not drawn: C
 - **Nothing matches inside a word, and nothing is fuzzy.** "ell" sits inside eight roster names (Belle, Norma Hollowell, Seth Lowell and five more) where the user means Ellen, and a subsequence match turns every short query into noise over a roster of nearly seventy and a library of hundreds, with highlighted letters that are not the ones typed.
 - **A match in a mod's name beats one in its character's line, which beats one in a tag**, and for a character its name beats its own aliases, which beat its members' names. A mod called "Ellen Swimsuit" filed under someone else ranks above Ellen's own mods for "ell".
 - **Ties break on what the user cares about**: characters with mods before those without, then in the character list's order; mods that are on, then those with an update, then favourites, then by name; tags by how many mods carry them, then A to Z; pages in the sidebar's order; actions as §6 lists them.
-- **The order is fixed while the query stands.** It is worked out when the query changes and when the library's set of mods, their names, characters, members or tags change, never when a mod is turned on or off. Badges and counts read live, so turning a mod on with Space never moves a row from under the cursor. When the list is worked out again, the current row stays on its entry if it is still listed, and goes to the first row otherwise, and the list scrolls to keep it in view, so Enter never runs a row out of sight.
+- **The order is fixed while the query stands.** It is worked out when the query changes and when the library's set of mods, their names, characters, members or tags change, never when a mod is turned on or off. Badges and counts read live, so turning a mod on with Space never moves a row from under the cursor. A typed change puts the current row on the first row. When the list is worked out again because the library changed under a standing query, the current row stays on its entry if it is still listed, and goes to the first row otherwise. A row the current row lands on by itself was reached by no arrow key, so Space types a space again there. Either way the list scrolls to keep the current row in view, so Enter never runs a row out of sight.
 - **A query that starts with `>` lists only the global actions**, filtered by what follows, and the footer says "Actions only".
 - **The matched letters are drawn in the accent, at 600**, in every line a row draws.
 

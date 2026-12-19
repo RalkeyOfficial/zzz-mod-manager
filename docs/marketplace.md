@@ -35,6 +35,7 @@ hydrated from config in `ApiService.initialize`.
 
 **The search box is a name filter on the one listing, not a second mode.** The submitted text goes to `Mod/Index` as `Generic_Name` beside the category and the sort, so all three combine.
 The site-wide search endpoint is the rejected alternative: it matches any single word in any field, so the exact title of one mod returned 714 results where the site's own name lookup returns one ([`gamebanana-api.md`](gamebanana-api.md) §3).
+The box shows a search set from elsewhere, such as the command palette's Search GameBanana ([`command-palette.md`](command-palette.md) §5), a Find mods that clears it, or the empty grid's Clear search, over an edit not yet submitted and even when the search is the one already applied (`setMarketplaceSearch`, `marketplaceSearchSetProvider`). A change of the chips or the sort never overwrites text being typed.
 
 **The chips are a character and a type, and the request takes one category.** `MarketplaceQuery` holds the type chip that is on (`typeId`, a root category) and the picked character (`character`, a Character Skins child with its name);
 `categoryId` is the member's category when one is picked, else the character's id when one is picked, else the type's, and that one id is what `Generic_Category` gets.

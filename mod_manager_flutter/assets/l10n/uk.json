@@ -187,6 +187,8 @@
       "check_all": "Перевірити всі на оновлення",
       "update_n": "Оновити {count}",
       "search_hint": "Назва або персонаж",
+      "tag_filter": "Тег: {tag}",
+      "tag_filter_clear": "Прибрати фільтр за тегом",
       "off": "Вимкнені",
       "folder_missing": "Теки немає",
       "cant_check": "Не перевіряються",

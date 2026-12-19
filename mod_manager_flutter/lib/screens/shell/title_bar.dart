@@ -4,16 +4,22 @@ import 'package:window_manager/window_manager.dart';
 import '../../core/palette.dart';
 import '../../core/type_scale.dart';
 import '../../l10n/app_localizations.dart';
+import 'title_bar_search.dart';
 
 /// The window's title bar, drawn by the app. See `docs/desktop-integration.md` §4.
 ///
 /// Dragging it moves the window, a double-click maximises or restores, and a right-click opens the desktop's own
-/// window menu. Edge resizing is the platform's: GTK draws a resize border outside the window on Linux, and Windows
-/// keeps its own border on every side but the top, which [_TopResizeEdge] covers.
+/// window menu, all around the search field when it is drawn. Edge resizing is the platform's: GTK draws a
+/// resize border outside the window on Linux, and Windows keeps its own border on every side but the top, which
+/// [_TopResizeEdge] covers.
 class ZenithTitleBar extends StatefulWidget {
-  const ZenithTitleBar({super.key});
+  const ZenithTitleBar({super.key, this.search = false});
 
   static const double height = 44;
+
+  /// Whether the bar draws the search field that opens the command palette: on the main screen only, which is the
+  /// one screen that hosts the palette.
+  final bool search;
 
   @override
   State<ZenithTitleBar> createState() => _ZenithTitleBarState();
@@ -46,6 +52,16 @@ class _ZenithTitleBarState extends State<ZenithTitleBar> with WindowListener {
   Future<void> _toggleMaximize() async =>
       _maximized ? windowManager.unmaximize() : windowManager.maximize();
 
+  /// A part of the bar that drags the window, maximises it on a double-click and opens the window menu on a
+  /// right-click.
+  Widget _drag([Widget? child]) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onPanStart: (_) => windowManager.startDragging(),
+    onDoubleTap: _toggleMaximize,
+    onSecondaryTap: () => windowManager.popUpWindowMenu(),
+    child: child,
+  );
+
   @override
   Widget build(BuildContext context) {
     final palette = ZenithPalette.of(context);
@@ -56,50 +72,73 @@ class _ZenithTitleBarState extends State<ZenithTitleBar> with WindowListener {
     return Material(
       color: palette.chrome,
       child: Container(
-      height: ZenithTitleBar.height,
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: palette.divider)),
-      ),
-      child: Stack(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onPanStart: (_) => windowManager.startDragging(),
-                  onDoubleTap: _toggleMaximize,
-                  onSecondaryTap: () => windowManager.popUpWindowMenu(),
-                  child: const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: EdgeInsets.only(left: 16),
-                      child: _Wordmark(),
+        height: ZenithTitleBar.height,
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: palette.divider)),
+        ),
+        child: Stack(
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) => Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.search) ...[
+                    // The search field sits between drag areas and never inside one, or the double-click detector
+                    // would hold its tap back until the double-tap timeout passed. The two equal areas centre it in
+                    // the room left beside the wordmark and the window buttons.
+                    _drag(
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16),
+                        child: SizedBox(width: 200, child: Align(alignment: Alignment.centerLeft, child: _Wordmark())),
+                      ),
                     ),
+                    Expanded(child: _drag()),
+                    // The strips above and below the field drag too. The field sits 7px from the top, as the board
+                    // snaps it: centred above the 1px bottom border it would sit on a half pixel and blur its border.
+                    SizedBox(
+                      width: titleBarSearchWidth(constraints.maxWidth),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(height: 7, child: _drag()),
+                          const TitleBarSearchField(),
+                          Expanded(child: _drag()),
+                        ],
+                      ),
+                    ),
+                    Expanded(child: _drag()),
+                    SizedBox(width: 16, child: _drag()),
+                  ] else
+                    Expanded(
+                      child: _drag(
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(padding: EdgeInsets.only(left: 16), child: _Wordmark()),
+                        ),
+                      ),
+                    ),
+                  _WindowButton(
+                    label: loc.t('shell.window.minimize'),
+                    glyph: _Glyph.minimize,
+                    onPressed: () => windowManager.minimize(),
                   ),
-                ),
+                  _WindowButton(
+                    label: loc.t(_maximized ? 'shell.window.restore' : 'shell.window.maximize'),
+                    glyph: _maximized ? _Glyph.restore : _Glyph.maximize,
+                    onPressed: _toggleMaximize,
+                  ),
+                  _WindowButton(
+                    label: loc.t('shell.window.close'),
+                    glyph: _Glyph.close,
+                    onPressed: () => windowManager.close(),
+                    isClose: true,
+                  ),
+                ],
               ),
-              _WindowButton(
-                label: loc.t('shell.window.minimize'),
-                glyph: _Glyph.minimize,
-                onPressed: () => windowManager.minimize(),
-              ),
-              _WindowButton(
-                label: loc.t(_maximized ? 'shell.window.restore' : 'shell.window.maximize'),
-                glyph: _maximized ? _Glyph.restore : _Glyph.maximize,
-                onPressed: _toggleMaximize,
-              ),
-              _WindowButton(
-                label: loc.t('shell.window.close'),
-                glyph: _Glyph.close,
-                onPressed: () => windowManager.close(),
-                isClose: true,
-              ),
-            ],
-          ),
-          if (!_maximized) const _TopResizeEdge(),
-        ],
-      ),
+            ),
+            if (!_maximized) const _TopResizeEdge(),
+          ],
+        ),
       ),
     );
   }
