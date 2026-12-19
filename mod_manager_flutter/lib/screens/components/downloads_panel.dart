@@ -321,10 +321,7 @@ class _GroupLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: EdgeInsets.fromLTRB(2, topOf(first: first), 2, _bottom),
-        child: Text(
-          text.toUpperCase(),
-          style: ZenithType.of(context).caps.copyWith(color: color ?? ZenithPalette.of(context).text3),
-        ),
+        child: CapsLabel(text, color: color),
       );
 }
 

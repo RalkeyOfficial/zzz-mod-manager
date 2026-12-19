@@ -530,7 +530,39 @@
     "delete_body": "Only the loadout goes. Its mods stay in your library as they are, and nothing in the game changes.",
     "delete_failed_title": "Couldn't delete the loadout"
   },
+  "palette": {
+    "title": "Command palette",
+    "input_label": "Search",
+    "results_label": "Results",
+    "group_characters": "Characters",
+    "group_mods": "Mods",
+    "group_tags": "Tags",
+    "group_pages": "Pages",
+    "group_actions": "Actions",
+    "badge_update": "Update",
+    "hint_open": "Open",
+    "hint_run": "Run",
+    "footer_move": "Move",
+    "footer_toggle": "Turn on or off",
+    "footer_actions_hint": "Type {key} for actions only",
+    "footer_actions_mode": "Actions only",
+    "settings_section": "Settings · {section}",
+    "action_turn_on_for": "Turn on {mod} for {character}",
+    "action_find_on_gamebanana": "Find {character} mods on GameBanana",
+    "action_turn_off_for": "Turn off every mod for {character}",
+    "action_update_single": "Update {count} mod",
+    "action_update_plural": "Update {count} mods",
+    "action_show_favorites": "Show favorite mods",
+    "action_show_attention": "Show mods that can't be checked",
+    "action_search_gamebanana": "Search GameBanana for “{query}”",
+    "no_results": "No results for “{query}”",
+    "no_results_hint": "Try a character, a mod's name, a tag or an action.",
+    "no_actions": "No action matches “{query}”"
+  },
   "shell": {
+    "search": {
+      "placeholder": "Search mods, characters and actions"
+    },
     "window": {
       "minimize": "Minimize",
       "maximize": "Maximize",

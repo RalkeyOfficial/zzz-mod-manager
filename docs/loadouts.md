@@ -115,6 +115,6 @@ After a delete, the loadout below it is shown, or Vanilla after the last.
 
 ## 9. Out of scope
 
-- Applying a loadout from the command palette: slice 11's design note decides that, and Apply's rules here hold for it.
+- Applying a loadout from the command palette: not offered, since Apply shows the whole setup before the press and has no Undo; the palette reaches the Loadouts page ([`command-palette.md`](command-palette.md) §6).
 - A loadout applied on top of what is on, and loadouts built on another (§2.1).
 - Exporting a loadout or sharing one with another user.

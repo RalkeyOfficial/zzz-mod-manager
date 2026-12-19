@@ -3,12 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/button_working.dart';
 import '../../core/palette.dart';
-import '../../core/type_scale.dart';
 import '../../l10n/app_localizations.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
 import '../components/downloads_button.dart';
 import '../components/sidebar_nav_item.dart';
+import '../components/zenith_controls.dart' show CapsLabel;
 import 'keycap.dart';
 import 'launch_game.dart';
 
@@ -137,10 +137,7 @@ class _SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.fromLTRB(12, top, 12, 8),
-    child: Text(
-      text.toUpperCase(),
-      style: ZenithType.of(context).caps.copyWith(color: ZenithPalette.of(context).text3),
-    ),
+    child: CapsLabel(text),
   );
 }
 

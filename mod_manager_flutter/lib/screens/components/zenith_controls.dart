@@ -176,6 +176,22 @@ class _Segment extends StatelessWidget {
   }
 }
 
+/// A label over a group of rows, upper-cased in the caps role: [ZenithPalette.text3] unless [color] is given, and
+/// the role's line height unless [height] is.
+class CapsLabel extends StatelessWidget {
+  const CapsLabel(this.text, {super.key, this.color, this.height});
+
+  final String text;
+  final Color? color;
+  final double? height;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text.toUpperCase(),
+    style: ZenithType.of(context).caps.copyWith(color: color ?? ZenithPalette.of(context).text3, height: height),
+  );
+}
+
 /// A 28px filter chip, with an optional count after its label. Selected takes [ZenithPalette.selected].
 class ZenithChip extends StatelessWidget {
   const ZenithChip({

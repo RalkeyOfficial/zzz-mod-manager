@@ -309,10 +309,19 @@ final updatesCantCheckHiddenProvider = StateProvider<bool>((ref) => false);
 /// is none to show, or it was undone.
 final lastMarkingProvider = StateProvider<List<MarkedAsCurrent>?>((ref) => null);
 
+/// Raised by one to ask the command palette's host to open the palette, or to close it when it is open, as Ctrl K
+/// does: the title bar's search field raises it. A count, as [downloadsPanelRequestProvider] is.
+final commandPaletteRequestProvider = StateProvider<int>((ref) => 0);
+
+/// The one tag the All mods table is narrowed to, or null for none (`docs/command-palette.md` §8). Compared trimmed
+/// and without regard to case.
+final allModsTagProvider = StateProvider<String?>((ref) => null);
+
 /// Opens the All mods table on [filter] alone: no search, no folded group and no mod's page left from before, so it
-/// shows every mod the filter keeps.
-void openAllModsFiltered(WidgetRef ref, AllModsFilter filter) {
+/// shows every mod the filter keeps. Narrowed to [tag] when given; any tag set before is cleared otherwise.
+void openAllModsFiltered(WidgetRef ref, AllModsFilter filter, {String? tag}) {
   ref.read(allModsFilterProvider.notifier).state = filter;
+  ref.read(allModsTagProvider.notifier).state = tag;
   ref.read(allModsSearchProvider.notifier).state = '';
   ref.read(allModsCollapsedProvider.notifier).state = const {};
   ref.read(openModPageProvider.notifier).state = null;

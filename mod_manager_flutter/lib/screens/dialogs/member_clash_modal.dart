@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/palette.dart';
@@ -109,38 +110,53 @@ class MemberClashModal extends StatelessWidget {
     final member = members.where((m) => m.id == turningOn.characterMember).firstOrNull;
     final name = {'mod': turningOn.name};
 
-    return ZenithDialog.compact(
-      alert: true,
-      width: 560,
-      leading: ModThumb(mod: turningOn, width: 64, height: 44, radius: 8, spacing: 7, bordered: true),
-      title: loc.t(move ? 'library.members.clash_move_title' : 'library.members.clash_title', params: name),
-      subtitle: loc.t(
-        'library.members.clash_byline',
-        params: {'character': agent.fullName, 'who': member?.name ?? whole},
-      ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 18,
-        children: [
-          Text(_why(loc, member, whole), style: text.bodyMedium?.copyWith(color: palette.textProse, height: 1.6)),
-          _table(context, palette),
-          Text(
-            loc.t('library.members.clash_one_at_a_time', params: {'character': agent.fullName}),
-            style: text.bodySmall?.copyWith(color: palette.text2),
+    // A held Space acts once: the palette's Space that opened this popup may still be down, and its repeats would
+    // press the focused button.
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, event) => event is KeyRepeatEvent && event.logicalKey == LogicalKeyboardKey.space
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored,
+      child: ZenithDialog.compact(
+        alert: true,
+        width: 560,
+        leading: ModThumb(mod: turningOn, width: 64, height: 44, radius: 8, spacing: 7, bordered: true),
+        title: loc.t(move ? 'library.members.clash_move_title' : 'library.members.clash_title', params: name),
+        subtitle: loc.t(
+          'library.members.clash_byline',
+          params: {'character': agent.fullName, 'who': member?.name ?? whole},
+        ),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 18,
+          children: [
+            Text(_why(loc, member, whole), style: text.bodyMedium?.copyWith(color: palette.textProse, height: 1.6)),
+            _table(context, palette),
+            Text(
+              loc.t('library.members.clash_one_at_a_time', params: {'character': agent.fullName}),
+              style: text.bodySmall?.copyWith(color: palette.text2),
+            ),
+          ],
+        ),
+        footerStart: Text(
+          loc.t('library.members.clash_nothing_deleted'),
+          style: text.bodySmall?.copyWith(color: palette.text3),
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(loc.t('mods.dialog.cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              loc.t(move ? 'library.members.clash_confirm_move' : 'library.members.clash_confirm', params: name),
+            ),
           ),
         ],
       ),
-      footerStart: Text(
-        loc.t('library.members.clash_nothing_deleted'),
-        style: text.bodySmall?.copyWith(color: palette.text3),
-      ),
-      actions: [
-        TextButton(autofocus: true, onPressed: () => Navigator.pop(context, false), child: Text(loc.t('mods.dialog.cancel'))),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, true),
-          child: Text(loc.t(move ? 'library.members.clash_confirm_move' : 'library.members.clash_confirm', params: name)),
-        ),
-      ],
     );
   }
 

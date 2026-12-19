@@ -69,7 +69,7 @@ A walk is about half a millisecond a mod, and only the mods on screen are measur
 There is no "open character folder": the library is flat, so a character has no folder of their own.
 
 **A mod dropped or pasted on a character the user picked is filed under that character**, which replaces working the character out from the name: where they dropped it is what they said.
-Picked means clicked in the character list; a character the app put on screen does not count. The page shown before the user picks one is a fallback, and filing five archives for five agents under it would be the app's guess, not theirs.
+Picked means clicked in the character list or picked in the command palette ([`command-palette.md`](command-palette.md) §5); a character the app put on screen does not count. The page shown before the user picks one is a fallback, and filing five archives for five agents under it would be the app's guess, not theirs.
 There, on Unassigned and on the All mods table, the character is worked out from each mod's name. The drop tile says which of the two a drop will do, and on an agent with members which of them it is added for (§18).
 
 ## 4. A rescan only reaches the grid if the library came back different

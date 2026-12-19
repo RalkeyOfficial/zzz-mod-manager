@@ -70,7 +70,7 @@ With One at a time off, nothing is switched off and nothing asks.
 
 ### 6.2 Every way a mod is turned on
 
-The rule of §6 replaces "same group" wherever a press decides what to switch off: the card's switch, the mod page, the right-click menu, Turn on after import, and All mods' bulk Enable. The command palette follows the same rule when it is built. Applying a loadout decides nothing and so never asks: it puts back the set the user saved and turns everything else off ([`loadouts.md`](loadouts.md) §5.2); its Add to loadout follows bulk Enable below.
+The rule of §6 replaces "same group" wherever a press decides what to switch off: the card's switch, the mod page, the right-click menu, the command palette's Space and its Turn on ([`command-palette.md`](command-palette.md) §4, §6), Turn on after import, and All mods' bulk Enable. Applying a loadout decides nothing and so never asks: it puts back the set the user saved and turns everything else off ([`loadouts.md`](loadouts.md) §5.2); its Add to loadout follows bulk Enable below.
 
 - **Turn on after import** runs in the Library after the review, so it asks like a press.
 - **Turn on after install** runs in the background with the download queue and cannot ask. For the popup's cases it switches nothing off: the mod stays off, and its "installed" notification says why, with a Turn on button that asks.

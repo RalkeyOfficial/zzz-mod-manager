@@ -303,7 +303,7 @@ final class PageEntry extends PaletteEntry {
 }
 
 final class ActionEntry extends PaletteEntry {
-  const ActionEntry({required this.kind, this.groupId, this.modId});
+  const ActionEntry({required this.kind, this.groupId, this.modId, this.shownModIds = const []});
 
   final PaletteActionKind kind;
 
@@ -313,12 +313,19 @@ final class ActionEntry extends PaletteEntry {
   /// The mod Turn on names.
   final String? modId;
 
-  @override
-  bool operator ==(Object other) =>
-      other is ActionEntry && other.kind == kind && other.groupId == groupId && other.modId == modId;
+  /// The character's mods that are rows of the Mods group, the only ones "Turn off every mod" may turn off.
+  final List<String> shownModIds;
 
   @override
-  int get hashCode => Object.hash(kind, groupId, modId);
+  bool operator ==(Object other) =>
+      other is ActionEntry &&
+      other.kind == kind &&
+      other.groupId == groupId &&
+      other.modId == modId &&
+      listEquals(other.shownModIds, shownModIds);
+
+  @override
+  int get hashCode => Object.hash(kind, groupId, modId, Object.hashAll(shownModIds));
 
   @override
   String toString() => 'ActionEntry($kind, $groupId, $modId)';
@@ -544,9 +551,12 @@ PaletteResults paletteResults({
         for (final mod in mods)
           if (mod.groupId == id && mod.active) mod.id,
       };
-      final shown = {for (final found in modRows) found.mod.id};
-      if (on.isNotEmpty && shown.containsAll(on)) {
-        contextual.add(ActionEntry(kind: PaletteActionKind.turnOffFor, groupId: id));
+      final shown = [
+        for (final found in modRows)
+          if (found.mod.groupId == id) found.mod.id,
+      ];
+      if (on.isNotEmpty && shown.toSet().containsAll(on)) {
+        contextual.add(ActionEntry(kind: PaletteActionKind.turnOffFor, groupId: id, shownModIds: shown));
       }
     }
   }

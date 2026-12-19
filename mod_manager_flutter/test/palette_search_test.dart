@@ -159,7 +159,11 @@ void main() {
       expect(_actions(results), [
         const ActionEntry(kind: PaletteActionKind.turnOnFor, groupId: 'ellen', modId: 'Shark Hoodie Recolor'),
         const ActionEntry(kind: PaletteActionKind.findOnGameBanana, groupId: 'ellen'),
-        const ActionEntry(kind: PaletteActionKind.turnOffFor, groupId: 'ellen'),
+        const ActionEntry(
+          kind: PaletteActionKind.turnOffFor,
+          groupId: 'ellen',
+          shownModIds: ['Winter Maid Uniform', 'Shark Hoodie Recolor', 'Beach Day', 'Classic Long Skirt'],
+        ),
       ]);
       expect([for (final g in results.groups) g.group], [
         PaletteGroup.characters,

@@ -585,7 +585,40 @@
     "delete_body": "Зникне лише набір. Його моди лишаються в бібліотеці як є, і в грі нічого не зміниться.",
     "delete_failed_title": "Не вдалося видалити набір"
   },
+  "palette": {
+    "title": "Палітра команд",
+    "input_label": "Пошук",
+    "results_label": "Результати",
+    "group_characters": "Персонажі",
+    "group_mods": "Моди",
+    "group_tags": "Теги",
+    "group_pages": "Сторінки",
+    "group_actions": "Дії",
+    "badge_update": "Оновлення",
+    "hint_open": "Відкрити",
+    "hint_run": "Виконати",
+    "footer_move": "Переміщення",
+    "footer_toggle": "Увімкнути або вимкнути",
+    "footer_actions_hint": "Введіть {key}, щоб бачити лише дії",
+    "footer_actions_mode": "Лише дії",
+    "settings_section": "Налаштування · {section}",
+    "action_turn_on_for": "Увімкнути {mod} для {character}",
+    "action_find_on_gamebanana": "Знайти моди для {character} на GameBanana",
+    "action_turn_off_for": "Вимкнути всі моди для {character}",
+    "action_update_single": "Оновити {count} мод",
+    "action_update_few": "Оновити {count} моди",
+    "action_update_plural": "Оновити {count} модів",
+    "action_show_favorites": "Показати обрані моди",
+    "action_show_attention": "Показати моди, що не перевіряються",
+    "action_search_gamebanana": "Шукати «{query}» на GameBanana",
+    "no_results": "Нічого не знайдено за запитом «{query}»",
+    "no_results_hint": "Спробуйте ім’я персонажа, назву мода, тег або дію.",
+    "no_actions": "Жодна дія не відповідає «{query}»"
+  },
   "shell": {
+    "search": {
+      "placeholder": "Пошук модів, персонажів і дій"
+    },
     "window": {
       "minimize": "Згорнути",
       "maximize": "Розгорнути",

@@ -13,6 +13,7 @@ import 'screens/mods_screen.dart';
 import 'screens/components/download_queue_host.dart';
 import 'screens/components/launch_update_check_host.dart';
 import 'screens/components/library_actions_host.dart';
+import 'screens/components/palette/command_palette_host.dart';
 import 'screens/components/shader_fixes_notices.dart';
 import 'screens/components/notification_overlay.dart';
 import 'screens/components/rescan_on_focus.dart';
@@ -352,38 +353,42 @@ class MainScreen extends ConsumerWidget {
     // the user starts from the Library, which outlives the page it was pressed
     // on and can end in a dialog. `ShaderRestartNoticeHost` is here because
     // placed shader files change from updates and deletes as well as toggles.
+    // `CommandPaletteHost` is inside `LibraryActionsHost`, since a result it
+    // runs, such as Check all for updates or Update N mods, reaches that host.
     return DownloadQueueHost(
       child: LaunchUpdateCheckHost(
         child: LibraryActionsHost(
-          child: ShaderRestartNoticeHost(
-            child: Scaffold(
-              body: Column(
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        const AppSidebar(),
-                        Expanded(
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 180),
-                            child: switch (destination) {
-                              // One key for the Library's views, so moving between them keeps the page and its mod page.
-                              AppDestination.characters ||
-                              AppDestination.allMods ||
-                              AppDestination.updates => const ModsScreen(key: ValueKey('mods')),
-                              AppDestination.loadouts => const LoadoutsScreen(key: ValueKey('loadouts')),
-                              AppDestination.browse => const MarketplaceScreen(key: ValueKey('marketplace')),
-                              AppDestination.settings => const SettingsScreen(key: ValueKey('settings')),
-                            },
+          child: CommandPaletteHost(
+            child: ShaderRestartNoticeHost(
+              child: Scaffold(
+                body: Column(
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const AppSidebar(),
+                          Expanded(
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 180),
+                              child: switch (destination) {
+                                // One key for the Library's views, so moving between them keeps the page and its mod page.
+                                AppDestination.characters ||
+                                AppDestination.allMods ||
+                                AppDestination.updates => const ModsScreen(key: ValueKey('mods')),
+                                AppDestination.loadouts => const LoadoutsScreen(key: ValueKey('loadouts')),
+                                AppDestination.browse => const MarketplaceScreen(key: ValueKey('marketplace')),
+                                AppDestination.settings => const SettingsScreen(key: ValueKey('settings')),
+                              },
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const AppStatusBar(),
-                  // Draws nothing: reads the library again on return to the window.
-                  const RescanOnWindowFocus(),
-                ],
+                    const AppStatusBar(),
+                    // Draws nothing: reads the library again on return to the window.
+                    const RescanOnWindowFocus(),
+                  ],
+                ),
               ),
             ),
           ),
