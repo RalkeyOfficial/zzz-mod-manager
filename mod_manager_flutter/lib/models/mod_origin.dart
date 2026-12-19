@@ -158,6 +158,11 @@ class ModOrigin {
     return null;
   }
 
+  /// Whether a layer records the file [fileId] of the page [modId], so the folder already holds that download. False
+  /// when either is unknown.
+  bool holdsFile(int? modId, int? fileId) =>
+      modId != null && fileId != null && downloads.any((layer) => layer.modId == modId && layer.fileId == fileId);
+
   /// Every layer that can be asked about — one with no mod id names no page.
   List<ModDownload> get trackable =>
       [for (final download in downloads) if (download.hasIdentity) download];

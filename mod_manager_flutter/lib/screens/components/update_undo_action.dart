@@ -230,7 +230,7 @@ UpdateUndoProblem? _problemOf(UpdateApplyFailure? failure, {bool partial = false
       null => null,
       UpdateApplyFailure.snapshot => UpdateUndoProblem.notSaved,
       UpdateApplyFailure.modMissing => UpdateUndoProblem.folderGone,
-      UpdateApplyFailure.copy || UpdateApplyFailure.layout => UpdateUndoProblem.partWay,
+      UpdateApplyFailure.copy || UpdateApplyFailure.layout || UpdateApplyFailure.baseUnderRefused => UpdateUndoProblem.partWay,
       UpdateApplyFailure.reorderLeft => UpdateUndoProblem.reorderLeft,
       UpdateApplyFailure.unreadable => UpdateUndoProblem.notRead,
     };

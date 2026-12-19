@@ -4,8 +4,8 @@ import '../../models/character_info.dart';
 import '../../services/update_apply/update_applier.dart';
 
 /// What a write that did not land says, by how it failed: the snapshot, a mod gone, the copy, a reorder left part-way,
-/// a folder that could not be read, or a layout that could not be settled.
-/// A drop's Update it and the base a dropped patch names say it on a card.
+/// a folder that could not be read, a folder whose record already has the base meant to go under it, or a layout that
+/// could not be settled. A drop's Update it and a named base say it on a card.
 NotificationLines updateFailureMessage(
   AppLocalizations loc,
   UpdateApplyResult result,
@@ -38,6 +38,11 @@ NotificationLines updateFailureMessage(
       UpdateApplyFailure.unreadable => NotificationLines(
           loc.t('mods.update_apply.unreadable_title'),
           loc.t('mods.update_apply.unreadable', params: {'mod': mod.name}),
+          kind: NotificationKind.error,
+        ),
+      UpdateApplyFailure.baseUnderRefused => NotificationLines(
+          loc.t('mods.update_apply.base_under_refused_title'),
+          loc.t('mods.update_apply.base_under_refused', params: {'mod': mod.name}),
           kind: NotificationKind.error,
         ),
       _ => NotificationLines(

@@ -1187,3 +1187,14 @@ An update run asks the same question when the file picked for a mod's base is sh
 | Add it to a different mod you have | The same layer on top of that mod's folder, which is marked as being written while it lands. The mod the update was for records nothing and keeps its update. |
 
 A patch already on the folder from the same page stays where it is, and the new one goes on top of it as a layer of its own, as any patch installed from that page does. Both folders' session verdicts that a layer changed are dropped, since a verdict names the layers it read.
+
+### A mod made a patch by hand
+
+Make this a patch for… ([`applying-updates.md`](applying-updates.md#making-an-installed-mod-a-patch)) records the same two shapes the install does, from a mod already in the library:
+
+| Answer | What the record holds |
+|---|---|
+| Put it into a mod you already have | A layer on top of the picked mod, with the mod's own download record (page, file, version, md5, confidences, dismissal) and the files it placed, under a uid of its own. A mod marked Local, or one with no page, becomes a layer with no page, named as the mod was. The mod's own folder and record go to the trash with it |
+| Install the mod it patches from GameBanana | The picked file inserted at the bottom at `exact`, under a uid made before the write, with the files written; the mod's own layer above it with the files put back; `patch_shaped` set; the base's layout as the folder's ingest, and no `sibling_group`. Another file of the mod's own page is inserted the same way, two layers of one page ([above](#two-layers-of-one-page)); only the mod's own file is refused |
+
+Every layer of both shapes has a uid and a file list, so either half can be taken out again ([Taking a patch out](#taking-a-patch-out)), the base excepted. A Local mod stays Local after the second answer: tracking is the folder's, so neither the base nor the patch is checked until the user turns it on, and the window says so before the press. Both folders' session verdicts are dropped, as for any write that adds a layer.

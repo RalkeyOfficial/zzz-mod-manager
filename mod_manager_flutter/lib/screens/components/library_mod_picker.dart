@@ -188,10 +188,7 @@ class LibraryModPicker extends StatelessWidget {
   String? _blocked(ModInfo mod) {
     final origin = mod.origin;
     if (origin == null) return null;
-    final fileId = patchFileId;
-    if (fileId != null && origin.downloads.any((layer) => layer.modId == patchModId && layer.fileId == fileId)) {
-      return 'mods.resolve.file_in_folder';
-    }
+    if (origin.holdsFile(patchModId, patchFileId)) return 'mods.resolve.file_in_folder';
     if (origin.needsBase) return 'mods.resolve.step3_name_base_first';
     return null;
   }

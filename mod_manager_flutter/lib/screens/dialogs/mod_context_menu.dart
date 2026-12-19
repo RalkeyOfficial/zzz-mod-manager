@@ -6,6 +6,7 @@ import '../../models/character_info.dart';
 import '../../models/mod_download.dart';
 import '../../models/mod_origin.dart';
 import '../../models/origin_enums.dart';
+import '../../services/make_patch_plan.dart';
 import '../../services/patch_removal.dart';
 import '../../utils/member_names.dart' show modCharacterName;
 import '../components/folder_downloads_summary.dart' show downloadName, layerLine, sharedPageFile;
@@ -116,7 +117,8 @@ void showModContextMenu(
         icon: Icons.link_rounded,
         onSelected: actions.updateTracking,
       ),
-      if (actions.makePatch case final makePatch?)
+      // Only a folder that records at most one download: making two downloads a patch of a third would take them apart.
+      if (actions.makePatch case final makePatch? when canMakePatch(mod.origin))
         ZenithMenuEntry(label: loc.t('mods.menu.make_patch'), icon: Icons.layers_outlined, onSelected: makePatch),
       // Only a patch this folder can take back out, which is one the app installed and recorded the files of, from a
       // page or dragged in; one entry per patch, named when there are several.

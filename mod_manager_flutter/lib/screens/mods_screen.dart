@@ -67,6 +67,7 @@ import 'dialogs/import_review_dialog.dart';
 import 'dialogs/import_selection_dialog.dart';
 import 'dialogs/member_clash_modal.dart';
 import 'dialogs/member_move_flow.dart';
+import 'dialogs/make_patch_flow.dart';
 import 'dialogs/mod_context_menu.dart';
 import 'dialogs/mod_update_dialog.dart';
 import 'dialogs/patch_install_flow.dart';
@@ -617,6 +618,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     }
   }
 
+  /// Opens Make this a patch for… and reads the library again after a write, for a page still showing; the writes
+  /// reach the library themselves.
+  Future<void> _makePatch(ModInfo mod) async {
+    if (await makePatchFlow(context, ref, mod: mod) && mounted) await loadMods();
+  }
+
   void _showContextMenu(BuildContext context, ModInfo mod, Offset position) {
     showModContextMenu(
       context,
@@ -632,6 +639,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         updateTracking: () => unawaited(_resolveOrigin(mod)),
         removePatch: (patch) => unawaited(_removePatch(mod, patch)),
         delete: () => unawaited(_deleteMod(mod)),
+        makePatch: () => unawaited(_makePatch(mod)),
       ),
       // Whatever this session already knows. Nothing is fetched for a menu.
       patchNames: {

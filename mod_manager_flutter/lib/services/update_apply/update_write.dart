@@ -263,7 +263,7 @@ Future<void> _writeAll({
           patchFiles: target.patchFiles,
           previousVersion: target.mod.origin?.base?.version,
           previousVersionLabel: target.mod.origin?.base?.versionLabel,
-          baseUnder: under == null ? null : (uid: under.uid, layer: DownloadKey.base(remoteModId)),
+          baseUnder: under?.uid,
           onStep: onStep == null ? null : (step) => onStep(target.mod, step),
         ),
       );
@@ -417,7 +417,7 @@ extension UpdatePreviewSources on UpdatePreview {
 /// The folder is turned off if it was on and snapshotted, each file goes where the folder keeps the same name, the files it replaces are kept so the patch can be taken out again,
 /// and the layer is recorded on top at `exact` with the file's page and id, as a patch installed into a mod is (`docs/origin-tracking.md` §10).
 /// A patch from the same page already on the folder stays, and this one goes on top of it as a layer of its own.
-/// [into] is marked as being written for the whole of it, the record included.
+/// [into] is marked as being written for the whole of it, the record included. The write is [placePatchLayer]'s.
 ///
 /// [dismissBase] is given when the patch goes on top of the folder of the mod the update was for:
 /// it records on that mod's layer the dismissal Ignore writes for the check the press was made from ([UpdateMod.dismissUpTo]), so the same files are not offered again.
@@ -435,62 +435,123 @@ Future<AppliedUpdate> placeUpdateAsPatch(
     WritesInFlight.shared.track(() async {
       final request = prepared.request;
       final file = request.file;
-      AppliedUpdate failed(UpdateApplyFailure failure) =>
-          AppliedUpdate(mod: into, result: UpdateApplyResult.failed(failure));
 
-      final sources = target.preview.sourceFolders;
-      if (!target.preview.placeableAsPatch) return failed(UpdateApplyFailure.layout);
-      final folder = Directory(path.join(request.modsPath, into.id));
-      if (!await folder.exists()) return failed(UpdateApplyFailure.modMissing);
-
-      final services = prepared.services;
-      final mods = services.mods;
-      final source = Directory(sources.single);
-      final incoming = await readFolderContents(source);
-      final existing = await readFolderContents(folder);
-      final placement = resolvePatchPlacement(incoming: incoming.files, target: existing.files);
-      if (placement.needsChoice || placement.matchedNothing) return failed(UpdateApplyFailure.layout);
-
+      if (!target.preview.placeableAsPatch) {
+        return AppliedUpdate(mod: into, result: UpdateApplyResult.failed(UpdateApplyFailure.layout));
+      }
       final patch = PatchIdentity(
         modId: request.remoteModId,
         name: target.mod.origin?.downloads.where((d) => d.modId == request.remoteModId).firstOrNull?.name,
         file: file,
         archiveMd5: prepared.unpacked.archiveMd5,
       );
-      final (result, writesStarted) = await whileWritingModCounted(container, into.id, kind: ModWriteKind.patchInstall, () async {
-        final applied = await _placeLayer(
-          services.applier,
-          mod: into,
-          folder: folder,
-          source: source,
-          incoming: incoming,
-          existing: existing,
-          placement: placement,
-          layer: null,
-          onStep: onStep,
-        );
-        if (!applied.success) return applied;
-        await mods.updateModOrigin(into.id, (current) {
-          final next = withAppliedPatch(
-            current,
-            patch.layer.copyWith(
-              uid: applied.layerUid,
-              files: applied.writtenFiles,
-              // A pick below the newest listed records the rest as passed over, as every write of a layer does.
-              updatesDismissedUntil: dismissalAfterTaking(file, request.published),
-            ),
-          );
-          return dismissBase == null ? next : next.withDismissal(subject: dismissBase.layer, until: dismissBase.until);
-        });
-        return applied;
-      });
-
-      await _afterPlacement(container, services, into.id, result);
-      container.invalidate(libraryProvider);
-      // A new layer on top of the folder's, which Undo takes out by its uid; the applier gave a folder with no layer an
-      // unnamed base for it to sit on.
-      return AppliedUpdate(mod: into, result: result, newLayer: true, writesStarted: writesStarted);
+      final placed = await placePatchLayer(
+        container,
+        prepared.services,
+        into: into,
+        folder: Directory(path.join(request.modsPath, into.id)),
+        source: Directory(target.preview.sourceFolders.single),
+        // A pick below the newest listed records the rest as passed over, as every write of a layer does.
+        layer: patch.layer.copyWith(updatesDismissedUntil: dismissalAfterTaking(file, request.published)),
+        dismissBase: dismissBase,
+        onStep: onStep,
+      );
+      // The run does not read the record; one that threw, or a throw from what follows the write, stops the run's
+      // write here.
+      if (placed.recordError ?? placed.afterError case final error?) Error.throwWithStackTrace(error.error, error.stack);
+      return placed.applied;
     });
+
+/// What [placePatchLayer] did: the write, and how its record went, null when none was attempted. [recordError] is a
+/// record write that threw after the files landed, and [afterError] a throw from reading the keys again or pruning the
+/// snapshots after the write, which changed nothing the write did.
+typedef PlacedPatchLayer = ({
+  AppliedUpdate applied,
+  OriginWriteResult? recorded,
+  ({Object error, StackTrace stack})? recordError,
+  ({Object error, StackTrace stack})? afterError,
+});
+
+/// Places the files of [source] over the folder [folder] of [into] as a new patch layer recorded as [layer] on top,
+/// by placement and never by the wipe: the folder turned off if it was on and snapshotted, each file put where the
+/// folder keeps the same name or at its own path where it keeps none, the files it replaces kept under the new layer's
+/// uid, the folder turned on again as it was, and [layer] recorded on top with that uid and the files placed.
+/// [into] is marked as being written for the whole of it, the record included, and the library is read again after.
+///
+/// Refused, with nothing written, when the folder is gone ([UpdateApplyFailure.modMissing]) or the placement finds
+/// nothing in the folder to match or two places for a file ([UpdateApplyFailure.layout]). [source]'s
+/// `.zzz-mod-manager/` is never read as one of its files.
+///
+/// [dismissBase] records on the folder's base the dismissal Ignore writes, for a patch put on top of the mod an update
+/// was for ([placeUpdateAsPatch]).
+Future<PlacedPatchLayer> placePatchLayer(
+  ProviderContainer container,
+  UpdateServices services, {
+  required ModInfo into,
+  required Directory folder,
+  required Directory source,
+  required ModDownload layer,
+  ({DownloadKey layer, DateTime until})? dismissBase,
+  void Function(ModInfo mod, UpdateWriteStep step)? onStep,
+}) async {
+  PlacedPatchLayer failed(UpdateApplyFailure failure) => (
+        applied: AppliedUpdate(mod: into, result: UpdateApplyResult.failed(failure)),
+        recorded: null,
+        recordError: null,
+        afterError: null,
+      );
+
+  if (!await folder.exists()) return failed(UpdateApplyFailure.modMissing);
+  final incoming = await readFolderContents(source);
+  final existing = await readFolderContents(folder);
+  final placement = resolvePatchPlacement(incoming: incoming.files, target: existing.files);
+  // An empty read is also what an unreadable folder gives: placing nothing would record a layer with no files.
+  if (incoming.files.isEmpty || placement.needsChoice || placement.matchedNothing) {
+    return failed(UpdateApplyFailure.layout);
+  }
+
+  OriginWriteResult? recorded;
+  ({Object error, StackTrace stack})? recordError;
+  final (result, writesStarted) = await whileWritingModCounted(container, into.id, kind: ModWriteKind.patchInstall, () async {
+    final applied = await _placeLayer(
+      services.applier,
+      mod: into,
+      folder: folder,
+      source: source,
+      incoming: incoming,
+      existing: existing,
+      placement: placement,
+      layer: null,
+      onStep: onStep,
+    );
+    if (!applied.success) return applied;
+    try {
+      recorded = await services.mods.updateModOrigin(into.id, (current) {
+        final next = withAppliedPatch(current, layer.copyWith(uid: applied.layerUid, files: applied.writtenFiles));
+        return dismissBase == null ? next : next.withDismissal(subject: dismissBase.layer, until: dismissBase.until);
+      });
+    } catch (error, stack) {
+      recordError = (error: error, stack: stack);
+    }
+    return applied;
+  });
+
+  ({Object error, StackTrace stack})? afterError;
+  try {
+    await _afterPlacement(container, services, into.id, result);
+  } catch (error, stack) {
+    afterError = (error: error, stack: stack);
+  }
+  container.invalidate(libraryProvider);
+  // A new layer on top of the folder's, which Undo takes out by its uid; the applier gave a folder with no layer an
+  // unnamed base for it to sit on.
+  return (
+    applied: AppliedUpdate(mod: into, result: result, newLayer: true, writesStarted: writesStarted),
+    recorded: recorded,
+    recordError: recordError,
+    afterError: afterError,
+  );
+}
 
 /// The layer a write of [modId] is about: a patch for a companion, else the base. A page can be both in one folder, so the id alone does not say which.
 DownloadKey _layerKey(int modId, {required bool asCompanion}) =>

@@ -266,11 +266,10 @@ class UpdateApplier {
   /// degrades to exactly [apply] — the caller is the one that has to have told the
   /// user that.
   /// The layers' stores follow the put-back ([_putPatchBack]), read from the record as it is on disk at the write.
-  /// [baseUnder] is a base going in under a folder whose record names none (`docs/applying-updates.md` §6): `uid`, which
-  /// the record written after the files gives it, and `layer`, the base's page. It is decided once, from the record read
-  /// here: one of more than one layer, or one already holding [baseUnder]'s page, is refused as a layout failure with
-  /// nothing changed, and a write that goes ahead says so in [UpdateApplyResult.baseUnder]. Null for a base the record
-  /// already holds.
+  /// [baseUnder] is the uid of a base going in under a folder whose record names none (`docs/applying-updates.md` §6), the one the record written after the files gives it.
+  /// It is decided once, from the record read here: one of more than one layer already has its base and is refused ([UpdateApplyFailure.baseUnderRefused]) with nothing changed, and a write that goes ahead says so in [UpdateApplyResult.baseUnder].
+  /// A one-layer folder whose layer is of the base's page goes ahead: that layer becomes the patch above the base, two layers of one page (`docs/origin-tracking.md` §10).
+  /// Null for a base the record already holds.
   /// [onStep] is told which part of the write is starting, see [UpdateWriteStep].
   Future<UpdateApplyResult> applyBaseThenPatch({
     required String modName,
@@ -279,7 +278,7 @@ class UpdateApplier {
     required Iterable<String> patchFiles,
     String? previousVersion,
     String? previousVersionLabel,
-    ({String uid, DownloadKey layer})? baseUnder,
+    String? baseUnder,
     void Function(UpdateWriteStep step)? onStep,
   }) =>
       _write(
@@ -300,7 +299,7 @@ class UpdateApplier {
     required Iterable<String> patchFiles,
     String? previousVersion,
     String? previousVersionLabel,
-    ({String uid, DownloadKey layer})? baseUnder,
+    String? baseUnder,
     void Function(UpdateWriteStep step)? onStep,
   }) async {
     if (!preview.layout.canProceed) {
@@ -313,15 +312,14 @@ class UpdateApplier {
     if (ready.failure case final failure?) return UpdateApplyResult.failed(_notReady(failure));
 
     // The one decision both the put-back and the record after the files follow. A deeper stack already has its base,
-    // and one holding the page is that base, so either would file the base's files under a uid no layer is given.
+    // so the base's files would be kept under a uid no layer is given. One layer of the base's page is not that base:
+    // the caller refused the very file it holds, and the record inserts the base under it as a layer of its own.
     final origin = ready.origin;
-    if (baseUnder != null &&
-        origin != null &&
-        (origin.downloads.length > 1 || origin.downloadOf(baseUnder.layer) != null)) {
+    if (baseUnder != null && origin != null && origin.downloads.length > 1) {
       await _reactivate(modName, wasActive: turnedOff, onStep: onStep);
-      return UpdateApplyResult.failed(UpdateApplyFailure.layout);
+      return UpdateApplyResult.failed(UpdateApplyFailure.baseUnderRefused);
     }
-    final under = baseUnder?.uid;
+    final under = baseUnder;
 
     // **Resolved before the folder is touched at all**, because a placement that
     // cannot be settled has to stop this *now*: past the wipe below there is a
@@ -1266,6 +1264,10 @@ enum UpdateApplyFailure {
 
   /// The folder or its layers' stores could not be read whole, so nothing was written.
   unreadable,
+
+  /// A base meant to go in under the folder's stack found a record that already has its base, more than one layer, so
+  /// nothing was written.
+  baseUnderRefused,
 }
 
 /// The patch's files, out of the folder and safe in the snapshot.

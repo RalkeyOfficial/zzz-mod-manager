@@ -178,7 +178,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Importing window while a mod is copied is drawn like the other windows.
 - Picking which folders of an archive to install ticks nothing for you: each folder says what it holds and its size, folders of only images are pointed out as previews, and Don't install ends the download.
 - Delete moves a mod's folder to your system trash instead of removing it from the disk. If the drive has no trash, nothing is deleted until you choose "Delete for good…". Delete in All mods does the same, and both ask whether the mod's snapshots go too.
-- The right-click menu lists a mod's actions with their keys: Space turns it on or off, F favourites it, E opens Edit info and Del deletes it, while the menu is open. It also has a Make this a patch entry, and one Remove patch entry per patch.
+- The right-click menu lists a mod's actions with their keys: Space turns it on or off, F favourites it, E opens Edit info and Del deletes it, while the menu is open. It also has Make this a patch for…, which puts a mod into another mod you have as a patch, or installs the mod it patches from GameBanana underneath it, and one Remove patch entry per patch.
 - Dialogs, and the choice of a mod's character in them, share one new look: a card with a header and footer, and a searchable list of characters and types.
 - The app has a new look: a dark ink background with a violet accent, or a light paper theme, set in the Geist and Unbounded typefaces, with a new app and window icon.
 - The same kind of text is the same size on every screen.

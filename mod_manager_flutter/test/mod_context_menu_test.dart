@@ -116,10 +116,30 @@ void main() {
     expect(labels(tester), isNot(contains('Reinstall this file…')));
   });
 
-  testWidgets('Make this a patch for… is absent until its flow is wired', (tester) async {
-    await open(tester, mod());
+  group('Make this a patch for…', () {
+    testWidgets('is offered for a folder with no record, and runs its flow', (tester) async {
+      await open(tester, mod(), withMakePatch: true);
+      expect(labels(tester), contains('Make this a patch for…'));
+      await tester.tap(find.text('Make this a patch for…'));
+      await tester.pumpAndSettle();
+      expect(ran, ['make patch']);
+    });
 
-    expect(labels(tester), isNot(contains('Make this a patch for…')));
+    testWidgets('is offered for a folder of one download', (tester) async {
+      await open(tester, mod(origin: tracked()), withMakePatch: true);
+      expect(labels(tester), contains('Make this a patch for…'));
+    });
+
+    testWidgets('is not offered for a folder of two downloads', (tester) async {
+      await open(tester, mod(origin: tracked(patches: [patchFixture(modId: 1001)])), withMakePatch: true);
+      expect(labels(tester), isNot(contains('Make this a patch for…')),
+          reason: 'a mod with a patch on it, made a patch of a third, would have its stack taken apart');
+    });
+
+    testWidgets('is absent without its flow', (tester) async {
+      await open(tester, mod(origin: tracked()));
+      expect(labels(tester), isNot(contains('Make this a patch for…')));
+    });
   });
 
   group('Remove patch', () {
@@ -130,7 +150,7 @@ void main() {
 
       final all = labels(tester);
       expect(all, contains('Remove patch…'));
-      expect(all.indexOf('Remove patch…'), all.indexOf('Make this a patch for…') + 1, reason: 'after Make this a patch');
+      expect(all.indexOf('Remove patch…'), all.indexOf('Update tracking…') + 1, reason: 'after Update tracking');
       await tester.tap(find.text('Remove patch…'));
       await tester.pumpAndSettle();
       expect(ran, ['remove 1001']);

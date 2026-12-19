@@ -41,10 +41,12 @@ class BasePick {
 /// [suggested] are the mods the patch's page links, listed first and picked by nobody. [heldFileIds] are files the
 /// folder already holds, greyed in the file menu.
 class BaseChoice extends ChangeNotifier {
-  BaseChoice({this.suggested = const <int>[], this.heldFileIds = const <int>{}});
+  BaseChoice({List<int> suggested = const <int>[], this.heldFileIds = const <int>{}}) : _suggested = [...suggested];
 
-  final List<int> suggested;
+  final List<int> _suggested;
   final Set<int> heldFileIds;
+
+  List<int> get suggested => _suggested;
 
   /// What the search box holds.
   final TextEditingController query = TextEditingController();
@@ -141,7 +143,21 @@ class BaseChoice extends ChangeNotifier {
   Future<void> loadSuggestions(GameBananaClient client) async {
     if (_suggestionsAsked) return;
     _suggestionsAsked = true;
-    for (final id in suggested) {
+    await _readPages(client, [..._suggested]);
+  }
+
+  /// Lists [ids] as linked mods too, each once, and reads their pages: for links found after the picker opened.
+  Future<void> suggest(GameBananaClient client, Iterable<int> ids) async {
+    final added = [for (final id in ids.toSet()) if (!_suggested.contains(id)) id];
+    if (added.isEmpty || _disposed) return;
+    _suggested.addAll(added);
+    _changed();
+    await _readPages(client, added);
+  }
+
+  Future<void> _readPages(GameBananaClient client, List<int> ids) async {
+    for (final id in ids) {
+      if (_disposed) return;
       try {
         _suggestedPages[id] = await client.modProfile(id);
       } catch (e) {

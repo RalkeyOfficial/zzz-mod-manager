@@ -27,6 +27,7 @@ The rest of the long work that nothing else on screen shows raises one as well, 
 
 - the All mods bulk actions, Enable, Disable, Delete and Mark N as current, with a bar per mod ([`library-screen.md`](library-screen.md) §16), Mark all as current on the Updates page, and a loadout's Apply ([`loadouts.md`](loadouts.md) §5.5);
 - a restore and a patch taken out, each with Undo on its result, and that Undo itself (§8, [`library-screen.md`](library-screen.md) §15);
+- Make this a patch for…'s writes, once its window has closed: a mod put into another as a patch, whose Done has Show and no Undo, and the mod it patches written under it once its download's wait window closes, whose Done has Undo;
 - Reinstall's fetch of the mod page, until its card asks;
 - a drop or paste: unpacking its archives before the import window, and writing a patch into the mods it goes into after it.
 

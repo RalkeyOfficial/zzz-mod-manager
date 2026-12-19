@@ -132,7 +132,8 @@ final class NamedBaseFailed extends NamedBaseOutcome {
 /// download that still runs in front of the user rather than as a job of a run (`docs/update-runs.md` §9,
 /// `docs/applying-updates.md` §6).
 ///
-/// It runs inside an install's finish, which has its own window, so it waits in front of the user: the download and
+/// It runs inside an install's finish, which has its own window, or straight after Make this a patch's window, so it
+/// waits in front of the user: the download and
 /// the unpack in the wait modal ([ProgressModal]), the archive's password and its folders asked over it. Nothing is
 /// written: the caller checks what came back and writes it ([writeFetchedBase]) or ends it ([FetchedBase.end]).
 /// [patchFiles] are the folder's files the base goes under, in on-disk spelling.
@@ -376,7 +377,9 @@ Future<NamedBaseOutcome> writeFetchedBase(
 
     final applied = (await writeUpdate(container, ready, targets: [ready.primary], baseUnder: baseUnder)).applied.single;
     final result = applied.result;
-    if (result.failure == UpdateApplyFailure.layout) return refused(result);
+    if (result.failure == UpdateApplyFailure.layout || result.failure == UpdateApplyFailure.baseUnderRefused) {
+      return refused(result);
+    }
     if (!result.success) {
       final lines = updateFailureMessage(loc, result, mod);
       final copy = result.failure == UpdateApplyFailure.copy;

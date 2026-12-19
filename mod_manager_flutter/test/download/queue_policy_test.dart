@@ -882,6 +882,18 @@ void main() {
       }
     });
 
+    test('a folder is in a run while an update job holding it has not ended, any of its layers', () {
+      DownloadJob of(String modId, DownloadJobState state) =>
+          updateJob(++nextSeq, state: state, mods: [UpdateMod(modId: modId, layer: DownloadKey.base(nextSeq))]);
+      for (final state in [DownloadJobState.queued, DownloadJobState.running, DownloadJobState.waiting]) {
+        expect(folderInRun([of('Ellen', state)], 'Ellen'), isTrue, reason: state.name);
+      }
+      expect(folderInRun([of('Ellen', DownloadJobState.done), of('Ellen', DownloadJobState.failed)], 'Ellen'), isFalse,
+          reason: 'an ended job no longer writes the folder');
+      expect(folderInRun([of('Nicole', DownloadJobState.running), job()], 'Ellen'), isFalse,
+          reason: "another folder's job and a Browse download are not this folder's");
+    });
+
     test('Try again waits for every other update job of its folders to end, before or after it, one Cancel all reached included', () {
       DownloadJob failedOf(String modId) => updateJob(++nextSeq,
           state: DownloadJobState.failed,

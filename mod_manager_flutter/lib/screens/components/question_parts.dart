@@ -14,21 +14,22 @@ import 'character_tile.dart';
 import 'mod_thumb.dart';
 import 'zenith_controls.dart';
 
-/// A 22px box holding a number in mono (the boards' `.n` and `.pos`).
+/// A 22px box holding a number in mono (the boards' `.n` and `.pos`), or [size] for a board that draws it smaller.
 /// Once [done] it is filled with the accent (`.n.ok`), showing the number or, with [tick], a tick in its place.
 class NumberBox extends StatelessWidget {
-  const NumberBox({super.key, required this.number, this.done = false, this.tick = false});
+  const NumberBox({super.key, required this.number, this.done = false, this.tick = false, this.size = 22});
 
   final int number;
   final bool done;
   final bool tick;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     final palette = ZenithPalette.of(context);
     return Container(
-      width: 22,
-      height: 22,
+      width: size,
+      height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: done ? palette.accent : palette.raised,

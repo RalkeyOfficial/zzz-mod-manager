@@ -31,6 +31,14 @@ enum PatchRefusal {
   /// The base file named for a new mod gives no folder that can be written as the mod, so there is nothing for the
   /// patch to go over.
   unusableBase,
+
+  /// The patch is a library mod whose folder could not be read whole (Make this a patch for…), so its files are not
+  /// known and nothing of it can be placed.
+  unreadablePatch,
+
+  /// The patch is a library mod whose folder holds no files of its own (Make this a patch for…): a layer of it would
+  /// record nothing, and its folder would still go to the trash.
+  emptyPatch,
 }
 
 /// One refused answer, with the names its sentence needs.
@@ -52,6 +60,8 @@ class PatchRefused {
         PatchRefusal.goneMod => 'mods.patch_refusal.gone_mod',
         PatchRefusal.brokenBase => 'mods.patch_refusal.broken_base',
         PatchRefusal.unusableBase => 'mods.patch_refusal.unusable_base',
+        PatchRefusal.unreadablePatch => 'mods.patch_refusal.unreadable_patch',
+        PatchRefusal.emptyPatch => 'mods.patch_refusal.empty_patch',
       };
 }
 

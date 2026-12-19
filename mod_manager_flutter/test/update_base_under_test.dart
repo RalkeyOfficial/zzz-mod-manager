@@ -235,14 +235,15 @@ void main() {
   });
 
   group('a record that cannot take a base under it refuses the write with nothing changed', () {
-    /// Writes with a base under, expects the layout refusal, and that no file under the folder changed.
+    /// Writes with a base under, expects its own refusal, and that no file under the folder changed.
     Future<void> refused() async {
       final before = everything();
 
       final report = await writeBase(baseUnder: under());
 
       final applied = report.applied.single;
-      expect(applied.result.failure, UpdateApplyFailure.layout);
+      expect(applied.result.failure, UpdateApplyFailure.baseUnderRefused,
+          reason: "not the layout refusal, whose card says the new files couldn't be placed");
       expect(applied.recorded, isNull, reason: 'no record is attempted for a write that did not land');
       expect(report.outcome.changed, isFalse);
       final after = everything();
@@ -275,17 +276,39 @@ void main() {
 
       await refused();
     });
+  });
 
-    test("one layer that is the base's own page", () async {
-      patchFolder();
-      final own = oneLayer();
-      await temp.writeOrigin(
-        modName,
-        own.copyWith(downloads: [own.downloads.single.copyWith(modId: 100)]),
-      );
+  test("one layer of the base's own page gets the base under it as a layer of its own, and taking it out gives back the base's file",
+      () async {
+    patchFolder();
+    final own = oneLayer();
+    await temp.writeOrigin(modName, own.copyWith(downloads: [own.downloads.single.copyWith(modId: 100)]));
 
-      await refused();
+    final report = await writeBase(baseUnder: under());
+
+    expect(report.applied.single.result.success, isTrue, reason: 'a base and a patch of one page are two layers');
+    expect(report.applied.single.recorded, OriginWriteResult.written);
+    final origin = temp.originOf(modName)!;
+    expect(origin.downloads, hasLength(2), reason: 'withBase would have written the base over the folder\'s own layer');
+    final base = origin.downloads[0];
+    final patch = origin.downloads[1];
+    expect((base.uid, base.modId, base.fileId), (baseUid, 100, 7));
+    expect((patch.uid, patch.modId, patch.fileId), (ownUid, 100, 20), reason: "the folder's own layer keeps its uid");
+    expect({for (final f in patch.files) f.path: f.role}, {
+      'Body.dds': InstalledFileRole.replaced,
+      'Patch.ini': InstalledFileRole.added,
     });
+    expect(temp.read(modName, store(baseUid, 'Body.dds')), 'base body',
+        reason: "the base's file is kept under the base's uid, not the patch's");
+    expect(Directory(p.join(temp.modFolder(modName).path, '.zzz-mod-manager', 'layers', ownUid)).existsSync(), isFalse);
+
+    final mod = ModInfo(id: modName, name: modName, characterId: 'ellen', isActive: false, origin: origin);
+    final removal = await preparePatchRemoval(container, mod: mod, patch: patch);
+    final removed = await writePatchRemoval(container, removal!);
+    expect(removed.success, isTrue);
+    expect(temp.read(modName, 'Body.dds'), 'base body');
+    expect(temp.has(modName, 'Patch.ini'), isFalse);
+    expect(temp.originOf(modName)!.downloads.single.uid, baseUid);
   });
 
   group('the check before a write and the write refuse the same placements', () {

@@ -542,6 +542,11 @@ bool layerInRun(List<DownloadJob> jobs, UpdateMod mod) => jobs.any(
       (job) => isLiveUpdate(job) && job.update!.mods.any(mod.sameLayerAs),
     );
 
+/// Whether a job of the run that has not ended writes the folder [modId], whichever of its layers: Make this a patch
+/// refuses such a folder, since the job would find its layer moved under a patch, or its folder gone.
+bool folderInRun(List<DownloadJob> jobs, String modId) =>
+    jobs.any((job) => isLiveUpdate(job) && job.update!.folders.contains(modId));
+
 /// Every layer [layerInRun] holds, as one value that compares equal while the layers do, so a provider selecting it
 /// is not told about a progress tick.
 LayersInRun layersInRun(List<DownloadJob> jobs) => LayersInRun({

@@ -23,6 +23,7 @@ A trash that refuses leaves everything as it was: steps 3 and 4 are undone by tu
 That is why the folder moves before any setting is cleared. A delete that clears settings first and then fails to move the folder leaves a mod that is still in the library with its favourite, note and character gone.
 
 The caller owns the confirmation and the Working state on the button that asked, and reports a failure as one notification. A success is silent: the grid shows it ([`notifications.md`](notifications.md) §1).
+Make this a patch for… deletes the mod it puts into another the same way, with no confirmation of its own (its window's steps are the consent), after turning the mod off, and with its saved versions kept ([`applying-updates.md`](applying-updates.md#making-an-installed-mod-a-patch)). A trash that refuses there is a warning that stays, since the mod's files are already in the other mod and the mod is left off. A mod it can't turn off is not deleted at all, since the delete would turn it back on when the trash refused; that is a warning that stays too.
 A delete that finishes after the screen that asked has gone, which the "Delete for good…" button on a card can, still clears the selection, an open page and the mod's tick in All mods, and reads the library again; only the screen's own list update is skipped.
 
 ## 2. The trash on each platform

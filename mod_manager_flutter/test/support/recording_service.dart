@@ -33,6 +33,9 @@ class RecordingService extends ModManagerService {
   /// While set, turning a mod on waits for it.
   Completer<void>? holdActivation;
 
+  /// Whether turning a mod off fails with its link left in place, as a link the disk won't let go of does.
+  bool refuseDeactivation = false;
+
   /// Whether a write to a mod's origin answers [OriginWriteResult.writeFailed], as the service does when the sidecar
   /// cannot be written, a read-only disk's included.
   bool failOriginWrites = false;
@@ -71,6 +74,9 @@ class RecordingService extends ModManagerService {
     await holdActivation?.future;
     return super.activateMod(modName);
   }
+
+  @override
+  Future<bool> deactivateMod(String modName) async => refuseDeactivation ? false : super.deactivateMod(modName);
 
   @override
   Future<ModOrigin?> readModOrigin(String modName) async {
