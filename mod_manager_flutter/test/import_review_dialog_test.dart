@@ -240,6 +240,23 @@ void main() {
       expect(find.text('Fix the name of One and 1 more to continue'), findsOneWidget);
     });
 
+    testWidgets('the cursor stays in the second name while "the same name" comes and goes', (tester) async {
+      await open(tester, [item('Ellen maid', guess: 'ellen'), item('Two', guess: 'ellen')]);
+      Key? focused() =>
+          FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TextField>()?.key;
+      const second = ValueKey('import_name_Two');
+
+      await tester.enterText(find.byKey(second), 'Ellen maid');
+      await tester.pumpAndSettle();
+      expect(find.text('Two of these have the same name.'), findsNWidgets(2));
+      expect(focused(), second);
+
+      await tester.enterText(find.byKey(second), 'Ellen maid blue');
+      await tester.pumpAndSettle();
+      expect(find.text('Two of these have the same name.'), findsNothing);
+      expect(focused(), second);
+    });
+
     testWidgets('an invalid name says so under its field', (tester) async {
       await open(tester, [item('Fine', guess: 'ellen')]);
 

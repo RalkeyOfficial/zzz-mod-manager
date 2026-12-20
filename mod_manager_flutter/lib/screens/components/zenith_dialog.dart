@@ -146,40 +146,40 @@ class ZenithDialog extends StatelessWidget {
         child: compact ? _compact(context, palette) : _sectioned(context, palette),
       ),
     );
-    Widget content = SizedBox(
-      width: width,
-      child: belowCard == null
-          ? ConstrainedBox(constraints: BoxConstraints(maxHeight: maxHeight), child: card)
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Flexible(
-                  child: ConstrainedBox(constraints: BoxConstraints(maxHeight: maxHeight), child: card),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: DefaultTextStyle.merge(
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: palette.text2),
-                      textAlign: TextAlign.end,
-                      child: belowCard!,
-                    ),
+    // The same widgets whether or not a line shows under the card and Enter submits, so a field in the body keeps its
+    // state and its focus while those change.
+    final content = CallbackShortcuts(
+      bindings: onSubmit == null
+          ? const {}
+          : {
+              const SingleActivator(LogicalKeyboardKey.enter): _submitFromTextField,
+              const SingleActivator(LogicalKeyboardKey.numpadEnter): _submitFromTextField,
+            },
+      child: SizedBox(
+        width: width,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: ConstrainedBox(constraints: BoxConstraints(maxHeight: maxHeight), child: card),
+            ),
+            if (belowCard case final below?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: DefaultTextStyle.merge(
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: palette.text2),
+                    textAlign: TextAlign.end,
+                    child: below,
                   ),
                 ),
-              ],
-            ),
+              ),
+          ],
+        ),
+      ),
     );
-    if (onSubmit != null) {
-      content = CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.enter): _submitFromTextField,
-          const SingleActivator(LogicalKeyboardKey.numpadEnter): _submitFromTextField,
-        },
-        child: content,
-      );
-    }
     return PopScope(
       canPop: !busy,
       child: Dialog(
