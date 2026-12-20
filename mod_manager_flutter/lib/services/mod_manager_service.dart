@@ -6,6 +6,7 @@ import '../models/mod_origin.dart';
 import 'layer_store.dart';
 import '../models/mod_origin_seed.dart';
 import '../models/keybind_info.dart';
+import '../utils/dev_sandbox.dart';
 import '../utils/directory_copy.dart';
 import '../utils/directory_size.dart';
 import '../utils/numbered_name.dart';
@@ -289,7 +290,14 @@ class ModManagerService {
       await for (final entity in modsDir.list()) {
         if (entity is Directory) {
           final name = path.basename(entity.path);
-          if (!isHiddenModName(name)) mods.add(name);
+          if (isHiddenModName(name)) continue;
+          // A link out of the sandbox would let an update or a delete reach a folder outside it.
+          if (DevSandbox.isActive && !await DevSandbox.contains(entity.path)) {
+            _log.warning('mod folder outside the development sandbox skipped',
+                fields: {'folder': entity.path, 'sandbox': DevSandbox.rootPath});
+            continue;
+          }
+          mods.add(name);
         }
       }
 

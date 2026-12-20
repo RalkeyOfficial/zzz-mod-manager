@@ -8,23 +8,22 @@ import 'dart:io';
 import 'core/app_theme.dart';
 import 'core/constants.dart';
 import 'core/font_licenses.dart';
-import 'core/keyboard_focus.dart';
 import 'screens/mods_screen.dart';
 import 'screens/components/download_queue_host.dart';
 import 'screens/components/launch_update_check_host.dart';
 import 'screens/components/library_actions_host.dart';
 import 'screens/components/palette/command_palette_host.dart';
 import 'screens/components/shader_fixes_notices.dart';
-import 'screens/components/notification_overlay.dart';
 import 'screens/components/rescan_on_focus.dart';
 import 'screens/settings_screen.dart';
+import 'screens/shell/app_frame.dart';
 import 'screens/shell/app_sidebar.dart';
 import 'screens/shell/status_bar.dart';
-import 'screens/shell/title_bar.dart';
 import 'screens/first_run/first_run_flow.dart' show FirstRunSeams;
 import 'screens/first_run/first_run_screen.dart';
 import 'screens/loadouts/loadouts_screen.dart';
 import 'screens/marketplace_screen.dart';
+import 'utils/dev_sandbox.dart';
 import 'utils/state_providers.dart';
 import 'services/api_service.dart';
 import 'services/download/download_queue.dart';
@@ -53,6 +52,10 @@ void main() async {
     // `FlutterError.onError` in its constructor.
     installErrorHandlers();
     logStartupHeader(fileLogging: fileLogging);
+
+    // A development build's sandbox folders are made after logging is up, so a failure here reaches the log. Logging
+    // doesn't need them: a missing config reads as file logging on, and the file sink makes its own folder.
+    if (DevSandbox.isActive) await DevSandbox.ensureLayout();
 
     await _startUp();
 
@@ -198,25 +201,8 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
         GlobalCupertinoLocalizations.delegate,
       ],
       onGenerateTitle: (context) => context.loc.t('app.title'),
-      // The title bar sits above every page, the first-run screen and the
-      // loading spinner included, since nothing else can move the window.
-      //
-      // Notifications are hosted **above the navigator**, so they are visible
-      // over a modal dialog. A large share of them are raised from one (rename,
-      // delete, keybinds, the whole update flow), and the `ScaffoldMessenger`
-      // bars they replaced were drawn inside the `Scaffold` — behind the
-      // barrier, where the user never saw them.
-      //
-      // The focus ring follows the keyboard: a click hides it, a key brings it back.
-      builder: (context, child) => KeyboardFocusHighlight(
-        child: Column(
-          children: [
-            // The search field only where `AppHome` shows the main screen, the one screen that hosts the palette.
-            ZenithTitleBar(search: !_isLoading && !_isFirstRun),
-            Expanded(child: NotificationHost(child: child!)),
-          ],
-        ),
-      ),
+      // The title bar, notifications and the focus ring sit above the navigator, around every page.
+      builder: (context, child) => AppFrame(search: !_isLoading && !_isFirstRun, child: child!),
       home: AppHome(loading: _isLoading, firstRun: _isFirstRun, onFirstRunComplete: _onFirstRunComplete),
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(

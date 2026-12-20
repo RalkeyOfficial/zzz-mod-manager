@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../utils/command_arguments.dart';
 import '../utils/detached_starter.dart';
 import '../utils/df_output.dart';
+import '../utils/path_helper.dart';
 import '../utils/process_probe.dart';
 import 'log/logger.dart';
 import 'log/system_report.dart';
@@ -163,18 +164,7 @@ class LinuxPlatformService implements PlatformService {
       );
 
   @override
-  String getAppDataPath() {
-    final homeDir = Platform.environment['HOME'];
-    if (homeDir == null) {
-      throw Exception('HOME environment variable not found');
-    }
-    
-    // Використовуємо XDG Base Directory Specification
-    final xdgDataHome = Platform.environment['XDG_DATA_HOME'] ?? 
-                        path.join(homeDir, '.local', 'share');
-    
-    return path.join(xdgDataHome, 'zzz-mod-manager');
-  }
+  String getAppDataPath() => PathHelper.getAppDataPath();
   
   @override
   Future<bool> isGameRunning() async {

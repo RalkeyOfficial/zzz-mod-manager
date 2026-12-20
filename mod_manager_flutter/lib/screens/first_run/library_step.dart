@@ -117,6 +117,7 @@ class _LibraryStepState extends State<LibraryStep> {
                   home: widget.home,
                   suggestedWorks: suggested != null && !identical(suggested, chosen) && suggested.overlap == null,
                 ),
+            if (model.refusal case final refusal?) OutsideSandboxText(refusal),
             if (widget.error case final error? when identical(widget.errorFor, chosen))
               Text(error, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: palette.redText)),
             Text(

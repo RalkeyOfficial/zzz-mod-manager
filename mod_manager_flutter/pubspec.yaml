@@ -55,6 +55,8 @@ dependencies:
 
   # Shared Preferences
   shared_preferences: ^2.5.3
+  # The in-memory store a development build keeps its settings in, so they stay inside the sandbox.
+  shared_preferences_platform_interface: ^2.4.1
 
   # Clipboard support
   pasteboard: ^0.2.0

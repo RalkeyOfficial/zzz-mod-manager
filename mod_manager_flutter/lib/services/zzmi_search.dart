@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../utils/dev_sandbox.dart';
 import 'log/logger.dart';
 import 'platform_service.dart' show isTemporaryLinkName;
 import 'shader_fixes/zzmi_layout.dart';
@@ -80,8 +81,30 @@ ZzmiSearchPlaces windowsZzmiPlaces({required String appData}) => ZzmiSearchPlace
       twintailFolders: [p.join(appData, 'twintaillauncher')],
     );
 
-/// Every ZZMI install in [places], each listed once by its resolved path, in the order found. Read only.
-Future<List<ZzmiInstall>> searchZzmiInstalls(ZzmiSearchPlaces places) async {
+/// The one place a development build looks: the sandbox's own XXMI folder [xxmi].
+ZzmiSearchPlaces devSandboxZzmiPlaces({required String xxmi, required bool throughWine}) =>
+    ZzmiSearchPlaces(installFolders: [xxmi], twintailFolders: const [], throughWine: throughWine);
+
+/// The ZZMI installs in the sandbox's XXMI folder [xxmi], without any whose ZZMI folder resolves outside the sandbox,
+/// as it does when [xxmi] is a link or its config points elsewhere. Nothing outside the sandbox is opened or listed.
+Future<List<ZzmiInstall>> searchDevSandboxZzmi({required String xxmi, required bool throughWine}) async {
+  Future<bool> inside(String zzmi) async {
+    if (await DevSandbox.contains(zzmi)) return true;
+    _log.warning('zzmi install outside the development sandbox skipped',
+        fields: {'zzmi': zzmi, 'sandbox': DevSandbox.rootPath});
+    return false;
+  }
+
+  if (!await inside(xxmi)) return const [];
+  return searchZzmiInstalls(devSandboxZzmiPlaces(xxmi: xxmi, throughWine: throughWine), accept: inside);
+}
+
+/// Every ZZMI install in [places], each listed once by its resolved path, in the order found. Read only. With
+/// [accept], a ZZMI folder it refuses is dropped before anything in it is opened or listed.
+Future<List<ZzmiInstall>> searchZzmiInstalls(
+  ZzmiSearchPlaces places, {
+  Future<bool> Function(String zzmi)? accept,
+}) async {
   final found = <ZzmiInstall>[];
   final seen = <String>{};
 
@@ -89,6 +112,7 @@ Future<List<ZzmiInstall>> searchZzmiInstalls(ZzmiSearchPlaces places) async {
     if (folder == null) return;
     final zzmi = await resolveZzmiFolder(folder);
     if (zzmi == null) return;
+    if (accept != null && !await accept(zzmi)) return;
     try {
       if (!seen.add(await Directory(zzmi).resolveSymbolicLinks())) return;
     } on FileSystemException {

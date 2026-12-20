@@ -7,6 +7,7 @@ import 'package:mod_manager_flutter/screens/components/settings/folders_section.
 import 'package:mod_manager_flutter/services/api_service.dart';
 import 'package:mod_manager_flutter/services/platform_service.dart';
 import 'package:mod_manager_flutter/services/platform_service_windows.dart';
+import 'package:mod_manager_flutter/utils/dev_sandbox.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
@@ -113,6 +114,23 @@ void main() {
 
     expect(find.text("That folder can't be the Mod library"), findsOneWidget);
     expect(find.textContaining("is ZZMI's Mods folder"), findsOneWidget);
+    expect(temp.config.modsPath, temp.mods.path);
+    expect(container.read(modsPathProvider), temp.mods.path);
+  });
+
+  testWidgets('a development build refuses a library outside its sandbox, naming the sandbox, and saves nothing',
+      (tester) async {
+    final outside = p.join(Directory.systemTemp.path, 'zzz_settings_outside_${DateTime.now().microsecondsSinceEpoch}');
+    await pumpFolders(tester, pick: () => outside);
+    DevSandbox.overrideForTests(active: true, root: temp.root.path);
+
+    await tapWithIo(tester, changeLibrary());
+
+    expect(find.text("Can't use this folder"), findsOneWidget);
+    expect(
+      find.text('Development builds only use folders inside ${temp.root.path}. $outside is outside it.'),
+      findsOneWidget,
+    );
     expect(temp.config.modsPath, temp.mods.path);
     expect(container.read(modsPathProvider), temp.mods.path);
   });

@@ -7,7 +7,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/services/wine_prefixes.dart';
 import 'package:mod_manager_flutter/services/zzmi_search.dart';
+import 'package:mod_manager_flutter/utils/dev_sandbox.dart';
 import 'package:path/path.dart' as p;
+
+import 'support/log_capture.dart';
 
 /// First run's ZZMI search (`docs/first-run.md` §3): where it looks, which folder an XXMI Launcher uses, when an
 /// install was last used, and which card is recommended.
@@ -192,6 +195,70 @@ void main() {
     Directory(inHome('Games/XXMI Launcher/ZZMI/Mods')).createSync(recursive: true);
 
     expect(await search(), isEmpty);
+  });
+
+  group('in a development build', () {
+    late String root;
+    late String xxmi;
+
+    setUp(() {
+      root = inHome('.local/share/zenith-dev');
+      xxmi = p.join(root, 'XXMI');
+      DevSandbox.overrideForTests(active: true, root: root);
+    });
+
+    test("looks only in the sandbox's XXMI folder", () async {
+      launcherAt(xxmi);
+      zzmiAt(p.join(xxmi, 'ZZMI'));
+      final real = inHome('Games/XXMI Launcher');
+      launcherAt(real);
+      zzmiAt(p.join(real, 'ZZMI'));
+
+      final found = await searchZzmiInstalls(devSandboxZzmiPlaces(xxmi: xxmi, throughWine: true));
+      expect([for (final i in found) i.path], [p.join(xxmi, 'ZZMI')]);
+      expect(await searchDevSandboxZzmi(xxmi: xxmi, throughWine: true), hasLength(1));
+    });
+
+    test('an XXMI folder that is a link to an install outside the sandbox is not listed', () async {
+      final real = inHome('Games/XXMI Launcher');
+      launcherAt(real);
+      zzmiAt(p.join(real, 'ZZMI'));
+      Directory(root).createSync(recursive: true);
+      Link(xxmi).createSync(real);
+
+      expect(await searchDevSandboxZzmi(xxmi: xxmi, throughWine: true), isEmpty);
+    });
+
+    test('an XXMI config pointing its ZZMI folder outside the sandbox is not listed', () async {
+      final outside = inHome('elsewhere/ZZMI');
+      zzmiAt(outside);
+      launcherAt(xxmi, config: configWith(outside));
+
+      expect(await searchDevSandboxZzmi(xxmi: xxmi, throughWine: false), isEmpty);
+    });
+
+    test('an install outside the sandbox is dropped before anything in it is read', () async {
+      final real = inHome('Games/XXMI Launcher');
+      launcherAt(real);
+      zzmiAt(p.join(real, 'ZZMI'), mods: 2);
+      Directory(root).createSync(recursive: true);
+      Link(xxmi).createSync(real);
+      final log = LogCapture.install();
+
+      await searchDevSandboxZzmi(xxmi: xxmi, throughWine: true);
+      expect(log.withMessage('zzmi installs found'), isEmpty, reason: 'a linked XXMI folder is never searched');
+      expect([for (final r in log.withMessage('zzmi install outside the development sandbox skipped')) r.fields['zzmi']],
+          [xxmi]);
+
+      Link(xxmi).deleteSync();
+      launcherAt(xxmi, config: configWith(p.join(real, 'ZZMI')));
+      log.records.clear();
+
+      await searchDevSandboxZzmi(xxmi: xxmi, throughWine: false);
+      expect([for (final r in log.withMessage('zzmi installs found')) r.fields['count']], [0]);
+      expect([for (final r in log.withMessage('zzmi install outside the development sandbox skipped')) r.fields['zzmi']],
+          [p.join(real, 'ZZMI')]);
+    });
   });
 
   group('a chosen folder', () {

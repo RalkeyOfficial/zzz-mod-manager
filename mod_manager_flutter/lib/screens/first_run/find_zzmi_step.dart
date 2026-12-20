@@ -94,6 +94,7 @@ class _FindZzmiStepState extends State<FindZzmiStep> {
                       ],
                     ),
                   ChooseFolderCard(label: loc.t('first_run.zzmi.choose'), onTap: model.chooseFolder),
+                  if (model.refusal case final refusal?) OutsideSandboxText(refusal),
                 ],
               ),
             const _Note(),

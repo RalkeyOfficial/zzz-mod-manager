@@ -126,7 +126,9 @@ the user's application menu.
 ## 4. The app draws its own title bar
 
 **`ZenithTitleBar` (`lib/screens/shell/title_bar.dart`) is the window's only title bar**: the logo, the ZENITH wordmark, the search field that opens the command palette on the main screen ([`command-palette.md`](command-palette.md)), and minimise, maximise and close.
+A development build also shows a small DEV badge after the wordmark, so its window can't be mistaken for an installed Zenith. Its tooltip names the sandbox folder ([`dev-sandbox.md`](dev-sandbox.md)). The badge isn't part of the v3 design and never appears in a release build.
 It is mounted in `MaterialApp.builder`, above every page, because the first-run screen and the loading spinner need it as much as the main screen does; they show it without the field.
+Being above the `Navigator` puts it above the navigator's overlay too. A tooltip, such as the DEV badge's, needs an overlay, so `AppFrame` (`lib/screens/shell/app_frame.dart`), which mounts the bar, wraps the window in one of its own.
 Dragging it moves the window, a double-click maximises or restores, and a right-click opens the desktop's window menu, anywhere but the field and the window buttons: beside the field, and above and below it.
 The field sits among the drag areas, never inside one: a detector with a double-tap holds a single tap back until the double-tap timeout has passed, about 300 ms, so a field inside it would open the palette late.
 

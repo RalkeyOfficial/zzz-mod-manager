@@ -4,6 +4,8 @@ import 'package:window_manager/window_manager.dart';
 import '../../core/palette.dart';
 import '../../core/type_scale.dart';
 import '../../l10n/app_localizations.dart';
+import '../../utils/dev_sandbox.dart';
+import '../components/zenith_controls.dart';
 import 'title_bar_search.dart';
 
 /// The window's title bar, drawn by the app. See `docs/desktop-integration.md` §4.
@@ -163,6 +165,14 @@ class _Wordmark extends StatelessWidget {
           filterQuality: FilterQuality.medium,
         ),
         Text(context.loc.t('app.wordmark'), style: ZenithType.of(context).wordmark.copyWith(color: palette.text)),
+        // Inside the drag area like the wordmark, and with no press of its own, so it keeps the arrow pointer.
+        if (DevSandbox.isActive)
+          ZenithBadge(
+            label: context.loc.t('shell.dev_mark'),
+            tone: palette.badgeInfo,
+            tooltip: context.loc.t('shell.dev_mark_tooltip', params: {'folder': DevSandbox.rootPath}),
+            small: true,
+          ),
       ],
     );
   }

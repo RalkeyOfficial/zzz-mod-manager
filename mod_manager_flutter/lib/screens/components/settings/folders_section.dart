@@ -172,6 +172,11 @@ class FoldersSection extends ConsumerWidget {
         loc.t('settings.library_is_links_folder_title'),
         body: loc.t(refusal.bodyKey, params: {'folder': refusal.folder}),
       );
+    } on OutsideDevSandbox catch (refusal) {
+      notify.error(
+        loc.t('settings.outside_dev_sandbox_title'),
+        body: loc.t('settings.outside_dev_sandbox_body', params: {'folder': refusal.folder, 'root': refusal.root}),
+      );
     } catch (e) {
       final title = loc.t('settings.errors.generic_title');
       notify.error(title, body: '$e', actions: [copyDetailsAction(loc, notify, title: title, body: '$e')]);

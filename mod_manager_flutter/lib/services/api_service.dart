@@ -5,12 +5,15 @@ import 'package:mod_manager_flutter/core/palette.dart' show AccentChoice;
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:mod_manager_flutter/utils/theme_setting.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/character_info.dart';
+import '../utils/dev_sandbox.dart';
 import 'backup/retention.dart' show clampSnapshotsToKeep;
 import 'config_service.dart';
 import 'ini_key_editor.dart' show IniFileWrite, IniKeyEdit, IniKeyState;
 import 'log/log_setup.dart';
+import 'log/logger.dart';
 import '../models/gamebanana/gb_enums.dart';
 import 'gamebanana/content_filter.dart';
 import 'mod_manager_service.dart';
@@ -38,6 +41,18 @@ class LibraryOverlapsLinksFolder implements Exception {
   String toString() => 'the Mod library cannot overlap ZZMI\'s Mods folder (${overlap.name}): $folder';
 }
 
+/// A library or ZZMI [folder] refused because a development build only uses folders inside its sandbox [root].
+class OutsideDevSandbox implements Exception {
+  const OutsideDevSandbox(this.folder, this.root);
+  final String folder;
+  final String root;
+
+  @override
+  String toString() => 'a development build only uses folders inside $root: $folder';
+}
+
+final Logger _log = Logger('config');
+
 /// API сервіс для роботи з модами
 class ApiService {
   static ModManagerService? _modManager;
@@ -56,9 +71,15 @@ class ApiService {
   static Future<void> initialize({ProviderContainer? container}) async {
     if (_configService == null) {
       if (_refuseRealLibrary) throw StateError(_reachedTheRealLibrary);
+      // The platform store is a file outside the sandbox, so a development build keeps its settings only in the
+      // sandbox's config.json.
+      if (DevSandbox.isActive) SharedPreferencesStorePlatform.instance = InMemorySharedPreferencesStore.empty();
       final prefs = await SharedPreferences.getInstance();
       _configService = ConfigService(prefs);
       await _configService!.loadFromFile();
+      if (DevSandbox.isActive && await dropPathsOutsideSandbox(_configService!)) {
+        _log.warning('folders outside the development sandbox cleared', fields: {'sandbox': DevSandbox.rootPath});
+      }
     }
 
     if (container != null) {
@@ -517,9 +538,10 @@ class ApiService {
   /// Saves both paths. A changed library has the links into the old one pointed at it
   /// ([ModManagerService.relinkLibrary]); returns the mods whose links could not be.
   ///
-  /// Throws [LibraryOverlapsLinksFolder], saving nothing, when the library would be, be within or hold ZZMI's Mods
-  /// folder, by its path or through a link ([libraryOverlap]). [networkRefused] gets the mods among those whose link
-  /// was refused for leading to a network folder ([NetworkLinkRefused]).
+  /// Throws [OutsideDevSandbox] or [LibraryOverlapsLinksFolder], saving nothing, when a development build is given a
+  /// folder outside its sandbox, or when the library would be, be within or hold ZZMI's Mods folder, by its path or
+  /// through a link ([libraryOverlap]). [networkRefused] gets the mods among those whose link was refused for leading
+  /// to a network folder ([NetworkLinkRefused]).
   static Future<List<String>> updateConfig({
     required String modsPath,
     required String zzmiPath,
@@ -549,12 +571,48 @@ class ApiService {
     _publishPaths(modsPath, zzmiPath);
   }
 
-  /// Throws [LibraryOverlapsLinksFolder] when the library [modsPath] would be, be within or hold ZZMI's Mods folder
-  /// in [zzmiPath] ([libraryOverlap]). An empty path is left to the path checks.
+  /// Throws [OutsideDevSandbox] when a development build is given a folder outside its sandbox
+  /// ([refuseOutsideSandbox]), and [LibraryOverlapsLinksFolder] when the library [modsPath] would be, be within or
+  /// hold ZZMI's Mods folder in [zzmiPath] ([libraryOverlap]). An empty path is left to the path checks.
   static Future<void> refuseOverlappingLibrary(String modsPath, String zzmiPath) async {
+    await refuseOutsideSandbox(modsPath, zzmiPath);
     if (modsPath.isEmpty || zzmiPath.isEmpty) return;
     final overlap = await libraryOverlap(modsPath, linksFolderIn(zzmiPath));
     if (overlap != null) throw LibraryOverlapsLinksFolder(modsPath, overlap);
+  }
+
+  /// Throws [OutsideDevSandbox] for the first of the library [modsPath] and the ZZMI folder [zzmiPath] that is
+  /// outside the sandbox, the Mods and shader folders worked out from [zzmiPath] included, in a development build
+  /// only. An empty path is left to the path checks.
+  static Future<void> refuseOutsideSandbox(String modsPath, String zzmiPath) async {
+    if (modsPath.isNotEmpty) await refuseFolderOutsideSandbox(modsPath);
+    if (zzmiPath.isEmpty || !DevSandbox.isActive) return;
+    final outside = await zzmiFolderOutsideSandbox(zzmiPath);
+    if (outside != null) throw OutsideDevSandbox(outside, DevSandbox.rootPath);
+  }
+
+  /// Clears [config]'s library and ZZMI folder and reopens the first-run setup when either is outside the sandbox,
+  /// the ZZMI folder's Mods and shader folders included ([zzmiFolderOutsideSandbox]). True when it cleared them.
+  static Future<bool> dropPathsOutsideSandbox(ConfigService config) => config.dropPathsWhere(
+        (path) async => !await DevSandbox.contains(path),
+        zzmiRefused: (path) async => await zzmiFolderOutsideSandbox(path) != null,
+      );
+
+  /// The first of the ZZMI folder [zzmiPath], its Mods folder and its shader folder that is outside the sandbox, or
+  /// null when all three are inside. A link or an absolute `override_directory` can put the last two elsewhere. They
+  /// are worked out only once [zzmiPath] is inside, so nothing outside is listed or opened.
+  static Future<String?> zzmiFolderOutsideSandbox(String zzmiPath) async {
+    if (!await DevSandbox.contains(zzmiPath)) return zzmiPath;
+    final links = linksFolderIn(zzmiPath);
+    if (!await DevSandbox.contains(links)) return links;
+    final shaders = await shaderFolderIn(zzmiPath);
+    if (shaders != null && !await DevSandbox.contains(shaders)) return shaders;
+    return null;
+  }
+
+  /// Throws [OutsideDevSandbox] when [folder] is outside the sandbox, in a development build only.
+  static Future<void> refuseFolderOutsideSandbox(String folder) async {
+    if (DevSandbox.isActive && !await DevSandbox.contains(folder)) throw OutsideDevSandbox(folder, DevSandbox.rootPath);
   }
 
   static void _publishPaths(String modsPath, String zzmiPath) {

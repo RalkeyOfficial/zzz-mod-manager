@@ -27,6 +27,7 @@ import 'package:mod_manager_flutter/services/bring_in.dart';
 import 'package:mod_manager_flutter/services/library_folder.dart';
 import 'package:mod_manager_flutter/services/api_service.dart' show LibraryOverlapsLinksFolder;
 import 'package:mod_manager_flutter/services/mod_manager_service.dart' show LibraryOverlap;
+import 'package:mod_manager_flutter/utils/dev_sandbox.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 
 import 'support/all_mods_harness.dart' show loadDisplayFont, loadTableFonts;
@@ -643,6 +644,59 @@ void main() {
       await press(tester, find.byType(LibraryCard).at(1));
       await press(tester, primary());
       expect(writes.calls, contains('paths /data/Mod Library $zzmiPath'));
+    });
+
+    group('in a development build', () {
+      const root = '/dev/zenith-dev';
+      const sandboxLibrary = '$root/library';
+      setUp(() => DevSandbox.overrideForTests(active: true, root: root));
+
+      testWidgets("the sandbox's library is suggested, and the home folder's suggestion is never read", (tester) async {
+        final platform = windows();
+        final reads = <String>[];
+        await pumpSetup(tester, fakeSeams(platform, reads: reads));
+        await toLibrary(tester);
+
+        expect(find.text('Suggested'), findsOneWidget);
+        expect(tester.widget<LibraryCard>(find.byType(LibraryCard)).choice.path, sandboxLibrary);
+        expect(reads, unorderedEquals(['read $sandboxLibrary', 'overlap $sandboxLibrary']));
+        expect(platform.spaceReads, [sandboxLibrary]);
+      });
+
+      testWidgets('a library picked outside the sandbox is refused here, unread, and joins no list', (tester) async {
+        final platform = windows();
+        final reads = <String>[];
+        await pumpSetup(tester, fakeSeams(platform, reads: reads, picks: ['/data/Mod Library', '$root/library-2']));
+        await toLibrary(tester);
+        reads.clear();
+        platform.spaceReads.clear();
+        await pressText(tester, 'Choose a different folder');
+
+        const refusal = 'Development builds only use folders inside $root. /data/Mod Library is outside it.';
+        expect(find.text(refusal), findsOneWidget);
+        expect(find.byType(LibraryCard), findsOneWidget);
+        expect(tester.widget<LibraryCard>(find.byType(LibraryCard)).selected, isTrue, reason: 'the suggestion stays');
+        expect(reads, isEmpty);
+        expect(platform.spaceReads, isEmpty);
+
+        // A folder inside it joins the list selected, and the refusal goes.
+        await pressText(tester, 'Choose a different folder');
+        expect(find.byType(LibraryCard), findsNWidgets(2));
+        expect(tester.widget<LibraryCard>(find.byType(LibraryCard).at(1)).selected, isTrue);
+        expect(reads, unorderedEquals(['read $root/library-2', 'overlap $root/library-2']));
+        expect(find.text(refusal), findsNothing);
+      });
+    });
+
+    testWidgets("a release build suggests the home folder's library and takes a folder picked anywhere", (tester) async {
+      final reads = <String>[];
+      await pumpSetup(tester, fakeSeams(windows(), reads: reads, picks: ['/data/Mod Library']));
+      await toLibrary(tester);
+      expect(reads, unorderedEquals(['suggest /home/al', 'read $library', 'overlap $library']));
+
+      await pressText(tester, 'Choose a different folder');
+      expect(find.byType(LibraryCard), findsNWidgets(2));
+      expect(find.textContaining('Development builds'), findsNothing);
     });
   });
 

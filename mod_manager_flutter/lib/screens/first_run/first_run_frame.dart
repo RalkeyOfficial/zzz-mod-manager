@@ -7,6 +7,7 @@ import '../../core/button_working.dart';
 import '../../core/palette.dart';
 import '../../core/type_scale.dart';
 import '../../l10n/app_localizations.dart';
+import '../../services/api_service.dart' show OutsideDevSandbox;
 import '../components/detailed_logo.dart';
 import '../components/zenith_controls.dart';
 
@@ -473,6 +474,21 @@ class ChooseFolderCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Why a folder picked on a step was refused, in the red of the library step's other errors.
+class OutsideSandboxText extends StatelessWidget {
+  const OutsideSandboxText(this.refusal, {super.key});
+
+  final OutsideDevSandbox refusal;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      context.loc.t('settings.outside_dev_sandbox_body', params: {'folder': refusal.folder, 'root': refusal.root}),
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: ZenithPalette.of(context).redText),
     );
   }
 }

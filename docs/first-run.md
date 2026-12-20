@@ -15,9 +15,9 @@ This note holds the rules behind them. Where the app departs from a board, it sa
 
 The opening screen comes before step 1 and isn't a step: it isn't numbered or counted in the total. The step list isn't clickable; Back is the way back, and it keeps every answer. A folder or file picker runs beside the window (on Linux as a process of its own), so a step can be left while one is open; a pick that lands after that changes nothing.
 
-Nothing reaches `config.json` before the library step's Continue. Any save writes `first_run: false` ([`configuration.md`](configuration.md) §1), so an earlier save would make a quit mid-setup skip the rest on the next start. The answers of steps 1 to 4 are held in memory and written together, in this order: the library is checked for an overlap and made, then the ZZMI folder and the library are saved, then the language, then the launching settings. The folders go first because any save marks first run complete: saved after the language, a failed folder save would leave a config that skips first run with no folders in it. A library that is refused, can't be checked (an error while its links are resolved) or can't be made writes nothing. The overlap check is Settings' Change's own, run once before the folder is made; the folders are then saved without Change's relink, since first run has no library before it to relink from, a second Continue included. Each launching setting is written every time, Skip and untouched values as their defaults, so a second Continue after Back stores what the screen shows. The settings' own saves report a failure only by returning false, which isn't passed on, so a save that fails that way isn't noticed here; one that throws stays on the step, the card naming what wasn't saved.
+Nothing reaches `config.json` before the library step's Continue. Any save writes `first_run: false` ([`configuration.md`](configuration.md) §1), so an earlier save would make a quit mid-setup skip the rest on the next start. A development build that reopened the setup writes `true` instead, until the setup finishes ([`dev-sandbox.md`](dev-sandbox.md)). The answers of steps 1 to 4 are held in memory and written together, in this order: the library is checked for an overlap and made, then the ZZMI folder and the library are saved, then the language, then the launching settings. The folders go first because any save marks first run complete: saved after the language, a failed folder save would leave a config that skips first run with no folders in it. A library that is refused, can't be checked (an error while its links are resolved) or can't be made writes nothing. The overlap check is Settings' Change's own, run once before the folder is made; the folders are then saved without Change's relink, since first run has no library before it to relink from, a second Continue included. Each launching setting is written every time, Skip and untouched values as their defaults, so a second Continue after Back stores what the screen shows. The settings' own saves report a failure only by returning false, which isn't passed on, so a save that fails that way isn't noticed here; one that throws stays on the step, the card naming what wasn't saved.
 
-The last step runs with that configuration in place. Quitting during it starts the app normally next time: the mods it had not moved are still in ZZMI's Mods folder, where they load as before.
+The last step runs with that configuration in place. Quitting during it starts the app normally next time, except in a development build that reopened the setup, where the setup opens again. Either way, the mods it had not moved are still in ZZMI's Mods folder, where they load as before.
 
 ## 2. The opening screen and Welcome
 
@@ -41,6 +41,8 @@ A folder counts when `resolveZzmiFolder` accepts it, so it holds `d3dx.ini`, as 
 
 A folder reached by two paths is listed once, by its resolved path. The app doesn't read the game's own install or ask a launcher where it put things.
 
+**A development build looks in one place only: its sandbox's `XXMI/` folder** ([`dev-sandbox.md`](dev-sandbox.md)). None of the places above are searched. A ZZMI folder that turns out to be outside the sandbox, through a link or the launcher's config, is skipped before anything in it is opened or listed.
+
 ### What a card says
 
 A card is titled by the kind of install, so two installs of one kind share a title and differ by their paths.
@@ -50,7 +52,7 @@ A card is titled by the kind of install, so two installs of one kind share a tit
 
 **Recommended** marks the install used most recently, when two or more are found and at least one has a time. The step opens with the recommended one selected, or the only one when one is found; otherwise nothing is selected and Continue waits.
 
-**Choose a different folder** resolves the pick as Settings resolves it, and it joins the list selected; a folder already on the list is selected instead. One without `d3dx.ini` is kept as picked with Settings' warning that shader fixes can't be installed; it doesn't block Continue.
+**Choose a different folder** resolves the pick as Settings resolves it, and it joins the list selected; a folder already on the list is selected instead. One without `d3dx.ini` is kept as picked with Settings' warning that shader fixes can't be installed; it doesn't block Continue. In a development build a folder outside the sandbox is refused right at the pick, with a message naming the sandbox, and never joins the list.
 
 ## 4. Set up launching (Linux only)
 
@@ -76,7 +78,8 @@ The newest recommended build is the one whose numbers after its family's name ar
 
 ## 5. Pick a library folder
 
-- **The suggested folder** is `ZZZ Mods` in the home folder, made at Continue. When that name is taken by anything but a folder (a file, or a link that doesn't lead to a folder, a broken one included), `ZZZ Mods (2)` and on.
+- **The suggested folder** is `ZZZ Mods` in the home folder, made at Continue. When that name is taken by anything but a folder (a file, or a link that doesn't lead to a folder, a broken one included), `ZZZ Mods (2)` and on. A development build suggests its sandbox's `library/` folder instead, so nothing in the home folder is read.
+- **In a development build, a chosen folder outside the sandbox** is refused right at the pick, as in §3, and never joins the list. Continue checks both folders against the sandbox once more before the overlap check.
 - **A library from an earlier install** is a folder holding mods with the app's records (`<mod>/.zzz-mod-manager/metadata.json`). The suggested folder or a chosen one that is such a library is offered as one, picked up as it is, notes and update tracking included. Its count is every folder in it the Library would show, its characters are the characters and categories its records file mods under, and its size is the shared walk of [`disk-usage.md`](disk-usage.md) §4. Any other folder is described by what it holds. Every folder on the list is read again each time the step opens, so after Back a suggested folder an earlier Continue made reads as the folder it now is.
 - **The free space** shown is that of the drive of the nearest existing folder on the selected folder's path, since the folder itself may not exist yet.
 - **A folder that overlaps ZZMI's Mods folder** (`libraryOverlap`, [`configuration.md`](configuration.md) §2) is refused, with the reason worded for the case (is, leads to, inside, holds), and Continue is disabled while it is selected.

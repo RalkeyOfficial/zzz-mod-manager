@@ -2,6 +2,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as path;
 
+import 'dev_sandbox.dart';
+
 /// Helper class to get correct paths for assets depending on the environment
 class PathHelper {
   static String? _modImagesPath;
@@ -22,48 +24,55 @@ class PathHelper {
     _modImagesPath = null;
   }
 
-  /// Get the path for application data directory
-  /// Platform-aware: uses APPDATA on Windows, XDG on Linux
-  static String getAppDataPath() {
-    if (_appDataPath != null) {
-      return _appDataPath!;
-    }
+  /// The app-data folder: [appDataPathFor] for this build and this machine, unless [useAppDataForTests] set one.
+  static String getAppDataPath() => _appDataPath ??=
+      appDataPathFor(dev: DevSandbox.isActive, windows: Platform.isWindows, env: Platform.environment);
 
-    if (Platform.isWindows) {
-      // Windows: %APPDATA%\zzz-mod-manager
-      final appData = Platform.environment['APPDATA'];
-      if (appData != null) {
-        _appDataPath = path.join(appData, 'zzz-mod-manager');
-      } else {
-        // Fallback на USERPROFILE\AppData\Roaming
-        final userProfile = Platform.environment['USERPROFILE'];
-        if (userProfile != null) {
-          _appDataPath = path.join(userProfile, 'AppData', 'Roaming', 'zzz-mod-manager');
-        } else {
-          throw Exception('Cannot find Windows user directory');
-        }
-      }
-    } else {
-      // Linux: ~/.local/share/zzz-mod-manager
-      final homeDir = Platform.environment['HOME'];
-      if (homeDir != null) {
-        final xdgDataHome = Platform.environment['XDG_DATA_HOME'] ?? 
-                            path.join(homeDir, '.local', 'share');
-        _appDataPath = path.join(xdgDataHome, 'zzz-mod-manager');
-      } else {
-        throw Exception('Cannot find Linux home directory');
-      }
-    }
+  /// Where a development build keeps everything: `$XDG_DATA_HOME/zenith-dev` (default `~/.local/share/zenith-dev`)
+  /// on Linux, `%APPDATA%\zenith-dev` on Windows. Ask `DevSandbox.rootPath`, which a test can move.
+  static String getDevSandboxPath() => _devSandboxPathFor(windows: Platform.isWindows, env: Platform.environment);
 
-    return _appDataPath!;
+  /// The app-data folder a build of this kind would use with [env] as its environment.
+  ///
+  ///   Release, Linux:     `$XDG_DATA_HOME/zzz-mod-manager`, default `~/.local/share/zzz-mod-manager`
+  ///   Release, Windows:   `%APPDATA%\zzz-mod-manager`
+  ///   Development:        `<sandbox root>/app-data`, the root as in [getDevSandboxPath]
+  @visibleForTesting
+  static String appDataPathFor({required bool dev, required bool windows, required Map<String, String> env}) {
+    final context = windows ? path.windows : path.posix;
+    return dev
+        ? context.join(_devSandboxPathFor(windows: windows, env: env), 'app-data')
+        : context.join(_dataHome(windows: windows, env: env), 'zzz-mod-manager');
+  }
+
+  /// An empty `XDG_DATA_HOME` counts as unset here, as it does in `tools/dev-setup.sh`, so the root is never a
+  /// relative folder inside the checkout.
+  static String _devSandboxPathFor({required bool windows, required Map<String, String> env}) {
+    final dataHomeEnv = env['XDG_DATA_HOME'] == '' ? ({...env}..remove('XDG_DATA_HOME')) : env;
+    return (windows ? path.windows : path.posix).join(_dataHome(windows: windows, env: dataHomeEnv), 'zenith-dev');
+  }
+
+  /// The folder per-user app data goes in: `%APPDATA%` on Windows, the XDG data home on Linux.
+  static String _dataHome({required bool windows, required Map<String, String> env}) {
+    if (windows) {
+      final appData = env['APPDATA'];
+      if (appData != null) return appData;
+      final userProfile = env['USERPROFILE'];
+      if (userProfile == null) throw Exception('Cannot find Windows user directory');
+      return path.windows.join(userProfile, 'AppData', 'Roaming');
+    }
+    final homeDir = env['HOME'];
+    if (homeDir == null) throw Exception('Cannot find Linux home directory');
+    return env['XDG_DATA_HOME'] ?? path.posix.join(homeDir, '.local', 'share');
   }
 
   /// **Legacy**, and read by exactly one thing: the migration that pulls a
   /// pre-sidecar image into the mod folder it belongs to
   /// (`ModMetadataRepository.loadOrMigrate`). Never written to.
   ///
-  ///   Windows: `%APPDATA%\zzz-mod-manager\mod_images`
-  ///   Linux:   `~/.local/share/zzz-mod-manager/mod_images`
+  ///   Windows:      `%APPDATA%\zzz-mod-manager\mod_images`
+  ///   Linux:        `~/.local/share/zzz-mod-manager/mod_images`
+  ///   Development:  `<sandbox root>/app-data/mod_images`
   ///
   /// The directory empties itself as mods migrate — the source is deleted once
   /// the sidecar naming the copy is written, and `sweepLegacyImages` clears
@@ -100,8 +109,9 @@ class PathHelper {
 
   /// Where downloaded mod archives land.
   ///
-  ///   Windows: `%APPDATA%\zzz-mod-manager\downloads`
-  ///   Linux:   `~/.local/share/zzz-mod-manager/downloads`
+  ///   Windows:      `%APPDATA%\zzz-mod-manager\downloads`
+  ///   Linux:        `~/.local/share/zzz-mod-manager/downloads`
+  ///   Development:  `<sandbox root>/app-data/downloads`
   ///
   /// Every incoming archive goes here regardless of how it arrived, and is
   /// deleted once it has been extracted successfully — the archive is a
@@ -111,8 +121,9 @@ class PathHelper {
 
   /// Where this run's log file is written, alongside the last six.
   ///
-  ///   Windows: `%APPDATA%\zzz-mod-manager\logs`
-  ///   Linux:   `~/.local/share/zzz-mod-manager/logs`
+  ///   Windows:      `%APPDATA%\zzz-mod-manager\logs`
+  ///   Linux:        `~/.local/share/zzz-mod-manager/logs`
+  ///   Development:  `<sandbox root>/app-data/logs`
   ///
   /// A directory of its own rather than a single file beside `config.json`,
   /// because the user is invited to open it: "the log from the run where it

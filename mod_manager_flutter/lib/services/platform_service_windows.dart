@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:win32/win32.dart' show SW_SHOWNORMAL, ShellExecute;
 import '../utils/detached_starter.dart';
+import '../utils/path_helper.dart';
 import '../utils/process_probe.dart';
 import 'log/logger.dart';
 import 'log/system_report.dart';
@@ -278,19 +279,7 @@ class WindowsPlatformService implements PlatformService {
   }
   
   @override
-  String getAppDataPath() {
-    final appData = Platform.environment['APPDATA'];
-    if (appData == null) {
-      // Fallback на USERPROFILE\AppData\Roaming
-      final userProfile = Platform.environment['USERPROFILE'];
-      if (userProfile == null) {
-        throw Exception('APPDATA and USERPROFILE environment variables not found');
-      }
-      return path.join(userProfile, 'AppData', 'Roaming', 'zzz-mod-manager');
-    }
-    
-    return path.join(appData, 'zzz-mod-manager');
-  }
+  String getAppDataPath() => PathHelper.getAppDataPath();
   
   @override
   Future<bool> isGameRunning() async {

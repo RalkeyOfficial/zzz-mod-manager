@@ -55,6 +55,10 @@ Future<void> pumpLocalized(
   /// still builds everything; what it gives up is the rebuild-loop check below,
   /// which is why it is opt-in rather than the default.
   bool settle = true,
+
+  /// What `MaterialApp.builder` mounts above the navigator: the notification host by default. Pass the app's own
+  /// frame to test something that lives above the navigator, as the title bar does.
+  TransitionBuilder? builder,
 }) async {
   assert(
     container == null || overrides == null,
@@ -87,7 +91,7 @@ Future<void> pumpLocalized(
     // renders one — `find.text` over a message is then the same assertion in a
     // test as it is on screen. Without it every `context.notify` call in a
     // widget under test would land in the provider and show nothing.
-    builder: (context, child) => NotificationHost(child: child!),
+    builder: builder ?? (context, child) => NotificationHost(child: child!),
     home: Scaffold(body: child),
   );
 

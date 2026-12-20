@@ -33,6 +33,7 @@ This file is rules and pointers only. Every subject below has a doc in [`../docs
 | [`deleting-mods.md`](../docs/deleting-mods.md) | Deleting a mod — the system trash on each platform, the order of the steps, the saved-versions checkbox, what happens when the trash can't take it, and the bulk Delete |
 | [`first-run.md`](../docs/first-run.md) | The first-run setup — the steps per platform, the ZZMI search, the launching step and its Recommended builds, the library folder, bringing in mods already in ZZMI's Mods folder |
 | [`configuration.md`](../docs/configuration.md) | The app's own settings, and the Settings page's sections |
+| [`dev-sandbox.md`](../docs/dev-sandbox.md) | The development build's sandbox — its folder, settings kept only there, the fence on library and ZZMI folders, the setup scripts, the Claude Code deny rules |
 | [`app-updates.md`](../docs/app-updates.md) | The app's own update check — manual only, what it asks GitHub, what it never does |
 
 ## How mods work
@@ -167,4 +168,6 @@ Press a handler that touches files with `tapWithIo`: a `testWidgets` body runs i
 ## App-data locations
 
 `PathHelper.getAppDataPath()`: Linux `~/.local/share/zzz-mod-manager`, Windows `%APPDATA%\zzz-mod-manager`.
-Holds `config.json`, `shader_fixes.json`, `loadouts.json`, `mod_images/`, `downloads/` and `backups/`.
+Holds `config.json`, `shader_fixes.json`, `loadouts.json`, `mod_images/`, `downloads/`, `backups/` and `logs/`.
+
+A development build uses `<root>/app-data` instead. The root is `~/.local/share/zenith-dev` (Linux, `$XDG_DATA_HOME/zenith-dev` when set) or `%APPDATA%\zenith-dev` (Windows), and also holds `library/` and `XXMI/` ([`dev-sandbox.md`](../docs/dev-sandbox.md)).

@@ -154,6 +154,16 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
         _writeError = loc.t(refusal.bodyKey, params: {'folder': refusal.folder});
         _writeErrorFor = chosen;
       });
+    } on OutsideDevSandbox catch (refusal) {
+      if (!mounted) return;
+      setState(() {
+        _writing = false;
+        _writeError = loc.t(
+          'settings.outside_dev_sandbox_body',
+          params: {'folder': refusal.folder, 'root': refusal.root},
+        );
+        _writeErrorFor = chosen;
+      });
     } catch (error, stack) {
       _log.warning('first run setup not saved', error: error, stack: stack);
       if (!mounted) return;

@@ -35,6 +35,7 @@ Four storage surfaces, three of them current:
 
 - Linux — `$XDG_DATA_HOME/zzz-mod-manager`, defaulting to `~/.local/share/zzz-mod-manager`
 - Windows — `%APPDATA%\zzz-mod-manager`
+- A development build — `<sandbox root>/app-data`, such as `~/.local/share/zenith-dev/app-data` ([`dev-sandbox.md`](dev-sandbox.md))
 
 ### The split rule
 

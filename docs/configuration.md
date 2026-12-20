@@ -25,6 +25,7 @@ imports the JSON back into SharedPreferences.
 
 App-data locations are `~/.local/share/zzz-mod-manager` (Linux) and
 `%APPDATA%\zzz-mod-manager` (Windows), resolved by `PathHelper.getAppDataPath()`.
+A development build uses its sandbox's `app-data/` folder instead, and keeps its settings only in that folder's `config.json` ([`dev-sandbox.md`](dev-sandbox.md)).
 
 ```json
 {
@@ -99,7 +100,7 @@ A rename the system refuses, such as over a file another program holds open, fai
 | `remind_f10` | `remind_f10` | Bool, **default `true`**. Settings' **Remind me to press F10**: whether turning a mod on or off while the game runs raises the F10 note ([`notifications.md` §1](notifications.md#1-whether-to-raise-one-at-all)). A value that is not a bool is ignored |
 | `file_logging` | `file_logging` | Bool, **default `true`** — the opposite call from the row above, and for the opposite reason: a log reaches nothing and costs kilobytes, and is worthless if it was switched off on the run that broke. **This is the one key read outside `ConfigService`**: `log_setup.dart` reads it straight off the file during bootstrap, because SharedPreferences does not exist until the first frame and the first lines worth keeping are written before that. Any failure to read it means `true` ([`logging.md` §9](logging.md#9-settings)) |
 | `mod_character_tags` | `mod_character_tags` | JSON-encoded string in SharedPreferences, real object in the file. **Legacy** — superseded by the sidecar's `character_id`, still mirrored by `ModMetadataRepository.setCharacter()` for backward compatibility. See [`metadata-schema.md`](metadata-schema.md) |
-| `first_run` | `first_run` | Bool; always serialised as `false` by `_saveToFile()` |
+| `first_run` | `first_run` | Bool. Saves write `false`, except after the first-run setup was reopened: then they write `true` until the setup finishes. Only a development build reopens it, when it clears a folder outside its sandbox at startup ([`dev-sandbox.md`](dev-sandbox.md)) |
 
 Note there are **two independent sort keys**, which is easy to misread: `sort_mode`
 orders the local mods library, `marketplace_sort` orders GameBanana browse results.
@@ -122,6 +123,7 @@ The app has no Move library… button: moving the folder is the user's own, and 
 - **The Mod library can't be ZZMI's Mods folder, be within it, or hold it**, by its path or through a link, such as `~/ZZZMods` pointing at `…/ZZMI/Mods` (`libraryOverlap`). As the Mods folder, every link there would be pointed at itself, and every mod would read as Folder missing. Within it, ZZMI reads the Mods folder as a whole, so every mod in the library loads whether it is on or off, unless a folder on the way to the library, or the library itself, is named so ZZMI skips it: ZZMI's `d3dx.ini` sets `exclude_recursive = DISABLED*`, which skips a folder whose name starts with `DISABLED` in any letter case, at any depth, with all below it. So `Mods/DISABLED_Library`, `Mods/disabled_x` and `Mods/Stash/DISABLED/Library` are allowed, and `Mods/Library` with a `DISABLED_old` folder inside it is not. The app reads ZZMI's rule this way for `.ini` files too ([`library-screen.md`](library-screen.md) §12). Holding it, the Mods folder would show up as a mod, and turning it on would make a link inside itself.
   Picking such a library in Settings shows an error worded for the case (is, leads to, within, holds) and saves nothing (`LibraryOverlapsLinksFolder`), and first run's library step refuses it too ([`first-run.md`](first-run.md) §5); `relinkLibrary` re-points nothing when it is given one anyway.
   The two folders are compared by path, and also with their links resolved when both exist, so a library folder that doesn't exist yet is compared as it is typed. A folder whose name only begins like the Mods folder, such as `Mods2` beside it, is apart from it.
+- **A development build only takes a library and a ZZMI folder inside its sandbox.** Settings shows an error naming the sandbox and saves nothing (`OutsideDevSandbox`). This check runs before the overlap check ([`dev-sandbox.md`](dev-sandbox.md)).
 - **A link follows only when its target is exactly `<old library>/<its own name>`**, whether that folder is there or gone, and the new library has a folder of that name. Paths compare whole, so a link into `/mods2` never matches an old library of `/mods`.
 - **A link into the old folder for a mod the new library lacks is left as it is**, as is any other entry in the links folder. The app never removes a link here.
 - **The old copy's identity** (`ModUid`) is read from its folder. One whose folder can't be read, such as one on an unplugged drive, is known by the folder path the shader record keeps for the files placed from it ([`shader-fixes.md`](shader-fixes.md) §5). A copy the record keeps no folder for has no identity known, and nothing guesses one.
@@ -167,8 +169,8 @@ hand-edited config must not prevent startup.
 is the first one that a user can switch back *off*, and a load that treated a
 stored `false` as "nothing stored" would fall through to the default and turn the
 setting on again at the next launch — a switch that cannot be un-switched, with
-nothing on screen to say why. `first_run` never had this problem because it is only
-ever written in one direction. A test turns the setting on, off, and restarts.
+nothing on screen to say why. `first_run` is read the same way, since a development
+build can write it back to `true`. A test turns the setting on, off, and restarts.
 
 ---
 

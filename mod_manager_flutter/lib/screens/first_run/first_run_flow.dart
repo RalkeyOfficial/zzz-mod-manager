@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/constants.dart';
 import '../../l10n/app_localizations.dart';
+import '../../services/api_service.dart' show ApiService, OutsideDevSandbox;
 import '../../services/bring_in.dart';
 import '../../services/library_folder.dart';
 import '../../services/log/logger.dart';
@@ -16,7 +17,9 @@ import '../../services/platform_service.dart';
 import '../../services/platform_service_factory.dart';
 import '../../services/shader_fixes/zzmi_layout.dart';
 import '../../services/wine_prefixes.dart';
-import '../../services/zzmi_search.dart' show describeChosenZzmi, preselectedZzmiInstall, recommendedZzmiInstall;
+import '../../services/zzmi_search.dart'
+    show describeChosenZzmi, preselectedZzmiInstall, recommendedZzmiInstall, searchDevSandboxZzmi;
+import '../../utils/dev_sandbox.dart';
 import '../../utils/directory_size.dart';
 import '../../utils/relative_age.dart';
 import '../../utils/relative_time.dart';
@@ -27,6 +30,9 @@ import 'first_run_setup.dart';
 
 final Logger _log = Logger('app');
 
+/// A development build's ZZMI search, in the sandbox's XXMI folder [xxmi].
+typedef SandboxZzmiSearch = Future<List<ZzmiInstall>> Function({required String xxmi, required bool throughWine});
+
 /// What first run reads from the system and asks the user for, each a seam a widget test replaces, so a test never
 /// searches the developer's disk, opens a picker or writes their `config.json`.
 class FirstRunSeams {
@@ -34,6 +40,7 @@ class FirstRunSeams {
     PlatformService? platform,
     this.pickFolder = _pickFolder,
     this.pickLaunchFile = pickLaunchPath,
+    this.searchSandbox = searchDevSandboxZzmi,
     this.describeChosen = describeChosenZzmi,
     this.suggestPrefix = suggestWinePrefix,
     this.launcherBeside = _launcherBeside,
@@ -46,6 +53,7 @@ class FirstRunSeams {
     this.readLibrary = readLibraryFolder,
     this.measureFolder = _measureFolder,
     this.overlap = _overlap,
+    this.fence = ApiService.refuseFolderOutsideSandbox,
     this.bringIn,
   }) : platform = platform ?? PlatformServiceFactory.getInstance();
 
@@ -54,6 +62,9 @@ class FirstRunSeams {
 
   /// Picks the launcher file in Set up launching.
   final LaunchPathPicker pickLaunchFile;
+
+  /// Where a development build looks for ZZMI, in place of the platform's search.
+  final SandboxZzmiSearch searchSandbox;
 
   /// The card for a folder picked with Choose a different folder.
   final Future<ZzmiInstall> Function(String picked) describeChosen;
@@ -84,6 +95,9 @@ class FirstRunSeams {
 
   /// How a library folder overlaps the Mods folder of a ZZMI folder, or null when they are apart.
   final Future<LibraryOverlap?> Function(String library, String zzmi) overlap;
+
+  /// Throws [OutsideDevSandbox] when a development build is given a folder outside its sandbox.
+  final Future<void> Function(String folder) fence;
 
   /// Bring in mods' reads and moves; null for the library's own service.
   final BringInSource? bringIn;
@@ -185,8 +199,38 @@ abstract class _StepModel extends ChangeNotifier {
   }
 }
 
+/// Choose a different folder in a development build: a folder outside the sandbox is refused before anything reads
+/// it, and never joins the list.
+mixin _FencedPick on _StepModel {
+  OutsideDevSandbox? _refusal;
+
+  /// Why the last folder picked here was refused, until the next pick or selection.
+  OutsideDevSandbox? get refusal => _refusal;
+
+  /// Runs [seams]' picker and fence. Returns the folder picked, or null when nothing was, the folder was refused, or
+  /// the step was left before it answered.
+  Future<String?> _pickInsideSandbox(FirstRunSeams seams) async {
+    final pick = await _pickHere<(String, OutsideDevSandbox?)>(() async {
+      final picked = await seams.pickFolder();
+      if (picked == null) return null;
+      try {
+        await seams.fence(picked);
+        return (picked, null);
+      } on OutsideDevSandbox catch (refusal) {
+        return (picked, refusal);
+      }
+    });
+    if (pick == null) return null;
+    final (picked, refusal) = pick;
+    _refusal = refusal;
+    if (refusal == null) return picked;
+    changed();
+    return null;
+  }
+}
+
 /// Find ZZMI's answers, kept by the setup so Back keeps them (`docs/first-run.md` §3).
-class FindZzmiModel extends _StepModel {
+class FindZzmiModel extends _StepModel with _FencedPick {
   FindZzmiModel(this._seams);
 
   final FirstRunSeams _seams;
@@ -212,7 +256,9 @@ class FindZzmiModel extends _StepModel {
     _started = true;
     List<ZzmiInstall> found;
     try {
-      found = await _seams.platform.findZzmiInstalls();
+      found = DevSandbox.isActive
+          ? await _seams.searchSandbox(xxmi: DevSandbox.xxmiPath, throughWine: _seams.platform.launchesThroughWine)
+          : await _seams.platform.findZzmiInstalls();
     } catch (error, stack) {
       // Nothing found is a way on: Choose a different folder.
       _log.warning('zzmi search failed', error: error, stack: stack);
@@ -227,13 +273,14 @@ class FindZzmiModel extends _StepModel {
 
   void select(int index) {
     _selected = index;
+    _refusal = null;
     changed();
   }
 
   /// Choose a different folder: the pick joins the list as its own card, selected, or selects the card it already has.
   Future<void> chooseFolder() async {
     final install = await _pickHere(() async {
-      final picked = await _seams.pickFolder();
+      final picked = await _pickInsideSandbox(_seams);
       return picked == null ? null : _seams.describeChosen(picked);
     });
     if (install == null) return;
@@ -489,7 +536,7 @@ class LibraryChoice {
 
 /// Pick a library folder's answers, kept by the setup so Back keeps them (`docs/first-run.md` §5). The overlap with
 /// ZZMI's Mods folder is read again when the ZZMI folder changes.
-class LibraryModel extends _StepModel {
+class LibraryModel extends _StepModel with _FencedPick {
   LibraryModel(this._seams);
 
   final FirstRunSeams _seams;
@@ -528,10 +575,17 @@ class LibraryModel extends _StepModel {
     await Future.wait(futures);
   }
 
+  /// The home folder's suggestion, or in a development build the sandbox's library, so nothing outside it is read.
   Future<void> _suggest() async {
-    final home = _seams.platform.homeDirectoryPath;
-    if (home == null || home.isEmpty) return;
-    final choice = LibraryChoice(await _seams.suggestLibrary(home), suggested: true);
+    final String folder;
+    if (DevSandbox.isActive) {
+      folder = DevSandbox.libraryPath;
+    } else {
+      final home = _seams.platform.homeDirectoryPath;
+      if (home == null || home.isEmpty) return;
+      folder = await _seams.suggestLibrary(home);
+    }
+    final choice = LibraryChoice(folder, suggested: true);
     _choices.insert(0, choice);
     _chosen ??= choice;
     changed();
@@ -540,13 +594,14 @@ class LibraryModel extends _StepModel {
 
   void select(LibraryChoice choice) {
     _chosen = choice;
+    _refusal = null;
     changed();
     _readSpace();
   }
 
   /// Choose a different folder: the pick joins the list as its own card, selected, or selects the card it already has.
   Future<void> chooseFolder() async {
-    final picked = await _pickHere(_seams.pickFolder);
+    final picked = await _pickInsideSandbox(_seams);
     if (picked == null) return;
     final path = p.normalize(picked);
     final existing = _choices.where((c) => _seams.platform.samePath(c.path, path)).firstOrNull;

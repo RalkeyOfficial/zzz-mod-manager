@@ -562,6 +562,8 @@
     "no_actions": "No action matches “{query}”"
   },
   "shell": {
+    "dev_mark": "DEV",
+    "dev_mark_tooltip": "Development build. Its data is in {folder}.",
     "search": {
       "placeholder": "Search mods, characters and actions"
     },
@@ -1772,6 +1774,8 @@
     "library_leads_to_links_folder": "{folder} leads to ZZMI's Mods folder, where the app puts its links. Move your mods to a folder of their own and pick that one.",
     "library_inside_links_folder": "The mods in {folder} are within ZZMI's Mods folder, so ZZMI loads every one of them, on or off. Move your mods to a folder of their own and pick that one.",
     "library_holds_links_folder": "ZZMI's Mods folder is within {folder}, so it would show up as a mod, and turning it on would make a loop. Move your mods to a folder of their own and pick that one.",
+    "outside_dev_sandbox_title": "Can't use this folder",
+    "outside_dev_sandbox_body": "Development builds only use folders inside {root}. {folder} is outside it.",
     "errors": {
       "generic_title": "Couldn't save your settings"
     },

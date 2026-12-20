@@ -173,6 +173,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Dropped or pasted mods open a review before anything is copied: each one's character and name, editable, with "Update it" or "Keep both" for a mod you already have, and "Turn on after import".
   - "Update it" writes the dropped files into the mod you have, after saving a copy of it; the mod keeps its folder, link and settings, and its GameBanana page, and asks "Which file?" afterwards.
+- Development builds keep their settings, library and XXMI in a sandbox of their own, apart from an installed Zenith.
 
 ### Changed
 

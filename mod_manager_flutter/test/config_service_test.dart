@@ -276,7 +276,7 @@ void main() {
       'mod_notes': next.modNotes,
       'mod_keys': next.modKeyLabels,
       'one_at_a_time': next.oneAtATime,
-      // `first_run` is always serialised as false and has no round-trip value.
+      // False once the first-run setup is done; its round trip is in 'dropping refused paths'.
       'first_run': false,
     };
 
@@ -630,6 +630,95 @@ void main() {
     test('with config.json gone, a torn temporary file loads nothing', () async {
       tempFile().writeAsStringSync('{ "marketplace_sort": "torn');
       expect(await (await build()).loadFromFile(), isFalse);
+    });
+  });
+
+  group('dropping refused paths', () {
+    Future<ConfigService> withPaths() async {
+      final service = await build();
+      await service.setPaths('/outside/library', '/sandbox/XXMI/ZZMI');
+      await service.setFirstRunComplete();
+      return service;
+    }
+
+    test('a refused library clears both paths and reopens the first-run setup, in config.json too', () async {
+      final service = await withPaths();
+
+      expect(await service.dropPathsWhere((path) async => path == '/outside/library'), isTrue);
+      expect(service.modsPath, isNull);
+      expect(service.zzmiPath, isNull);
+      expect(service.isFirstRun, isTrue);
+
+      final json = await readFile();
+      expect(json['mods_path'], anyOf(isNull, ''));
+      expect(json['zzmi_path'], anyOf(isNull, ''));
+      expect(json['save_mods_path'], anyOf(isNull, ''));
+      expect(json['first_run'], isTrue);
+      expect(await configFile().readAsString(), isNot(contains('/outside')));
+      expect(await configFile().readAsString(), isNot(contains('/sandbox')));
+
+      SharedPreferences.setMockInitialValues({});
+      final next = await build();
+      await next.loadFromFile();
+      expect(next.modsPath, anyOf(isNull, ''));
+      expect(next.zzmiPath, anyOf(isNull, ''));
+      expect(next.isFirstRun, isTrue);
+    });
+
+    test('the first-run setup stays reopened through a save, until it is completed', () async {
+      final service = await withPaths();
+      await service.dropPathsWhere((path) async => true);
+
+      await service.setLanguage('uk');
+      expect((await readFile())['first_run'], isTrue);
+
+      await service.setFirstRunComplete();
+      expect((await readFile())['first_run'], isFalse);
+    });
+
+    test('a refused legacy links folder is cleared too', () async {
+      await configFile().writeAsString(jsonEncode({
+        'mods_path': '/sandbox/library',
+        'save_mods_path': '/outside/ZZMI/Mods',
+        'first_run': false,
+      }));
+      final service = await build();
+      await service.loadFromFile();
+
+      expect(await service.dropPathsWhere((path) async => path == '/outside/ZZMI'), isTrue);
+      expect(service.zzmiPath, isNull);
+      expect(service.saveModsPath, isNull);
+    });
+
+    test('a check that throws counts as refusing', () async {
+      final service = await withPaths();
+
+      expect(await service.dropPathsWhere((path) async => throw const FileSystemException('denied')), isTrue);
+      expect(service.modsPath, isNull);
+      expect(service.isFirstRun, isTrue);
+    });
+
+    test('nothing refused changes nothing', () async {
+      final service = await withPaths();
+      final before = await readFile();
+
+      expect(await service.dropPathsWhere((path) async => false), isFalse);
+      expect(service.modsPath, '/outside/library');
+      expect(service.zzmiPath, '/sandbox/XXMI/ZZMI');
+      expect(service.isFirstRun, isFalse);
+      expect(await readFile(), before);
+    });
+
+    test('empty paths are never asked about', () async {
+      final service = await build();
+      await service.setPaths('', '');
+      final asked = <String>[];
+
+      expect(await service.dropPathsWhere((path) async {
+        asked.add(path);
+        return true;
+      }), isFalse);
+      expect(asked, isEmpty);
     });
   });
 }

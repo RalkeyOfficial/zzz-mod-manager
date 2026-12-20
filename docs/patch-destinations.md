@@ -119,12 +119,12 @@ off — never the default state of the list.
 
 ## 4. How to re-derive any of this
 
-**The library measurement** is `test/patch_destination_corpus_test.dart`, skipped
-unless pointed at a real library:
+**The library measurement** is `test/patch_destination_corpus_test.dart`, skipped unless pointed at a library of real mods.
+Point it at the dev sandbox's library and config, never the user's own ([`dev-sandbox.md`](dev-sandbox.md)). Install the mods to measure in the development build first.
 
 ```bash
-ZZZ_LIBRARY=~/XXMI\ Launcher/ZZMI/_Mods \
-ZZZ_CHARACTER_TAGS=~/.local/share/zzz-mod-manager/config.json \
+ZZZ_LIBRARY=~/.local/share/zenith-dev/library \
+ZZZ_CHARACTER_TAGS=~/.local/share/zenith-dev/app-data/config.json \
   flutter test test/patch_destination_corpus_test.dart
 ```
 

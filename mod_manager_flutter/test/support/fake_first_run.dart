@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:io' show FileSystemException;
 
 import 'package:flutter/widgets.dart';
+import 'package:path/path.dart' as p;
 import 'package:mod_manager_flutter/screens/first_run/first_run_flow.dart';
 import 'package:mod_manager_flutter/screens/first_run/first_run_setup.dart';
+import 'package:mod_manager_flutter/services/api_service.dart' show OutsideDevSandbox;
 import 'package:mod_manager_flutter/services/bring_in.dart';
 import 'package:mod_manager_flutter/services/library_folder.dart';
 import 'package:mod_manager_flutter/services/mod_manager_service.dart' show LibraryOverlap;
 import 'package:mod_manager_flutter/services/platform_service.dart';
 import 'package:mod_manager_flutter/services/wine_prefixes.dart';
+import 'package:mod_manager_flutter/utils/dev_sandbox.dart';
 import 'package:mod_manager_flutter/utils/process_probe.dart';
 import 'package:mod_manager_flutter/utils/zzz_characters.dart';
 
@@ -241,6 +244,9 @@ final DateTime firstRunNow = DateTime(2026, 12, 6, 15);
 /// [folders] says what a folder holds (none for a folder not made yet), [overlaps] which overlap ZZMI's Mods folder.
 /// [pickFolder] replaces [picks] when a test holds the picker open, [launcherFor] replaces [launcher] when the
 /// launcher depends on the ZZMI folder, and [suggestionLater] holds the prefix suggestion until it completes.
+/// [reads] gets a line for every folder the library step and Find ZZMI's picked card read. The fence follows
+/// [DevSandbox] by the paths' text alone, so it reads nothing either. A development build's ZZMI search is
+/// [searchSandbox], or [platform]'s installs without one.
 FirstRunSeams fakeSeams(
   FakeFirstRunPlatform platform, {
   RecordedWrites? writes,
@@ -259,6 +265,8 @@ FirstRunSeams fakeSeams(
   Future<String?> Function()? pickFolder,
   Future<String?> Function(String zzmi)? launcherFor,
   Completer<PrefixSuggestion>? suggestionLater,
+  List<String>? reads,
+  SandboxZzmiSearch? searchSandbox,
 }) {
   final folderAnswers = [...picks];
   final fileAnswers = [...filePicks];
@@ -266,8 +274,13 @@ FirstRunSeams fakeSeams(
     platform: platform,
     pickFolder: pickFolder ?? () async => folderAnswers.isEmpty ? null : folderAnswers.removeAt(0),
     pickLaunchFile: (_, _) async => fileAnswers.isEmpty ? null : fileAnswers.removeAt(0),
-    describeChosen: (picked) async =>
-        (chosen ?? (p) => zzmiInstall(p, kind: ZzmiInstallKind.chosen, modsFolder: ZzmiModsFolder.missing))(picked),
+    searchSandbox: searchSandbox ?? ({required xxmi, required throughWine}) => platform.findZzmiInstalls(),
+    describeChosen: (picked) async {
+      reads?.add('describe $picked');
+      final describe =
+          chosen ?? (path) => zzmiInstall(path, kind: ZzmiInstallKind.chosen, modsFolder: ZzmiModsFolder.missing);
+      return describe(picked);
+    },
     suggestPrefix: (_, _) => suggestionLater?.future ?? Future.value(suggestion),
     launcherBeside: launcherFor ?? (_) async => launcher,
     holdsProton: (folder) async => protonFolders.contains(folder),
@@ -275,10 +288,28 @@ FirstRunSeams fakeSeams(
     writers: (writes ?? RecordedWrites()).writers,
     now: () => firstRunNow,
     systemLanguage: () => systemLanguage,
-    suggestLibrary: (home) async => '$home/ZZZ Mods',
-    readLibrary: (folder) async => folders[folder],
-    measureFolder: (folder) async => folderBytes[folder] ?? 0,
-    overlap: (library, _) async => overlaps[library],
+    suggestLibrary: (home) async {
+      reads?.add('suggest $home');
+      return '$home/ZZZ Mods';
+    },
+    readLibrary: (folder) async {
+      reads?.add('read $folder');
+      return folders[folder];
+    },
+    measureFolder: (folder) async {
+      reads?.add('measure $folder');
+      return folderBytes[folder] ?? 0;
+    },
+    overlap: (library, _) async {
+      reads?.add('overlap $library');
+      return overlaps[library];
+    },
+    fence: (folder) async {
+      final root = DevSandbox.rootPath;
+      if (DevSandbox.isActive && !isWithinRoot(p.normalize(folder), root, p.posix)) {
+        throw OutsideDevSandbox(folder, root);
+      }
+    },
     bringIn: (bringIn ?? FakeBringIn()).source,
   );
 }

@@ -17,6 +17,7 @@ import 'package:mod_manager_flutter/services/api_service.dart';
 import 'package:mod_manager_flutter/services/mod_manager_service.dart' show LibraryOverlap;
 import 'package:mod_manager_flutter/services/platform_service.dart';
 import 'package:mod_manager_flutter/services/wine_prefixes.dart';
+import 'package:mod_manager_flutter/utils/dev_sandbox.dart';
 
 import 'support/all_mods_harness.dart' show loadDisplayFont, loadTableFonts;
 import 'support/fake_first_run.dart';
@@ -202,6 +203,52 @@ void main() {
 
       expect(find.byType(ZzmiInstallCard), findsNWidgets(2));
       expect(card(tester, 0).selected, isTrue);
+    });
+
+    group('in a development build', () {
+      const root = '/dev/zenith-dev';
+      setUp(() => DevSandbox.overrideForTests(active: true, root: root));
+
+      testWidgets("the search looks only in the sandbox's XXMI folder", (tester) async {
+        final searched = <(String, bool)>[];
+        await pumpSetup(
+          tester,
+          fakeSeams(
+            FakeFirstRunPlatform(installs: [launcherInstall]),
+            searchSandbox: ({required xxmi, required throughWine}) async {
+              searched.add((xxmi, throughWine));
+              return [zzmiInstall('$root/XXMI/ZZMI')];
+            },
+          ),
+        );
+        await pressContinue(tester);
+
+        expect(searched, [('$root/XXMI', true)]);
+        expect(find.byType(ZzmiInstallCard), findsOneWidget);
+        expect(card(tester, 0).install.path, '$root/XXMI/ZZMI');
+      });
+
+      testWidgets('a folder picked outside the sandbox is refused here, unread, and joins no list', (tester) async {
+        final reads = <String>[];
+        final picks = ['/games/ZZMI', '$root/XXMI/ZZMI'];
+        await pumpSetup(tester, fakeSeams(FakeFirstRunPlatform(), picks: picks, reads: reads));
+        await pressContinue(tester);
+        await pressText(tester, 'Choose a different folder');
+
+        const refusal = 'Development builds only use folders inside $root. /games/ZZMI is outside it.';
+        expect(find.text(refusal), findsOneWidget);
+        expect(find.byType(ZzmiInstallCard), findsNothing);
+        expect(reads, isEmpty);
+        expect(continueEnabled(tester), isFalse);
+
+        // A folder inside it is taken, and the refusal goes.
+        await pressText(tester, 'Choose a different folder');
+        expect(find.byType(ZzmiInstallCard), findsOneWidget);
+        expect(card(tester, 0).selected, isTrue);
+        expect(reads, ['describe $root/XXMI/ZZMI']);
+        expect(find.text(refusal), findsNothing);
+        expect(continueEnabled(tester), isTrue);
+      });
     });
   });
 
@@ -510,6 +557,21 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Bring in mods you already have'), findsOneWidget, reason: 'only the step list names it');
+    });
+
+    testWidgets('a folder outside the development sandbox writes nothing and says why under the folder', (tester) async {
+      final writes = await walkToLibrary(tester);
+      writes.refuseLibrary = const OutsideDevSandbox('/home/al/ZZZ Mods', '/home/al/.local/share/zenith-dev');
+      await pressContinue(tester);
+
+      expect(writes.calls, ['check /home/al/ZZZ Mods $zzmiPath']);
+      expect(find.text('Where should your mods live?'), findsOneWidget);
+      expect(
+        find.text(
+          'Development builds only use folders inside /home/al/.local/share/zenith-dev. /home/al/ZZZ Mods is outside it.',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a library check that fails for another reason than an overlap says it, and saves nothing', (tester) async {
