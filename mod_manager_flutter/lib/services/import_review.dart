@@ -90,7 +90,6 @@ class ImportItem {
     this.pickedCharacter,
     this.pickedMember,
     this.choice = OnClash.update,
-    this.combinedInto,
   });
 
   /// A key that stays the same while the row is edited.
@@ -98,13 +97,6 @@ class ImportItem {
 
   /// The folders that make the mod: one, or several that are combined into it.
   final List<String> sources;
-
-  /// For a mod combined from several [sources], the folder they are laid out in, each as a subfolder: what the copy
-  /// installs as the mod. Null for one folder, which is installed as it is.
-  final String? combinedInto;
-
-  /// The folder the copy installs as the mod.
-  String get folder => combinedInto ?? sources.single;
 
   /// The archive's file name, or the folder's name.
   final String label;
@@ -155,7 +147,6 @@ class ImportItem {
     pickedCharacter: clearPick ? null : pickedCharacter ?? this.pickedCharacter,
     pickedMember: clearPick ? null : pickedMember ?? (pickedCharacter != null ? null : this.pickedMember),
     choice: choice ?? this.choice,
-    combinedInto: combinedInto,
   );
 }
 

@@ -416,7 +416,7 @@ a member not picked is not written and keeps its update mark. `sibling_group.dar
 | Question | Answer | Why not the obvious thing |
 |---|---|---|
 | Which mods came from one archive? | `ingest.sibling_group` | Not `mod_id` + `file_id`: two mods from one *page* installed separately carry the same pair, and the offline backfill produces exactly that by accident — [`origin-tracking.md` §3](origin-tracking.md#3-the-offline-backfill) |
-| Which folder of the archive is which mod? | `ingest.folders` | Not the mod's own folder name, which the user renames. The sidecar survives a rename; that is what the field is for — see `ModIngest.folders`. A variant found inside one of the archive's folders is recorded by its path there (`Ellen bikini/White`) and never replayed: the update asks, since nothing says the next file keeps that layout and a pack of one folder would otherwise read as that folder renamed upstream |
+| Which folder of the archive is which mod? | `ingest.folders` | Not the mod's own folder name, which the user renames. The sidecar survives a rename; that is what the field is for — see `ModIngest.folders` |
 
 **"Sibling" means two unrelated things in this feature's neighbourhood**, and they
 meet here. A *sibling variant* is a co-released file on one mod page, used to

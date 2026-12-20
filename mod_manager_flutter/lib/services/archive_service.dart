@@ -570,9 +570,6 @@ class ArchiveService {
     }
   }
 
-  /// Whether [folder] is inside a `zzz_archive_extract_*` directory, the app's own scratch.
-  static bool isExtracted(String folder) => _extractionRootOf(folder) != null;
-
   static String? _extractionRootOf(String folder) {
     var directory = folder;
     while (true) {

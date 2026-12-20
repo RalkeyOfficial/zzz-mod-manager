@@ -1117,13 +1117,6 @@ class ModManagerService {
   /// [knownCharacters]: a folder in [knownCharacters] with no entry in [knownMembers] is filed under the whole agent.
   /// A folder whose name is read gets the member the name names.
   /// [targetNames] maps a source folder path to the mod folder name to install it as, in place of the source folder's own name.
-  /// [combinedFrom] maps a source folder that several folders were laid out in as one mod (`layOutCombined`) to those
-  /// folders, so its record says it is a combined install of them, as [importCombinedMod]'s does.
-  /// [nestedNames] maps a source folder found inside a folder of the drop, a variant of a pack, to its path there with
-  /// `/` (`Ellen bikini/White`), which its record keeps in place of its basename ([ModIngest.folders]).
-  /// [siblingKeys] maps a source folder path to the archive it came out of: only mods of one archive are a sibling
-  /// group, and a folder with no key is in none. Without it, every mod of the call is one group, for a caller whose
-  /// folders all came out of one archive. A combined folder is never in a group.
   /// Counted in [WritesInFlight.shared] while it runs, so closing the app waits for the copy.
   Future<ImportResult> importMods(
     List<String> folderPaths, {
@@ -1132,9 +1125,6 @@ class ModManagerService {
     Map<String, String>? knownCharacters,
     Map<String, String?>? knownMembers,
     Map<String, String>? targetNames,
-    Map<String, List<String>> combinedFrom = const {},
-    Map<String, String>? siblingKeys,
-    Map<String, String> nestedNames = const {},
   }) =>
       WritesInFlight.shared.track(() => _importMods(
             folderPaths,
@@ -1143,9 +1133,6 @@ class ModManagerService {
             knownCharacters: knownCharacters,
             knownMembers: knownMembers,
             targetNames: targetNames,
-            combinedFrom: combinedFrom,
-            siblingKeys: siblingKeys,
-            nestedNames: nestedNames,
           ));
 
   Future<ImportResult> _importMods(
@@ -1155,9 +1142,6 @@ class ModManagerService {
     Map<String, String>? knownCharacters,
     Map<String, String?>? knownMembers,
     Map<String, String>? targetNames,
-    Map<String, List<String>> combinedFrom = const {},
-    Map<String, String>? siblingKeys,
-    Map<String, String> nestedNames = const {},
   }) async {
     try {
       final (valid, _) = await validatePaths();
@@ -1220,33 +1204,18 @@ class ModManagerService {
       // After the copy loop, deliberately: duplicates are skipped above, so
       // generating a group id up front would leave a stale group-of-one behind
       // whenever N-1 folders already existed.
-      String? keyOf(String modName) {
-        final source = sourceOf[modName]!;
-        if (combinedFrom.containsKey(source)) return null;
-        return siblingKeys == null ? '' : siblingKeys[source];
-      }
-      final perKey = <String, int>{};
+      final group = _originBuilder.siblingGroupFor(importedMods.length);
       for (final modName in importedMods) {
-        if (keyOf(modName) case final key?) perKey.update(key, (n) => n + 1, ifAbsent: () => 1);
-      }
-      final groups = {for (final MapEntry(:key, :value) in perKey.entries) key: _originBuilder.siblingGroupFor(value)};
-      for (final modName in importedMods) {
-        final source = sourceOf[modName]!;
-        final seed = originSeeds?[source];
+        final seed = originSeeds?[sourceOf[modName]];
         if (seed == null) continue;
-        final files = writtenBy[modName] ?? const <InstalledFile>[];
-        final parts = combinedFrom[source];
         await _recordOrigin(
           modName,
-          parts != null
-              ? _originBuilder.combined(seed: seed, sourceFolders: parts, files: files)
-              : _originBuilder.separate(
-                  seed: seed,
-                  sourceFolder: source,
-                  siblingGroup: groups[keyOf(modName)],
-                  files: files,
-                  recordedAs: nestedNames[source],
-                ),
+          _originBuilder.separate(
+            seed: seed,
+            sourceFolder: sourceOf[modName]!,
+            siblingGroup: group,
+            files: writtenBy[modName] ?? const <InstalledFile>[],
+          ),
         );
       }
 

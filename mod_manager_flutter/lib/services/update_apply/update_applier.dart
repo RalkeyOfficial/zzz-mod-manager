@@ -168,10 +168,7 @@ class UpdateApplier {
   ///
   /// Folders with the same name, dropped from different places, each keep their files: the later ones take a free
   /// `Name (2)`, `Name (3)`, as the source and as the subfolder.
-  ///
-  /// [names] is a folder's path inside what was dropped, where it is not a top-level folder of it
-  /// ([ModIngest.folders]), named in the layout and so in the record in place of its basename.
-  Future<UpdatePreview> previewDropped(Map<String, String> folders, {Map<String, String> names = const {}}) {
+  Future<UpdatePreview> previewDropped(Map<String, String> folders) {
     final sourceNames = <String>{};
     final subfolders = <String>{};
     String free(Set<String> taken, String name) {
@@ -185,7 +182,7 @@ class UpdateApplier {
     final byName = <String, String>{};
     final mappings = <UpdateFolderMapping>[];
     for (final entry in folders.entries) {
-      final source = free(sourceNames, names[entry.key] ?? path.basename(entry.key));
+      final source = free(sourceNames, path.basename(entry.key));
       byName[source] = entry.key;
       mappings.add(
         UpdateFolderMapping(source: source, targetSubPath: entry.value.isEmpty ? '' : free(subfolders, entry.value)),

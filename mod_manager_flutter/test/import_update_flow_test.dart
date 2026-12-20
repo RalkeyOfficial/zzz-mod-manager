@@ -345,7 +345,13 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       });
-      // Two folders pasted in are two mods: no folders question, straight to the review.
+      // Two folders: which of them to install, as separate mods.
+      await waitFor(tester, find.text('Pick what to install'));
+      await tester.tap(find.text('${p.basename(update.path)}/'));
+      await tester.tap(find.text('${p.basename(fresh.path)}/'));
+      await tester.pump();
+      await tester.tap(find.text('Install 2 mods'));
+      await tester.pump();
       final confirm = find.byKey(const ValueKey('import_confirm'));
       await waitFor(tester, confirm);
       expect(confirm, findsOneWidget, reason: 'the review is the step before the copy');
@@ -382,8 +388,5 @@ class _RefusingImports extends RecordingService {
     Map<String, String>? knownCharacters,
     Map<String, String?>? knownMembers,
     Map<String, String>? targetNames,
-    Map<String, List<String>> combinedFrom = const {},
-    Map<String, String>? siblingKeys,
-    Map<String, String> nestedNames = const {},
   }) async => const ImportResult.failed(ImportFailure.copyFailed);
 }

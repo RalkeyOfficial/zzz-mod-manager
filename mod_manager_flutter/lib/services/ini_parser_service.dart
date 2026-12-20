@@ -139,7 +139,7 @@ class IniParserService {
       // Most of a mod is textures and buffers, so the name is checked before the path is split.
       if (entity is! File || !entity.path.toLowerCase().endsWith('.ini')) continue;
       final segments = p.split(p.relative(entity.path, from: directoryPath));
-      if (!isLoadedIni(segments)) continue;
+      if (!_isLoadedIni(segments)) continue;
       found.add((relative: segments.join('/'), path: entity.path));
     }
     found.sort((a, b) => a.relative.compareTo(b.relative));
@@ -152,7 +152,7 @@ class IniParserService {
   /// letter case ([isSkippedByZzmi]), and
   /// `desktop.ini` is Windows' folder settings, never a mod's. The app's own
   /// folder holds no part of the mod.
-  static bool isLoadedIni(List<String> segments) {
+  static bool _isLoadedIni(List<String> segments) {
     final name = segments.last.toLowerCase();
     if (!name.endsWith('.ini') || name == 'desktop.ini') return false;
     if (segments.first == AppConstants.modMetadataDirName) return false;

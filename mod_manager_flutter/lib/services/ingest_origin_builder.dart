@@ -61,21 +61,17 @@ class IngestOriginBuilder {
   /// [files] is what the copy actually wrote, mod-folder-relative — see
   /// [ModIngest.files]. Empty when the caller could not report it, which reads
   /// as "unknown" rather than "nothing".
-  ///
-  /// [recordedAs] is the folder's path inside the archive in place of its basename, for a folder found inside one of
-  /// the archive's folders ([ModIngest.folders]).
   ModOrigin separate({
     required ModOriginSeed seed,
     required String sourceFolder,
     String? siblingGroup,
     List<InstalledFile> files = const <InstalledFile>[],
-    String? recordedAs,
   }) =>
       _build(
         seed: seed,
         ingest: ModIngest(
           mode: IngestMode.separate,
-          folders: [recordedAs ?? path.basename(sourceFolder)],
+          folders: [path.basename(sourceFolder)],
           siblingGroup: siblingGroup,
         ),
         files: files,

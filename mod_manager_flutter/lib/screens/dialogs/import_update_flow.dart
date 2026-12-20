@@ -28,9 +28,6 @@ final Logger _log = Logger('update.apply');
 /// Reads providers through [container], since the write outlives the page. A failure does not stop the rest: each mod
 /// has its own snapshot and its own copy.
 ///
-/// [nestedNames] is a dropped folder's path inside a folder of the drop, a variant of a pack, which the record keeps
-/// so a later update asks rather than replays it.
-///
 /// Whether a mod is busy is read again right before its write, not only when the review opened: a row whose mod is
 /// being written then is skipped and named, and the files it would have written are not imported.
 ///
@@ -43,7 +40,6 @@ Future<({List<String> updated, List<NotificationLines> failures})> updateFromDro
   required String? modsPath,
   required List<ImportRow> rows,
   required Map<String, ModOriginSeed> originSeeds,
-  Map<String, String> nestedNames = const {},
   BuildContext? context,
 }) async {
   final updated = <String>[];
@@ -105,7 +101,6 @@ Future<({List<String> updated, List<NotificationLines> failures})> updateFromDro
           mod: mod,
           modsPath: modsPath,
           folders: {for (final folder in row.item.sources) folder: combined ? path.basename(folder) : ''},
-          names: nestedNames,
           seed: seed,
         ),
       );

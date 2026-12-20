@@ -55,8 +55,7 @@ class ImportAnswer {
   bool get declined => plan == null;
 }
 
-/// The folders question both the mods-screen import (drag/drop + paste) and the marketplace auto-install ask, about the folders of one archive or one dropped folder: which of them become mods, and how.
-/// A drop asks it once per archive and per dropped folder, after looking inside a single folder for variants (`modsInside`).
+/// The single entry point both the mods-screen import (drag/drop + button) and the marketplace auto-install use to decide how a set of extracted/dropped folders becomes mods.
 /// For one folder it installs as-is with no prompt; for several it opens the folders window in its install context, where the user ticks which to install and whether they are one mod or each its own.
 /// Returns null when the window was closed without an answer, and a declined answer for Don't install;
 /// the caller is responsible for cleaning up any extracted temp dirs.
