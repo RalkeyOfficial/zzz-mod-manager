@@ -40,6 +40,7 @@ class LocalUpdateResult {
 /// Writes [folders] into the library's [mod] and records what it is afterwards.
 ///
 /// [folders] maps each dropped source folder to the subfolder of the mod it goes into, empty for the mod itself.
+/// [names] is a source folder's path inside what was dropped, for one that is not a top-level folder of it.
 /// [seed] says what the bytes came from: an archive, with its md5, or a folder. The caller marks the mod as being
 /// written around this whole call (`whileWritingMod`), so the folder reads as busy until the record is down too.
 /// [readOrigin] reads the mod's record from disk, inside that mark, so a change made since the library was last read
@@ -51,10 +52,11 @@ Future<LocalUpdateResult> applyLocalUpdate({
   required String modsPath,
   required Map<String, String> folders,
   required ModOriginSeed seed,
+  Map<String, String> names = const {},
   Future<ModOrigin?> Function(String modId)? readOrigin,
   DateTime? now,
 }) async {
-  final preview = await applier.previewDropped(folders);
+  final preview = await applier.previewDropped(folders, names: names);
   final origin = readOrigin == null ? mod.origin : await readOrigin(mod.id);
   final patchFiles = origin?.ingest?.patchFiles ?? const <String>[];
   final result = await applier.applyBaseThenPatch(

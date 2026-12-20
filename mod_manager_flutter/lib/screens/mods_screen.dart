@@ -19,6 +19,7 @@ import '../models/mod_origin_seed.dart';
 import '../services/api_service.dart';
 import '../services/archive_service.dart';
 import '../services/download/download_queue.dart' show UpdateDeclined;
+import '../services/drop_units.dart';
 import '../services/import_result.dart';
 import '../services/import_review.dart';
 import '../services/ingest_origin_builder.dart';
@@ -1078,6 +1079,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         }
       }
 
+      // What the folders question is asked about, one at a time: the folders of one archive, or one folder dragged
+      // in. Never the drop as a whole, since three archives of one mod each are three mods.
+      final units = <({List<String> folders, XFile? archive})>[
+        for (final folder in folderPaths) (folders: [folder], archive: null),
+      ];
+
       // Розархівуємо архіви
       if (archivesToExtract.isNotEmpty) {
         // One line for the batch. The archive service logs each extraction
@@ -1190,6 +1197,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
             continue;
           }
           folderPaths.addAll(result.extractedFolders!);
+          units.add((folders: result.extractedFolders!, archive: archiveFile));
           shaderSources.addAll(result.shaderSources);
           successfullyExtractedArchives.add(archiveFile.path);
           final archiveBaseName = path.basenameWithoutExtension(
@@ -1221,39 +1229,108 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         return;
       }
 
-      // Default combined name: the shared originating archive name when all
-      // folders came from one archive, else the first folder's name.
-      final hints = folderPaths.map((f) => detectionHints[f]).toSet();
-      final sharedHint =
-          (hints.length == 1 && (hints.first?.isNotEmpty ?? false))
-              ? hints.first
-              : null;
+      // **The folders question, per archive and per folder dragged in** (`docs/importing-mods.md` §1): only for one
+      // that holds more than one mod, which for a single folder means the mods inside it ([modsInside]). Closing it
+      // ends the drop; Don't install leaves that archive out and the rest goes ahead.
+      folderPaths.clear();
+      // The name each mod starts with in the review, where it is not its folder's own.
+      final defaultNames = <String, String>{};
+      // A One mod answer laid out as one folder: its parts, each a subfolder of it.
+      final combinedParts = <String, List<String>>{};
+      // A variant's path inside the folder that holds it, `Ellen bikini/White`, which its record keeps.
+      final nestedNames = <String, String>{};
+      var declinedFolders = false;
+      for (final unit in units) {
+        var offered = unit.folders;
+        String? container;
+        if (offered.length == 1) {
+          final inside = await modsInside(offered.single);
+          if (inside != null) {
+            container = offered.single;
+            offered = inside;
+            // A variant is named after what holds it, "Ellen bikini White" rather than "White": the library is flat,
+            // and a bare variant name says nothing about whose it is.
+            final holder = path.basename(container);
+            for (final mod in inside) {
+              final variant = path.basename(mod);
+              nestedNames[mod] = path.posix.joinAll([holder, ...path.split(path.relative(mod, from: container))]);
+              if (!variant.toLowerCase().contains(holder.toLowerCase())) defaultNames[mod] = '$holder $variant';
+              detectionHints[mod] = detectionHints[container] ?? holder;
+              if (archiveOf[container] case final archive?) archiveOf[mod] = archive;
+              if (originSeeds[container] case final seed?) originSeeds[mod] = seed;
+            }
+          }
+        }
+        if (offered.length == 1) {
+          folderPaths.add(offered.single);
+          continue;
+        }
+        if (!mounted) {
+          await cleanupTempFolders();
+          return;
+        }
+        final archive = unit.archive;
+        final answer = await resolveImportSelection(
+          context,
+          offered,
+          defaultCombinedName: archive != null
+              ? path.basenameWithoutExtension(archive.path)
+              : path.basename(container ?? offered.first),
+          shaderSources: shaderSources,
+          archiveName: archive?.name ?? (container == null ? null : path.basename(container)),
+        );
+        if (answer == null) {
+          await cleanupTempFolders();
+          return;
+        }
+        final plan = answer.plan;
+        if (plan == null) {
+          // Nothing of it is installed, so the archive is not consumed and stays on the disk.
+          if (archive != null) successfullyExtractedArchives.remove(archive.path);
+          declinedFolders = true;
+          continue;
+        }
+        if (!plan.combine) {
+          folderPaths.addAll(plan.folders);
+          continue;
+        }
+        // Every mod of a folder as one mod is that folder, untouched, with what lies beside the mods.
+        if (container != null && plan.folders.length == offered.length) {
+          folderPaths.add(container);
+          defaultNames[container] = plan.combinedName;
+          continue;
+        }
+        final laid = await layOutCombined(plan.folders);
+        tempFoldersToCleanup.add(laid.folder);
+        folderPaths.add(laid.folder);
+        defaultNames[laid.folder] = plan.combinedName;
+        combinedParts[laid.folder] = laid.parts;
+        originSeeds[laid.folder] = IngestOriginBuilder.combineSeeds(plan.folders.map((folder) => originSeeds[folder]));
+        for (var i = 0; i < plan.folders.length; i++) {
+          if (originSeeds[plan.folders[i]] case final seed?) originSeeds[laid.parts[i]] = seed;
+        }
+        if (archive != null) {
+          detectionHints[laid.folder] = path.basenameWithoutExtension(archive.path);
+          archiveOf[laid.folder] = archive;
+        } else if (container != null && detectionHints[container] != null) {
+          detectionHints[laid.folder] = detectionHints[container]!;
+        }
+      }
+      if (folderPaths.isEmpty) {
+        await cleanupTempFolders();
+        if (mounted && !declinedFolders) {
+          context.notify.note(
+            loc.t('mods.snackbar.import_no_folders_title'),
+            body: loc.t('mods.snackbar.import_no_folders_body'),
+          );
+        }
+        return;
+      }
 
-      // When more than one folder would be installed, let the user choose which
-      // ones — and whether each becomes its own mod or they combine into one.
-      // Shared with the marketplace auto-install via resolveImportSelection.
       if (!mounted) {
         await cleanupTempFolders();
         return;
       }
-      final answer = await resolveImportSelection(
-        context,
-        folderPaths,
-        defaultCombinedName: sharedHint ?? path.basename(folderPaths.first),
-        shaderSources: shaderSources,
-      );
-      final plan = answer?.plan;
-      if (plan == null) {
-        await cleanupTempFolders();
-        return;
-      }
-      folderPaths
-        ..clear()
-        ..addAll(plan.folders);
-      final combine = plan.combine;
-      var combinedName = plan.combinedName;
-      final combinedHint = sharedHint;
-
       // Read here rather than after the copy: the patch question below needs
       // the library on disk to offer a destination in it.
       final modManagerService = await ref.read(
@@ -1270,9 +1347,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       final writing = ref.read(modWritesInProgressProvider);
       final items = await _importItems(
         folders: folderPaths,
-        combine: combine,
-        combinedName: combinedName,
-        combinedHint: combinedHint,
+        defaultNames: defaultNames,
+        combinedParts: combinedParts,
         archiveOf: archiveOf,
         detectionHints: detectionHints,
         droppedOn: droppedOn,
@@ -1306,16 +1382,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       final reviewedCharacters = <String, String>{};
       final reviewedMembers = <String, String?>{};
       final targetNames = <String, String>{};
-      String? combinedCharacter;
-      String? combinedMember;
       for (final row in newRows) {
-        if (combine) {
-          combinedName = row.finalName;
-          combinedCharacter = row.character;
-          combinedMember = row.member?.member;
-          continue;
-        }
-        final folder = row.item.sources.single;
+        final folder = row.item.folder;
         reviewedNames[folder] = row.finalName;
         reviewedCharacters[folder] = row.character!;
         reviewedMembers[folder] = row.member?.member;
@@ -1323,8 +1391,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       }
       folderPaths
         ..clear()
-        ..addAll([for (final row in newRows) ...row.item.sources]);
-      final reviewedPlan = ImportPlan(folders: List.of(folderPaths), combine: combine, combinedName: combinedName);
+        ..addAll([for (final row in newRows) row.item.folder]);
+      final reviewedPlan = ImportPlan(folders: List.of(folderPaths), combine: false, combinedName: '');
 
       // **The patch question, before anything is copied.** The same prompt the
       // marketplace install raises, so a patch dragged in gets the same offer:
@@ -1344,9 +1412,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         // **Each named base is fetched and checked before the Importing window**, and one that can't take its patch
         // reopens the patch window with the reason, nothing copied.
         var previous = const <String, PatchDestination>{};
-        // The review's character and member for the planned mod: the combined mod's, or its folder's.
+        // The review's character and member for the planned mod's folder.
         filing = (planned) {
-          if (combine) return (character: combinedCharacter, member: combinedMember);
           final folder = reviewedNames.entries.where((entry) => entry.value == planned).map((entry) => entry.key).firstOrNull ??
               folderPaths.where((folder) => path.basename(folder) == planned).firstOrNull;
           return (character: reviewedCharacters[folder], member: reviewedMembers[folder]);
@@ -1394,17 +1461,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       }
       final overBaseCount = bases.fetched.length;
 
-      // Merging folders from different sources yields a mod that is only partly
-      // from any one archive, so combineSeeds drops to the least-trusted answer
-      // rather than claiming a hash that would imply the whole folder matches a
-      // published file.
-      final combinedSeed = IngestOriginBuilder.combineSeeds(
-        folderPaths.map((folder) => originSeeds[folder]),
-      );
-
       // Every mod the write touches, the updated ones included.
-      final expectedCount =
-          (combine ? (folderPaths.isEmpty ? 0 : 1) : folderPaths.length) + updateRows.length + overBaseCount;
+      final expectedCount = folderPaths.length + updateRows.length + overBaseCount;
 
       if (mounted) {
         dialogShown = true;
@@ -1417,15 +1475,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           // guard below reads as a duplicate — a failure report for an install
           // that is going fine.
           ? const ImportResult.nothing()
-          : combine
-          ? await modManagerService.importCombinedMod(
-              folderPaths,
-              combinedName,
-              detectionHint: combinedHint,
-              origin: combinedSeed,
-              knownCharacter: combinedCharacter,
-              knownMember: combinedMember,
-            )
           : await modManagerService.importMods(
               folderPaths,
               detectionHints: detectionHints,
@@ -1433,6 +1482,16 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
               knownCharacters: {for (final folder in folderPaths) folder: reviewedCharacters[folder]!},
               knownMembers: {for (final folder in folderPaths) folder: reviewedMembers[folder]},
               targetNames: targetNames,
+              combinedFrom: {
+                for (final folder in folderPaths)
+                  if (combinedParts[folder] case final parts?) folder: parts,
+              },
+              nestedNames: nestedNames,
+              // Only mods of one archive are siblings: a drop of three archives is three installs.
+              siblingKeys: {
+                for (final folder in folderPaths)
+                  if (archiveOf[folder] case final archive?) folder: archive.path,
+              },
             );
 
       // **Update it**, inside the same blocking card: each is a snapshot and a rewrite of a folder in the library.
@@ -1444,6 +1503,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         context: mounted ? context : null,
         rows: updateRows,
         originSeeds: originSeeds,
+        nestedNames: nestedNames,
       );
 
       // **The new folders made base first**, after the new mods and the Update it rows and before the writes into
@@ -1709,9 +1769,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   /// ([guessImport]).
   Future<List<ImportItem>> _importItems({
     required List<String> folders,
-    required bool combine,
-    required String combinedName,
-    required String? combinedHint,
+    required Map<String, String> defaultNames,
+    required Map<String, List<String>> combinedParts,
     required Map<String, XFile> archiveOf,
     required Map<String, String> detectionHints,
     required ({String? character, String? page, MemberTab? tab}) droppedOn,
@@ -1731,27 +1790,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
     // The folders are measured together, since every row waits for the slowest.
     final sizes = await Future.wait([for (final folder in folders) sizeOf(folder)]);
-    if (combine) {
-      int? total = 0;
-      for (final bytes in sizes) {
-        total = bytes == null || total == null ? null : total + bytes;
-      }
-      final guessed = guess(combinedName, combinedHint);
-      return [
-        ImportItem(
-          id: 'combined',
-          sources: folders,
-          label: combinedName,
-          kind: ImportSourceKind.combined,
-          name: combinedName,
-          bytes: total,
-          guessedCharacter: guessed.character,
-          guessedMember: guessed.member,
-          memberTerm: guessed.memberTerm,
-        ),
-      ];
-    }
-
     final foldersPerArchive = <String, int>{};
     for (final folder in folders) {
       final archive = archiveOf[folder];
@@ -1760,16 +1798,22 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     final items = <ImportItem>[];
     for (var i = 0; i < folders.length; i++) {
       final folder = folders[i];
-      final name = path.basename(folder);
+      final name = defaultNames[folder] ?? path.basename(folder);
       final archive = archiveOf[folder];
       final alone = archive != null && foldersPerArchive[archive.path] == 1;
       final guessed = guess(name, detectionHints[folder]);
+      final parts = combinedParts[folder];
       items.add(
         ImportItem(
           id: folder,
-          sources: [folder],
-          label: archive == null ? name : (alone ? archive.name : '${archive.name}/$name'),
-          kind: archive == null ? ImportSourceKind.folder : ImportSourceKind.archive,
+          sources: parts ?? [folder],
+          combinedInto: parts == null ? null : folder,
+          label: archive == null ? name : (alone ? archive.name : '${archive.name}/${path.basename(folder)}'),
+          kind: parts != null
+              ? ImportSourceKind.combined
+              : archive == null
+              ? ImportSourceKind.folder
+              : ImportSourceKind.archive,
           name: name,
           bytes: sizes[i],
           guessedCharacter: guessed.character,

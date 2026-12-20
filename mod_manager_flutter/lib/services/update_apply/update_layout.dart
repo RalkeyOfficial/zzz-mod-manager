@@ -135,6 +135,17 @@ UpdateLayout planUpdateLayout({
     );
   }
 
+  // A variant found inside one of the archive's folders is recorded by its path there (`Ellen bikini/White`). Nothing
+  // says the next file keeps that layout, and a pack whose one folder holds every variant would otherwise read as one
+  // folder renamed upstream and land whole in the variant's mod, so it is never replayed: the update asks.
+  if (recorded.any((folder) => folder.contains('/'))) {
+    return UpdateLayout(
+      problem: UpdateLayoutProblem.layoutChanged,
+      unused: [...incomingFolders]..sort(),
+      replayedIngest: true,
+    );
+  }
+
   if (ingest!.mode == IngestMode.combined) {
     return _replayCombined(recorded, incomingFolders);
   }
@@ -274,7 +285,7 @@ ModIngest? ingestAfterUpdate(
 /// The layout the user picked at a stop, as the record an install would have written.
 ///
 /// One folder is the mod itself; several become subfolders named after each, the shape a combined import produces.
-/// [folderNames] are basenames, as `ingest.folders` always are.
+/// [folderNames] are the archive's top-level folder names, the only ones an update's question offers.
 ModIngest ingestFromPick(List<String> folderNames) => ModIngest(
       mode: folderNames.length == 1 ? IngestMode.separate : IngestMode.combined,
       folders: List<String>.from(folderNames),

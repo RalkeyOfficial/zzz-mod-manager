@@ -26,6 +26,10 @@ class ModIngest {
   /// path would be meaningless afterwards and would leak the user's filesystem
   /// layout into a file meant to be shareable.
   ///
+  /// A mod found inside one of the archive's folders, a variant of a pack, is recorded by its path there with `/`
+  /// (`Ellen bikini/White`). An update never replays such an entry and asks instead (`planUpdateLayout`), since
+  /// nothing says the next file keeps the layout.
+  ///
   /// Even in `separate` mode this is not redundant with the mod's folder name:
   /// the sidecar survives the user renaming the mod, and an update needs the
   /// *archive-relative* name to map re-downloaded contents back.
