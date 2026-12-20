@@ -185,6 +185,10 @@ typedef PatchDestinationPrompt = Future<Map<String, PatchDestination>?>
 /// requirement linking a mod page is sometimes the mod being patched, and where
 /// the library holds that mod it goes to the top of the destinations with the
 /// author's own words on it. It is never an answer — see [GbRequirement].
+///
+/// [mods] is the mods about to be created, for a drop where some are put together with One mod and some are not;
+/// null works them out from [plan]. [folders] is then only the folders that become a mod each, since only those can
+/// be added to a mod already in the library.
 Future<PatchInstallDecision?> decidePatchInstall(
   BuildContext context, {
   required ImportPlan plan,
@@ -196,18 +200,25 @@ Future<PatchInstallDecision?> decidePatchInstall(
   Map<String, String> names = const {},
   Map<String, PatchDestination> previous = const <String, PatchDestination>{},
   Map<String, PatchRefused> refusals = const <String, PatchRefused>{},
+  List<PlannedMod>? mods,
 }) async {
   // Scoped by the import picker, which is what decides where one resulting mod
   // ends and the next begins: judged folder by folder, an ordinary mod that
   // ships its textures in one folder and its `.ini` in another reads as a patch.
-  final planned = plannedMods(plan, folders, names: names);
+  final planned = mods ?? plannedMods(plan, folders, names: names);
   final scan = await scanPlannedMods(planned);
   if (scan.patchShaped.isEmpty) return PatchInstallDecision(scan: scan);
+  // Only a patch put together with One mod loses "Add it to a mod you already have"; the other patches keep it.
+  final combinedMods = {
+    for (final mod in planned)
+      if (mod.sources.values.any((subfolder) => subfolder.isNotEmpty)) mod.name,
+  };
 
   while (true) {
     final question = await preparePatchQuestion(
       scan: scan,
-      combined: plan.combine,
+      combined: false,
+      combinedMods: combinedMods,
       modsPath: modsPath,
       patchModId: patchModId,
       patchRequirements: patchRequirements,
@@ -279,9 +290,12 @@ class PatchQuestion {
 /// [library] is for a question asked outside an install, where the library the app holds is current.
 /// [previous] and [refusals] are for a question asked again after an answer could not be carried out, per planned
 /// mod name: the window opens on them.
+/// [combined] takes "Add it to a mod you already have" away from every patch, [combinedMods] only from the patches
+/// it names.
 Future<PatchQuestion> preparePatchQuestion({
   required PlannedPatchScan scan,
   required bool combined,
+  Set<String> combinedMods = const {},
   required String modsPath,
   int? patchModId,
   int? patchFileId,
@@ -296,7 +310,7 @@ Future<PatchQuestion> preparePatchQuestion({
 
   // Only where a library destination is on offer at all: a combined install
   // does not get that choice, so the walk would have no reader.
-  final ranked = combined
+  final ranked = combined || scan.patchShaped.every(combinedMods.contains)
       ? const <String, List<DestinationRank>>{}
       : await rankPatchDestinations(
           scan: scan,
@@ -320,13 +334,16 @@ Future<PatchQuestion> preparePatchQuestion({
           patchModId: patchModId,
           patchFileId: patchFileId,
           kind: scan.assetPatches.containsKey(name) ? PatchKind.assets : PatchKind.references,
-          destinations: ranked[name] ?? const <DestinationRank>[],
+          destinations: combinedMods.contains(name) ? const <DestinationRank>[] : ranked[name] ?? const <DestinationRank>[],
           missingFiles: patchFilesNamed(scan.contents[name] ?? FolderContents.empty, assets: scan.assetPatches.containsKey(name)),
           previous: previous[name],
           refused: refusals[name],
           suggestedBases: suggested,
           // On the scan's own walk, the check the finish makes again (`patchRefusalFor`).
-          check: combined ? null : (mod) => checkPickedMod(scan.contents[name] ?? FolderContents.empty, mod, modsPath: modsPath),
+          check: combined || combinedMods.contains(name)
+              ? null
+              : (mod) => checkPickedMod(scan.contents[name] ?? FolderContents.empty, mod, modsPath: modsPath),
+          combined: combinedMods.contains(name),
         ),
     ],
     library: library,

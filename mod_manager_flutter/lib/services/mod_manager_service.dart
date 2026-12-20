@@ -1117,6 +1117,8 @@ class ModManagerService {
   /// [knownCharacters]: a folder in [knownCharacters] with no entry in [knownMembers] is filed under the whole agent.
   /// A folder whose name is read gets the member the name names.
   /// [targetNames] maps a source folder path to the mod folder name to install it as, in place of the source folder's own name.
+  /// [itemOf] maps a source folder path to the archive or folder it was dropped as, for a call that mixes several:
+  /// only mods from the same one are recorded as siblings. Null treats every folder as coming from one download.
   /// Counted in [WritesInFlight.shared] while it runs, so closing the app waits for the copy.
   Future<ImportResult> importMods(
     List<String> folderPaths, {
@@ -1125,6 +1127,7 @@ class ModManagerService {
     Map<String, String>? knownCharacters,
     Map<String, String?>? knownMembers,
     Map<String, String>? targetNames,
+    Map<String, String>? itemOf,
   }) =>
       WritesInFlight.shared.track(() => _importMods(
             folderPaths,
@@ -1133,6 +1136,7 @@ class ModManagerService {
             knownCharacters: knownCharacters,
             knownMembers: knownMembers,
             targetNames: targetNames,
+            itemOf: itemOf,
           ));
 
   Future<ImportResult> _importMods(
@@ -1142,6 +1146,7 @@ class ModManagerService {
     Map<String, String>? knownCharacters,
     Map<String, String?>? knownMembers,
     Map<String, String>? targetNames,
+    Map<String, String>? itemOf,
   }) async {
     try {
       final (valid, _) = await validatePaths();
@@ -1204,7 +1209,12 @@ class ModManagerService {
       // After the copy loop, deliberately: duplicates are skipped above, so
       // generating a group id up front would leave a stale group-of-one behind
       // whenever N-1 folders already existed.
-      final group = _originBuilder.siblingGroupFor(importedMods.length);
+      String itemOfMod(String modName) => itemOf?[sourceOf[modName]] ?? '';
+      final perItem = <String, int>{};
+      for (final modName in importedMods) {
+        perItem.update(itemOfMod(modName), (n) => n + 1, ifAbsent: () => 1);
+      }
+      final groups = {for (final entry in perItem.entries) entry.key: _originBuilder.siblingGroupFor(entry.value)};
       for (final modName in importedMods) {
         final seed = originSeeds?[sourceOf[modName]];
         if (seed == null) continue;
@@ -1213,7 +1223,7 @@ class ModManagerService {
           _originBuilder.separate(
             seed: seed,
             sourceFolder: sourceOf[modName]!,
-            siblingGroup: group,
+            siblingGroup: groups[itemOfMod(modName)],
             files: writtenBy[modName] ?? const <InstalledFile>[],
           ),
         );

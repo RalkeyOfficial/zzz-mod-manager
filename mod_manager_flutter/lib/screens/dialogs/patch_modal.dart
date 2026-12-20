@@ -168,7 +168,7 @@ class _PatchModalState extends State<PatchModal> {
       final refused = subject.refused;
       if (refused != null) _refused[name] = refused;
       switch (subject.previous) {
-        case InstallIntoMod(:final modId) when _canOfferLibrary:
+        case InstallIntoMod(:final modId) when _canOfferLibrary(subject):
           _modes[name] = _Mode.library;
           if (refused == null && byId[modId] != null) pick.pick(byId[modId]!);
         case final InstallAsNewMod named:
@@ -208,13 +208,13 @@ class _PatchModalState extends State<PatchModal> {
 
   bool get _update => _question is PatchUpdateContext;
 
-  bool get _canOfferLibrary => switch (_question) {
-        PatchInstallContext(:final combined, :final library) => !combined && library.isNotEmpty,
+  bool _canOfferLibrary(PatchInstallSubject subject) => switch (_question) {
+        PatchInstallContext(:final combined, :final library) => !combined && !subject.combined && library.isNotEmpty,
         PatchUpdateContext(:final library, :final mod) => library.any((m) => m.id != mod.id),
       };
 
   _Mode _modeOf(PatchInstallSubject subject) =>
-      _modes[subject.modName] ?? (_update ? _Mode.own : (_canOfferLibrary ? _Mode.library : _Mode.own));
+      _modes[subject.modName] ?? (_update ? _Mode.own : (_canOfferLibrary(subject) ? _Mode.library : _Mode.own));
 
   /// An install's new mod needs the mod it patches and one of its files, since a patch is installed only over its base;
   /// an update's own mod is an answer as it is.
@@ -376,14 +376,14 @@ class _PatchModalState extends State<PatchModal> {
     final libraryCard = ChoiceCard(
       selected: mode == _Mode.library,
       title: loc.t(_update ? 'mods.patch_modal.into_other' : 'mods.patch_modal.into'),
-      description: _canOfferLibrary
+      description: _canOfferLibrary(subject)
           ? loc.t('mods.patch_modal.into_desc')
           : loc.t(switch (question) {
-              PatchInstallContext(combined: true) => 'mods.patch_modal.into_combined',
+              PatchInstallContext(:final combined) when combined || subject.combined => 'mods.patch_modal.into_combined',
               PatchInstallContext() => 'mods.patch_modal.into_no_library',
               PatchUpdateContext() => 'mods.patch_modal.into_no_other',
             }),
-      onTap: _canOfferLibrary ? () => setState(() => _modes[subject.modName] = _Mode.library) : null,
+      onTap: _canOfferLibrary(subject) ? () => setState(() => _modes[subject.modName] = _Mode.library) : null,
       body: _withRefusal(
         context,
         subject,
@@ -454,7 +454,7 @@ class _PatchModalState extends State<PatchModal> {
   Widget _withRefusal(BuildContext context, PatchInstallSubject subject, Widget body, {required _Mode of}) {
     final refused = _refused[subject.modName];
     final refusedHere = switch (subject.previous) {
-      InstallIntoMod() => of == (_canOfferLibrary ? _Mode.library : _Mode.own),
+      InstallIntoMod() => of == (_canOfferLibrary(subject) ? _Mode.library : _Mode.own),
       InstallAsNewMod() => of == _Mode.own,
       null => false,
     };

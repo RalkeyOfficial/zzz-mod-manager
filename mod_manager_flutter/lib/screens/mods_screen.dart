@@ -27,6 +27,7 @@ import '../services/log/logger.dart';
 import '../services/mod_manager_service.dart' show ModManagerService;
 import '../services/update_apply/mod_activation_port.dart';
 import '../services/update_apply/update_applier.dart';
+import '../services/variant_folders.dart';
 import '../utils/categories.dart' show libraryGroupOf;
 import '../utils/directory_size.dart';
 import '../utils/member_names.dart';
@@ -1063,6 +1064,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       var declinedDuplicate = false;
       // The same for an archive whose password the user did not give.
       var declinedPassword = false;
+      // The same for an item answered Don't install in the folders question.
+      var declinedFolders = false;
+      // Each dropped item's folders: a dragged folder, or what an archive unpacked to. Each item is asked about on
+      // its own, so one item's answer never decides another's.
+      final dropped = <({XFile? archive, List<String> folders})>[];
 
       for (final file in files) {
         // Перевіряємо чи це архів
@@ -1072,7 +1078,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           // Перевіряємо чи це папка
           final dir = Directory(file.path);
           if (await dir.exists()) {
-            folderPaths.add(file.path);
+            dropped.add((archive: null, folders: [file.path]));
             originSeeds[file.path] = ModOriginSeed.importedFolder;
           }
         }
@@ -1189,9 +1195,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
             declinedDuplicate = true;
             continue;
           }
-          folderPaths.addAll(result.extractedFolders!);
+          dropped.add((archive: archiveFile, folders: result.extractedFolders!));
           shaderSources.addAll(result.shaderSources);
-          successfullyExtractedArchives.add(archiveFile.path);
           final archiveBaseName = path.basenameWithoutExtension(
             archiveFile.path,
           );
@@ -1207,12 +1212,76 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         }
       }
 
-      if (folderPaths.isEmpty) {
+      // **The folders question, per dropped item**, and only for one that holds more than one mod: an archive that
+      // unpacked to several folders, or a folder of variants. Shared with the marketplace auto-install via
+      // resolveImportSelection. Don't install leaves that item out, and closing the window ends the whole drop.
+      //
+      // The items where the user picked One mod: the folders to put together, and the name typed for the mod.
+      final combined = <({List<String> folders, String name})>[];
+      // The name a folder's mod starts with in the review, where it differs from the folder's own name: a folder
+      // of variants installed whole takes the name typed under One mod.
+      final defaultNames = <String, String>{};
+      // Which dropped item each folder came from, so only mods from the same archive are recorded as siblings.
+      final itemOf = <String, String>{};
+      for (final item in dropped) {
+        var folders = item.folders;
+        String? pack;
+        if (folders.length == 1) {
+          if (await variantFoldersOf(folders.single) case final variants?) {
+            pack = folders.single;
+            for (final variant in variants) {
+              detectionHints[variant] = detectionHints[pack] ?? path.basename(pack);
+              if (item.archive case final archive?) archiveOf[variant] = archive;
+              originSeeds[variant] = originSeeds[pack]!;
+            }
+            folders = variants;
+          }
+        }
+        if (!mounted) {
+          await cleanupTempFolders();
+          return;
+        }
+        final answer = await resolveImportSelection(
+          context,
+          folders,
+          defaultCombinedName: item.archive == null
+              ? path.basename(item.folders.single)
+              : path.basenameWithoutExtension(item.archive!.path),
+          shaderSources: shaderSources,
+          archiveName: item.archive?.name,
+        );
+        if (answer == null) {
+          await cleanupTempFolders();
+          return;
+        }
+        final plan = answer.plan;
+        if (plan == null) {
+          declinedFolders = true;
+          continue;
+        }
+        if (item.archive case final archive?) successfullyExtractedArchives.add(archive.path);
+        final key = item.archive?.path ?? item.folders.single;
+        if (pack != null && plan.combine && plan.folders.length == folders.length) {
+          // Every variant ticked with One mod: install their whole folder, so the files beside the variants come too.
+          folderPaths.add(pack);
+          itemOf[pack] = key;
+          if (plan.combinedName != path.basename(pack)) defaultNames[pack] = plan.combinedName;
+        } else if (plan.combine) {
+          combined.add((folders: plan.folders, name: plan.combinedName));
+        } else {
+          folderPaths.addAll(plan.folders);
+          for (final folder in plan.folders) {
+            itemOf[folder] = key;
+          }
+        }
+      }
+
+      if (folderPaths.isEmpty && combined.isEmpty) {
         await cleanupTempFolders();
-        // Nothing to say when the user just declined every duplicate or every
-        // password — they were asked and answered. "No mod folders found" would
-        // be a different claim entirely, and a false one.
-        if (mounted && !declinedDuplicate && !declinedPassword) {
+        // Nothing to say when the user just declined every duplicate, password
+        // or folders question — they were asked and answered. "No mod folders
+        // found" would be a different claim entirely, and a false one.
+        if (mounted && !declinedDuplicate && !declinedPassword && !declinedFolders) {
           context.notify.note(
             loc.t('mods.snackbar.import_no_folders_title'),
             body: loc.t('mods.snackbar.import_no_folders_body'),
@@ -1221,39 +1290,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         return;
       }
 
-      // Default combined name: the shared originating archive name when all
-      // folders came from one archive, else the first folder's name.
-      final hints = folderPaths.map((f) => detectionHints[f]).toSet();
-      final sharedHint =
-          (hints.length == 1 && (hints.first?.isNotEmpty ?? false))
-              ? hints.first
-              : null;
-
-      // When more than one folder would be installed, let the user choose which
-      // ones — and whether each becomes its own mod or they combine into one.
-      // Shared with the marketplace auto-install via resolveImportSelection.
       if (!mounted) {
         await cleanupTempFolders();
         return;
       }
-      final answer = await resolveImportSelection(
-        context,
-        folderPaths,
-        defaultCombinedName: sharedHint ?? path.basename(folderPaths.first),
-        shaderSources: shaderSources,
-      );
-      final plan = answer?.plan;
-      if (plan == null) {
-        await cleanupTempFolders();
-        return;
-      }
-      folderPaths
-        ..clear()
-        ..addAll(plan.folders);
-      final combine = plan.combine;
-      var combinedName = plan.combinedName;
-      final combinedHint = sharedHint;
-
       // Read here rather than after the copy: the patch question below needs
       // the library on disk to offer a destination in it.
       final modManagerService = await ref.read(
@@ -1270,9 +1310,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       final writing = ref.read(modWritesInProgressProvider);
       final items = await _importItems(
         folders: folderPaths,
-        combine: combine,
-        combinedName: combinedName,
-        combinedHint: combinedHint,
+        combined: combined,
+        names: defaultNames,
         archiveOf: archiveOf,
         detectionHints: detectionHints,
         droppedOn: droppedOn,
@@ -1306,13 +1345,16 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       final reviewedCharacters = <String, String>{};
       final reviewedMembers = <String, String?>{};
       final targetNames = <String, String>{};
-      String? combinedCharacter;
-      String? combinedMember;
+      // The One mod mods, with the name and character the review gave them.
+      final reviewedCombined = <({List<String> folders, String name, String? character, String? member})>[];
       for (final row in newRows) {
-        if (combine) {
-          combinedName = row.finalName;
-          combinedCharacter = row.character;
-          combinedMember = row.member?.member;
+        if (row.item.kind == ImportSourceKind.combined) {
+          reviewedCombined.add((
+            folders: row.item.sources,
+            name: row.finalName,
+            character: row.character,
+            member: row.member?.member,
+          ));
           continue;
         }
         final folder = row.item.sources.single;
@@ -1323,8 +1365,20 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       }
       folderPaths
         ..clear()
-        ..addAll([for (final row in newRows) ...row.item.sources]);
-      final reviewedPlan = ImportPlan(folders: List.of(folderPaths), combine: combine, combinedName: combinedName);
+        ..addAll([
+          for (final row in newRows)
+            if (row.item.kind != ImportSourceKind.combined) ...row.item.sources,
+        ]);
+      // Every mod the copy is about to create, in the shape it will create them.
+      final creating = [
+        ...plannedMods(
+          ImportPlan(folders: folderPaths, combine: false, combinedName: ''),
+          folderPaths,
+          names: reviewedNames,
+        ),
+        for (final mod in reviewedCombined)
+          ...plannedMods(ImportPlan(folders: mod.folders, combine: true, combinedName: mod.name), mod.folders),
+      ];
 
       // **The patch question, before anything is copied.** The same prompt the
       // marketplace install raises, so a patch dragged in gets the same offer:
@@ -1336,7 +1390,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       // flows differs.
       PatchInstallDecision? patchDecision;
       PatchFiling? filing;
-      if (modsPath != null && folderPaths.isNotEmpty) {
+      if (modsPath != null && creating.isNotEmpty) {
         if (!mounted) {
           await cleanupTempFolders();
           return;
@@ -1344,9 +1398,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         // **Each named base is fetched and checked before the Importing window**, and one that can't take its patch
         // reopens the patch window with the reason, nothing copied.
         var previous = const <String, PatchDestination>{};
-        // The review's character and member for the planned mod: the combined mod's, or its folder's.
+        // The character and member the review gave each mod. It reads a copy of the One mod list, because a patch
+        // installed over its base is taken off that list below but still needs its character afterwards.
+        final combinedFiling = List.of(reviewedCombined);
         filing = (planned) {
-          if (combine) return (character: combinedCharacter, member: combinedMember);
+          if (combinedFiling.where((mod) => mod.name == planned).firstOrNull case final mod?) {
+            return (character: mod.character, member: mod.member);
+          }
           final folder = reviewedNames.entries.where((entry) => entry.value == planned).map((entry) => entry.key).firstOrNull ??
               folderPaths.where((folder) => path.basename(folder) == planned).firstOrNull;
           return (character: reviewedCharacters[folder], member: reviewedMembers[folder]);
@@ -1359,7 +1417,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           }
           patchDecision = await decidePatchInstall(
             context,
-            plan: reviewedPlan,
+            plan: ImportPlan(folders: folderPaths, combine: false, combinedName: ''),
+            mods: creating,
             folders: folderPaths,
             modsPath: modsPath,
             names: reviewedNames,
@@ -1391,49 +1450,62 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         // A folder going into an existing mod creates no new mod folder, so it leaves the import entirely and is
         // written afterwards; a patch nobody could be asked about is left out and named.
         leavePatchesOutOfDrop(loc, notify, patchDecision, folderPaths, names: reviewedNames);
+        final decided = patchDecision;
+        reviewedCombined.removeWhere(
+          (mod) => decided.notAsked.contains(mod.name) || decided.overBase.containsKey(mod.name),
+        );
       }
       final overBaseCount = bases.fetched.length;
 
-      // Merging folders from different sources yields a mod that is only partly
-      // from any one archive, so combineSeeds drops to the least-trusted answer
-      // rather than claiming a hash that would imply the whole folder matches a
-      // published file.
-      final combinedSeed = IngestOriginBuilder.combineSeeds(
-        folderPaths.map((folder) => originSeeds[folder]),
-      );
-
       // Every mod the write touches, the updated ones included.
-      final expectedCount =
-          (combine ? (folderPaths.isEmpty ? 0 : 1) : folderPaths.length) + updateRows.length + overBaseCount;
+      final expectedCount = folderPaths.length + reviewedCombined.length + updateRows.length + overBaseCount;
 
       if (mounted) {
         dialogShown = true;
         showImportProgressDialog(context, count: expectedCount);
       }
 
-      final importResult = folderPaths.isEmpty
-          // Every folder went into a mod that already exists. Calling
-          // `importMods` with nothing answers "no mods imported", which the
-          // guard below reads as a duplicate — a failure report for an install
-          // that is going fine.
-          ? const ImportResult.nothing()
-          : combine
-          ? await modManagerService.importCombinedMod(
-              folderPaths,
-              combinedName,
-              detectionHint: combinedHint,
-              origin: combinedSeed,
-              knownCharacter: combinedCharacter,
-              knownMember: combinedMember,
-            )
-          : await modManagerService.importMods(
+      // One copy for the mods made of one folder each, and one per mod put together with One mod. None when every
+      // folder went into a mod that already exists: `importMods` with nothing answers "no mods imported", which the
+      // guard below reads as a duplicate — a failure report for an install that is going fine.
+      final copies = <({List<String> folders, ImportResult result})>[
+        if (folderPaths.isNotEmpty)
+          (
+            folders: List.of(folderPaths),
+            result: await modManagerService.importMods(
               folderPaths,
               detectionHints: detectionHints,
               originSeeds: originSeeds,
               knownCharacters: {for (final folder in folderPaths) folder: reviewedCharacters[folder]!},
               knownMembers: {for (final folder in folderPaths) folder: reviewedMembers[folder]},
               targetNames: targetNames,
-            );
+              itemOf: itemOf,
+            ),
+          ),
+        for (final mod in reviewedCombined)
+          (
+            folders: mod.folders,
+            result: await modManagerService.importCombinedMod(
+              mod.folders,
+              mod.name,
+              detectionHint: detectionHints[mod.folders.first],
+              // Merging folders from different sources yields a mod that is only partly from any one archive, so
+              // combineSeeds drops to the least-trusted answer rather than claiming a hash that would imply the whole
+              // folder matches a published file.
+              origin: IngestOriginBuilder.combineSeeds(mod.folders.map((folder) => originSeeds[folder])),
+              knownCharacter: mod.character,
+              knownMember: mod.member,
+            ),
+          ),
+      ];
+      final importResults = [for (final copy in copies) copy.result];
+      // An archive whose copy failed stays on the disk, even when the drop's other mods installed.
+      for (final copy in copies) {
+        if (copy.result.failure == null) continue;
+        for (final folder in copy.folders) {
+          successfullyExtractedArchives.remove(archiveOf[folder]?.path);
+        }
+      }
 
       // **Update it**, inside the same blocking card: each is a snapshot and a rewrite of a folder in the library.
       final updates = await updateFromDropped(
@@ -1472,24 +1544,26 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         dialogShown = false;
       }
 
-      final importedMods = [...importResult.imported, ...overBase.made];
+      final importedMods = [for (final result in importResults) ...result.imported, ...overBase.made];
       if (mounted) {
         // A base the user ended says nothing, and one whose fetch failed said so in its own card.
         showNotificationLines(context, overBase.lines);
       }
       if (mounted && updates.failures.isNotEmpty) showNotificationLines(context, updates.failures);
 
-      // A refusal says what it was, beside whatever the updates came to. Only a genuine "you already have these"
-      // carries no failure.
-      if (importResult.failure case final failure? when mounted && importedMods.isEmpty) {
-        final lines = importFailureMessage(
-          loc,
-          failure,
-          requiredBytes: importResult.requiredBytes,
-          availableBytes: importResult.availableBytes,
-          container: container,
-        );
-        notify.error(lines.title, body: lines.body, actions: lines.actions);
+      // A refusal says what it was, beside whatever the updates and the drop's other copies came to. Only a genuine
+      // "you already have these" carries no failure.
+      for (final result in importResults) {
+        if (result.failure case final failure? when mounted && result.imported.isEmpty && overBase.made.isEmpty) {
+          final lines = importFailureMessage(
+            loc,
+            failure,
+            requiredBytes: result.requiredBytes,
+            availableBytes: result.availableBytes,
+            container: container,
+          );
+          notify.error(lines.title, body: lines.body, actions: lines.actions);
+        }
       }
 
       // Nothing imported *and* nothing to write into an existing mod. With a
@@ -1506,7 +1580,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         // a new mod made base first that did not come is not a mod the library already had.
         if (mounted &&
             updateRows.isEmpty &&
-            importResult.failure == null &&
+            importResults.every((result) => result.failure == null) &&
             (patchDecision?.notAsked.isEmpty ?? true) &&
             (patchDecision?.newMods.isEmpty ?? true)) {
           context.notify.note(
@@ -1707,11 +1781,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   /// The character is the one the user dropped on, else the guess from the names, else none, and the review asks.
   /// What a mod of an agent with members changes comes from the tile or tab it was dropped on, else the names
   /// ([guessImport]).
+  ///
+  /// Each of [folders] becomes a mod of its own, named after the folder unless [names] gives another name. Each entry
+  /// of [combined] becomes one mod holding its folders.
   Future<List<ImportItem>> _importItems({
     required List<String> folders,
-    required bool combine,
-    required String combinedName,
-    required String? combinedHint,
+    required List<({List<String> folders, String name})> combined,
+    required Map<String, String> names,
     required Map<String, XFile> archiveOf,
     required Map<String, String> detectionHints,
     required ({String? character, String? page, MemberTab? tab}) droppedOn,
@@ -1730,26 +1806,31 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     }
 
     // The folders are measured together, since every row waits for the slowest.
-    final sizes = await Future.wait([for (final folder in folders) sizeOf(folder)]);
-    if (combine) {
+    final allFolders = [...folders, for (final mod in combined) ...mod.folders];
+    final measured = await Future.wait([for (final folder in allFolders) sizeOf(folder)]);
+    final sizeOfFolder = {for (var i = 0; i < allFolders.length; i++) allFolders[i]: measured[i]};
+
+    final combinedItems = <ImportItem>[];
+    for (final mod in combined) {
       int? total = 0;
-      for (final bytes in sizes) {
+      for (final folder in mod.folders) {
+        final bytes = sizeOfFolder[folder];
         total = bytes == null || total == null ? null : total + bytes;
       }
-      final guessed = guess(combinedName, combinedHint);
-      return [
+      final guessed = guess(mod.name, detectionHints[mod.folders.first]);
+      combinedItems.add(
         ImportItem(
-          id: 'combined',
-          sources: folders,
-          label: combinedName,
+          id: 'combined:${mod.folders.first}',
+          sources: mod.folders,
+          label: mod.name,
           kind: ImportSourceKind.combined,
-          name: combinedName,
+          name: mod.name,
           bytes: total,
           guessedCharacter: guessed.character,
           guessedMember: guessed.member,
           memberTerm: guessed.memberTerm,
         ),
-      ];
+      );
     }
 
     final foldersPerArchive = <String, int>{};
@@ -1760,7 +1841,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     final items = <ImportItem>[];
     for (var i = 0; i < folders.length; i++) {
       final folder = folders[i];
-      final name = path.basename(folder);
+      final folderName = path.basename(folder);
+      final name = names[folder] ?? folderName;
       final archive = archiveOf[folder];
       final alone = archive != null && foldersPerArchive[archive.path] == 1;
       final guessed = guess(name, detectionHints[folder]);
@@ -1768,17 +1850,17 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         ImportItem(
           id: folder,
           sources: [folder],
-          label: archive == null ? name : (alone ? archive.name : '${archive.name}/$name'),
+          label: archive == null ? folderName : (alone ? archive.name : '${archive.name}/$folderName'),
           kind: archive == null ? ImportSourceKind.folder : ImportSourceKind.archive,
           name: name,
-          bytes: sizes[i],
+          bytes: sizeOfFolder[folder],
           guessedCharacter: guessed.character,
           guessedMember: guessed.member,
           memberTerm: guessed.memberTerm,
         ),
       );
     }
-    return items;
+    return [...items, ...combinedItems];
   }
 
   /// Opens Browse on [characterId]'s mods, and on [tab]'s for an agent with members.

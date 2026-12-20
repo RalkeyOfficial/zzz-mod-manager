@@ -27,10 +27,14 @@ class PatchInstallSubject {
     this.refused,
     this.suggestedBases = const <int>[],
     this.check,
+    this.combined = false,
   });
 
   /// The name the mod will have, which is what the prompt calls it.
   final String modName;
+
+  /// This patch is several folders put together with One mod, so it can't be added to a mod already in the library.
+  final bool combined;
 
   /// The patch's **own** remote identity. **Null for a folder dragged off a
   /// disk**, which has no mod page at all.

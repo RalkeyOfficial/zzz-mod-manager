@@ -72,11 +72,12 @@ void main() {
       body: baseRecord(oneFile: oneFile),
     );
 
-  PatchInstallSubject assetPatch({String name = 'Ellen Patch'}) => PatchInstallSubject(
+  PatchInstallSubject assetPatch({String name = 'Ellen Patch', bool combined = false}) => PatchInstallSubject(
         modName: name,
         patchModId: 605460,
         kind: PatchKind.assets,
         missingFiles: const ['body.dds', 'face.dds'],
+        combined: combined,
       );
 
   const iniPatch = PatchInstallSubject(
@@ -325,6 +326,17 @@ void main() {
       await open(tester, combined: true);
 
       expect(tester.widget<ChoiceCard>(find.widgetWithText(ChoiceCard, into)).onTap, isNull);
+      expect(find.textContaining('You chose One mod for these folders'), findsOneWidget);
+    });
+
+    testWidgets("a patch made with One mod can't be added to a mod you have, and another patch in the window still can",
+        (tester) async {
+      await open(tester, subjects: [assetPatch(name: 'Ellen Fix'), assetPatch(name: 'Ellen Pack', combined: true)]);
+
+      final cards = tester.widgetList<ChoiceCard>(find.widgetWithText(ChoiceCard, into)).toList();
+      expect(cards, hasLength(2));
+      expect(cards.first.onTap, isNotNull, reason: 'Ellen Fix was not made with One mod');
+      expect(cards.last.onTap, isNull);
       expect(find.textContaining('You chose One mod for these folders'), findsOneWidget);
     });
 

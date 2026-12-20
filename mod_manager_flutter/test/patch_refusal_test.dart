@@ -123,6 +123,49 @@ void main() {
       return decision;
     }
 
+    testWidgets('only the patch made with One mod loses "Add it to a mod you already have"; another patch keeps it',
+        (tester) async {
+      final drop = p.join(temp.root.path, 'drop');
+      final packFolders = [
+        folderOf(drop, 'Pack body', {'fix.ini': patchIni}),
+        folderOf(drop, 'Pack legs', {'legs.ini': patchIni}),
+      ];
+      late BuildContext context;
+      await pumpLocalized(
+        tester,
+        Builder(builder: (c) {
+          context = c;
+          return const SizedBox.shrink();
+        }),
+        overrides: temp.overrides,
+      );
+      final asked = <PatchInstallSubject>[];
+      await tester.runAsync(() async {
+        await decidePatchInstall(
+          context,
+          plan: plan(),
+          mods: [
+            ...plannedMods(ImportPlan(folders: [patchFolder], combine: false, combinedName: ''), [patchFolder]),
+            ...plannedMods(ImportPlan(folders: packFolders, combine: true, combinedName: 'Ellen Pack'), packFolders),
+          ],
+          folders: [patchFolder],
+          modsPath: modsPath,
+          prompt: (context, {required List<PatchInstallSubject> subjects, required List<ModInfo> library, bool combined = false}) async {
+            asked.addAll(subjects);
+            return null;
+          },
+        );
+      });
+
+      final byName = {for (final subject in asked) subject.modName: subject};
+      expect(byName.keys, unorderedEquals(['Ellen Fix', 'Ellen Pack']));
+      expect(byName['Ellen Fix']!.combined, isFalse);
+      expect(byName['Ellen Fix']!.check, isNotNull);
+      expect(byName['Ellen Fix']!.destinations, isNotEmpty, reason: 'the library is ranked for the patch beside it');
+      expect(byName['Ellen Pack']!.combined, isTrue);
+      expect(byName['Ellen Pack']!.destinations, isEmpty);
+    });
+
     testWidgets('a refused answer reopens the window on it with its reason, and the next answer is the decision',
         (tester) async {
       final asked = <List<PatchInstallSubject>>[];

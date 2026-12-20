@@ -368,7 +368,15 @@ void main() {
 
       /// Pastes [clip], a patch, over a library holding Ellen Hair, answers it as a new mod over [baseModId]'s one
       /// file, which [downloads] serves, and presses Install.
-      Future<ProviderContainer> answerNewMod(WidgetTester tester, String clip, FakeDownloadTransport downloads) async {
+      ///
+      /// [folders] answers a folders question first; [pickUnassigned] files the review's row under Unassigned.
+      Future<ProviderContainer> answerNewMod(
+        WidgetTester tester,
+        String clip,
+        FakeDownloadTransport downloads, {
+        Future<void> Function(WidgetTester tester)? folders,
+        bool pickUnassigned = false,
+      }) async {
         final endpoints = GameBananaEndpoints(gameId: 19567);
         final api = FakeHttpTransport()
           ..stub(endpoints.search(baseModName), body: gbSearchOfMultiRecords(const [baseModId]))
@@ -391,7 +399,8 @@ void main() {
 
         const newMod = 'Install it as a new mod, with the mod it patches';
         await pressPaste(tester, settle: false);
-        await confirmReview(tester);
+        await folders?.call(tester);
+        await confirmReview(tester, pickUnassigned: pickUnassigned);
         await pumpUntil(tester, find.text(newMod));
         await tester.tap(find.text(newMod));
         await tester.pumpAndSettle();
@@ -466,6 +475,38 @@ void main() {
             reason: 'what lets the patch be matched at exact, as an imported archive is');
         expect(patch.name, 'Ellen Fix');
         expect(temp.read('Ellen Fix', 'Hair.dds'), 'patch hair');
+      });
+
+      testWidgets("made with One mod keeps the character picked in the review, not the one its name suggests",
+          (tester) async {
+        final zip = File(p.join(temp.root.path, 'Ellen Fix pack.zip'))
+          ..writeAsBytesSync(zipOf({
+            for (final entry in patchFiles.entries) 'Hair fix/${entry.key}': entry.value,
+            'Body fix/body.ini': '[TextureOverrideBody]\nps-t0 = R\n\n[R]\nfilename = Body.dds\n',
+          }));
+        final downloads = FakeDownloadTransport()
+          ..enqueue(baseUrl, body: zipOf({'Ellen Maid/Ellen Maid.ini': '[TextureOverrideBody]\n', 'Ellen Maid/Hair.dds': 'base'}));
+        await answerNewMod(tester, zip.path, downloads, pickUnassigned: true, folders: (tester) async {
+          await pumpUntil(tester, find.text('Pick what to install'));
+          await tester.tap(find.text('Hair fix/'));
+          await tester.tap(find.text('Body fix/'));
+          await tester.tap(find.text('One mod'));
+          await tester.pump();
+          await tester.tap(find.text('Install 1 mod'));
+          await tester.pump();
+        });
+
+        for (var i = 0; i < 100 && temp.originOf('Ellen Fix pack') == null; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+        await tester.pumpAndSettle();
+
+        expect(temp.read('Ellen Fix pack', 'Hair.dds'), 'patch hair', reason: 'the patch went on top of its base');
+        final sidecar = jsonDecode(File(p.join(temp.modFolder('Ellen Fix pack').path, '.zzz-mod-manager', 'metadata.json'))
+            .readAsStringSync()) as Map<String, dynamic>;
+        expect(sidecar['character_id'], isNot('ellen'), reason: 'the review filed it under Unassigned');
       });
 
       testWidgets('a base the user cancels in its wait window says nothing and installs nothing', (tester) async {

@@ -274,6 +274,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, opening a folder whose path contains a comma opens that folder instead of another one.
 - On Windows without Developer Mode, turning on a mod in a library on a network folder says it needs Developer Mode, instead of failing without a reason or leaving a link that leads nowhere.
 - On Windows with Developer Mode on, a mod in a library on a mapped network drive is linked to the network share rather than the drive letter, so the game started through the launcher finds it.
+- Dropping or pasting several archives or folders at once no longer asks "Pick what to install" as if they were parts of one mod: each archive that holds several mods is asked about on its own, Don't install leaves out only that archive, and items that hold one mod go straight to the review.
+- A dropped or pasted mod whose one folder holds several variants in subfolders, each with its own `.ini`, asks which of them to install instead of installing them all as one mod.
 
 ## [2.2.2] - 2026-07-19
 
