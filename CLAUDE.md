@@ -14,6 +14,11 @@ When editing a file with legacy non-English (e.g. Ukrainian) text, write new add
 
 How to write anything meant for a person to read — comments, docs, commit messages, and a chat reply describing finished work — is in `docs/writing-conventions.md`.
 
+## Reviewing
+
+Judge every possible bug by how likely it is in normal use and how much damage it does. Unlikely with little damage: drop it. Don't fix it, report it or add it to the plan, not even as low priority.
+Raise an unlikely one only when the damage is extreme, such as losing every mod. One mod that Restore brings back is not extreme. For each bug you do raise, say how likely it is and what it costs the user.
+
 ## Packaging
 
 `PKGBUILD` / `.SRCINFO` build the AUR `zzz-mod-manager-git` package. The Windows installer lives in `windows_installer/`.
