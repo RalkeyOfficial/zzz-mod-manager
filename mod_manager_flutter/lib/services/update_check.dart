@@ -767,20 +767,22 @@ UpdateCheck foldDownloads(List<DownloadCheck> layers) {
 /// with no mod page in hand: what the update dialog and the History tab of the
 /// mod's page store after writing or taking back a dismissal.
 ///
-/// [subject] names the layer the user pressed. A folder with one layer folds
-/// to that layer, so this is `asDismissed` on the one verdict there is.
+/// [subject] names the layer the user pressed; a folder with one layer has no
+/// other. The layer's own verdict changes with the folder's, since an update
+/// run reads the layer's ([layerVerdict]).
 ///
 /// **Re-folded rather than patched in place**, because a dismissal can change
 /// which layer wins: a live finding beats a dismissed stronger one, so
 /// silencing the winner has to let another layer through.
 UpdateCheck refoldDismissal(UpdateCheck folded, DownloadKey? subject, bool dismissed) {
-  if (folded.layers.length < 2) return folded.asDismissed(dismissed);
+  if (folded.layers.isEmpty) return folded.asDismissed(dismissed);
+  final only = folded.layers.length == 1;
   return foldDownloads([
     for (final layer in folded.layers)
       DownloadCheck(
         download: layer.download,
         key: layer.key,
-        check: layer.key == subject ? layer.check.asDismissed(dismissed) : layer.check,
+        check: only || layer.key == subject ? layer.check.asDismissed(dismissed) : layer.check,
       ),
   ]);
 }

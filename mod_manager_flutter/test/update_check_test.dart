@@ -1068,6 +1068,21 @@ void main() {
   });
 
   group('dismissing an update', () {
+    test('taken back on a folder of one download, its layer is no longer ignored either', () {
+      final ignored = checkForUpdate(
+        origin: origin(fileId: mainV74, versionLabel: 'Main file', dismissedUntil: DateTime.utc(2030)),
+        remote: rabbitFx,
+      );
+      final layer = ignored.layers.single.key!;
+      expect(layerVerdict(ignored, layer)!.dismissed, isTrue);
+
+      final takenBack = refoldDismissal(ignored, layer, false);
+      expect(takenBack.hasUpdate, isTrue);
+      // An update run reads the layer's own verdict and skips one that is ignored.
+      expect(layerVerdict(takenBack, layer)!.dismissed, isFalse);
+      expect(layerVerdict(refoldDismissal(takenBack, layer, true), layer)!.dismissed, isTrue);
+    });
+
     UpdateCheck live() => checkForUpdate(
           origin: origin(fileId: mainV74, versionLabel: 'Main file'),
           remote: rabbitFx,
