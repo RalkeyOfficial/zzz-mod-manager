@@ -353,6 +353,9 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// The update deck's Working cards, oldest first: the first is the deck's front, so it shows the job furthest along.
   final List<NotificationHandle> _updateCards = [];
 
+  /// Whether the run's deck holds only reinstalls, read by its "N more" line whenever it is drawn.
+  bool _deckReinstalls = false;
+
   /// What each of [_updateCards] was last told, so a card is rewritten only when what it says changed.
   final List<_UpdateCardSaid> _updateCardsSaid = [];
 
@@ -531,7 +534,14 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     final one = waiting.length == 1 ? waiting.single : null;
     final title = one != null
         ? loc.t('downloads.needs_you')
-        : loc.plural('downloads.needs_you_many', waiting.length, params: {'count': '${waiting.length}'});
+        : loc.plural(
+            !waiting.every((job) => job.isUpdate)
+                ? 'downloads.needs_you_many'
+                : onlyReinstalls(waiting)
+                    ? 'downloads.update.reinstall_needs_you_many'
+                    : 'downloads.update.needs_you_many',
+            waiting.length,
+            params: {'count': '${waiting.length}'});
     final body = one?.subject ?? subjectList(loc, [for (final job in waiting) job.subject]);
     final characterId = one?.characterId;
     // About the list rather than one mod, so both stay with several.
@@ -713,6 +723,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     }
 
     final working = updatesInOrderOfWork(jobs);
+    _deckReinstalls = onlyReinstalls(working);
     while (_updateCards.length > working.length) {
       _updateCards.removeLast().dismiss();
       _updateCardsSaid.removeLast();
@@ -720,7 +731,9 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     // Uncapped: a long run deals more cards than the stack's backstop keeps, and a dropped card cannot be updated.
     final deck = NotificationDeck(
       kUpdatesDeck,
-      more: (count) => loc.plural('downloads.update.deck_more', count, params: {'count': '$count'}),
+      more: (count) => loc.plural(
+          _deckReinstalls ? 'downloads.update.reinstall_deck_more' : 'downloads.update.deck_more', count,
+          params: {'count': '$count'}),
       uncapped: true,
     );
     for (final (i, job) in working.indexed) {
@@ -893,7 +906,9 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     final reason = updateFailureText(loc, halt.cause, keptIn: by?.archive?.parent.path);
     final restore = restoreBrokenAction(container, loc, notify, _brokenOf(halt.cause));
     return notify.error(
-      loc.t('downloads.update.halt_title'),
+      loc.t(onlyReinstalls([?by, for (final job in jobs) if (!job.isTerminal) job])
+          ? 'downloads.update.reinstall_halt_title'
+          : 'downloads.update.halt_title'),
       body: name == null ? reason : loc.t('downloads.update.halt_body', params: {'mod': name, 'reason': reason}),
       characterId: mod?.characterId ?? by?.characterId,
       // A card carries two actions. The panel has them all, Continue on its heading.

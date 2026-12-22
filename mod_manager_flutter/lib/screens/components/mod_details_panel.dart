@@ -21,6 +21,7 @@ import '../../utils/url_utils.dart';
 import '../../utils/zzz_characters.dart';
 import 'character_tile.dart';
 import 'mod_detail_parts.dart';
+import 'mod_tags.dart';
 import 'shader_part_summary.dart';
 import 'zenith_controls.dart';
 
@@ -151,11 +152,7 @@ class ModDetailsPanel extends ConsumerWidget {
                 ],
                 if (mod.tags.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [for (final tag in mod.tags) ZenithBadge(label: tag, tone: palette.badgeNeutral)],
-                  ),
+                  ModTags(mod.tags),
                 ],
                 const SizedBox(height: 18),
                 ModActiveBox(mod: mod, onToggle: onToggle),

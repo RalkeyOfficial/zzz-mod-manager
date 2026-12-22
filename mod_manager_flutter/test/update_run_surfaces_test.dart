@@ -111,6 +111,19 @@ void main() {
 
     double top(WidgetTester t, String text) => t.getTopLeft(find.text(text)).dy;
 
+    testWidgets('a panel with only reinstalls says Reinstalling, and with an update beside them Updating', (t) async {
+      final reinstalls = [for (final seq in [1, 2]) updateJob(seq, kind: UpdateKind.reinstall)];
+      await pumpPanel(t, seeded(reinstalls));
+      expect(find.text('REINSTALLING'), findsOneWidget);
+      expect(find.text('UPDATING'), findsNothing);
+      expect(find.text('Each reinstall keeps the folder as it was as a snapshot.'), findsOneWidget);
+
+      await t.pumpWidget(const SizedBox());
+      await pumpPanel(t, seeded([...reinstalls, updateJob(3)]));
+      expect(find.text('UPDATING'), findsOneWidget);
+      expect(find.text('Each update keeps the file it replaces as a snapshot.'), findsOneWidget);
+    });
+
     testWidgets('questions and failures need attention, the rest is Updating in its order, and the footer says so',
         (t) async {
       final container = seeded([

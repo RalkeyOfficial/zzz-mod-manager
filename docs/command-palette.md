@@ -123,7 +123,7 @@ The first names the mod it turns on, so Enter on it is the user's choice and not
 
 ## 8. The tag filter
 
-All mods can be narrowed to one tag. The palette's Tags group sets it; while it is on, a selected chip "Tag: <name>" with an × stands after the search box, and pressing it clears the tag. "Show all" on an empty table clears it too, and so does anything that opens All mods on a filter (`openAllModsFiltered`), which the palette's tag row then sets again.
+All mods can be narrowed to one tag. The palette's Tags group sets it, and so does pressing a tag on a mod's details panel or page; while it is on, a selected chip "Tag: <name>" with an × stands after the search box, and pressing it clears the tag. "Show all" on an empty table clears it too, and so does anything that opens All mods on a filter (`openAllModsFiltered`), which the palette's tag row then sets again.
 
 - It composes with the search, the chips and the grouping, and the chips' counts stay the whole table's.
 - A tag is free text the user or a GameBanana page wrote, compared trimmed and without regard to case. Each tag is shown in the spelling Edit info's suggestions show, the first one met, from one count shared with them (`libraryTagCounts`).

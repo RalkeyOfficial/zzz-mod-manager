@@ -1,7 +1,9 @@
 {
   "app": {
     "title": "ZZZ Mod Manager",
-    "wordmark": "ZENITH"
+    "wordmark": "ZENITH",
+    "closing_title": "Finishing up",
+    "closing_body": "Zenith is still writing mod files. It closes by itself when that's done."
   },
   "navigation": {
     "library": "Library",
@@ -339,6 +341,7 @@
       "close": "Close details",
       "edit_info": "Edit info",
       "by": "by {author}",
+      "tag_tooltip": "Show all mods tagged “{tag}”",
       "more": "More",
       "less": "Less",
       "active_title": "Active in game",
@@ -1016,8 +1019,8 @@
       "confirm": "Remove patch",
       "done_title": "Patch removed",
       "partial_title": "Patch removed, with some files left",
-      "partial_body_single": "{count} file could not be moved. Nothing is lost — \"Restore a previous version…\" undoes this.",
-      "partial_body_plural": "{count} files could not be moved. Nothing is lost — \"Restore a previous version…\" undoes this.",
+      "partial_body_single": "{count} file could not be moved. Nothing is lost: to undo this, restore the snapshot in the mod's History tab.",
+      "partial_body_plural": "{count} files could not be moved. Nothing is lost: to undo this, restore the snapshot in the mod's History tab.",
       "record_kept_title": "Patch taken out, but still listed",
       "record_kept_body": "Its files are out, but the mod's record could not be saved and still lists the patch. Removing it again clears it.",
       "already_gone_title": "That patch is not in this folder any more",
@@ -2328,9 +2331,15 @@
     "needs_you_many_plural": "{count} downloads are waiting for your answer",
     "update": {
       "group": "Updating",
+      "reinstall_group": "Reinstalling",
       "cancel_all": "Cancel all",
       "continue": "Continue",
       "footer": "Each update keeps the file it replaces as a snapshot.",
+      "reinstall_footer": "Each reinstall keeps the folder as it was as a snapshot.",
+      "needs_you_many_single": "{count} update is waiting for your answer",
+      "needs_you_many_plural": "{count} updates are waiting for your answer",
+      "reinstall_needs_you_many_single": "{count} reinstall is waiting for your answer",
+      "reinstall_needs_you_many_plural": "{count} reinstalls are waiting for your answer",
       "waiting": "Waiting",
       "downloads_next": "{size} · downloads next",
       "ahead_single": "{size} · {count} ahead of it",
@@ -2462,6 +2471,8 @@
       },
       "deck_more_single": "{count} more updating",
       "deck_more_plural": "{count} more updating",
+      "reinstall_deck_more_single": "{count} more reinstalling",
+      "reinstall_deck_more_plural": "{count} more reinstalling",
       "card_title": "Updating {mod}",
       "reinstall_card_title": "Reinstalling {mod}",
       "card_installing": "Installing · {step}",
@@ -2481,6 +2492,7 @@
       "failed_title": "Couldn't update {mod}",
       "reinstall_failed_title": "Couldn't reinstall {mod}",
       "halt_title": "Updates stopped",
+      "reinstall_halt_title": "Reinstalls stopped",
       "halt_body": "{mod}: {reason}",
       "password_confirm": "Update",
       "reinstall_password_confirm": "Reinstall",

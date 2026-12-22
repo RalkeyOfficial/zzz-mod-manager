@@ -143,6 +143,12 @@ String updateFailedTitle(AppLocalizations loc, DownloadJob job, String mod) => l
 String updateFailedLabel(AppLocalizations loc, DownloadJob job) =>
     loc.t(job.isReinstall ? 'library.updates.status.failed_reinstall' : 'library.updates.status.failed');
 
+/// Whether every update run job among [jobs] is a reinstall, so what is said about them together takes a reinstall's words. False with no such job.
+bool onlyReinstalls(Iterable<DownloadJob> jobs) {
+  final updates = jobs.where((job) => job.isUpdate);
+  return updates.isNotEmpty && updates.every((job) => job.isReinstall);
+}
+
 /// Skip at an update job's question: "Skip update", or "Skip reinstall" for a [reinstall].
 String updateSkipLabel(AppLocalizations loc, {required bool reinstall}) =>
     loc.t(reinstall ? 'downloads.update.skip_reinstall' : 'downloads.update.skip');

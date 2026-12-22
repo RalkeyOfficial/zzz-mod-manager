@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/keyboard_focus.dart';
+import '../../utils/state_providers.dart';
 import '../components/notification_overlay.dart';
+import 'closing_cover.dart';
 import 'title_bar.dart';
 
 /// What `MaterialApp.builder` puts around every page: the title bar on top, notifications over the navigator, and the
@@ -17,7 +20,7 @@ import 'title_bar.dart';
 /// replaced were drawn inside the `Scaffold`, behind the barrier, where the user never saw them.
 ///
 /// The focus ring follows the keyboard: a click hides it, a key brings it back.
-class AppFrame extends StatelessWidget {
+class AppFrame extends ConsumerWidget {
   const AppFrame({super.key, required this.search, required this.child});
 
   /// Whether the title bar shows its search field: only where the main screen is shown, the one screen that hosts the
@@ -28,13 +31,13 @@ class AppFrame extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return KeyboardFocusHighlight(
       child: Overlay.wrap(
         child: Column(
           children: [
-            ZenithTitleBar(search: search),
-            Expanded(child: NotificationHost(child: child)),
+            ZenithTitleBar(search: search && !ref.watch(appClosingProvider)),
+            Expanded(child: ClosingCover(child: NotificationHost(child: child))),
           ],
         ),
       ),

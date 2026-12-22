@@ -31,6 +31,7 @@ import '../components/character_tile.dart';
 import '../components/mod_details_panel.dart' show canCheckForUpdate;
 import '../components/mod_detail_parts.dart';
 import '../components/mod_status_slot.dart';
+import '../components/mod_tags.dart';
 import '../components/page_crumbs.dart';
 import '../components/resolve/resolve_fragments.dart' show formatResolveDate;
 import '../components/shader_part_summary.dart';
@@ -667,11 +668,7 @@ class _Overview extends StatelessWidget {
           ),
         if (mod.tags.isNotEmpty) ...[
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [for (final tag in mod.tags) ZenithBadge(label: tag, tone: palette.badgeNeutral)],
-          ),
+          ModTags(mod.tags),
         ],
         ShaderPartSummary(folderName: mod.name),
         if ((mod.origin?.downloads.length ?? 0) > 1) ...[

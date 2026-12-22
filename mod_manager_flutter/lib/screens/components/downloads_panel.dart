@@ -155,7 +155,7 @@ class _DownloadsPanelState extends ConsumerState<DownloadsPanel> {
 
     final groups = <(String, Color?, List<DownloadJob>)>[
       (loc.t('downloads.group_attention', params: {'count': '${attention.length}'}), palette.attentionTile.foreground, attention),
-      (loc.t('downloads.update.group'), null, updating),
+      (loc.t(onlyReinstalls(jobs.where((j) => !j.isTerminal)) ? 'downloads.update.reinstall_group' : 'downloads.update.group'), null, updating),
       (loc.t('downloads.group_in_progress'), null, inProgress),
       (loc.t('downloads.group_waiting'), null, waiting),
       (loc.t('downloads.group_finished'), null, finished),
@@ -218,7 +218,11 @@ class _DownloadsPanelState extends ConsumerState<DownloadsPanel> {
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               decoration: BoxDecoration(border: Border(top: BorderSide(color: palette.divider))),
               child: Text(
-                loc.t(jobs.any((j) => j.isUpdate) ? 'downloads.update.footer' : 'downloads.footer'),
+                loc.t(onlyReinstalls(jobs)
+                    ? 'downloads.update.reinstall_footer'
+                    : jobs.any((j) => j.isUpdate)
+                        ? 'downloads.update.footer'
+                        : 'downloads.footer'),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(color: palette.text3),
               ),
             ),

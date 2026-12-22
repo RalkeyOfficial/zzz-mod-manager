@@ -55,7 +55,7 @@ class _CommandPaletteHostState extends ConsumerState<CommandPaletteHost> {
   /// over a dialog, the right-click menu, a popover or the Downloads panel, and not while a popup the palette opened
   /// is over it.
   bool _toggle() {
-    if (!mounted) return false;
+    if (!mounted || ref.read(appClosingProvider)) return false;
     if (_route case final route?) {
       if (!route.isCurrent) return false;
       route.navigator?.pop();

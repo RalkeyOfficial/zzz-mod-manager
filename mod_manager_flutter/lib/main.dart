@@ -244,16 +244,16 @@ class AppHome extends StatelessWidget {
 }
 
 /// Holds the window open on close until the writes in flight ([WritesInFlight]) end, bounded, then exits.
-class CloseWaitsForWrites extends StatefulWidget {
+class CloseWaitsForWrites extends ConsumerStatefulWidget {
   const CloseWaitsForWrites({super.key, required this.child});
 
   final Widget child;
 
   @override
-  State<CloseWaitsForWrites> createState() => _CloseWaitsForWritesState();
+  ConsumerState<CloseWaitsForWrites> createState() => _CloseWaitsForWritesState();
 }
 
-class _CloseWaitsForWritesState extends State<CloseWaitsForWrites> with WindowListener {
+class _CloseWaitsForWritesState extends ConsumerState<CloseWaitsForWrites> with WindowListener {
   @override
   void initState() {
     super.initState();
@@ -287,6 +287,7 @@ class _CloseWaitsForWritesState extends State<CloseWaitsForWrites> with WindowLi
       // Downloads and waiting questions are not waited for.
       final writes = WritesInFlight.shared..close();
       if (writes.count > 0) {
+        if (mounted) ref.read(appClosingProvider.notifier).state = true;
         final log = Log.of('app');
         log.info('closing waits for writes in flight', fields: {'writes': writes.count});
         if (!await writes.settle(kCloseWaitForWrites)) {

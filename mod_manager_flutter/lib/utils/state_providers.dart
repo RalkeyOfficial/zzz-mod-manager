@@ -313,6 +313,9 @@ final lastMarkingProvider = StateProvider<List<MarkedAsCurrent>?>((ref) => null)
 /// does: the title bar's search field raises it. A count, as [downloadsPanelRequestProvider] is.
 final commandPaletteRequestProvider = StateProvider<int>((ref) => 0);
 
+/// Whether the window was asked to close and waits for a write to end first (`docs/downloads.md` §10).
+final appClosingProvider = StateProvider<bool>((ref) => false);
+
 /// The one tag the All mods table is narrowed to, or null for none (`docs/command-palette.md` §8). Compared trimmed
 /// and without regard to case.
 final allModsTagProvider = StateProvider<String?>((ref) => null);

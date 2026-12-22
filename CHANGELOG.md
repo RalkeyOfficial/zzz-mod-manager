@@ -177,6 +177,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dropped or pasted mods open a review before anything is copied: each one's character and name, editable, with "Update it" or "Keep both" for a mod you already have, and "Turn on after import".
   - A patch with the same name as a mod you have doesn't replace it: Zenith asks which mod the patch goes into.
   - "Update it" writes the dropped files into the mod you have, after saving a copy of it; the mod keeps its folder, link and settings, and its GameBanana page, and asks "Which file?" afterwards.
+- Closing the app while mod files are still being written shows a "Finishing up" window until they are done, and the app then closes by itself.
 - Development builds keep their settings, library and XXMI in a sandbox of their own, apart from an installed Zenith.
 
 ### Changed
@@ -207,7 +208,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The sidebar is laid out in Library and GameBanana sections. Characters shows how many agents there are, All mods how many mods, and Updates opens the Updates page.
 - Pressing a mod card selects it and opens its details; the switch on the card turns it on and off.
 - Dragging a mod card in the Library starts as soon as the card moves, rather than after holding it for half a second.
-- A mod's details are a panel beside the mods instead of a dialog, showing its pictures, description, tags, in-game keys, where it came from, when it was added, its size and its folder, with Open folder, Check for updates and Delete.
+- A mod's details are a panel beside the mods instead of a dialog, showing its pictures, description, tags that open All mods filtered by them, in-game keys, where it came from, when it was added, its size and its folder, with Open folder, Check for updates and Delete.
 - Controller buttons in a mod's keys read as the pad names them (LS, RB, D-pad ↓, Start) instead of 3DMigoto's `XB_` spelling.
 - The Single/Multi switch is **One at a time**, a switch per character: with it on, turning a mod on turns that character's other mods off. It starts on for agents and off for the UI, Texture, Audio and Misc categories, and is remembered.
 - The favourites filter is a Favorites chip beside the other filters above a character's mods, and one filter applies at a time.

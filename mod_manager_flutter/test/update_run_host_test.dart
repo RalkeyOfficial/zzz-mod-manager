@@ -486,7 +486,7 @@ void main() {
       final container = seeded([reinstall(1, 10), reinstall(2, 20), reinstall(3, 30)]);
       await host(t, container);
       expect(deck(container).first.title, 'Reinstalling mod 1');
-      expect(find.text('2 more updating'), findsOneWidget);
+      expect(find.text('2 more reinstalling'), findsOneWidget);
 
       stages.ready(1);
       await frames(t);
@@ -704,6 +704,22 @@ void main() {
       (container.read(downloadQueueProvider.notifier) as SeededQueue).tick();
       await frames(t);
       expect(deck(container).single, same(front));
+    });
+
+    testWidgets('a halted run of reinstalls says so, and one with an update in it keeps the words of updates', (t) async {
+      for (final (other, title) in [(UpdateKind.reinstall, 'Reinstalls stopped'), (UpdateKind.update, 'Updates stopped')]) {
+        final container = seeded([
+          updateJob(1, state: DownloadJobState.downloaded, size: 10 * mb, kind: UpdateKind.reinstall),
+          updateJob(2, state: DownloadJobState.downloaded, size: 20 * mb, kind: other),
+        ]);
+        await t.pumpWidget(const SizedBox());
+        await host(t, container);
+        stages.ready(1);
+        await frames(t);
+        stages.writeFails(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb));
+        await frames(t);
+        expect(cards(container).singleWhere((n) => n.kind == NotificationKind.error).title, title);
+      }
     });
 
     testWidgets('a halt is one Error card that stays, in place of the failure that caused it', (t) async {
