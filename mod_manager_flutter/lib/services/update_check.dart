@@ -65,6 +65,8 @@
 /// only if something genuinely newer appears.
 library;
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import '../models/gamebanana/gb_file.dart';
 import '../models/gamebanana/gb_mod.dart';
 import '../models/gamebanana/gb_update.dart';
@@ -929,6 +931,44 @@ DateTime? dismissalAfterTaking(GbFile taken, Iterable<GbFile> listed) {
   }
   if (newest == null || !newest.isAfter(takenDate)) return null;
   return newest;
+}
+
+/// The folder's verdict once [taken], a file [before] listed for its [layer], was written there and recorded in [origin], so the mod still reads as checked.
+///
+/// It says what the next check would: up to date, or ignored when the record holds a dismissal, since a pick below the newest file passed the rest over.
+/// Null when that can't be told from what is in hand: [before] never listed the file, the write changed which layers the folder has, or another layer still has an update of its own.
+UpdateCheck? verdictAfterTaking(
+  UpdateCheck before, {
+  required DownloadKey layer,
+  required GbFile taken,
+  required ModOrigin origin,
+}) {
+  final recorded = origin.downloadOf(layer);
+  final asked = before.layers.where((own) => own.key == layer).firstOrNull;
+  if (recorded == null || asked == null || recorded.fileId != taken.idRow) return null;
+  if (!asked.check.newerFiles.any((file) => file.idRow == taken.idRow)) return null;
+  final keysNow = [for (var i = 0; i < origin.downloads.length; i++) ?origin.keyAt(i)];
+  if (!listEquals(keysNow, [for (final own in before.layers) own.key])) return null;
+
+  final takenAt = taken.dateAdded;
+  final passedOver = recorded.updatesDismissedUntil == null || takenAt == null
+      ? const <GbFile>[]
+      : [for (final file in asked.check.newerFiles) if (file.dateAdded?.isAfter(takenAt) ?? false) file];
+  final settled = UpdateCheck(
+    outcome: passedOver.isEmpty ? UpdateOutcome.upToDate : UpdateOutcome.possiblyOutdated,
+    installedFile: taken,
+    evidence: InstalledFileEvidence.recorded,
+    isGuess: !_isConfirmed(recorded.modIdConfidence),
+    isObsolete: asked.check.isObsolete,
+    comparedAgainst: takenAt,
+    newerFiles: passedOver,
+    dismissed: passedOver.isNotEmpty,
+  );
+  final folded = foldDownloads([
+    for (final own in before.layers)
+      identical(own, asked) ? DownloadCheck(download: recorded, key: layer, check: settled) : own,
+  ]);
+  return folded.hasUpdate ? null : folded;
 }
 
 /// Marks a verdict the user has already waved away.

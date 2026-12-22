@@ -50,7 +50,8 @@ Future<void> undoUpdate(ProviderContainer container, int seq, String modId) asyn
   // The verdict the write removed, to put back once the folder is on the old file again, unless a check has stored a newer one since.
   // Read before the write, since a Take out drops the folder's verdict.
   final removed = job.updateReport?.removedMarks[modId];
-  final checkedSince = container.read(modUpdateChecksProvider).containsKey(modId);
+  final now = container.read(modUpdateChecksProvider)[modId];
+  final checkedSince = now != null && !identical(now, job.updateReport?.settledChecks[modId]);
   void markBack() {
     if (removed == null || checkedSince) return;
     final checks = container.read(modUpdateChecksProvider.notifier);

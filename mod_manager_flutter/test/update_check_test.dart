@@ -1067,6 +1067,60 @@ void main() {
     });
   });
 
+  group('what the check says once a listed file is written', () {
+    GbFile file(int id, int month) => GbFile(idRow: id, description: 'Main', dateAdded: DateTime.utc(2026, month));
+    final remote = GbMod(idRow: 1, files: [file(20, 3), file(30, 6)], archivedFiles: [
+      GbFile(idRow: 10, description: 'Main', dateAdded: DateTime.utc(2026), isArchived: true),
+    ]);
+    final before = checkForUpdate(origin: origin(modId: 1, fileId: 10, versionLabel: 'Main'), remote: remote);
+    const base = DownloadKey.base(1);
+
+    test('the newest one leaves the mod up to date', () {
+      final after = verdictAfterTaking(before, layer: base, taken: file(30, 6), origin: origin(modId: 1, fileId: 30))!;
+      expect(after.outcome, UpdateOutcome.upToDate);
+      expect(after.installedFile?.idRow, 30);
+      expect(layerVerdict(after, base)!.outcome, UpdateOutcome.upToDate);
+    });
+
+    test('one below the newest leaves the rest ignored, as the next check does', () {
+      final recorded = origin(modId: 1, fileId: 20, versionLabel: 'Main', dismissedUntil: DateTime.utc(2026, 6));
+      final after = verdictAfterTaking(before, layer: base, taken: file(20, 3), origin: recorded)!;
+      final next = checkForUpdate(origin: recorded, remote: remote);
+      for (final check in [after, next]) {
+        expect(check.hasUpdate, isFalse);
+        expect(check.dismissed, isTrue);
+        expect(check.newerFiles.map((f) => f.idRow), [30]);
+      }
+    });
+
+    test('in a folder with a patch, it is told once no other layer has an update of its own', () {
+      ModOrigin stack({required int baseFile, required int patchFile}) => origin(modId: 1, fileId: baseFile, versionLabel: 'Main')
+          .copyWith(downloads: [
+        origin(modId: 1, fileId: baseFile, versionLabel: 'Main').downloads.single,
+        origin(modId: 2, fileId: patchFile, versionLabel: 'Main').downloads.single.copyWith(role: DownloadRole.patch),
+      ]);
+      final patchPage = GbMod(idRow: 2, files: [file(50, 6)], archivedFiles: [
+        GbFile(idRow: 40, description: 'Main', dateAdded: DateTime.utc(2026), isArchived: true),
+      ]);
+      UpdateCheck check(ModOrigin of) => checkForUpdate(origin: of, remote: remote, companionRemotes: {2: patchPage});
+
+      final both = check(stack(baseFile: 10, patchFile: 40));
+      expect(verdictAfterTaking(both, layer: base, taken: file(30, 6), origin: stack(baseFile: 30, patchFile: 40)), isNull);
+
+      final patchOnly = check(stack(baseFile: 30, patchFile: 40));
+      final after = verdictAfterTaking(patchOnly,
+          layer: const DownloadKey.patch(2), taken: file(50, 6), origin: stack(baseFile: 30, patchFile: 50))!;
+      expect(after.outcome, check(stack(baseFile: 30, patchFile: 50)).outcome);
+      expect(after.hasUpdate, isFalse);
+      expect(after.layers, hasLength(2));
+    });
+
+    test('nothing is claimed about a file the check never listed, or one the record does not name', () {
+      expect(verdictAfterTaking(before, layer: base, taken: file(99, 7), origin: origin(modId: 1, fileId: 99)), isNull);
+      expect(verdictAfterTaking(before, layer: base, taken: file(30, 6), origin: origin(modId: 1, fileId: 10)), isNull);
+    });
+  });
+
   group('dismissing an update', () {
     test('taken back on a folder of one download, its layer is no longer ignored either', () {
       final ignored = checkForUpdate(

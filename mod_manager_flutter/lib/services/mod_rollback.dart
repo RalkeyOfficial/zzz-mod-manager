@@ -40,9 +40,22 @@ Future<UpdateApplyResult> writeSnapshotBack(
     return UpdateApplyResult.failed(UpdateApplyFailure.modMissing);
   }
   final result = await restoreSnapshotFiles(container, mod: mod, snapshot: snapshot);
+  if (result.success) await _forgetCheckOfOtherFile(container, mod.id);
   // A failed restore may still have changed the folder, so it is read again either way.
   await container.read(libraryProvider.notifier).rescan();
   return result;
+}
+
+/// Drops [modId]'s verdict when it has no update to offer and was about another file than a restore put back, which would hide the update that file has.
+/// One that offers an update stays: it is still to take.
+Future<void> _forgetCheckOfOtherFile(ProviderContainer container, String modId) async {
+  final check = container.read(modUpdateChecksProvider)[modId];
+  if (check == null || check.hasUpdate) return;
+  final origin = await (await container.read(modManagerServiceProvider.future)).readModOrigin(modId);
+  final sameFiles = check.layers.every(
+    (layer) => layer.key != null && origin?.downloadOf(layer.key!)?.fileId == layer.download.fileId,
+  );
+  if (!sameFiles) forgetUpdateCheck(container, modId);
 }
 
 /// [writeSnapshotBack] without its rescan, for a caller that reads the library again itself:

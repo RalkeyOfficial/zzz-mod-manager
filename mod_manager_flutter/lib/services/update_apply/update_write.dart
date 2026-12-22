@@ -43,6 +43,7 @@ class UpdateReport {
     required this.applied,
     required this.outcome,
     this.removedMarks = const <String, UpdateCheck>{},
+    this.settledChecks = const <String, UpdateCheck>{},
     this.skipped = const <ModInfo>[],
     this.placed = const <String, AppliedUpdate>{},
     this.undo = const <String, UpdateUndoRecord>{},
@@ -61,6 +62,9 @@ class UpdateReport {
   /// The marks the write removed, by folder id, as they stood. A patch write removes none: the caller drops the folder's verdict.
   final Map<String, UpdateCheck> removedMarks;
 
+  /// What the session's check says in place of a removed mark ([verdictAfterTaking]), by folder id, for Undo to tell it from a later check's.
+  final Map<String, UpdateCheck> settledChecks;
+
   /// The placements among [applied], by the folder id of the job's mod whose file each placed as a patch, into its own folder or another's.
   final Map<String, AppliedUpdate> placed;
 
@@ -78,6 +82,7 @@ class UpdateReport {
   UpdateReport copyWith({
     List<AppliedUpdate>? applied,
     Map<String, UpdateCheck>? removedMarks,
+    Map<String, UpdateCheck>? settledChecks,
     Map<String, AppliedUpdate>? placed,
     Map<String, UpdateUndoRecord>? undo,
     List<String>? leftOut,
@@ -86,6 +91,7 @@ class UpdateReport {
         applied: applied ?? this.applied,
         skipped: skipped,
         removedMarks: removedMarks ?? this.removedMarks,
+        settledChecks: settledChecks ?? this.settledChecks,
         outcome: applied == null ? outcome : _withPlacement(outcome, applied),
         placed: placed ?? this.placed,
         undo: undo ?? this.undo,
@@ -211,9 +217,29 @@ Future<UpdateReport> _writeFolders(
     for (final id in outcome.settledMarks)
       if (notifier.state[id] case final mark?) id: mark,
   };
-  notifier.state = {...notifier.state}..removeWhere((id, _) => outcome.settledMarks.contains(id));
+  final settled = <String, UpdateCheck>{};
+  for (final MapEntry(key: id, value: mark) in removed.entries) {
+    final check = await checkAfterWrite(prepared.services.mods, id, mark, layer: DownloadKey.base(request.remoteModId), file: request.file);
+    if (check != null) settled[id] = check;
+  }
+  notifier.state = {
+    ...{...notifier.state}..removeWhere((id, _) => outcome.settledMarks.contains(id)),
+    ...settled,
+  };
 
-  return UpdateReport(applied: applied, outcome: outcome, removedMarks: removed, skipped: skipped);
+  return UpdateReport(applied: applied, outcome: outcome, removedMarks: removed, settledChecks: settled, skipped: skipped);
+}
+
+/// What the folder [modId]'s check says now that [file] was written over its [layer], from [mark] and the record on disk, or null to drop it ([verdictAfterTaking]).
+Future<UpdateCheck?> checkAfterWrite(
+  ModManagerService mods,
+  String modId,
+  UpdateCheck mark, {
+  required DownloadKey layer,
+  required GbFile file,
+}) async {
+  final origin = await mods.readModOrigin(modId);
+  return origin == null ? null : verdictAfterTaking(mark, layer: layer, taken: file, origin: origin);
 }
 
 /// Writes the download into every folder in [targets], pruning snapshots after each folder rather than once at the end: several whole-folder snapshots can land together against the 5 GB budget, and each folder's own new snapshot is the one retention never prunes.

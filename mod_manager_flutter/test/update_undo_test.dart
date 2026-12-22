@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
+import 'package:mod_manager_flutter/models/gamebanana/gb_mod.dart';
 import 'package:mod_manager_flutter/models/installed_file.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
@@ -16,6 +17,7 @@ import 'package:mod_manager_flutter/screens/components/update_run_words.dart'
     show kReinstallsDoneRepeat, kUpdatesDoneRepeat, kUpdatesPatchRepeat;
 import 'package:mod_manager_flutter/screens/updates/updates_page.dart';
 import 'package:mod_manager_flutter/screens/components/update_undo_action.dart';
+import 'package:mod_manager_flutter/services/mod_rollback.dart';
 import 'package:mod_manager_flutter/services/archive_service.dart';
 import 'package:mod_manager_flutter/services/backup/retention.dart';
 import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
@@ -337,6 +339,52 @@ void main() {
       expect(job().outcome, JobOutcome.undone);
       expect(container.read(modWritesInProgressProvider), isEmpty);
       expect(await offered(modName), UpdateUndoProblem.nothingToUndo, reason: 'undone once');
+    });
+
+    test('a mod updated from a real check stays checked, and Undo brings its update back', () async {
+      await installed(modName);
+      final before = checkForUpdate(
+        origin: await service.readModOrigin(modName),
+        remote: GbMod(
+          idRow: 100,
+          files: [GbFile(idRow: 2, file: 'new.zip', dateAdded: DateTime.utc(2026, 9, 1))],
+          archivedFiles: [GbFile(idRow: 1, file: 'old.zip', dateAdded: aug, isArchived: true)],
+        ),
+      );
+      expect(before.hasUpdate, isTrue);
+      container.read(modUpdateChecksProvider.notifier).state = {modName: before};
+
+      await run(landed(zip('plain.zip', {'Ellen/Ellen.ini': ini, 'Ellen/Body.dds': 'v2'}), [baseOf(modName, 100, heldFileId: 1)]));
+      expect(container.read(modUpdateChecksProvider)[modName]?.outcome, UpdateOutcome.upToDate);
+
+      await undoUpdate(container, 1, modName);
+      expect(container.read(modUpdateChecksProvider)[modName], same(before));
+    });
+
+    test("History's Restore of the old file after an update drops the up to date it left, and keeps an update still offered", () async {
+      await installed(modName);
+      UpdateCheck checkOf(ModOrigin? origin) => checkForUpdate(
+            origin: origin,
+            remote: GbMod(
+              idRow: 100,
+              files: [GbFile(idRow: 2, file: 'new.zip', dateAdded: DateTime.utc(2026, 9, 1))],
+              archivedFiles: [GbFile(idRow: 1, file: 'old.zip', dateAdded: aug, isArchived: true)],
+            ),
+          );
+      final checks = container.read(modUpdateChecksProvider.notifier);
+      checks.state = {modName: checkOf(await service.readModOrigin(modName))};
+      final done = await run(landed(zip('plain.zip', {'Ellen/Ellen.ini': ini, 'Ellen/Body.dds': 'v2'}), [baseOf(modName, 100, heldFileId: 1)]));
+      expect(checks.state[modName]?.outcome, UpdateOutcome.upToDate);
+
+      final mod = (await container.read(libraryProvider.future)).singleWhere((m) => m.id == modName);
+      final old = updateUndoRecordOf(done, modName)!.snapshot;
+      expect((await writeSnapshotBack(container, mod: mod, snapshot: old)).success, isTrue);
+      expect(checks.state, isNot(contains(modName)), reason: 'the old file has an update again');
+
+      final offered = checkOf(await service.readModOrigin(modName));
+      checks.state = {modName: offered};
+      expect((await writeSnapshotBack(container, mod: mod, snapshot: old)).success, isTrue);
+      expect(checks.state[modName], same(offered));
     });
 
     test('a second press while the first is running finds its mark, so it does nothing and stores nothing', () async {

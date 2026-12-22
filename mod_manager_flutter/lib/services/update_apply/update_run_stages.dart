@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
 import '../../models/character_info.dart';
+import '../../models/mod_download.dart';
 import '../../utils/state_providers.dart';
 import '../api_service.dart';
 import '../archive_service.dart';
@@ -243,7 +244,9 @@ Future<UpdateStageResult> writeUpdateJob(
       );
     }
     final patchNotRecorded = prepared is PreparedPatch && report.applied.any((applied) => applied.notRecorded);
-    if (prepared is PreparedPatch && report.outcome.changed && !patchNotRecorded) report = _withVerdictForgotten(container, report, prepared.request.mod.id);
+    if (prepared is PreparedPatch && report.outcome.changed && !patchNotRecorded && !job.isReinstall) {
+      report = await _withVerdictSettled(container, report, prepared, job.update!.primary.layer);
+    }
     final written = {for (final applied in report.applied) if (applied.result.success && !applied.notRecorded) applied.mod.id};
     // The write counter of each folder this job has written, as its last write of it started; null when another write overlapped it.
     // That write is the last to move it, so a counter past this is a write by something else since.
@@ -396,6 +399,20 @@ UpdateReport _withVerdictForgotten(ProviderContainer container, UpdateReport rep
   forgetUpdateCheck(container, modId);
   if (!keep || mark == null) return report;
   return report.copyWith(removedMarks: {...report.removedMarks, modId: mark});
+}
+
+/// [report] once the patch file of [prepared] was written over its own [layer]: the folder's verdict says what is known now, or is dropped when that can't be told.
+Future<UpdateReport> _withVerdictSettled(ProviderContainer container, UpdateReport report, PreparedPatch prepared, DownloadKey layer) async {
+  final modId = prepared.request.mod.id;
+  final forgotten = _withVerdictForgotten(container, report, modId);
+  final mark = forgotten.removedMarks[modId];
+  if (mark == null) return forgotten;
+  final service = await container.read(modManagerServiceProvider.future);
+  final check = await checkAfterWrite(service, modId, mark, layer: layer, file: prepared.request.file);
+  if (check == null) return forgotten;
+  final checks = container.read(modUpdateChecksProvider.notifier);
+  checks.state = {...checks.state, modId: check};
+  return forgotten.copyWith(settledChecks: {...forgotten.settledChecks, modId: check});
 }
 
 /// The mods of [job] its write leaves out, by folder id, each skipped with why:
