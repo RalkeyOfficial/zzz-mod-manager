@@ -951,11 +951,22 @@ void main() {
           UpdateFailureKind.snapshotFailed,
           UpdateFailureKind.writtenPartway,
           UpdateFailureKind.writeInterrupted,
+          UpdateFailureKind.notRecorded,
         }.contains(kind);
         expect(haltsUpdateRun(UpdateFailure(kind)), halts, reason: kind.name);
       }
       expect(haltsUpdateRun(const DownloadHttpException('gone', statusCode: 404)), isFalse);
       expect(haltsUpdateRun(const DownloadStalledException('', stallTimeout: Duration(seconds: 60))), isFalse);
+    });
+
+    test('what the guide on a mod that can\'t be saved answers', () {
+      expect(hasCantSaveGuide(const InsufficientSpaceException('', requiredBytes: 2, availableBytes: 1)), isTrue);
+      expect(hasCantSaveGuide(const DownloadWriteException('')), isTrue);
+      expect(hasCantSaveGuide(const DownloadHttpException('gone', statusCode: 404)), isFalse);
+      expect(
+        [for (final kind in UpdateFailureKind.values) if (hasCantSaveGuide(UpdateFailure(kind))) kind],
+        [UpdateFailureKind.noSpace, UpdateFailureKind.recordBlocked, UpdateFailureKind.notRecorded],
+      );
     });
 
     test('the job of a mod', () {

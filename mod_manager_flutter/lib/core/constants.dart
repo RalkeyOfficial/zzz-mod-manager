@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
+
 /// Constants for the application
 class AppConstants {
   // Private constructor to prevent instantiation
@@ -18,6 +20,12 @@ class AppConstants {
   /// The app's repository: the Source code link, the base of the issue and releases pages, and the owner and name the
   /// app's update check asks GitHub about (`docs/app-updates.md`).
   static const String repositoryUrl = 'https://github.com/RalkeyOfficial/zzz-mod-manager';
+
+  /// The page for a user whose mod can't be saved: a full drive, or a file another program holds open.
+  /// It opens as it was at this version's release tag, so it describes the app the user has. A development build is ahead
+  /// of the tag its version names, so it opens the one on `main`.
+  static const String cantSaveGuideUrl =
+      '$repositoryUrl/blob/${kReleaseMode ? 'v$appVersion' : 'main'}/docs/cant-save-a-mod.md';
 
   /// What Launch game passes the XXMI Launcher until the user edits it: start the game with ZZMI and no launcher
   /// window (`docs/launch-game.md`).

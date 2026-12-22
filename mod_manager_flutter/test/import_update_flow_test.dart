@@ -7,11 +7,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/l10n/app_localizations.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
+import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_origin_seed.dart';
 import 'package:mod_manager_flutter/screens/dialogs/import_update_flow.dart';
 import 'package:mod_manager_flutter/services/import_result.dart';
 import 'package:mod_manager_flutter/services/import_review.dart';
+import 'package:mod_manager_flutter/services/mod_manager_service.dart';
+import 'package:mod_manager_flutter/services/update_check.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
+import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
 
 import 'support/held_write.dart';
@@ -85,13 +89,14 @@ void main() {
       addTearDown(container.dispose);
     });
 
-    Future<({List<String> updated, List<NotificationLines> failures})> run(
+    Future<({List<String> updated, List<NotificationLines> failures, Set<String> failedFolders})> run(
       List<ImportRow> rows, {
       bool noLibrary = false,
+      ModManagerService? service,
     }) => updateFromDropped(
       container: container,
       loc: loc,
-      service: temp.service,
+      service: service ?? temp.service,
       modsPath: noLibrary ? null : temp.mods.path,
       rows: rows,
       originSeeds: const {},
@@ -120,6 +125,35 @@ void main() {
       expect(temp.read('Ellen Maid', 'ellen.ini'), 'old ini', reason: 'nothing may write into a folder another write holds');
       expect(temp.snapshotsOf('Ellen Maid'), isEmpty);
     });
+
+    test('a mod whose record was not saved is a failure, and keeps its update mark', () async {
+      const verdict = UpdateCheck(outcome: UpdateOutcome.updateAvailable, subject: DownloadKey.base(100));
+      container.read(modUpdateChecksProvider.notifier).state = {'Ellen Maid': verdict};
+      final row = updateRow(dropped('Ellen Maid', {'ellen.ini': 'new ini'}), ellen);
+
+      final result = await run([row], service: RecordingService(temp)..failOriginWrites = true);
+
+      expect(temp.read('Ellen Maid', 'ellen.ini'), 'new ini');
+      expect(result.updated, isEmpty);
+      expect(result.failures.single.title, 'Files put in, but not recorded');
+      expect(result.failedFolders, row.item.sources.toSet());
+      expect([for (final a in result.failures.single.actions) a.label], ['How to fix it']);
+      expect(container.read(modUpdateChecksProvider)['Ellen Maid'], same(verdict));
+    });
+
+    test('a mod whose data is locked is left as it was, with the guide', () async {
+      final row = updateRow(dropped('Ellen Maid', {'ellen.ini': 'new ini'}), ellen);
+      final folder = p.join(temp.modFolder('Ellen Maid').path, '.zzz-mod-manager');
+      Directory(folder).createSync();
+      Process.runSync('chmod', ['555', folder]);
+      addTearDown(() => Process.runSync('chmod', ['755', folder]));
+
+      final result = await run([row]);
+
+      expect(temp.read('Ellen Maid', 'ellen.ini'), 'old ini');
+      expect(result.failures.single.title, 'Nothing was changed');
+      expect([for (final a in result.failures.single.actions) a.label], ['How to fix it']);
+    }, skip: Platform.isWindows ? 'chmod is POSIX-only' : false);
 
     test('a busy mod does not stop the rows after it', () async {
       final other = mod('Nicole Maid');
@@ -258,7 +292,7 @@ void main() {
 
     /// The update of Gala, on for Lindverne, to all three while Battle Maid is on for Eldreda: the move would turn
     /// Battle Maid off, so it asks. [page] is where the popup is shown, null for a page that is gone.
-    Future<({List<String> updated, List<NotificationLines> failures})> moveToAllThree(
+    Future<({List<String> updated, List<NotificationLines> failures, Set<String> failedFolders})> moveToAllThree(
       WidgetTester tester, {
       required bool page,
     }) async {
@@ -280,7 +314,7 @@ void main() {
       );
       final row = memberRow(gala, (member: null));
 
-      late Future<({List<String> updated, List<NotificationLines> failures})> running;
+      late Future<({List<String> updated, List<NotificationLines> failures, Set<String> failedFolders})> running;
       await tester.runAsync(() async {
         running = updateFromDropped(
           container: container,
@@ -300,7 +334,7 @@ void main() {
         expect(popup, findsOneWidget);
         await tapWithIo(tester, find.text('Cancel'));
       }
-      late ({List<String> updated, List<NotificationLines> failures}) result;
+      late ({List<String> updated, List<NotificationLines> failures, Set<String> failedFolders}) result;
       await tester.runAsync(() async => result = await running);
       return result;
     }

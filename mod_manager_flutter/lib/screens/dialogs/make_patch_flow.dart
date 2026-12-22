@@ -191,14 +191,15 @@ Future<void> putPatchInto(
           case UpdateApplyFailure.modMissing:
             return fail(loc.t('mods.make_patch.reason_gone', params: {'mod': target.name}));
           default:
-            final lines = updateFailureMessage(loc, result, target);
-            return end(NotificationKind.error, lines.title, lines.body);
+            final lines = updateFailureMessage(loc, result, target.name, notify);
+            return end(NotificationKind.error, lines.title, lines.body, actions: lines.actions);
         }
       }
       if (placed.recordError != null || placed.recorded != OriginWriteResult.written) {
         _log.warning('a mod put into another was not recorded',
             error: placed.recordError?.error, fields: {'mod': mod.id, 'into': target.id, 'record': placed.recorded?.name});
-        return end(NotificationKind.error, loc.t('mods.make_patch.not_recorded_title'), target.name, actions: restore);
+        return end(NotificationKind.error, loc.t('mods.make_patch.not_recorded_title'), target.name,
+            actions: [...restore, cantSaveGuideAction(loc, notify)]);
       }
 
       // Off first: a trash that refuses turns a mod that was on at the delete's start back on, and the target already
@@ -395,7 +396,10 @@ Future<void> combineWithBase(
         loc.t('mods.make_patch.base_not_recorded_title'),
         body: mod.name,
         characterId: mod.characterId,
-        actions: [if (snapshot != null) _restoreAction(container, loc, notify, mod, snapshot)],
+        actions: [
+          if (snapshot != null) _restoreAction(container, loc, notify, mod, snapshot),
+          cantSaveGuideAction(loc, notify),
+        ],
       );
     case NamedBaseRefused() || NamedBaseFailed():
       // Its own card has said why.

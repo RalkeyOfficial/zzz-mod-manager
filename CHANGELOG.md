@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Existing mods are linked back to their GameBanana page from the source URL they already carry.
   - Mod cards show how well each mod is set up for update checking: "Which file?" or "Base unknown" in blue when there is something to sort out, "Dated only" or "Not tracked" in grey, and "Local" for a mod you marked as your own. A Needs attention filter narrows a character's mods to the ones to sort out.
   - "Update tracking…" in a mod's right-click menu links it to its GameBanana page and records which file you have.
+  - The "which mod is this?" search starts with the mod's name read as words, so `Ellen_Joe_Cheongsam` searches for "Ellen Joe Cheongsam".
   - That dialog can settle for the install date instead, or stop asking if the mod isn't from GameBanana.
   - Update tracking can record patches copied in from other GameBanana pages by hand, and sets the order the patches go on: where two patches Zenith installed change the same file, the one you drag on top is the one in the folder.
   - "Mark N as current" in All mods settles the ticked mods that ask "Which file?", using the date each mod was added. It lists them first, each with a box to untick.
@@ -71,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - An update empties the mod folder before writing the new version, so nothing of the old one is left loading. Anything you added to the folder by hand goes with it, and the saved copy still has all of it.
   - Every update saves a copy of the mod first, and Restore on the mod's History tab puts it back. The confirmation says that anything added to the folder since is removed.
   - An update, a restore, a patch installed into a mod you have or taking a patch out stops before changing anything when there isn't room on the disk to save that copy first.
+  - An update or a patch also stops before changing anything when the mod's own data can't be saved, because the drive is full or another program has the file open, and How to fix it opens a guide.
   - Closing the app while an update, a restore, a patch installed into a mod you have or taking a patch out is writing waits for it to finish, up to 30 seconds.
   - Saved versions survive renaming a mod, including renaming its folder outside the app.
   - Deleting a mod asks whether its saved versions go too, with their count and size, and keeps them listed under Settings' Storage when they stay.
@@ -88,7 +90,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A mod with exactly one newer file starts picked; with several, nothing is picked for you.
   - Ignore on a mod's card writes at once and Undo takes it back, there or on the mod's History tab.
   - Finished updates are counted on one notification, "3 mods updated", whose Show opens Downloads; a download put on top of its mod as a patch has its own, "Patch added to <mod>", and so do reinstalls, "<mod> reinstalled".
-  - A finished mod's row on the Updates page and in Downloads says which file is kept as a snapshot, how many old files were removed, which hotkeys changed (opening a list of each key before and after) and which of the download's folders were not installed, and Undo puts the mod back as it was, or takes out a patch the update added, as long as nothing else has changed the folder since.
+  - A finished mod's row on the Updates page and in Downloads says which file is kept as a snapshot, how many old files were removed, whether any patch files couldn't be put back, which hotkeys changed (opening a list of each key before and after) and which of the download's folders were not installed, and Undo puts the mod back as it was, or takes out a patch the update added, as long as nothing else has changed the folder since.
   - A mod that fails says why on its row and in a notification of its own, and the others go on; a download that failed has Try again there and in Downloads. A failure every update would share, such as a full disk, stops the rest, which read "Stopped" with the reason, and one notification names the mod that stopped them and why; Continue, there or in Downloads, sets them going again once you have made room.
   - Cancel all in Downloads stops every update that can stop; one already installing finishes, and says so.
   - The list warns when the picked files and a saved copy of each picked mod may not fit on the disk, without stopping you.
@@ -185,7 +187,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The app has a new look: a dark ink background with a violet accent, or a light paper theme, set in the Geist and Unbounded typefaces, with a new app and window icon.
 - The same kind of text is the same size on every screen.
 - A button reached with Tab shows an accent ring around it.
-- The "which mod is this?" search starts with the mod's name read as words, so `Ellen_Joe_Cheongsam` searches for "Ellen Joe Cheongsam".
 - A mod with no character saved for it is listed under Unassigned, instead of being sorted to a character guessed from its folder name every time the library is read.
 - The Default sort is **Recently added**: a character's mods are listed newest first, with mods that have no install date last.
 - Ctrl+V on the Library imports .zip, .7z and .rar archives whose paths are on the clipboard, as well as folders.
@@ -228,7 +229,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - The list of auto-detected characters after an import, since the review shows each one first.
-- Details, Rename, Edit keybinds, Open source page and Restore a previous version from the right-click menu; the History tab restores, and Edit info is where a mod is renamed and its keys are changed.
+- Details, Rename, Edit keybinds and Open source page from the right-click menu; Edit info is where a mod is renamed and its keys are changed.
 - The embedded webview (Windows) and the Downloads-folder watcher (Linux), replaced by the built-in browser.
 - F10 auto-reload — the F10 button, the auto-reload toggle and the "Automatic mod reload" settings section — because a keypress the app sends never reaches a game running under Proton, so it only ever claimed to work. Press F10 in the game; xdotool is no longer needed.
 - The Source link box in a mod's Edit dialog. Which mod page a mod belongs to is set by "Update tracking…" now, which is also what decides where updates are checked.
@@ -263,7 +264,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Metadata written by a newer version of the app is no longer erased when you edit a mod's description, tags or character.
 - Saving a mod with no character no longer records "unknown" as its character.
 - The theme you pick is still there the next time you start the app.
-- A saved version's size is measured past a file the app can't read, instead of stopping there and reporting the short total as the whole.
 - A mod's keys leave out `.ini` files the game ignores (names starting with `DISABLED`, and `desktop.ini`), and Edit info never writes into them.
 - A mod whose link points at another folder's copy reads as off, instead of on while the game loads the other copy, and turning it off no longer removes that link.
 - Renaming a mod that is on no longer deletes a working link of the new name in ZZMI's Mods folder; the rename is refused instead.
@@ -271,11 +271,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Renaming a mod that is on, when its link can't be made under the new name, keeps its old name and leaves it on, and says so, instead of renaming it and turning it off.
 - On Windows, a mod whose folder name contains `&`, `^` or `%` can no longer start another program or be linked to the wrong folder.
 - The app's settings file is no longer left half-written, losing your folders and which mods are on, when the app is closed while saving it or two changes save at once.
+- A mod's description, tags and character are no longer lost when the app is closed or crashes while saving them.
 - Closing the app while a mod is being installed waits up to 30 seconds for the files and the record being written, instead of cutting them off half-written; what the install had not started yet, such as filling in its description and pictures, is left undone.
 - On Windows, opening a folder whose path contains a comma opens that folder instead of another one.
 - On Windows without Developer Mode, turning on a mod in a library on a network folder says it needs Developer Mode, instead of failing without a reason or leaving a link that leads nowhere.
 - On Windows with Developer Mode on, a mod in a library on a mapped network drive is linked to the network share rather than the drive letter, so the game started through the launcher finds it.
-- Dropping or pasting several archives or folders at once no longer asks "Pick what to install" as if they were parts of one mod: each archive that holds several mods is asked about on its own, Don't install leaves out only that archive, and items that hold one mod go straight to the review.
+- Dropping or pasting several archives or folders at once no longer asks "Select what to install" as if they were parts of one mod: each archive that holds several mods is asked about on its own, Don't install leaves out only that archive, and items that hold one mod go straight to the review.
 - A dropped or pasted mod whose one folder holds several variants in subfolders, each with its own `.ini`, asks which of them to install instead of installing them all as one mod.
 
 ## [2.2.2] - 2026-07-19

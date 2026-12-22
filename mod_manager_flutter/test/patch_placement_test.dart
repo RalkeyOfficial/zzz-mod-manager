@@ -153,12 +153,8 @@ void main() {
     });
 
     test('there is no way to answer it and carry on', () {
-      // Not an oversight. The only thing that produces this is a mod folder
-      // holding two copies of its own files, and **no install path creates
-      // that** — the import picker settles separate-or-combined before
-      // anything is copied. So it is a folder assembled by hand outside the
-      // flow, and a patch written blind into a folder that is already wrong
-      // makes it worse. The caller refuses; nothing negotiates.
+      // Not an oversight. Nothing says which of the two the patch means, so the
+      // caller refuses; nothing negotiates.
       final placement = resolvePatchPlacement(
         incoming: const {'charabodyadiffuse.dds'},
         target: twoVariants,
@@ -184,6 +180,64 @@ void main() {
         'nsfw/charabodyadiffuse.dds',
         'sfw/charabodyadiffuse.dds',
       ]);
+    });
+  });
+
+  group('an update of a patch that added files of one name in two folders', () {
+    const base = {'mod.ini', 'body.dds'};
+    const glows = {'day/glow.dds', 'night/glow.dds'};
+
+    test('puts each back where the installed version has it', () {
+      final placement = resolvePatchPlacement(
+        incoming: {'body.dds', ...glows},
+        target: {...base, ...glows},
+        own: {'body.dds', ...glows},
+      );
+      expect(placement.needsChoice, isFalse);
+      expect(placement.mapping, {'body.dds': 'body.dds', 'day/glow.dds': 'day/glow.dds', 'night/glow.dds': 'night/glow.dds'});
+    });
+
+    test('gives a second file of a name its own place, not the one the first goes back to', () {
+      final placement = resolvePatchPlacement(
+        incoming: glows,
+        target: {...base, 'day/glow.dds'},
+        own: {'day/glow.dds'},
+      );
+      expect(placement.mapping, {'day/glow.dds': 'day/glow.dds', 'night/glow.dds': 'night/glow.dds'});
+      expect(placement.unmatched, ['night/glow.dds']);
+    });
+
+    test('refuses a renamed folder and one more of the name, rather than guess', () {
+      for (final incoming in [{'dusk/glow.dds', 'night/glow.dds'}, {'dusk/glow.dds', ...glows}]) {
+        final placement = resolvePatchPlacement(incoming: incoming, target: {...base, ...glows}, own: glows);
+        expect(placement.choices.single.incoming, 'dusk/glow.dds');
+      }
+    });
+
+    test("refuses a renamed folder where the user keeps a copy of the patch's file", () {
+      final placement = resolvePatchPlacement(
+        incoming: {'dusk/glow.dds'},
+        target: {...base, 'day/glow.dds', 'my backup/glow.dds'},
+        own: {'day/glow.dds'},
+      );
+      expect(placement.needsChoice, isTrue);
+    });
+
+    test('keeps a version packed one folder deeper together, where the old one is', () {
+      final placement = resolvePatchPlacement(
+        incoming: {'ellen/mod.ini', 'ellen/glow.dds'},
+        target: {...base, 'glow.dds'},
+        own: {'mod.ini', 'glow.dds'},
+      );
+      expect(placement.mapping, {'ellen/mod.ini': 'mod.ini', 'ellen/glow.dds': 'glow.dds'});
+    });
+
+    test('is still refused where the record does not say which is which', () {
+      expect(resolvePatchPlacement(incoming: glows, target: {...base, ...glows}).needsChoice, isTrue);
+      expect(
+        resolvePatchPlacement(incoming: {'glow.dds'}, target: {...base, ...glows}, own: glows).needsChoice,
+        isTrue,
+      );
     });
   });
 

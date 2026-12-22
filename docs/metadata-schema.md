@@ -582,6 +582,14 @@ Writers run whenever they like (a check nobody pressed, a dialog, a scan), so th
 - **A locked section never takes the lock again**, directly or through a method that does. The queue is not re-entrant, so the inner call waits for the outer one to finish and the outer one waits for the inner: it hangs, with no error and nothing in the log.
 - A failed writer does not hold up the next one.
 
+### A save replaces the file whole
+
+A save writes `metadata.json.tmp`, flushed to disk, and renames it over `metadata.json` (`utils/replace_file.dart`), so one killed part-way leaves the old sidecar whole, `uid` and `origin` included. A leftover `.tmp` is never read, and the next save writes over it.
+
+- **On Windows the rename fails while anything has the file open**, the app's own scan included, so a save that finds it in use tries once more after 100 ms.
+- **The rename needs the folder to be writable, not the file.** On Linux a read-only `metadata.json` is replaced all the same.
+- **`checkWritable` says whether a save would work**, by replacing the file with its own bytes. A write that changes a mod's files asks it first ([`applying-updates.md`](applying-updates.md) §6).
+
 ### Nothing in a sidecar that says nothing
 
 The rule was **no `.zzz-mod-manager` directory at all** for a mod with nothing

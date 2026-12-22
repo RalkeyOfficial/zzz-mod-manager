@@ -430,8 +430,8 @@ void main() {
         {'role': 'base', 'mod_id': 1},
       ]);
       final sidecar = path.join(dir.path, '.zzz-mod-manager', 'metadata.json');
-      Process.runSync('chmod', ['a-w', sidecar]);
-      addTearDown(() => Process.runSync('chmod', ['u+w', sidecar]));
+      Process.runSync('chmod', ['a-w', path.dirname(sidecar)]);
+      addTearDown(() => Process.runSync('chmod', ['u+w', path.dirname(sidecar)]));
 
       final meta = await repo.loadOrMigrate('Locked Layers', dir.path);
 
@@ -605,12 +605,10 @@ void main() {
       final dir = sidecarMod('Locked Legacy', {
         'source_url': 'https://gamebanana.com/mods/531649',
       });
-      // The sidecar itself, not its directory: a read-only *directory* still
-      // permits rewriting a file that already exists inside it, so chmod'ing
-      // the folder would let the write succeed and prove nothing.
+      // The sidecar's directory, not the file: a save renames over the file, which only the directory can refuse.
       final sidecar = path.join(dir.path, '.zzz-mod-manager', 'metadata.json');
-      Process.runSync('chmod', ['a-w', sidecar]);
-      addTearDown(() => Process.runSync('chmod', ['u+w', sidecar]));
+      Process.runSync('chmod', ['a-w', path.dirname(sidecar)]);
+      addTearDown(() => Process.runSync('chmod', ['u+w', path.dirname(sidecar)]));
 
       final meta = await repo.loadOrMigrate('Locked Legacy', dir.path);
 
@@ -730,8 +728,8 @@ void main() {
         'source_url': 'https://gamebanana.com/mods/531649',
       });
       final sidecar = path.join(dir.path, '.zzz-mod-manager', 'metadata.json');
-      Process.runSync('chmod', ['a-w', sidecar]);
-      addTearDown(() => Process.runSync('chmod', ['u+w', sidecar]));
+      Process.runSync('chmod', ['a-w', path.dirname(sidecar)]);
+      addTearDown(() => Process.runSync('chmod', ['u+w', path.dirname(sidecar)]));
 
       await counted.loadOrMigrate('Locked Repeat', dir.path);
       await counted.loadOrMigrate('Locked Repeat', dir.path);
@@ -760,8 +758,8 @@ void main() {
           'source_url': 'https://gamebanana.com/mods/531649',
         });
         final sidecar = path.join(dir.path, '.zzz-mod-manager', 'metadata.json');
-        Process.runSync('chmod', ['a-w', sidecar]);
-        addTearDown(() => Process.runSync('chmod', ['u+w', sidecar]));
+        Process.runSync('chmod', ['a-w', path.dirname(sidecar)]);
+        addTearDown(() => Process.runSync('chmod', ['u+w', path.dirname(sidecar)]));
         return (repo, () => probes);
       }
 
@@ -800,7 +798,7 @@ void main() {
         await repo.loadOrMigrate('Locked Then Fixed', dir);
         expect(repo.takeBackfillWriteFailures(), ['Locked Then Fixed']);
 
-        Process.runSync('chmod', ['u+w', sidecar]);
+        Process.runSync('chmod', ['u+w', path.dirname(sidecar)]);
 
         await repo.loadOrMigrate('Locked Then Fixed', dir);
         expect(repo.takeBackfillWriteFailures(), isEmpty);
@@ -1369,8 +1367,8 @@ void main() {
       File(sidecar)
         ..createSync(recursive: true)
         ..writeAsStringSync('{"schema_version": 1}');
-      Process.runSync('chmod', ['a-w', sidecar]);
-      addTearDown(() => Process.runSync('chmod', ['u+w', sidecar]));
+      Process.runSync('chmod', ['a-w', path.dirname(sidecar)]);
+      addTearDown(() => Process.runSync('chmod', ['u+w', path.dirname(sidecar)]));
 
       final fill = await repo.applyRemoteMetadata(['Locked Fill'], remote());
 

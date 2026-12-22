@@ -226,12 +226,18 @@ enum UpdateFailureKind {
   /// The folder or its layers' stores could not be read whole at the write, so nothing was written.
   unreadable,
 
+  /// The mod's sidecar is held open or may not be changed, so nothing was written.
+  recordBlocked,
+
+  /// The new files are in and the sidecar could not be saved, so it names the old version. Halts the run.
+  notRecorded,
+
   /// Anything else before the write. Nothing was written.
   other,
 }
 
 class UpdateFailure {
-  const UpdateFailure(this.kind, {this.requiredBytes, this.availableBytes, this.cause});
+  const UpdateFailure(this.kind, {this.requiredBytes, this.availableBytes, this.cause, this.into});
 
   final UpdateFailureKind kind;
 
@@ -242,11 +248,15 @@ class UpdateFailure {
   /// What went wrong underneath, for the log and a Copy details.
   final Object? cause;
 
+  /// The name of the other mod the files went into, for [UpdateFailureKind.notRecorded] of a patch put there.
+  final String? into;
+
   bool get haltsRun => switch (kind) {
         UpdateFailureKind.noSpace ||
         UpdateFailureKind.snapshotFailed ||
         UpdateFailureKind.writtenPartway ||
-        UpdateFailureKind.writeInterrupted =>
+        UpdateFailureKind.writeInterrupted ||
+        UpdateFailureKind.notRecorded =>
           true,
         _ => false,
       };
@@ -259,6 +269,13 @@ class UpdateFailure {
 /// That is the disk being full or not taking the writes (`docs/update-runs.md` §4.4 item 5).
 bool haltsUpdateRun(Object? error) => switch (error) {
       UpdateFailure(:final haltsRun) => haltsRun,
+      InsufficientSpaceException() || DownloadWriteException() => true,
+      _ => false,
+    };
+
+/// Whether [error], a failed update job's, is the user's to clear, and `docs/cant-save-a-mod.md` says how.
+bool hasCantSaveGuide(Object? error) => switch (error) {
+      UpdateFailure(kind: UpdateFailureKind.noSpace || UpdateFailureKind.recordBlocked || UpdateFailureKind.notRecorded) => true,
       InsufficientSpaceException() || DownloadWriteException() => true,
       _ => false,
     };

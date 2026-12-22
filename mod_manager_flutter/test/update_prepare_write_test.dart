@@ -579,6 +579,91 @@ void main() {
       expect(temp.originOf(modName)?.downloadOf(DownloadKey.patch(patchId))?.fileName, 'ellen3.zip');
     });
 
+    test("a patch layer's own two files of one name each go back to their own folder", () async {
+      temp.write(modName, 'Day/Glow.dds', 'day 1');
+      temp.write(modName, 'Night/Glow.dds', 'night 1');
+      final mod = await installed(
+        origin: recordedOrigin(patches: [
+          patchFixture(modId: patchId, files: const [
+            InstalledFile(path: 'Day/Glow.dds', role: InstalledFileRole.added),
+            InstalledFile(path: 'Night/Glow.dds', role: InstalledFileRole.added),
+          ]),
+        ]),
+      );
+      final prepared = await prepare(
+        requestFor(mod, placeAsPatch: true, remoteModId: patchId, fileId: 3),
+        zip('patch.zip', {'Ellen Fix/Day/Glow.dds': 'day 2', 'Ellen Fix/Night/Glow.dds': 'night 2'}),
+      );
+
+      final report = await write(prepared as PreparedPatch);
+
+      expect(report.applied.single.result.success, isTrue);
+      expect(temp.read(modName, 'Day/Glow.dds'), 'day 2');
+      expect(temp.read(modName, 'Night/Glow.dds'), 'night 2');
+    });
+
+    test("a patch layer's new version that renames one of its same-named folders is refused, with nothing changed", () async {
+      temp.write(modName, 'Day/Glow.dds', 'day 1');
+      temp.write(modName, 'Night/Glow.dds', 'night 1');
+      final mod = await installed(
+        origin: recordedOrigin(patches: [
+          patchFixture(modId: patchId, files: const [
+            InstalledFile(path: 'Day/Glow.dds', role: InstalledFileRole.added),
+            InstalledFile(path: 'Night/Glow.dds', role: InstalledFileRole.added),
+          ]),
+        ]),
+      );
+      final prepared = await prepare(
+        requestFor(mod, placeAsPatch: true, remoteModId: patchId, fileId: 3),
+        zip('patch.zip', {'Ellen Fix/Dusk/Glow.dds': 'dusk 2', 'Ellen Fix/Night/Glow.dds': 'night 2'}),
+      );
+
+      final report = await write(prepared as PreparedPatch);
+
+      expect(report.applied.single.result.failure, UpdateApplyFailure.layout);
+      expect(temp.read(modName, 'Day/Glow.dds'), 'day 1');
+      expect(temp.read(modName, 'Night/Glow.dds'), 'night 1');
+    });
+
+    group("a sidecar that can't be saved stops the write before anything changes", () {
+      void lockSidecarFolder() {
+        final folder = p.join(temp.modFolder(modName).path, '.zzz-mod-manager');
+        Process.runSync('chmod', ['555', folder]);
+        addTearDown(() => Process.runSync('chmod', ['755', folder]));
+      }
+
+      test('for a base', () async {
+        final mod = await installed(origin: recordedOrigin());
+        final prepared = await prepare(requestFor(mod), zip('plain.zip', {'Ellen/Ellen.ini': ini, 'Ellen/Body.dds': 'v2'}));
+        lockSidecarFolder();
+
+        final report = await write(prepared as PreparedFolders);
+
+        expect(report.applied.single.result.failure, UpdateApplyFailure.recordBlocked);
+        expect(report.outcome.changed, isFalse);
+        expect(events, isEmpty, reason: 'the mod is not turned off and no step starts');
+        expect(temp.read(modName, 'Body.dds'), 'v1');
+        expect(temp.snapshotsOf(modName), isEmpty);
+      });
+
+      test('for a patch', () async {
+        final mod = await installed(origin: recordedOrigin(patches: [
+          patchFixture(modId: patchId, files: const [InstalledFile(path: 'Body.dds', role: InstalledFileRole.replaced)]),
+        ]));
+        final prepared = await prepare(
+          requestFor(mod, placeAsPatch: true, remoteModId: patchId, fileId: 3),
+          zip('patch.zip', {'Ellen Fix/Body.dds': 'v2'}),
+        );
+        lockSidecarFolder();
+
+        final report = await write(prepared as PreparedPatch);
+
+        expect(report.applied.single.result.failure, UpdateApplyFailure.recordBlocked);
+        expect(events, isEmpty);
+        expect(temp.read(modName, 'Body.dds'), 'v1');
+      });
+    });
+
     test('reports no linking for a mod that stays off because another was turned on meanwhile', () async {
       final mod = await installed(origin: recordedOrigin());
       expect(await temp.service.activateMod(modName), isTrue);

@@ -815,11 +815,17 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     required ModInfo? mod,
   }) {
     final tryAgain = _tryAgainFor(job, jobs, loc, container);
+    final guide = hasCantSaveGuide(failure);
     final card = notify.error(
       updateFailedTitle(loc, job, name),
       body: updateFailureText(loc, failure, keptIn: job.archive?.parent.path),
       characterId: mod?.characterId ?? job.characterId,
-      actions: [?tryAgain, openDownloadsAction(loc, container)],
+      actions: [
+        ?tryAgain,
+        if (guide) cantSaveGuideAction(loc, notify),
+        // A card carries two actions.
+        if (!guide || tryAgain == null) openDownloadsAction(loc, container),
+      ],
     );
     if (job.state == DownloadJobState.failed) (_failureCards[job.seq] ??= []).add((card: card, tryAgain: tryAgain != null));
   }
@@ -864,7 +870,11 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
           _haltContinuedOnCard = true;
           container.read(downloadQueueProvider.notifier).continueUpdates();
         }),
-        openDownloadsAction(loc, container),
+        // A card carries two actions, and the panel's row has the guide too.
+        if (hasCantSaveGuide(halt.cause))
+          cantSaveGuideAction(loc, notify)
+        else
+          openDownloadsAction(loc, container),
       ],
     );
   }

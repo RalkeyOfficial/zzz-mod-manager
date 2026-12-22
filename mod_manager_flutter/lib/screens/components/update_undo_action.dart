@@ -228,7 +228,10 @@ Future<void> _putDismissalBack(ModManagerService service, ModInfo mod, UpdateUnd
 UpdateUndoProblem? _problemOf(UpdateApplyFailure? failure, {bool partial = false}) => switch (failure) {
       null when partial => UpdateUndoProblem.partWay,
       null => null,
-      UpdateApplyFailure.snapshot => UpdateUndoProblem.notSaved,
+      UpdateApplyFailure.snapshot ||
+      UpdateApplyFailure.recordBlocked ||
+      UpdateApplyFailure.diskFull =>
+        UpdateUndoProblem.notSaved,
       UpdateApplyFailure.modMissing => UpdateUndoProblem.folderGone,
       UpdateApplyFailure.copy || UpdateApplyFailure.layout || UpdateApplyFailure.baseUnderRefused => UpdateUndoProblem.partWay,
       UpdateApplyFailure.reorderLeft => UpdateUndoProblem.reorderLeft,

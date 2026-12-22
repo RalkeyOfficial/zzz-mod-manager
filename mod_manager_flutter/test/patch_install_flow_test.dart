@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/l10n/app_localizations.dart';
-import 'package:mod_manager_flutter/models/app_notification.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
@@ -24,6 +23,7 @@ import 'package:mod_manager_flutter/services/patch_placement.dart';
 import 'package:mod_manager_flutter/services/patch_scan.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
+import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
 
@@ -59,9 +59,11 @@ class _FakeActivation implements ModActivationPort {
   Future<bool> deactivate(String modName) async => active.remove(modName);
 }
 
-/// A patch write whose copy fails part-way, after the folder may already have changed.
-class _CopyFailsApplier extends UpdateApplier {
-  _CopyFailsApplier({required super.snapshots}) : super(activation: _FakeActivation());
+/// A patch write that ends in [failure].
+class _FailsApplier extends UpdateApplier {
+  _FailsApplier(this.failure, {required super.snapshots}) : super(activation: _FakeActivation());
+
+  final UpdateApplyFailure failure;
 
   @override
   Future<UpdateApplyResult> applyPatchInto({
@@ -73,7 +75,7 @@ class _CopyFailsApplier extends UpdateApplier {
     required PatchPlacement placement,
     DownloadKey? layer,
     void Function(UpdateWriteStep step)? onStep,
-  }) async => UpdateApplyResult.failed(UpdateApplyFailure.copy);
+  }) async => UpdateApplyResult.failed(failure);
 }
 
 void main() {
@@ -91,6 +93,7 @@ void main() {
   late Directory sources;
   late UpdateApplier applier;
   late Map<String, ModOrigin?> origins;
+  late NotificationCenter notify;
 
   setUp(() async {
     tmp = await Directory.systemTemp.createTemp('zzz_patch_flow_');
@@ -102,6 +105,9 @@ void main() {
       activation: _FakeActivation(),
     );
     origins = {};
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    notify = container.read(notificationsProvider.notifier);
   });
 
   tearDown(() async {
@@ -433,6 +439,7 @@ void main() {
 
       final lines = await applyPatchInstall(
         loc,
+        notify,
         decision: decision,
         importedMods: const [],
         modsPath: modsPath,
@@ -460,6 +467,7 @@ void main() {
 
       await applyPatchInstall(
         loc,
+        notify,
         decision: decision,
         importedMods: const [],
         modsPath: modsPath,
@@ -487,6 +495,7 @@ void main() {
 
       await applyPatchInstall(
         loc,
+        notify,
         decision: decision,
         importedMods: const [],
         modsPath: modsPath,
@@ -505,6 +514,55 @@ void main() {
       expect(readDuringWrite, 'v2', reason: 'the write ran inside the mark');
     });
 
+    /// Ellen patched with [write], the record answering [recorded].
+    Future<({List<NotificationLines> lines, List<String> into})> patched(
+      UpdateApplier write, {
+      OriginWriteResult recorded = OriginWriteResult.written,
+    }) async {
+      library('Ellen', {'ellen.ini': 'x', 'Body.dds': 'v1'});
+      final decision = await decide(
+        folders: [incoming('Ellen Fix', {'Body.dds': 'v2'})],
+        answers: {'Ellen Fix': const InstallIntoMod(modId: 'Ellen', modName: 'Ellen', characterId: 'ellen')},
+      );
+      final into = <String>[];
+      final lines = await applyPatchInstall(
+        loc,
+        notify,
+        decision: decision,
+        importedMods: const [],
+        modsPath: modsPath,
+        applier: write,
+        amend: (mod, update) async => recorded == OriginWriteResult.written ? amend(mod, update) : recorded,
+        patch: patchFromAPage,
+        onPatchedInto: into.add,
+      );
+      return (lines: lines, into: into);
+    }
+
+    test("a mod whose data can't be saved is left alone, and the card says why and offers the guide", () async {
+      for (final (failure, title) in [
+        (UpdateApplyFailure.recordBlocked, 'Nothing was changed'),
+        (UpdateApplyFailure.diskFull, 'Not enough space'),
+      ]) {
+        final result = await patched(_FailsApplier(failure, snapshots: SnapshotService(rootPath: p.join(tmp.path, 'backups'))));
+        final line = result.lines.single;
+        expect((line.kind, line.title, line.characterId), (NotificationKind.error, title, 'ellen'));
+        expect(line.body, contains('Ellen'));
+        expect([for (final a in line.actions) a.label], ['How to fix it']);
+        expect(result.into, isEmpty);
+      }
+    });
+
+    test('a patch whose record was not saved is an error, not "Patch applied", and keeps the verdict', () async {
+      final result = await patched(applier, recorded: OriginWriteResult.writeFailed);
+
+      expect(read(p.join(modsPath, 'Ellen'), 'Body.dds'), 'v2');
+      final line = result.lines.single;
+      expect((line.kind, line.title), (NotificationKind.error, 'Files put in, but not recorded'));
+      expect([for (final a in line.actions) a.label], ['How to fix it']);
+      expect(result.into, isEmpty);
+    });
+
     test('a mod whose patch write failed part-way has its keys read again', () async {
       library('Ellen', {'ellen.ini': 'x', 'Textures/Body.dds': 'v1'});
       final folder = incoming('Ellen Fix', {'Body.dds': 'v2'});
@@ -518,16 +576,17 @@ void main() {
 
       final lines = await applyPatchInstall(
         loc,
+        notify,
         decision: decision,
         importedMods: const [],
         modsPath: modsPath,
-        applier: _CopyFailsApplier(snapshots: SnapshotService(rootPath: p.join(tmp.path, 'backups'))),
+        applier: _FailsApplier(UpdateApplyFailure.copy, snapshots: SnapshotService(rootPath: p.join(tmp.path, 'backups'))),
         amend: amend,
         patch: patchFromAPage,
         onPatched: keysDropped.add,
       );
 
-      expect(lines.map((l) => l.title), contains(loc.t('mods.snackbar.patch_write_failed_title')));
+      expect(lines.map((l) => l.title), ['Putting the patch in stopped part-way']);
       expect(keysDropped, ['Ellen']);
     });
 
@@ -556,6 +615,7 @@ void main() {
 
       await applyPatchInstall(
         loc,
+        notify,
         decision: decision,
         importedMods: const [],
         modsPath: modsPath,
@@ -582,10 +642,11 @@ void main() {
 
       await applyPatchInstall(
         loc,
+        notify,
         decision: decision,
         importedMods: const [],
         modsPath: modsPath,
-        applier: _CopyFailsApplier(snapshots: SnapshotService(rootPath: p.join(tmp.path, 'backups'))),
+        applier: _FailsApplier(UpdateApplyFailure.copy, snapshots: SnapshotService(rootPath: p.join(tmp.path, 'backups'))),
         amend: amend,
         patch: patchFromAPage,
         onPatchedInto: (modId) => forgetUpdateCheck(container, modId),
@@ -613,6 +674,7 @@ void main() {
 
       await applyPatchInstall(
         loc,
+        notify,
         decision: decision,
         importedMods: const [],
         modsPath: modsPath,
@@ -664,6 +726,7 @@ void main() {
 
       final lines = await applyPatchInstall(
         loc,
+        notify,
         decision: decision,
         importedMods: const [],
         modsPath: modsPath,
@@ -706,6 +769,7 @@ void main() {
 
       await applyPatchInstall(
         loc,
+        notify,
         decision: decision,
         importedMods: const [],
         modsPath: modsPath,
@@ -725,6 +789,7 @@ void main() {
 
       final lines = await applyPatchInstall(
         loc,
+        notify,
         decision: PatchInstallDecision(
           scan: const PlannedPatchScan(iniPatches: {'Ellen Fix'}),
           destinations: {
@@ -754,6 +819,7 @@ void main() {
 
       final lines = await applyPatchInstall(
         loc,
+        notify,
         decision: const PatchInstallDecision(
           scan: PlannedPatchScan(iniPatches: {'Ellen Fix'}),
         ),
@@ -773,7 +839,7 @@ void main() {
             {List<String> imported = const []}) =>
         patchInstallLines(loc,
             decision: decision, importedMods: imported, patchedInto: const {},
-            writeFailures: const []);
+            failures: const []);
 
     test('no card calls an installed folder a patch: none is installed without its base', () async {
       final lines = linesFor(
@@ -828,7 +894,7 @@ void main() {
           ),
           importedMods: const [],
           patchedInto: const {},
-          writeFailures: const []);
+          failures: const []);
 
       expect(lines, isEmpty);
     });
@@ -867,26 +933,13 @@ void main() {
           patchedInto: const {
             'Ellen Fix': InstallIntoMod(modId: 'Ellen', modName: 'Ellen', characterId: 'ellen'),
           },
-          writeFailures: const []);
+          failures: const []);
 
       expect(lines.single.title, loc.t('mods.snackbar.patch_applied_title'));
       expect(lines.single.body, contains('Ellen'));
       expect(lines.single.kind, NotificationKind.done);
       expect(lines.single.characterId, 'ellen', reason: "the target's portrait, not the download's");
       expect(lines.single.repeat?.key, 'patch-applied');
-    });
-
-    test('a write that failed is an error about its target', () async {
-      final lines = patchInstallLines(loc,
-          decision: const PatchInstallDecision(scan: PlannedPatchScan()),
-          importedMods: const [],
-          patchedInto: const {},
-          writeFailures: const [InstallIntoMod(modId: 'Ellen', modName: 'Ellen', characterId: 'ellen')]);
-
-      expect(
-          lines.single.title, loc.t('mods.snackbar.patch_write_failed_title'));
-      expect(lines.single.kind, NotificationKind.error);
-      expect(lines.single.characterId, 'ellen');
     });
   });
 }

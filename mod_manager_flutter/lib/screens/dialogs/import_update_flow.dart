@@ -23,7 +23,8 @@ import 'update_failure_message.dart';
 final Logger _log = Logger('update.apply');
 
 /// Writes the dropped folders of the rows set to Update it into the mods they matched, one after another
-/// (`docs/importing-mods.md` §5). Answers the names of the mods that were updated and a card for each that was not.
+/// (`docs/importing-mods.md` §5). Answers the names of the mods that were updated, a card for each that was not, and the
+/// dropped folders of those, whose archives stay for another try.
 ///
 /// Reads providers through [container], since the write outlives the page. A failure does not stop the rest: each mod
 /// has its own snapshot and its own copy.
@@ -33,7 +34,7 @@ final Logger _log = Logger('update.apply');
 ///
 /// A row that moves a mod to another member of its agent asks over [context] when the move needs it; with [context]
 /// null or gone by then, the mod keeps its member.
-Future<({List<String> updated, List<NotificationLines> failures})> updateFromDropped({
+Future<({List<String> updated, List<NotificationLines> failures, Set<String> failedFolders})> updateFromDropped({
   required ProviderContainer container,
   required AppLocalizations loc,
   required ModManagerService service,
@@ -44,10 +45,11 @@ Future<({List<String> updated, List<NotificationLines> failures})> updateFromDro
 }) async {
   final updated = <String>[];
   final failures = <NotificationLines>[];
-  if (rows.isEmpty) return (updated: updated, failures: failures);
+  final failedFolders = {for (final row in rows) ...row.item.sources};
+  if (rows.isEmpty) return (updated: updated, failures: failures, failedFolders: failedFolders);
   if (modsPath == null) {
     failures.add(importFailureMessage(loc, ImportFailure.libraryNotConfigured, container: container));
-    return (updated: updated, failures: failures);
+    return (updated: updated, failures: failures, failedFolders: failedFolders);
   }
 
   final snapshots = container.read(snapshotServiceProvider);
@@ -117,7 +119,12 @@ Future<({List<String> updated, List<NotificationLines> failures})> updateFromDro
       return outcome;
     });
     if (!outcome.success) {
-      failures.add(updateFailureMessage(loc, outcome.write, mod));
+      failures.add(updateFailureMessage(loc, outcome.write, mod.name, container.read(notificationsProvider.notifier)));
+      continue;
+    }
+    // The record still names the old file, so the update check's verdict stays true of it.
+    if (outcome.record?.ok != true) {
+      failures.add(notRecordedMessage(loc, mod.name, container.read(notificationsProvider.notifier), characterId: mod.characterId));
       continue;
     }
     // A move inside its agent is turning it on there when it is on, asking first where that needs it; the update has
@@ -136,6 +143,7 @@ Future<({List<String> updated, List<NotificationLines> failures})> updateFromDro
     // A verdict names the folder's layers and its file, and both just changed.
     forgetUpdateCheck(container, mod.id);
     updated.add(mod.name);
+    failedFolders.removeAll(row.item.sources);
   }
-  return (updated: updated, failures: failures);
+  return (updated: updated, failures: failures, failedFolders: failedFolders);
 }

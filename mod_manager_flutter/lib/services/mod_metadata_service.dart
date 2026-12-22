@@ -5,8 +5,11 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as path;
 import '../core/constants.dart';
 import '../models/mod_metadata.dart';
+import '../utils/replace_file.dart';
 import 'cover_thumbnail.dart';
 import 'log/logger.dart';
+import 'platform_service.dart';
+import 'platform_service_factory.dart';
 
 final Logger _log = Logger('metadata');
 
@@ -29,6 +32,9 @@ Future<T> lockSidecar<T>(String modFolder, Future<T> Function() body) {
   }));
   return result;
 }
+
+/// What keeps a sidecar from being saved ([ModMetadataService.checkWritable]).
+typedef SidecarBlocked = ({bool diskFull, FileSystemException error});
 
 /// Reads and writes the per-mod metadata sidecar stored inside each mod folder
 /// at `<mod>/.zzz-mod-manager/metadata.json`. All paths are based off the mod
@@ -91,7 +97,7 @@ class ModMetadataService {
       if (!await dir.exists()) await dir.create(recursive: true);
       final file = File(metadataFile(modFolderPath));
       final json = const JsonEncoder.withIndent('  ').convert(metadata.toJson());
-      await file.writeAsString(json);
+      await _replace(file, utf8.encode(json));
       return true;
     } catch (e) {
       // An edit the user made is now lost, which is an error rather than a
@@ -99,6 +105,42 @@ class ModMetadataService {
       _log.error('could not write a sidecar',
           error: e, fields: {'mod': modFolderPath});
       return false;
+    }
+  }
+
+  /// Why [write] could not save this folder's sidecar now, or null when it could.
+  ///
+  /// Found by replacing the file with its own bytes, the way [write] does, so a file held open, a missing permission and
+  /// a full disk all show before a caller changes the mod's files. A folder with no sidecar gets a file written beside
+  /// where it goes, and deleted.
+  Future<SidecarBlocked?> checkWritable(String modFolderPath) => lockSidecar(modFolderPath, () async {
+        try {
+          if (!await Directory(modFolderPath).exists()) return null;
+          await Directory(metadataDir(modFolderPath)).create(recursive: true);
+          final file = File(metadataFile(modFolderPath));
+          if (await file.exists()) {
+            await _replace(file, await file.readAsBytes());
+          } else {
+            final probe = File('${file.path}.tmp');
+            await probe.writeAsString('{}', flush: true);
+            await probe.delete();
+          }
+          return null;
+        } on FileSystemException catch (e) {
+          _log.warning('a sidecar cannot be saved', error: e, fields: {'mod': modFolderPath});
+          return (diskFull: PlatformServiceFactory.getInstance().isDiskFull(e), error: e);
+        }
+      });
+
+  /// Writes [bytes] over [file], and once more after a moment when something holds it open: on Windows a virus scanner,
+  /// or the app's own scan reading it, blocks the replace only briefly.
+  Future<void> _replace(File file, List<int> bytes) async {
+    try {
+      await writeBytesReplacing(file, bytes);
+    } on FileSystemException catch (e) {
+      if (PlatformServiceFactory.getInstance().moveFailureOf(e) != FolderMoveFailure.inUse) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await writeBytesReplacing(file, bytes);
     }
   }
 

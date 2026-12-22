@@ -100,7 +100,13 @@ String updateInstallingText(AppLocalizations loc, UpdateWriteStep? step) => step
 
 /// "Stopped: the disk is full", for a job the run's halt holds.
 String updateStoppedText(AppLocalizations loc, UpdateHalt halt) =>
-    loc.t('downloads.update.stopped', params: {'reason': updateFailureText(loc, halt.cause)});
+    loc.t('downloads.update.stopped', params: {'reason': updateHeldReason(loc, halt)});
+
+/// Why a mod held by [halt] waits. Nothing was written to it, so not in the words of a mod whose files went in.
+String updateHeldReason(AppLocalizations loc, UpdateHalt halt) => switch (halt.cause) {
+      UpdateFailure(kind: UpdateFailureKind.notRecorded) => loc.t('downloads.update.failure.not_recorded_halt'),
+      final cause => updateFailureText(loc, cause),
+    };
 
 /// The Updates page row's status for [phase], of [job].
 String updatePhaseLabel(AppLocalizations loc, DownloadJob job, UpdatePhase phase) => switch (phase) {
@@ -200,7 +206,7 @@ String updateQuestionText(AppLocalizations loc, DownloadJob job, {int folderCoun
 /// Why an update failed: one of the run's own failures, or a transfer's.
 /// [keptIn] is the folder an archive that could not be unpacked was left in.
 String updateFailureText(AppLocalizations loc, Object? error, {String? keptIn}) => switch (error) {
-      UpdateFailure(:final kind, :final requiredBytes, :final availableBytes) => switch (kind) {
+      UpdateFailure(:final kind, :final requiredBytes, :final availableBytes, :final into) => switch (kind) {
           UpdateFailureKind.noSpace when requiredBytes != null && availableBytes != null =>
             loc.t('downloads.update.failure.no_space', params: {
               'required': formatBytes(requiredBytes),
@@ -219,6 +225,10 @@ String updateFailureText(AppLocalizations loc, Object? error, {String? keptIn}) 
           UpdateFailureKind.twoPatchesOfPage => loc.t('mods.update.two_patches_of_page'),
           UpdateFailureKind.reorderLeft => loc.t('downloads.update.failure.reorder_left'),
           UpdateFailureKind.unreadable => loc.t('downloads.update.failure.unreadable'),
+          UpdateFailureKind.recordBlocked => loc.t('downloads.update.failure.record_blocked'),
+          UpdateFailureKind.notRecorded when into != null =>
+            loc.t('downloads.update.failure.not_recorded_into', params: {'mod': into}),
+          UpdateFailureKind.notRecorded => loc.t('downloads.update.failure.not_recorded'),
           UpdateFailureKind.other => loc.t('downloads.update.failure.other'),
         },
       // Try again sits beside it wherever the rule offers it (`offersTryAgain`), so the line names only what happened.

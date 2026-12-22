@@ -612,6 +612,59 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets("of an archive whose patch can't go in, or whose mod could not be recorded, keeps the archive and reads the changed folder again",
+        (tester) async {
+      temp.write('Ellen Maid', 'Ellen Maid.ini', '[TextureOverrideBody]\n');
+      temp.write('Ellen Maid', 'Body.dds', 'v1');
+      temp.createMod('Winter Maid');
+      final locked = Directory(p.join(temp.modFolder('Ellen Maid').path, '.zzz-mod-manager'))..createSync();
+      Process.runSync('chmod', ['555', locked.path]);
+      addTearDown(() => Process.runSync('chmod', ['755', locked.path]));
+      File zip(String name, String file, String contents) {
+        final bytes = utf8.encode(contents);
+        final archive = Archive()..addFile(ArchiveFile('$name/$file', bytes.length, bytes));
+        return File(p.join(temp.root.path, '$name.zip'))..writeAsBytesSync(ZipEncoder().encode(archive)!);
+      }
+
+      final service = RecordingService(temp)..failOriginWrites = true;
+      final container = await pumpModsScreen(tester, temp, [mod('Ellen Maid'), mod('Winter Maid')], services: service.overrides);
+      final overlay = find.byType(NotificationOverlay);
+      Future<void> pumpUntil(Finder finder) async {
+        for (var i = 0; i < 60 && finder.evaluate().isEmpty; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(finder, findsWidgets);
+      }
+
+      final fix = zip('Ellen Fix', 'Body.dds', 'v2');
+      clipboardHolds(tester, fix.path);
+      await pressPaste(tester, settle: false);
+      await confirmReview(tester);
+      await pumpUntil(find.text('Add it to a mod you already have'));
+      await tapWithIo(tester, find.widgetWithText(PickRow, 'Ellen Maid'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Patch Ellen Maid'));
+      await tester.pump();
+      await pumpUntil(find.descendant(of: overlay, matching: find.text('Nothing was changed')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+      await tester.pump();
+      expect(temp.read('Ellen Maid', 'Body.dds'), 'v1');
+      expect(fix.existsSync(), isTrue);
+
+      final scans = container.read(libraryScansProvider);
+      final update = zip('Winter Maid', 'Winter Maid.ini', 'new ini');
+      clipboardHolds(tester, update.path);
+      await pressPaste(tester, settle: false);
+      await confirmReview(tester);
+      await pumpUntil(find.descendant(of: overlay, matching: find.text('Files put in, but not recorded')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+      await tester.pump();
+      expect(update.existsSync(), isTrue);
+      expect(container.read(libraryScansProvider), greaterThan(scans), reason: 'the folder holds the new files');
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+    }, skip: Platform.isWindows);
+
     testWidgets("of a patch put into an existing mod drops that mod's update verdict, and only its", (tester) async {
       // The verdict names the folder's layers, and the patch is a new one.
       temp.write('Ellen Maid', 'Ellen Maid.ini', '[TextureOverrideBody]\n');

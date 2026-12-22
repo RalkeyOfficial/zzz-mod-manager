@@ -84,7 +84,8 @@ void main() {
 
   test('a sidecar that cannot be saved stops the write', () async {
     await sidecars.write(folder.path, const ModMetadata(origin: unnamed));
-    Process.runSync('chmod', ['444', sidecars.metadataFile(folder.path)]);
+    Process.runSync('chmod', ['555', sidecars.metadataDir(folder.path)]);
+    addTearDown(() => Process.runSync('chmod', ['755', sidecars.metadataDir(folder.path)]));
 
     expect((await LayerRecords().ready(folder)).failure, LayersNotReady.sidecar);
     expect((await sidecars.read(folder.path))!.origin!.downloads.first.uid, isNull, reason: 'nothing was saved');

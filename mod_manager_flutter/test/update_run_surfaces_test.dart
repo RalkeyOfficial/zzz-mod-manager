@@ -277,6 +277,29 @@ void main() {
       expect(find.textContaining('Updated', findRichText: true), findsNothing);
     });
 
+    testWidgets("a failed update offers How to fix it only where the guide has the answer", (t) async {
+      for (final (kind, offered) in [
+        (UpdateFailureKind.recordBlocked, findsOneWidget),
+        (UpdateFailureKind.notRecorded, findsOneWidget),
+        (UpdateFailureKind.refused, findsNothing),
+      ]) {
+        await pumpPanel(t, seeded([failed(1, UpdateFailure(kind))]));
+        expect(find.text('How to fix it'), offered, reason: kind.name);
+      }
+    });
+
+    testWidgets('a full disk at the download offers the guide beside Try again', (t) async {
+      await pumpPanel(t, seeded([failed(1, const InsufficientSpaceException('', requiredBytes: 2 * mb, availableBytes: mb))]));
+      expect(find.text('How to fix it'), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
+    });
+
+    testWidgets('a mod held by a halt is not told its own files are in', (t) async {
+      const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.notRecorded), bySeq: 9);
+      await pumpPanel(t, seeded([updateJob(1, halt: halt)]));
+      expect(find.text("Stopped: a mod's data couldn't be saved"), findsOneWidget);
+    });
+
     testWidgets('Clear finished leaves a failed update in Needs your attention', (t) async {
       final container = seeded([
         failed(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb)),
@@ -524,6 +547,14 @@ void main() {
       expect(inRow('mod1', find.text('Patch added')), findsOneWidget);
       expect(inRow('mod2', find.text('Skipped · patch added to mod3')), findsOneWidget);
       expect(inRow('mod2', find.text('Update')), findsOneWidget, reason: 'it keeps its update, as a skip does');
+    });
+
+    testWidgets("a mod held because another's record was not saved is not told its own files are in", (t) async {
+      for (final into in [null, 'mod3']) {
+        final halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.notRecorded, into: into), bySeq: 9);
+        await pumpUpdates(t, [updateJob(1, halt: halt)], {'mod1': check(1)}, mods: ['mod1']);
+        expect(inRow('mod1', find.text("a mod's data couldn't be saved")), findsOneWidget);
+      }
     });
 
     testWidgets('a reinstalled mod reads "Reinstalled" on its row, not "Updated"', (t) async {

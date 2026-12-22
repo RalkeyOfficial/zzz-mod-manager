@@ -394,6 +394,60 @@ void main() {
       expect(raw.containsKey('vendor_x'), isFalse);
     });
 
+    group('checkWritable', () {
+      late File file;
+      setUp(() => file = File(path.join(tmp.path, '.zzz-mod-manager', 'metadata.json')));
+
+      test('answers null and leaves the file byte for byte as it was, a corrupt one included', () async {
+        file
+          ..createSync(recursive: true)
+          ..writeAsBytesSync([0x7b, 0xff, 0x00]);
+        expect(await service.checkWritable(tmp.path), isNull);
+        expect(file.readAsBytesSync(), [0x7b, 0xff, 0x00]);
+        expect(file.parent.listSync(), hasLength(1));
+      });
+
+      test('leaves no file for a mod that has none', () async {
+        expect(await service.checkWritable(tmp.path), isNull);
+        expect(file.parent.listSync(), isEmpty);
+      });
+
+      test('says a full disk is one, and leaves the old file whole', () async {
+        await service.write(tmp.path, const ModMetadata(description: 'kept'));
+        // Every write to /dev/full fails for want of space.
+        Link('${file.path}.tmp').createSync('/dev/full');
+
+        expect((await service.checkWritable(tmp.path))?.diskFull, isTrue);
+        expect((await service.read(tmp.path))!.description, 'kept');
+      }, skip: Platform.isLinux ? false : '/dev/full is Linux-only');
+
+      test('tries once more when something holds the file open for a moment', () async {
+        await service.write(tmp.path, const ModMetadata(description: 'old'));
+        for (final (held, saved) in [(1, true), (2, false)]) {
+          final busy = _Busy(held);
+          final ok = await IOOverrides.runZoned(
+            () => service.write(tmp.path, ModMetadata(description: 'held $held')),
+            createFile: (path) => path.endsWith('metadata.json.tmp') ? _BusyFile(path, busy) : _plainFile(path),
+          );
+          expect(ok, saved, reason: '$held');
+        }
+        expect((await service.read(tmp.path))!.description, 'held 1');
+      }, skip: Platform.isLinux ? false : 'the error code is Linux\'s');
+
+      test('says what stops a save, and that write fails for it leaves the old file whole', () async {
+        await service.write(tmp.path, const ModMetadata(description: 'kept'));
+        Process.runSync('chmod', ['555', file.parent.path]);
+        addTearDown(() => Process.runSync('chmod', ['755', file.parent.path]));
+
+        final blocked = await service.checkWritable(tmp.path);
+
+        expect(blocked, isNotNull);
+        expect(blocked!.diskFull, isFalse);
+        expect(await service.write(tmp.path, const ModMetadata(description: 'lost')), isFalse);
+        expect((await service.read(tmp.path))!.description, 'kept');
+      });
+    });
+
     test('never recreates a mod folder that no longer exists', () async {
       // The "ghost folder" guard: a mod renamed out from under an open edit
       // dialog must not be re-materialized holding only our sidecar.
@@ -504,4 +558,39 @@ void main() {
       expect(preview.existsSync(), isTrue);
     });
   });
+}
+
+File _plainFile(String path) => IOOverrides.runWithIOOverrides(() => File(path), _NoOverrides());
+
+final class _NoOverrides extends IOOverrides {}
+
+class _Busy {
+  _Busy(this.left);
+  int left;
+}
+
+/// A file whose rename fails as busy while [busy] has any left.
+class _BusyFile extends Fake implements File {
+  _BusyFile(this.path, this.busy) : _file = _plainFile(path);
+
+  @override
+  final String path;
+  final _Busy busy;
+  final File _file;
+
+  @override
+  Future<File> writeAsBytes(List<int> bytes, {FileMode mode = FileMode.write, bool flush = false}) =>
+      _file.writeAsBytes(bytes, mode: mode, flush: flush);
+
+  @override
+  Future<bool> exists() => _file.exists();
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) => _file.delete(recursive: recursive);
+
+  @override
+  Future<File> rename(String newPath) {
+    if (busy.left-- > 0) throw FileSystemException('busy', path, const OSError('Device or resource busy', 16));
+    return _file.rename(newPath);
+  }
 }

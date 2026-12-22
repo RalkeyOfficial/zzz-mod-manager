@@ -371,8 +371,8 @@ void main() {
     expect(await const LayerStore().writeJournal(folder, const LayerJournal(pairs: [
       (path: 'Ellen.ini', from: lowerUid, to: upperUid),
     ])), isTrue);
-    Process.runSync('chmod', ['444', sidecars.metadataFile(folder.path)]);
-    addTearDown(() => Process.runSync('chmod', ['644', sidecars.metadataFile(folder.path)]));
+    Process.runSync('chmod', ['555', sidecars.metadataDir(folder.path)]);
+    addTearDown(() => Process.runSync('chmod', ['755', sidecars.metadataDir(folder.path)]));
 
     final (:ready, :turnedOff) = await applier().readyLayers('Ellen', folder);
 

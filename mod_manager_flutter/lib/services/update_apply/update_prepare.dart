@@ -17,12 +17,15 @@ import 'package:path/path.dart' as path;
 
 import '../../models/character_info.dart';
 import '../../models/gamebanana/gamebanana.dart';
+import '../../models/installed_file.dart';
+import '../../models/mod_download.dart';
 import '../../models/mod_ingest.dart';
 import '../../utils/state_providers.dart';
 import '../api_service.dart';
 import '../archive_service.dart';
 import '../backup/snapshot_service.dart';
 import '../folder_contents.dart';
+import '../ini_resources.dart';
 import '../log/logger.dart';
 import '../mod_manager_service.dart';
 import '../patch_detection.dart';
@@ -68,6 +71,9 @@ class UpdateRequest {
 
   /// Whether [remoteModId] is a companion of the folder rather than its own identity, which decides the record the installed file is written against.
   final bool asCompanion;
+
+  /// The layer the write is about. A page can be both a patch and the base in one folder, so [remoteModId] alone does not say which.
+  DownloadKey get layer => asCompanion ? DownloadKey.patch(remoteModId) : DownloadKey.base(remoteModId);
 
   /// The folder holds a patch that cannot be put back, because nothing records which files are its.
   final bool flattensPatch;
@@ -399,6 +405,10 @@ Future<PreparedPatch> _preparePatch(UpdateRequest request, UpdateUnpacked unpack
   final placement = resolvePatchPlacement(
     incoming: incoming.files,
     target: existing.files,
+    own: {
+      for (final file in request.mod.origin?.downloadOf(request.layer)?.files ?? const <InstalledFile>[])
+        normalizeIniPath(file.path),
+    },
   );
   return PreparedPatch(
     request: request,

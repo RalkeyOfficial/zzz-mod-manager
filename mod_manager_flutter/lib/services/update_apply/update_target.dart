@@ -70,9 +70,11 @@ class AppliedUpdate {
   /// Null when another write was running on the folder then, or when this one never started.
   final int? writesStarted;
 
-  /// How the record after a base write went, null when none was attempted: the write did not land, or it placed a
-  /// patch. Only the named base reads it; an update run's write does not.
+  /// How the record after the write went, null when none was attempted because the write did not land.
   final OriginWriteResult? recorded;
+
+  /// The new files are in the folder and its record still names what was there before.
+  bool get notRecorded => result.success && recorded != null && !recorded!.ok;
 
   AppliedUpdate withRecorded(OriginWriteResult recorded) =>
       AppliedUpdate(mod: mod, result: result, newLayer: newLayer, writesStarted: writesStarted, recorded: recorded);
@@ -96,6 +98,7 @@ class GroupWriteOutcome {
   /// finding rather than take it. The user picked "Reinstall this version…" to
   /// get working files back and would watch the badge and the toolbar's count
   /// disappear with nothing having been updated.
+  /// A write whose record was not saved settles nothing either: the record still names the old version.
   final Set<String> settledMarks;
 
   /// Whether any folder on disk is different, so the caller rescans. A failed
@@ -114,7 +117,7 @@ GroupWriteOutcome summariseGroupWrite(
         ? const <String>{}
         : {
             for (final entry in applied)
-              if (entry.result.success) entry.mod.id,
+              if (entry.result.success && !entry.notRecorded) entry.mod.id,
           },
     changed: applied.any((entry) =>
         entry.result.success ||

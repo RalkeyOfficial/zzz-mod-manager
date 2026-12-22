@@ -58,12 +58,9 @@ class PatchPlacement {
   /// Files the target holds under more than one path.
   ///
   /// **Nothing is written while any of these stand**, and the caller refuses
-  /// rather than asking. A mod folder holding two copies of its own files —
-  /// `sfw/body.dds` beside `nsfw/body.dds` — is not a shape any install
-  /// produces: the import picker makes that choice separate-or-combined before
-  /// anything is copied. Reaching it means the folder was assembled by hand
-  /// outside that flow, and writing a patch blind into a folder that is already
-  /// wrong makes it worse rather than better.
+  /// rather than asking. The folder holds `sfw/body.dds` beside `nsfw/body.dds`,
+  /// and nothing says which of them the patch means, so writing it would be a
+  /// guess the user can't see.
   final List<PatchPlacementChoice> choices;
 
   /// Settled files the target had no counterpart for, sorted.
@@ -88,13 +85,21 @@ class PatchPlacement {
 /// Resolves [incoming] against [target].
 ///
 /// One shot, and there is deliberately no way to answer a
-/// [PatchPlacement.choices] and try again: the only thing that produces one is a
-/// mod folder holding two copies of its own files, which no install path can
-/// create. That is refused, not negotiated.
+/// [PatchPlacement.choices] and try again: it is refused, not negotiated.
+///
+/// [own] is what the patch's installed version put in [target], for an update of it. A file it recorded at the very
+/// path the new version ships goes back there: a patch that adds `day/glow.dds` and `night/glow.dds` would otherwise
+/// find its own two files as the two places for each. For any other file they still count as places, so a folder the
+/// new version renamed is refused rather than guessed at.
 PatchPlacement resolvePatchPlacement({
   required Set<String> incoming,
   required Set<String> target,
+  Set<String> own = const <String>{},
 }) {
+  final settled = {
+    for (final path in incoming)
+      if (own.contains(path) && target.contains(path)) path,
+  };
   final byName = <String, List<String>>{};
   for (final path in target) {
     byName.putIfAbsent(_basename(path), () => <String>[]).add(path);
@@ -105,10 +110,14 @@ PatchPlacement resolvePatchPlacement({
   final unmatched = <String>[];
 
   for (final path in incoming) {
+    if (settled.contains(path)) {
+      mapping[path] = path;
+      continue;
+    }
     final candidates = byName[_basename(path)] ?? const <String>[];
 
-    if (candidates.isEmpty) {
-      // Nothing to replace: it keeps its own place, and is named.
+    if (candidates.isEmpty || (candidates.length == 1 && settled.contains(candidates.single))) {
+      // Nothing to replace, or only a file another incoming one goes back to: it keeps its own place, and is named.
       mapping[path] = path;
       unmatched.add(path);
       continue;

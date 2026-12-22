@@ -17,6 +17,7 @@ import '../layer_moves.dart';
 import '../layer_records.dart';
 import '../layer_store.dart';
 import '../log/logger.dart';
+import '../mod_metadata_service.dart';
 import '../mod_uid.dart';
 import '../origin_write.dart';
 import '../patch_removal.dart';
@@ -52,8 +53,10 @@ class UpdateApplier {
     this.store = const LayerStore(),
     LayerRecords? layers,
     ModUid? uids,
+    ModMetadataService? sidecars,
     this.staysOff,
   })  : uids = uids ?? ModUid(),
+        sidecars = sidecars ?? ModMetadataService(),
         layers = layers ?? LayerRecords(store: store);
 
   final SnapshotService snapshots;
@@ -118,6 +121,21 @@ class UpdateApplier {
         LayersNotReady.sidecar => UpdateApplyFailure.snapshot,
         LayersNotReady.reorderLeft => UpdateApplyFailure.reorderLeft,
       };
+
+  /// The failure of a write whose record could not be saved afterwards, or null. Asked before the mod is turned off or
+  /// any file changes: files under a record naming another version would be offered the same update again, and a patch's
+  /// could not be taken out right.
+  Future<UpdateApplyResult?> _recordBlocked(Directory modFolder) async {
+    final blocked = await sidecars.checkWritable(modFolder.path);
+    if (blocked == null) return null;
+    return UpdateApplyResult.failed(
+      blocked.diskFull ? UpdateApplyFailure.diskFull : UpdateApplyFailure.recordBlocked,
+      error: '${blocked.error}',
+    );
+  }
+
+  /// Reads and writes the folder's own sidecar, for [_recordBlocked].
+  final ModMetadataService sidecars;
 
   /// The mod folder's identity, which is what its snapshots are filed under.
   ///
@@ -308,6 +326,7 @@ class UpdateApplier {
     if (!await modFolder.exists()) {
       return UpdateApplyResult.failed(UpdateApplyFailure.modMissing);
     }
+    if (await _recordBlocked(modFolder) case final blocked?) return blocked;
     final (:ready, :turnedOff) = await readyLayers(modName, modFolder);
     if (ready.failure case final failure?) return UpdateApplyResult.failed(_notReady(failure));
 
@@ -429,6 +448,7 @@ class UpdateApplier {
       placedPatchFiles: placed,
       placedFrom: placedFrom,
       missingPatchFiles: [...aside.missing, ...notPutBack],
+      patchFilesNotPutBack: notPutBack,
       // A **diff**, computed after the copy. Reporting every keybind the mod
       // used to have is unreadable and appears whether anything moved or not;
       // reporting only what differs makes the section self-explanatory, and
@@ -596,6 +616,7 @@ class UpdateApplier {
     if (!await modFolder.exists()) {
       return UpdateApplyResult.failed(UpdateApplyFailure.modMissing);
     }
+    if (await _recordBlocked(modFolder) case final blocked?) return blocked;
     // A new layer needs one under it to keep what it writes over under, so a folder with none gains an unnamed base.
     final (:ready, :turnedOff) = await readyLayers(modName, modFolder, underPatch: layer == null);
     if (ready.failure case final failure?) return UpdateApplyResult.failed(_notReady(failure));
@@ -1268,6 +1289,13 @@ enum UpdateApplyFailure {
   /// A base meant to go in under the folder's stack found a record that already has its base, more than one layer, so
   /// nothing was written.
   baseUnderRefused,
+
+  /// The mod's sidecar can't be saved: something holds it open, or it may not be changed. Found before anything was
+  /// written ([UpdateApplyResult.error] has the system's words).
+  recordBlocked,
+
+  /// The sidecar can't be saved because the drive is full. Found before anything was written.
+  diskFull,
 }
 
 /// The patch's files, out of the folder and safe in the snapshot.
@@ -1300,6 +1328,7 @@ class UpdateApplyResult {
     this.placedFrom = const <String, InstalledFile>{},
     this.patchFiles = const <String>[],
     this.missingPatchFiles = const <String>[],
+    this.patchFilesNotPutBack = const <String>[],
     this.layerUid,
     this.snapshotNoRoom,
     this.baseUnder,
@@ -1394,6 +1423,10 @@ class UpdateApplyResult {
   /// wrote, and the user deleting one of those files afterwards is an edit, not
   /// corruption. Named so the caller can say what it could not put back.
   final List<String> missingPatchFiles;
+
+  /// The ones of [missingPatchFiles] that were in the folder and whose copy back failed, so the patch is not whole any
+  /// more. A file the user had deleted is not one.
+  final List<String> patchFilesNotPutBack;
 
   /// Set with [UpdateApplyFailure.snapshot] when the snapshot was refused for space, with both figures. Nothing was written.
   final SnapshotNoRoom? snapshotNoRoom;

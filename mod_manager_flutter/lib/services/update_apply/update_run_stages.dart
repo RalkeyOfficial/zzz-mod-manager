@@ -242,8 +242,9 @@ Future<UpdateStageResult> writeUpdateJob(
         skipWhen: (mod) => busyNow(mod.id),
       );
     }
-    if (prepared is PreparedPatch && report.outcome.changed) report = _withVerdictForgotten(container, report, prepared.request.mod.id);
-    final written = {for (final applied in report.applied) if (applied.result.success) applied.mod.id};
+    final patchNotRecorded = prepared is PreparedPatch && report.applied.any((applied) => applied.notRecorded);
+    if (prepared is PreparedPatch && report.outcome.changed && !patchNotRecorded) report = _withVerdictForgotten(container, report, prepared.request.mod.id);
+    final written = {for (final applied in report.applied) if (applied.result.success && !applied.notRecorded) applied.mod.id};
     // The write counter of each folder this job has written, as its last write of it started; null when another write overlapped it.
     // That write is the last to move it, so a counter past this is a write by something else since.
     final ownWrite = {for (final applied in report.applied) applied.mod.id: applied.writesStarted};
@@ -254,7 +255,7 @@ Future<UpdateStageResult> writeUpdateJob(
     // Keyed by folder, with the job's mod whose write changed it.
     final changedByJob = <String, ({String modId, bool partWay})>{
       for (final applied in report.applied)
-        if (applied.result.failure == UpdateApplyFailure.copy) applied.mod.id: (modId: applied.mod.id, partWay: true),
+        if (applied.result.failure == UpdateApplyFailure.copy || applied.notRecorded) applied.mod.id: (modId: applied.mod.id, partWay: true),
     };
     for (final placement in plan.placements) {
       final mod = placement.mod;
@@ -287,9 +288,11 @@ Future<UpdateStageResult> writeUpdateJob(
       // A placement refused before its write started has neither, and leaves the counter where it was.
       if (applied.writesStarted != null || applied.result.snapshot != null) ownWrite[into.id] = applied.writesStarted;
       if (applied.result.success || applied.result.failure == UpdateApplyFailure.copy) {
-        changedByJob[into.id] = (modId: mod.modId, partWay: !applied.result.success);
+        changedByJob[into.id] = (modId: mod.modId, partWay: !applied.result.success || applied.notRecorded);
       }
-      if (applied.result.success) {
+      if (applied.notRecorded) {
+        results[mod.modId] = UpdateModResult(mod, UpdateModEnd.failed, failure: _notRecorded(applied, into: onTop ? null : into.name));
+      } else if (applied.result.success) {
         // A patch layer changes what the folder's verdict says about it; the mod the update is for keeps it as the mark the write removed, so its row reads the same.
         // A mod of this job whose own update was not written keeps its verdict, since that update is still to take.
         final unwrittenOfJob = job.update!.modIn(into.id) != null && !written.contains(into.id);
@@ -311,7 +314,9 @@ Future<UpdateStageResult> writeUpdateJob(
     // A placement has its result on the mod it was for, above; the folder it went into keeps its own.
     if (mod == null || placements.contains(applied)) continue;
     final result = applied.result;
-    results[mod.modId] = result.success
+    results[mod.modId] = applied.notRecorded
+        ? UpdateModResult(mod, UpdateModEnd.failed, failure: _notRecorded(applied))
+        : result.success
         ? UpdateModResult.written(mod)
         : result.failure == UpdateApplyFailure.modMissing
             ? UpdateModResult.skipped(mod, UpdateSkipReason.modGone)
@@ -339,6 +344,10 @@ Future<UpdateStageResult> writeUpdateJob(
   );
   return _settled(job, [for (final mod in job.update!.mods) ?results[mod.modId]], report);
 }
+
+/// [applied]'s files went in and its record was not saved. [into] names the folder when it is another mod's.
+UpdateFailure _notRecorded(AppliedUpdate applied, {String? into}) =>
+    UpdateFailure(UpdateFailureKind.notRecorded, into: into, cause: StateError('the record was not saved: ${applied.recorded?.name}'));
 
 /// What Undo takes back for [mod], from what [report] says its write did ([UpdateReport.writeFor]). Null when nothing of it can be undone:
 /// nothing was written for it, the write took no snapshot, or another write was running on the folder as this one started.
@@ -888,6 +897,8 @@ UpdateFailure updateFailureOf(UpdateApplyResult result) => switch (result.failur
         UpdateFailure(UpdateFailureKind.refused, cause: result.error),
       UpdateApplyFailure.reorderLeft => UpdateFailure(UpdateFailureKind.reorderLeft, cause: result.error),
       UpdateApplyFailure.unreadable => UpdateFailure(UpdateFailureKind.unreadable, cause: result.error),
+      UpdateApplyFailure.recordBlocked => UpdateFailure(UpdateFailureKind.recordBlocked, cause: result.error),
+      UpdateApplyFailure.diskFull => UpdateFailure(UpdateFailureKind.noSpace, cause: result.error),
       UpdateApplyFailure.modMissing || null => UpdateFailure(UpdateFailureKind.other, cause: result.error),
     };
 

@@ -951,7 +951,7 @@ class _RunStatus extends ConsumerWidget {
       case UpdateInstalling():
         bar = const ProgressTrack(value: null, height: 4);
       case UpdateStopped(:final halt):
-        reason = updateFailureText(loc, halt.cause);
+        reason = updateHeldReason(loc, halt);
       case null when result?.undone ?? false:
         reason = updateUndoneText(loc, job, result!, heldFileDate: facts!.heldFileDate, nameOf: (id) => _modName(ref, id));
       case null when failed:

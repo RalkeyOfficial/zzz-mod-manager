@@ -399,6 +399,10 @@ class WindowsPlatformService implements PlatformService {
         _ => FolderMoveFailure.other,
       };
 
+  /// ERROR_HANDLE_DISK_FULL, ERROR_DISK_FULL and ERROR_DISK_QUOTA_EXCEEDED.
+  @override
+  bool isDiskFull(FileSystemException error) => const {39, 112, 1295}.contains(error.osError?.errorCode);
+
   @override
   Future<LaunchResult> launchGame(
     LaunchRequest request, {

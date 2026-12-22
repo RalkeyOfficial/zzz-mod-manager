@@ -548,6 +548,12 @@ class _DownloadRow extends ConsumerWidget {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
+                      if (failedUpdate && hasCantSaveGuide(job.error))
+                        OutlinedButton(
+                          style: smallButtonStyle(context),
+                          onPressed: () => openCantSaveGuide(loc, context.notify),
+                          child: Text(loc.t('notifications.actions.how_to_fix')),
+                        ),
                       for (final a in rowActions)
                         // On an attention row the way off the list is a word, beside the board's other buttons.
                         if (a == DownloadRowAction.dismiss)

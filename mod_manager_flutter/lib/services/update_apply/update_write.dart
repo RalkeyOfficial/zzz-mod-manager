@@ -310,7 +310,7 @@ Future<UpdateReport> _writePatch(
 }) async {
   final request = prepared.request;
   final mod = request.mod;
-  final layer = _layerKey(request.remoteModId, asCompanion: request.asCompanion);
+  final layer = request.layer;
 
   final services = await updateServicesFor(container);
   if (skipWhen?.call(mod) ?? false) {
@@ -334,14 +334,14 @@ Future<UpdateReport> _writePatch(
   ));
   await _afterPlacement(container, services, mod.id, result);
 
-  final applied = [AppliedUpdate(mod: mod, result: result, writesStarted: writesStarted)];
+  var applied = [AppliedUpdate(mod: mod, result: result, writesStarted: writesStarted)];
   final outcome = _withPlacement(const GroupWriteOutcome(settledMarks: <String>{}, changed: false), applied);
   if (!result.success) return UpdateReport(applied: applied, outcome: outcome);
   final mods = services.mods;
 
   // One write for whichever layer this was, found by its key.
   // `ingest` is not refreshed from this archive's layout: the folder's shape belongs to its bottom layer and this archive's folder names describe a patch.
-  await mods.updateModOrigin(mod.id, (current) {
+  final recorded = await mods.updateModOrigin(mod.id, (current) {
     if (current == null) return null;
     final updated = withDownloadUpdatedTo(
       current,
@@ -361,6 +361,8 @@ Future<UpdateReport> _writePatch(
       installedAt: DateTime.now(),
     );
   });
+
+  applied = [applied.single.withRecorded(recorded)];
 
   // Pruning already ran with the snapshot, and the keys were dropped with the write, above.
   container.invalidate(modBackupsProvider);
@@ -456,7 +458,7 @@ Future<AppliedUpdate> placeUpdateAsPatch(
         dismissBase: dismissBase,
         onStep: onStep,
       );
-      // The run does not read the record; one that threw, or a throw from what follows the write, stops the run's
+      // A record that was not saved is the run's to report; one that threw, or a throw from what follows the write, stops the run's
       // write here.
       if (placed.recordError ?? placed.afterError case final error?) Error.throwWithStackTrace(error.error, error.stack);
       return placed.applied;
@@ -546,16 +548,12 @@ Future<PlacedPatchLayer> placePatchLayer(
   // A new layer on top of the folder's, which Undo takes out by its uid; the applier gave a folder with no layer an
   // unnamed base for it to sit on.
   return (
-    applied: AppliedUpdate(mod: into, result: result, newLayer: true, writesStarted: writesStarted),
+    applied: AppliedUpdate(mod: into, result: result, newLayer: true, writesStarted: writesStarted, recorded: recorded),
     recorded: recorded,
     recordError: recordError,
     afterError: afterError,
   );
 }
-
-/// The layer a write of [modId] is about: a patch for a companion, else the base. A page can be both in one folder, so the id alone does not say which.
-DownloadKey _layerKey(int modId, {required bool asCompanion}) =>
-    asCompanion ? DownloadKey.patch(modId) : DownloadKey.base(modId);
 
 /// Writes what the folder now is.
 ///

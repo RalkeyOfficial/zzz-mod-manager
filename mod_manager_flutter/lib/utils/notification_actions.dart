@@ -9,6 +9,7 @@ library;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/constants.dart';
 import '../l10n/app_localizations.dart';
 import '../services/platform_service_factory.dart';
 import 'notifications.dart';
@@ -60,6 +61,20 @@ NotificationAction copyDetailsAction(
       }
       notify.done(loc.t('notifications.copied_title'), body: title);
     });
+
+/// Opens the guide on a mod that can't be saved in the browser, and says so in an error card when it can't be opened.
+Future<void> openCantSaveGuide(AppLocalizations loc, NotificationCenter notify) async {
+  const url = AppConstants.cantSaveGuideUrl;
+  var ok = false;
+  try {
+    ok = await PlatformServiceFactory.getInstance().openUrlInBrowser(url);
+  } catch (_) {}
+  if (!ok) notify.error(loc.t('about.links.open_failed'), body: url);
+}
+
+/// **How to fix it**: the guide for a full drive or a mod file held open, which the user has to clear.
+NotificationAction cantSaveGuideAction(AppLocalizations loc, NotificationCenter notify) =>
+    NotificationAction(loc.t('notifications.actions.how_to_fix'), () => openCantSaveGuide(loc, notify));
 
 /// **Open Settings**: for a card that tells the user to fix a setting. It opens the [section] holding it, Game &
 /// folders unless told otherwise, not the field itself.

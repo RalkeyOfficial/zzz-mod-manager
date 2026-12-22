@@ -285,6 +285,7 @@ void main() {
     expect(read('Body.dds'), 'v2 body', reason: 'never an empty path');
     expect(kept(baseUid, 'Body.dds'), isNull, reason: 'the stashed file went back');
     expect(result.missingPatchFiles, ['Body.dds']);
+    expect(result.patchFilesNotPutBack, ['Body.dds']);
     expect(result.placedFrom, isEmpty);
   });
 

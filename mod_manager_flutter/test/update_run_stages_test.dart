@@ -693,6 +693,47 @@ void main() {
     });
   });
 
+  group('a write whose record could not be saved', () {
+    test('for a base fails the mod, halts the run and keeps its update mark', () async {
+      await installed();
+      const verdict = UpdateCheck(outcome: UpdateOutcome.updateAvailable, subject: DownloadKey.base(100));
+      container.read(modUpdateChecksProvider.notifier).state = {modName: verdict};
+      final job = landed(plainZip());
+      final ready = await prepared(job);
+      service.failOriginWrites = true;
+
+      final result = await writeUpdateJob(container, unpacked(job, ready));
+
+      expect(temp.read(modName, 'Body.dds'), 'v2');
+      final failure = resultFor(result, modName).failure!;
+      expect((failure.kind, failure.haltsRun, failure.into), (UpdateFailureKind.notRecorded, true, null));
+      expect(container.read(modUpdateChecksProvider)[modName], same(verdict));
+      expect(temp.snapshotsOf(modName), hasLength(1), reason: 'History has the old files');
+    });
+
+    test('for a patch layer keeps the folder\'s verdict too', () async {
+      const patchPage = 605460;
+      temp.write(modName, 'Ellen.ini', ini);
+      temp.write(modName, 'Body.dds', 'v1');
+      await temp.writeOrigin(
+        modName,
+        origin(patches: [
+          patchFixture(fileId: 9, files: const [InstalledFile(path: 'Body.dds', role: InstalledFileRole.replaced)]),
+        ]),
+      );
+      const verdict = UpdateCheck(outcome: UpdateOutcome.updateAvailable, subject: DownloadKey.patch(patchPage));
+      container.read(modUpdateChecksProvider.notifier).state = {modName: verdict};
+      final job = landed(zip('fix.zip', {'Fix/Body.dds': 'p2'}), mods: [patchOf(modName, patchPage, heldFileId: 9)]);
+      final ready = await prepared(job);
+      service.failOriginWrites = true;
+
+      final result = await writeUpdateJob(container, unpacked(job, ready));
+
+      expect(resultFor(result, modName).failure!.kind, UpdateFailureKind.notRecorded);
+      expect(container.read(modUpdateChecksProvider)[modName], same(verdict));
+    });
+  });
+
   test('how a folder\'s failed write is called: a copy that failed part-way and a snapshot halt the run', () {
     UpdateApplyResult failed(UpdateApplyFailure failure, {SnapshotNoRoom? room}) =>
         UpdateApplyResult.failed(failure, snapshotNoRoom: room);
@@ -702,6 +743,9 @@ void main() {
         failed(UpdateApplyFailure.snapshot, room: const SnapshotNoRoom(requiredBytes: 9, availableBytes: 3)));
     expect((noRoom.kind, noRoom.requiredBytes, noRoom.availableBytes), (UpdateFailureKind.noSpace, 9, 3));
     expect(updateFailureOf(failed(UpdateApplyFailure.layout)).kind, UpdateFailureKind.refused);
+    final blocked = updateFailureOf(failed(UpdateApplyFailure.recordBlocked));
+    expect((blocked.kind, blocked.haltsRun), (UpdateFailureKind.recordBlocked, false), reason: 'one folder of its own');
+    expect(updateFailureOf(failed(UpdateApplyFailure.diskFull)).kind, UpdateFailureKind.noSpace);
     for (final halting in [UpdateApplyFailure.copy, UpdateApplyFailure.snapshot]) {
       expect(updateFailureOf(failed(halting)).haltsRun, isTrue, reason: halting.name);
     }
@@ -826,6 +870,22 @@ void main() {
       expect((await service.readModOrigin(modName))!.downloads.single.updatesDismissedUntil, isNull,
           reason: 'it keeps its update mark, as a skip does');
       expect(container.read(modUpdateChecksProvider).keys, [modName], reason: "the other mod's verdict named its old layers");
+    });
+
+    test('a patch put into another mod whose record was not saved fails naming that mod', () async {
+      await installed();
+      temp.write('Miyabi', 'Ellen.ini', ini);
+      await temp.writeOrigin('Miyabi', originFixture(modId: 200, modIdConfidence: OriginConfidence.exact, fileId: 7));
+      final job = patchJob();
+      final ready = await answered(job, const PlaceAsPatch('Miyabi'));
+      service.failOriginWrites = true;
+
+      final result = await writeUpdateJob(container, unpacked(job, ready));
+
+      expect(temp.read('Miyabi', 'Ellen.ini'), patchIni);
+      final failure = resultFor(result, modName).failure!;
+      expect((failure.kind, failure.into), (UpdateFailureKind.notRecorded, 'Miyabi'));
+      expect(temp.read(modName, 'Ellen.ini'), ini);
     });
 
     test('Update anyway at an unrecorded patch is kept, and the update is written', () async {

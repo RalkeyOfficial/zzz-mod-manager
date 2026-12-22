@@ -18,7 +18,7 @@ A drop on the Library or the All mods table and Ctrl+V reach one function, and i
 9. **Turn on**, for the new mods, when the switch is on ([§6](#6-turn-on-after-import)).
 10. **Report.**
 
-Nothing is written before step 8. Cancelling at any question deletes the temp directories and leaves the library as it was, and a consumed archive is deleted only once its mod is installed.
+Nothing is written before step 8. Cancelling at any question deletes the temp directories and leaves the library as it was, and a consumed archive is deleted only once its mod is installed. One whose patch or Update it failed, or was not recorded, stays for another try.
 
 The review comes after the folders question because that answer decides how many rows there are, and before the patch question because the review settles each mod's final name, which the patch question then uses to name it.
 A row the user sets to Update it leaves the patch question: the user has said what that folder is for, and asking where it goes as well would give it two answers.

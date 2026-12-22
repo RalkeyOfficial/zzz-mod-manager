@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/l10n/app_localizations.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
 import 'package:mod_manager_flutter/models/installed_file.dart';
@@ -147,8 +149,12 @@ void main() {
       folders: [fix.path],
       modsPath: modsPath,
     );
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notify = container.read(notificationsProvider.notifier);
     await applyPatchInstall(
       loc,
+      notify,
       decision: decision,
       importedMods: const [],
       modsPath: modsPath,

@@ -342,6 +342,10 @@ class LinuxPlatformService implements PlatformService {
         _ => FolderMoveFailure.other,
       };
 
+  /// ENOSPC and EDQUOT.
+  @override
+  bool isDiskFull(FileSystemException error) => const {28, 122}.contains(error.osError?.errorCode);
+
   @override
   Future<LaunchResult> launchGame(
     LaunchRequest request, {

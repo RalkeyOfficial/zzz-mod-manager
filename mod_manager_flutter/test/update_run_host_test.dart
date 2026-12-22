@@ -659,7 +659,7 @@ void main() {
       final errors = [for (final n in cards(container)) if (n.kind == NotificationKind.error) n];
       expect(errors.single.title, 'Updates stopped');
       expect(errors.single.body, 'mod 1: Not enough space — 2.0 MB needed, 1.0 MB free. Nothing was changed.');
-      expect([for (final a in errors.single.actions) a.label], ['Continue', 'Open Downloads']);
+      expect([for (final a in errors.single.actions) a.label], ['Continue', 'How to fix it']);
       await t.pump(const Duration(minutes: 1));
       expect(cards(container).where((n) => n.title == 'Updates stopped'), hasLength(1), reason: 'it has no clock');
 
@@ -670,7 +670,7 @@ void main() {
       final own = cards(container).singleWhere((n) => n.kind == NotificationKind.error);
       expect(own.title, "Couldn't update mod 1", reason: 'the failure it stood in for takes its place');
       expect(own.body, 'Not enough space — 2.0 MB needed, 1.0 MB free. Nothing was changed.');
-      expect([for (final a in own.actions) a.label], ['Open Downloads'], reason: 'a failure past the download');
+      expect([for (final a in own.actions) a.label], ['How to fix it', 'Open Downloads'], reason: 'a failure past the download');
       expect(stages.prepared, [1, 2]);
     });
 
@@ -691,8 +691,8 @@ void main() {
       await frames(t);
       final errors = [for (final n in cards(container)) if (n.kind == NotificationKind.error) n];
       expect(errors.single.title, "Couldn't update mod 1");
-      expect([for (final a in errors.single.actions) a.label], ['Try again', 'Open Downloads'],
-          reason: 'nothing else holds its folder or its file now');
+      expect([for (final a in errors.single.actions) a.label], ['Try again', 'How to fix it'],
+          reason: 'nothing else holds its folder or its file now, and a card has room for two');
     });
 
     for (final still in [false, true]) {

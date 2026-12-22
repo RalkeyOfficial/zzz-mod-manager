@@ -74,12 +74,13 @@ void main() {
       );
 
   /// What the write did to [folder]: [dropped] files removed and the Swap key moved from F7 to F8.
-  AppliedUpdate applied(String folder, {int dropped = 2}) => AppliedUpdate(
+  AppliedUpdate applied(String folder, {int dropped = 2, List<String> notPutBack = const []}) => AppliedUpdate(
         mod: mod(folder),
         result: UpdateApplyResult(
           snapshot: null,
           filesWritten: 3,
           reactivated: false,
+          patchFilesNotPutBack: notPutBack,
           droppedFiles: [for (var i = 0; i < dropped; i++) 'old$i.dds'],
           keybindChanges: const [
             KeybindChange(section: 'KeySwap', displayName: 'Swap', before: 'F7', after: 'F8', kind: KeybindChangeKind.rebound),
@@ -88,12 +89,12 @@ void main() {
       );
 
   /// mod1's job, written, with what its write did and left for Undo; [result] in place of plain "written".
-  DownloadJob written({UpdateModResult? result}) => updateJob(1, state: DownloadJobState.done).copyWith(
+  DownloadJob written({UpdateModResult? result, List<String> notPutBack = const []}) => updateJob(1, state: DownloadJobState.done).copyWith(
         outcome: JobOutcome.updated,
         finishedAt: aug,
         modResults: [result ?? UpdateModResult.written(baseOf('mod1', 1))],
         report: UpdateReport(
-          applied: [applied('mod1')],
+          applied: [applied('mod1', notPutBack: notPutBack)],
           outcome: const GroupWriteOutcome(settledMarks: {'mod1'}, changed: true),
           removedMarks: {'mod1': check(1)},
           undo: {'mod1': record('mod1')},
@@ -240,6 +241,16 @@ void main() {
       await t.tap(find.widgetWithText(FilledButton, 'Close'));
       await t.pumpAndSettle();
       expect(find.text('Swap'), findsNothing);
+    });
+
+    testWidgets("patch files that couldn't be put back are counted on the row", (t) async {
+      await pumpUpdates(t, seeded([written(notPutBack: const ['Body.dds', 'Hair.dds'])], library: ['mod1']), const {});
+      expect(inRow('mod1', find.text("2 patch files couldn't be put back")), findsOneWidget);
+    });
+
+    testWidgets('a patch put back whole is not mentioned', (t) async {
+      await pumpUpdates(t, seeded([written()], library: ['mod1']), const {});
+      expect(inRow('mod1', find.textContaining("couldn't be put back")), findsNothing);
     });
 
     testWidgets('Undo not offered: the plain Updated row, its detail still there', (t) async {

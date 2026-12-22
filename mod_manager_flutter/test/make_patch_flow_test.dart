@@ -293,7 +293,7 @@ void main() {
         final failed = card();
         expect((failed.kind, failed.title, failed.body),
             (NotificationKind.error, 'Patch put in, but not recorded', targetName));
-        expect(labels(failed), ['Restore']);
+        expect(labels(failed), ['Restore', 'How to fix it']);
       });
     }
 
@@ -410,9 +410,26 @@ void main() {
       final lines = updateFailureMessage(
         loc,
         UpdateApplyResult.failed(UpdateApplyFailure.baseUnderRefused),
-        ModInfo(id: modName, name: modName, characterId: 'ellen', isActive: false),
+        modName,
+        container.read(notificationsProvider.notifier),
       );
       expect((lines.title, lines.body), ('Nothing was changed', '“Ellen Fix” now holds more than one mod, so nothing was put underneath it.'));
+    });
+
+    testWidgets('no room for the snapshot offers the guide, and a snapshot that failed otherwise does not', (tester) async {
+      await mount(tester);
+      for (final (room, offered) in [
+        (const SnapshotNoRoom(requiredBytes: 2, availableBytes: 1), ['How to fix it']),
+        (null, <String>[]),
+      ]) {
+        final lines = updateFailureMessage(
+          loc,
+          UpdateApplyResult.failed(UpdateApplyFailure.snapshot, snapshotNoRoom: room),
+          modName,
+          container.read(notificationsProvider.notifier),
+        );
+        expect([for (final a in lines.actions) a.label], offered);
+      }
     });
 
     group('read again at the press, and refused with nothing changed', () {
@@ -722,7 +739,7 @@ void main() {
       final failed = card();
       expect((failed.kind, failed.title, failed.body),
           (NotificationKind.error, 'The mod it patches is in, but not recorded', modName));
-      expect(labels(failed), ['Restore']);
+      expect(labels(failed), ['Restore', 'How to fix it']);
     });
 
     testWidgets("the mod's own file is refused at the press", (tester) async {

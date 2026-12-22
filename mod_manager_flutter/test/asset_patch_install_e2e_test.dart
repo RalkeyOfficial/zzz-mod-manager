@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/l10n/app_localizations.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
@@ -141,8 +143,12 @@ void main() {
     ]);
     final loc = AppLocalizations(const Locale('en'));
     await loc.load();
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notify = container.read(notificationsProvider.notifier);
     await applyPatchInstall(
       loc,
+      notify,
       decision: PatchInstallDecision(scan: scan),
       importedMods: [modName],
       modsPath: modsPath,

@@ -320,6 +320,9 @@ abstract class PlatformService {
   /// Why renaming a folder threw [error], by the system's error code.
   FolderMoveFailure moveFailureOf(FileSystemException error);
 
+  /// Whether a write threw [error] because the drive, or the user's quota on it, is full.
+  bool isDiskFull(FileSystemException error);
+
   /// Reads rich-text HTML from the system clipboard, or null when the
   /// clipboard holds no HTML (or the platform tool needed to read it is
   /// unavailable). Used to paste formatted text as markdown.

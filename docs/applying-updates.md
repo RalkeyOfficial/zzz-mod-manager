@@ -761,8 +761,10 @@ Each step exists to make the next one refusable:
    A question that stops the preparation (the archive's password, which of the archive's folders is this mod) comes back as a value and the preparation is called again with the answer.
    The rest (a patch-shaped download, a patch nothing records) are found together once the preview exists, and so are the folders the write leaves out, which are no question: the finished row names them.
 4. **The consent, and the questions.** The press is the consent to the standard facts, which are stated beside the button that makes it: the snapshot, the folder's contents replaced, and the hand edits and rebound keys that go with them, in the footer of the Update N list, in a line above the buttons of the one-mod update window, and in the Reinstall card. A patch layer's Update in that window has a line of its own, since it places the patch's new version and empties nothing. A question only the user can answer stops the job before anything is written ([`update-runs.md`](update-runs.md) §3, §6).
-5. **Deactivate → snapshot → wipe → copy → put the patch back → reactivate.**
+5. **Check that the record can be saved, then deactivate → snapshot → wipe → copy → put the patch back → reactivate.**
+   The new files without their record are worse than no update: the mod reads as the old version, is offered the same update again, and a patch can't be taken out right. So a sidecar that is held open, may not be changed or has no room (`ModMetadataService.checkWritable`) stops the write before the mod is turned off (`UpdateApplyFailure.recordBlocked`, `diskFull`), a patch's placement included. The app can't clear any of these itself, so the message links to [`cant-save-a-mod.md`](cant-save-a-mod.md).
 6. **Record** the new origin block, prune snapshots, rescan.
+   The check above can't rule out a save that fails here. The write then fails as "the files are in, but Zenith couldn't save that", the mod keeps its update mark, and its old files are in History. The way on is to restore those first and update again: a write over a record that names the old files can take a moved patch file for one the user deleted, or keep the patch's own file as the mod's original. Nothing is put back on its own, since that would write to the disk that just refused a write.
 
 A job keeps this order as its three parts: steps 1 to 3 are its download and its unpack lane (`prepareUpdateJob`), step 4 is the press and any question, and steps 5 and 6 are its write (`writeUpdateJob`), which previews the folder again first.
 A run never writes a patch-shaped download, and never clears a folder holding a patch nothing records without asking: the preview stops the job as a question, for the mod it is for from its own preview and for every other picked mod of the same archive from that mod's own preview.
@@ -868,6 +870,10 @@ identity:
    the BASE  updated → written by §4's layout, then the patch back on top
    the PATCH updated → placed over the base, by basename
 ```
+
+**A patch's own files are not places for each other.** A patch that adds `day/glow.dds` and `night/glow.dds` leaves two files of that name in the folder, and by name alone its next version finds two places for each. A file the installed version recorded at the very path the new version ships goes back there (`resolvePatchPlacement`'s `own`). What the record doesn't settle is refused, a patch that renames one of the two folders included: nothing tells a rename from a version packed a folder deeper, and guessing wrong puts a texture where the `.ini` doesn't look. Taking the patch out and installing the new version is the way there.
+
+**A patch file that can't be copied back over a new base is counted on the finished row**, "2 patch files couldn't be put back", with Undo beside it. The new base's file stays at that path. A patch file the user had deleted is not counted.
 
 `update_write_route.dart` is that decision, alone and pure, and it is read from the
 layer's **index** — `indexOf` and two cases. A role held *relative* to whichever

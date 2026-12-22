@@ -678,6 +678,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
     // place → reactivate, because this overwrites a folder the user is already using).
     final patchLines = await applyPatchInstall(
       loc,
+      container.read(notificationsProvider.notifier),
       decision: decision,
       importedMods: importedMods,
       modsPath: modsPath,

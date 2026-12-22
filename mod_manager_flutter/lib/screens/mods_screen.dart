@@ -1575,6 +1575,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
               fields: {'folders': tempFoldersToCleanup.length});
           await cleanupTempFolders();
         }
+        // One that failed may have changed its mod's folder all the same.
+        if (updateRows.isNotEmpty) await loadMods();
 
         // A row set to Update it was reported by its own card, whatever came of it, and a patch left out by its own;
         // a new mod made base first that did not come is not a mod the library already had.
@@ -1603,6 +1605,15 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         );
       }
 
+      // The folders nothing was made of, whose archives stay for another try.
+      final notInstalled = <String>{
+        ...updates.failedFolders,
+        ...?patchDecision?.notAskedFolders,
+        if (patchDecision != null)
+          for (final MapEntry(key: planned, value: mod) in patchDecision.overBase.entries)
+            if (!overBase.made.contains(planned)) ...mod.sources.keys,
+      };
+
       // **The writes into library mods, now the new folders exist.** They are update-shaped — deactivate, snapshot,
       // place, reactivate. Shared with the marketplace install, so the two cannot do different things with the same
       // answer.
@@ -1620,6 +1631,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         }
         final lines = await applyPatchInstall(
           loc,
+          notify,
           decision: patchDecision,
           importedMods: importedMods,
           modsPath: modsPath,
@@ -1630,6 +1642,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           amend: modManagerService.updateModOrigin,
           onPatched: modManagerService.invalidateKeybinds,
           onPatchedInto: (modId) => forgetUpdateCheck(container, modId),
+          onFailed: notInstalled.add,
           whileWriting: (modId, write) => whileWritingMod(container, modId, write, kind: ModWriteKind.patchInstall),
         );
         // One write's own line comes first (`patchInstallLines`), and the card becomes it below the rest.
@@ -1675,6 +1688,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
             params: {'mods': originFailures.join(', ')},
           ),
         );
+      }
+
+      for (final folder in notInstalled) {
+        successfullyExtractedArchives.remove(archiveOf[folder]?.path);
       }
 
       // Видаляємо успішно імпортовані архіви

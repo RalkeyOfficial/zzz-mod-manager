@@ -362,7 +362,7 @@ Future<NamedBaseOutcome> writeFetchedBase(
   }
 
   NamedBaseOutcome refused(UpdateApplyResult result) {
-    final lines = updateFailureMessage(loc, result, mod);
+    final lines = updateFailureMessage(loc, result, mod.name, notify);
     failed(lines, filesMoved: false);
     return NamedBaseRefused(lines);
   }
@@ -381,7 +381,7 @@ Future<NamedBaseOutcome> writeFetchedBase(
       return refused(result);
     }
     if (!result.success) {
-      final lines = updateFailureMessage(loc, result, mod);
+      final lines = updateFailureMessage(loc, result, mod.name, notify);
       final copy = result.failure == UpdateApplyFailure.copy;
       return failed(
         copy

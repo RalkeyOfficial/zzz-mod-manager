@@ -54,6 +54,7 @@ import '../components/import_failure_message.dart';
 import 'import_selection_dialog.dart';
 import 'named_base_flow.dart';
 import 'patch_install_prompt.dart';
+import 'update_failure_message.dart';
 
 export '../../services/patch_record.dart' show PatchIdentity;
 export '../../services/patch_refusal.dart' show PatchRefusal, PatchRefused;
@@ -591,10 +592,11 @@ Future<({PatchWrite? write, PatchRefusal? refusal})> _planPatchWrite({
 ///
 /// Returns what to tell the user, in the order it should be told. [onPatched] is told each existing mod a patch was
 /// written into, or failed to be, so its cached in-game keys are read again. [onPatchedInto] is told only the ones it
-/// was written into, so their session verdicts are dropped (`forgetUpdateCheck`): a verdict names the folder's
+/// was written into and recorded in, so their session verdicts are dropped (`forgetUpdateCheck`): a verdict names the folder's
 /// layers, and the patch changed them.
 Future<List<NotificationLines>> applyPatchInstall(
-  AppLocalizations loc, {
+  AppLocalizations loc,
+  NotificationCenter notify, {
   required PatchInstallDecision decision,
   required Iterable<String> importedMods,
   required String modsPath,
@@ -604,16 +606,20 @@ Future<List<NotificationLines>> applyPatchInstall(
   void Function(String modId)? onPatched,
   void Function(String modId)? onPatchedInto,
 
+  /// Told the source folder of each patch that did not go in or was not recorded.
+  void Function(String folder)? onFailed,
+
   /// Runs each write into an existing mod, so the app knows that mod's folder is being written
   /// (`whileWritingMod`). Without it the write just runs.
   Future<UpdateApplyResult> Function(String modId, Future<UpdateApplyResult> Function() write)? whileWriting,
 }) async {
   final patchedInto = <String, InstallIntoMod>{};
-  final writeFailures = <InstallIntoMod>[];
+  final failures = <NotificationLines>[];
   final guard = whileWriting ?? (_, write) => write();
 
   for (final entry in decision.writes.entries) {
     final write = entry.value;
+    OriginWriteResult? recorded;
     // The record is written inside the same guard as the files, so the folder reads as being written until both are.
     final result = await guard(write.into.modId, () async {
       final applied = await applier.applyPatchInto(
@@ -627,7 +633,7 @@ Future<List<NotificationLines>> applyPatchInstall(
       if (!applied.success) return applied;
       // Recorded on top of the target with the files it actually wrote, in the target's paths, under the uid its kept copies are filed by.
       // A dragged folder has no mod page, so its layer has no id and is named after what it was dropped as; its file list is what lets a base update put it back.
-      await amend(
+      recorded = await amend(
         write.into.modId,
         (current) => withAppliedPatch(
           current,
@@ -639,7 +645,13 @@ Future<List<NotificationLines>> applyPatchInstall(
     // A failed copy may have changed the folder part-way, so the keys are read again either way.
     onPatched?.call(write.into.modId);
     if (!result.success) {
-      writeFailures.add(write.into);
+      onFailed?.call(write.source.path);
+      failures.add(_patchWriteFailed(loc, notify, result, write.into));
+      continue;
+    }
+    if (recorded?.ok != true) {
+      onFailed?.call(write.source.path);
+      failures.add(notRecordedMessage(loc, write.into.modName, notify, characterId: write.into.characterId));
       continue;
     }
     onPatchedInto?.call(write.into.modId);
@@ -651,8 +663,28 @@ Future<List<NotificationLines>> applyPatchInstall(
     decision: decision,
     importedMods: importedMods,
     patchedInto: patchedInto,
-    writeFailures: writeFailures,
+    failures: failures,
   );
+}
+
+/// What a patch that did not go into [into] says. A copy that stopped part-way has its own words, since the mod is no
+/// longer as it was and an update's advice does not fit it.
+NotificationLines _patchWriteFailed(
+  AppLocalizations loc,
+  NotificationCenter notify,
+  UpdateApplyResult result,
+  InstallIntoMod into,
+) {
+  if (result.failure == UpdateApplyFailure.copy) {
+    return NotificationLines(
+      loc.t('mods.make_patch.stopped_title'),
+      loc.t('mods.snackbar.patch_left_changed', params: {'mod': into.modName}),
+      kind: NotificationKind.error,
+      characterId: into.characterId,
+    );
+  }
+  final lines = updateFailureMessage(loc, result, into.modName, notify);
+  return NotificationLines(lines.title, lines.body, kind: lines.kind, characterId: into.characterId, actions: lines.actions);
 }
 
 /// What an install says about the patches it found, in the order it says it.
@@ -668,7 +700,7 @@ List<NotificationLines> patchInstallLines(
   required PatchInstallDecision decision,
   required Iterable<String> importedMods,
   required Map<String, InstallIntoMod> patchedInto,
-  required List<InstallIntoMod> writeFailures,
+  required List<NotificationLines> failures,
 }) {
   final imported = importedMods.toSet();
   final scan = decision.scan;
@@ -691,15 +723,7 @@ List<NotificationLines> patchInstallLines(
           body: (count) => loc.plural('mods.snackbar.patch_applied_many', count, params: {'count': '$count'}),
         ),
       ),
-    if (writeFailures.isNotEmpty)
-      NotificationLines(
-        loc.t('mods.snackbar.patch_write_failed_title'),
-        loc.t('mods.snackbar.patch_write_failed_body',
-            params: {'mods': writeFailures.map((m) => m.modName).join(', ')}),
-        kind: NotificationKind.error,
-        // The target's portrait, not the download's; several targets are no one character.
-        characterId: writeFailures.length == 1 ? writeFailures.single.characterId : unknownCharacterId,
-      ),
+    ...failures,
     // Not staying: this one describes a folder that is not a mod at all — a
     // `previews` folder installed on its own — where there is nothing to finish.
     if (scan.incomplete.where(imported.contains) case final mods
