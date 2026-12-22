@@ -603,6 +603,9 @@ Future<List<NotificationLines>> applyPatchInstall(
   required UpdateApplier applier,
   required OriginWriter amend,
   PatchIdentity? patch,
+
+  /// What a dragged patch is called in the mod's record, by planned name, where that is not the planned name.
+  Map<String, String> layerNames = const {},
   void Function(String modId)? onPatched,
   void Function(String modId)? onPatchedInto,
 
@@ -640,7 +643,7 @@ Future<List<NotificationLines>> applyPatchInstall(
         write.into.modId,
         (current) => withAppliedPatch(
           current,
-          (patch?.layer ?? ModDownload(name: entry.key)).copyWith(uid: applied.layerUid, files: applied.writtenFiles),
+          (patch?.layer ?? ModDownload(name: layerNames[entry.key] ?? entry.key)).copyWith(uid: applied.layerUid, files: applied.writtenFiles),
         ),
       );
       return applied;

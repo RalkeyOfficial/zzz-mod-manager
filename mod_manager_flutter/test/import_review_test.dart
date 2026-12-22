@@ -25,6 +25,41 @@ void main() {
   ExistingMod existing(String id, {String character = 'ellen', bool busy = false}) =>
       ExistingMod(id: id, characterId: character, busy: busy);
 
+  group('a dropped patch with the name of a mod', () {
+    ImportItem patch({String? guess, OnClash choice = OnClash.update}) => ImportItem(
+      id: 'p',
+      sources: const ['/drop/Maid'],
+      label: 'Maid',
+      kind: ImportSourceKind.folder,
+      name: 'Maid',
+      guessedCharacter: guess,
+      choice: choice,
+      isPatch: true,
+    );
+
+    test('never updates the mod, and starts where it is filed', () {
+      final row = evaluateImport([patch(guess: 'nicole')], [existing('Maid')]).rows.single;
+
+      expect(row.patchOfNamesake, isTrue);
+      expect(row.updates, isFalse);
+      expect(row.finalName, 'Maid (2)');
+      expect(row.character, 'ellen');
+    });
+
+    test('updates a mod that is that patch alone', () {
+      const alone = ExistingMod(id: 'Maid', characterId: 'ellen', isPatch: true);
+      final row = evaluateImport([patch()], const [alone]).rows.single;
+
+      expect(row.patchOfNamesake, isFalse);
+      expect(row.updates, isTrue);
+    });
+
+    test('stays a patch while its row is edited', () {
+      final edited = patch().copyWith(name: 'Maid', choice: OnClash.update);
+      expect(evaluateImport([edited], [existing('Maid')]).rows.single.updates, isFalse);
+    });
+  });
+
   group('the character', () {
     test('is the guess until the user picks one, and the pick wins', () {
       final guessed = evaluateImport([item('A', guess: 'ellen')], const []);

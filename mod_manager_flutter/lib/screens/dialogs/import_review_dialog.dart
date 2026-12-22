@@ -304,6 +304,11 @@ class _ItemCardState extends State<_ItemCard> {
       (OnClash.update, _) => loc.t('mods.import.update_note'),
       (OnClash.keepBoth, _) => loc.t('mods.import.keep_both_note', params: {'name': row.finalName}),
     };
+    final said = Text(
+      sentence,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: palette.badgeUpdate.foreground),
+    );
+    if (row.patchOfNamesake) return [said, _line(context, loc.t('mods.import.patch_note', params: {'name': existing.id}))];
     return [
       Wrap(
         alignment: WrapAlignment.spaceBetween,
@@ -313,10 +318,7 @@ class _ItemCardState extends State<_ItemCard> {
         children: [
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400),
-            child: Text(
-              sentence,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: palette.badgeUpdate.foreground),
-            ),
+            child: said,
           ),
           ZenithSegments<OnClash>(
             dense: true,

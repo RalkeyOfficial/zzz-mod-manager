@@ -21,7 +21,7 @@ A drop on the Library or the All mods table and Ctrl+V reach one function, and i
 Nothing is written before step 8. Cancelling at any question deletes the temp directories and leaves the library as it was, and a consumed archive is deleted only once its mod is installed. One whose patch or Update it failed, or was not recorded, stays for another try.
 
 The review comes after the folders question because that answer decides how many rows there are, and before the patch question because the review settles each mod's final name, which the patch question then uses to name it.
-A row the user sets to Update it leaves the patch question: the user has said what that folder is for, and asking where it goes as well would give it two answers.
+A row the user sets to Update it leaves the patch question: the user has said what that folder is for, and asking where it goes as well would give it two answers. A patch with the name of a whole mod can't be set to it ([§3](#3-a-mod-the-user-already-has)).
 
 A download from Browse is not reviewed. The user picked a mod page and a file, so the name comes from the folder the archive holds and the character from the page, and the Library shows the result.
 
@@ -67,6 +67,9 @@ That default is the user's decision. The argument against it is that a guess mus
 A mod whose folder is being written at that moment cannot be updated, so the segment is off for that row and the row says why. Keep both still works.
 
 The check is made again when the update starts, since a write can begin on that mod from another screen while the review or the patch question is open, and the copy of the new mods runs first. A row whose mod is busy then is **skipped, not turned into Keep both**: a card names the mod and says the dropped files were not written into it, and the other rows go ahead. Keep both would install the mod under a new name after the user chose Update it, which is a second decision made for them, and the files are one drop away when the other write is done.
+
+**A patch with the name of a whole mod offers neither answer.** Patches are often named after their mod, and Update it would leave that mod with the patch's files alone. The row says it looks like a patch and won't replace the mod, starts on the mod's character, and after Import the patch question asks where it goes, as for any other patch. As a new mod with its base it takes the first free `Name (2)`; the mod's record always calls it by the name in the row.
+Whether both are patches is read from their files (`scanPlannedMods`). Where the library's mod is itself a patch with nothing under it, the dropped one is a new version of it, and Update it is offered as usual.
 
 ## 4. Keep both
 
@@ -128,7 +131,6 @@ A local update is never recorded as a tracked file. The app never decides which 
 - **Clearing the whole origin block.** It is the simplest, and it loses the identity the user confirmed, the update check for that mod and the patch layers, to record nothing the folder could not equally say with the identity kept.
 - **Writing only the files that share a name.** It is a merge: files the new version dropped would stay and load beside their successors, which is what the wipe exists to prevent ([`applying-updates.md`](applying-updates.md) §1).
 - **Keep both as the preselected answer.** It is safer, and the user decided otherwise ([§3](#3-a-mod-the-user-already-has)).
-- **Refusing a dropped folder that looks like a patch.** The user chose Update it for it. The snapshot is the way back, and a patch dropped under the name of the mod it patches is rare; the patch question does not see a row set to Update it.
 
 ## 6. Turn on after import
 

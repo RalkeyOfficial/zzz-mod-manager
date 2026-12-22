@@ -130,7 +130,6 @@ The numbers name the phases; they are not the order of work. A session told to c
      - The status cell (at most 320 px) squeezes the file columns on narrow rows, and Ukrainian lengths in it at narrow widths are unchecked.
      - Against the boards: the install folders window has no name and character rows for each new mod; window dates and sizes read "2026-07-15" and "3.0 MB" where the board has "15 Jul" and "3 MB".
    - **Phase 8's dialogs:**
-     - A patch dropped under its base's name with "Update it" selected replaces that mod, since Update it rows skip the patch question.
      - Windows trash: the call passes a null window handle with confirmation prompts on, and paths over 260 characters aren't handled.
      - The tag filter is reachable only through the palette's Tags group; the tag badges on the details panel and the mod page could filter All mods when clicked.
      - The title bar's window buttons (`_WindowButton` in `title_bar.dart`) exclude their semantics' tap action, so a screen reader's activate on minimise, maximise or close does nothing.

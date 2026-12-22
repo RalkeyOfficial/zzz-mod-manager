@@ -338,6 +338,63 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets("of a patch with a mod's own name asks where it goes instead of replacing the mod", (tester) async {
+      temp.write('Ellen Maid', 'Ellen Maid.ini', '[TextureOverrideBody]\n');
+      temp.write('Ellen Maid', 'Body.dds', 'v1');
+      final fix = Directory(p.join(temp.root.path, 'drop', 'Ellen Maid'));
+      File(p.join(fix.path, 'Body.dds'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('v2');
+      await pumpModsScreen(tester, temp, [mod('Ellen Maid')]);
+      clipboardHolds(tester, fix.path);
+
+      Future<void> pumpUntil(bool Function() done) async {
+        for (var i = 0; i < 60 && !done(); i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(done(), isTrue);
+      }
+
+      await pressPaste(tester, settle: false);
+      await pumpUntil(() => find.textContaining("so it won't replace Ellen Maid").evaluate().isNotEmpty);
+      expect(find.text('Update it'), findsNothing);
+      await confirmReview(tester);
+      await pumpUntil(() => find.text('Add it to a mod you already have').evaluate().isNotEmpty);
+      await tapWithIo(tester, find.widgetWithText(PickRow, 'Ellen Maid'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Patch Ellen Maid'));
+      await pumpUntil(() => temp.read('Ellen Maid', 'Body.dds') == 'v2');
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await tester.pumpAndSettle();
+
+      expect(temp.read('Ellen Maid', 'Ellen Maid.ini'), '[TextureOverrideBody]\n', reason: 'the mod is still there');
+      expect(temp.modFolder('Ellen Maid (2)').existsSync(), isFalse);
+      expect(temp.originOf('Ellen Maid')!.patches.single.name, 'Ellen Maid', reason: 'the name it was dropped with');
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('of a new version of a patch that is a mod of its own offers Update it', (tester) async {
+      temp.write('Ellen Fix', 'Body.dds', 'v1');
+      final fix = Directory(p.join(temp.root.path, 'drop', 'Ellen Fix'));
+      File(p.join(fix.path, 'Body.dds'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('v2');
+      await pumpModsScreen(tester, temp, [mod('Ellen Fix')]);
+      clipboardHolds(tester, fix.path);
+
+      await pressPaste(tester, settle: false);
+      final update = find.text('Update it');
+      for (var i = 0; i < 60 && update.evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(update, findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pumpAndSettle();
+    });
+
     group('of a patch answered as a new mod', () {
       const baseModId = 528481;
       const baseModName = 'Megalodon Maid Ellen';

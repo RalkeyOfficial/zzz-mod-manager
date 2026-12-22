@@ -44,16 +44,19 @@ class ExistingMod {
     this.installedAt,
     this.busy = false,
     this.flattensPatch = false,
+    this.isPatch = false,
   });
 
-  /// Builds one from the library's mod. [busy] is whether its folder is being written right now.
-  factory ExistingMod.of(ModInfo mod, {required bool busy}) => ExistingMod(
+  /// Builds one from the library's mod. [busy] is whether its folder is being written right now,
+  /// and [isPatch] whether that folder reads as a patch (`scanPlannedMods`).
+  factory ExistingMod.of(ModInfo mod, {required bool busy, bool isPatch = false}) => ExistingMod(
     id: mod.id,
     characterId: mod.characterId,
     characterMember: mod.characterMember,
     installedAt: mod.origin?.installedAt,
     busy: busy,
     flattensPatch: _flattensPatch(mod.origin),
+    isPatch: isPatch,
   );
 
   /// The mod's folder name.
@@ -71,6 +74,9 @@ class ExistingMod {
 
   /// A patch is recorded on it and nothing records which files are the patch's, so an update cannot put it back.
   final bool flattensPatch;
+
+  /// Its folder holds a patch and nothing under it, so a dropped patch of its name is a new version of it.
+  final bool isPatch;
 
   static bool _flattensPatch(ModOrigin? origin) =>
       origin != null && origin.patches.isNotEmpty && (origin.ingest?.patchFiles ?? const <String>[]).isEmpty;
@@ -91,6 +97,7 @@ class ImportItem {
     this.pickedCharacter,
     this.pickedMember,
     this.choice = OnClash.update,
+    this.isPatch = false,
   });
 
   /// A key that stays the same while the row is edited.
@@ -126,6 +133,9 @@ class ImportItem {
   /// Used only while [name] is a mod the library has.
   final OnClash choice;
 
+  /// Its files read as a patch (`scanPlannedMods`), so it can't stand in for a whole mod.
+  final bool isPatch;
+
   /// [clearPick] forgets the user's character and member choice, which a change of [choice] does: the character an
   /// update keeps is the existing mod's, and the user has not yet said otherwise. A new [pickedCharacter] forgets the
   /// member picked for the one before.
@@ -148,6 +158,7 @@ class ImportItem {
     pickedCharacter: clearPick ? null : pickedCharacter ?? this.pickedCharacter,
     pickedMember: clearPick ? null : pickedMember ?? (pickedCharacter != null ? null : this.pickedMember),
     choice: choice ?? this.choice,
+    isPatch: isPatch,
   );
 }
 
@@ -202,7 +213,7 @@ class ImportRow {
   /// [member] is the app's guess ([ImportItem.guessedMember]), not the user's pick or the updated mod's own.
   final bool memberGuessed;
 
-  /// The answer in force: [OnClash.keepBoth] where the existing mod cannot be updated.
+  /// The answer in force: [OnClash.keepBoth] where the existing mod cannot be updated, or would be replaced by a patch.
   final OnClash choice;
 
   /// The mod the name matches, in the library.
@@ -216,9 +227,15 @@ class ImportRow {
   /// [character] lists members and the row doesn't say which of them it changes.
   bool get needsMember => membersOf(character).isNotEmpty && member == null;
 
+  /// It is a patch with the name of a whole mod: writing it as an update would leave that mod with the patch's files
+  /// alone, so neither answer is offered and the patch question asks where it goes.
+  bool get patchOfNamesake => _patchOfNamesake(item, existing);
+
   /// Update it is not offered because the existing mod's folder is being written.
   bool get updateBlocked => existing?.busy ?? false;
 }
+
+bool _patchOfNamesake(ImportItem item, ExistingMod? existing) => item.isPatch && existing != null && !existing.isPatch;
 
 /// Why the primary button is off, in the order the rows are checked.
 enum BlockedKind { character, member, name }
@@ -285,7 +302,7 @@ ImportReview evaluateImport(List<ImportItem> items, Iterable<ExistingMod> librar
   for (var i = 0; i < items.length; i++) {
     final mod = names[i].isEmpty ? null : matching(names[i]);
     existing.add(mod);
-    choices.add(mod == null || mod.busy ? OnClash.keepBoth : items[i].choice);
+    choices.add(mod == null || mod.busy || _patchOfNamesake(items[i], mod) ? OnClash.keepBoth : items[i].choice);
   }
 
   // Pass one: everything that keeps its own name.
@@ -318,9 +335,10 @@ ImportReview evaluateImport(List<ImportItem> items, Iterable<ExistingMod> librar
     } else if ((claimed[finals[i].toLowerCase()] ?? 0) > 1) {
       problem = NameProblem.twin;
     }
-    final updates = mod != null && choices[i] == OnClash.update;
-    final character = item.pickedCharacter ?? (updates ? mod.characterId : item.guessedCharacter);
-    final (member, guessed) = _member(item, character, updates ? mod : null);
+    // A patch of a mod's name starts where that mod is filed, as an update of it does.
+    final namesake = mod != null && (choices[i] == OnClash.update || _patchOfNamesake(item, mod)) ? mod : null;
+    final character = item.pickedCharacter ?? namesake?.characterId ?? item.guessedCharacter;
+    final (member, guessed) = _member(item, character, namesake);
     rows.add(
       ImportRow(
         item: item,
@@ -338,7 +356,7 @@ ImportReview evaluateImport(List<ImportItem> items, Iterable<ExistingMod> librar
   return ImportReview(rows, _blocked(rows));
 }
 
-/// What a row filed under [character] changes: the user's pick, else the member of the mod it [updates] when that
+/// What a row filed under [character] changes: the user's pick, else the member of the mod it [updates] or is a patch of when that
 /// stays under its agent, else the guess while [character] is the guessed one, else no answer. The flag is whether
 /// the answer is the guess.
 (MemberAnswer?, bool) _member(ImportItem item, String? character, ExistingMod? updates) {

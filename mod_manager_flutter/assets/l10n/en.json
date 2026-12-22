@@ -1068,6 +1068,7 @@
       "update_note": "A copy of the current mod is saved first, then its files are replaced with these.",
       "update_busy": "{name} is being changed right now, so it can't be updated. Keep both, or import again once that's done.",
       "update_flattens": "A patch is on this mod and nothing records which files are its, so it goes with the old files. The saved copy has it.",
+      "patch_note": "This looks like a patch, so it won't replace {name}. After Import, Zenith asks which mod it goes into.",
       "keep_both_note": "It will be added as {name}.",
       "twin": "Two of these have the same name.",
       "turn_on": "Turn on after import",

@@ -175,6 +175,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The labels given to keys are shown in the panel and on the page; they are kept with the app, not the mod's folder.
 
 - Dropped or pasted mods open a review before anything is copied: each one's character and name, editable, with "Update it" or "Keep both" for a mod you already have, and "Turn on after import".
+  - A patch with the same name as a mod you have doesn't replace it: Zenith asks which mod the patch goes into.
   - "Update it" writes the dropped files into the mod you have, after saving a copy of it; the mod keeps its folder, link and settings, and its GameBanana page, and asks "Which file?" afterwards.
 - Development builds keep their settings, library and XXMI in a sandbox of their own, apart from an installed Zenith.
 

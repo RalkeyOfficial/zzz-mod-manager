@@ -27,6 +27,7 @@ import '../services/log/logger.dart';
 import '../services/mod_manager_service.dart' show ModManagerService;
 import '../services/update_apply/mod_activation_port.dart';
 import '../services/update_apply/update_applier.dart';
+import '../services/patch_scan.dart';
 import '../services/variant_folders.dart';
 import '../utils/categories.dart' show libraryGroupOf;
 import '../utils/directory_size.dart';
@@ -1321,10 +1322,19 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         await cleanupTempFolders();
         return;
       }
+      final library = ref.read(modsProvider);
+      final patches = modsPath == null ? const <String>{} : await _patchesNamedLike(items, library, modsPath);
+      if (!mounted) {
+        await cleanupTempFolders();
+        return;
+      }
       final review = await showImportReviewDialog(
         context,
         items: items,
-        library: [for (final mod in ref.read(modsProvider)) ExistingMod.of(mod, busy: writing.contains(mod.id))],
+        library: [
+          for (final mod in library)
+            ExistingMod.of(mod, busy: writing.contains(mod.id), isPatch: patches.contains(mod.id)),
+        ],
       );
       if (review == null) {
         logConfirmation('import.review', accepted: false, subject: items.map((item) => item.name).join(', '));
@@ -1342,6 +1352,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       // What each new mod is called and filed under, by the folder it comes from: the review's answers reach the
       // copy and the patch question through these.
       final reviewedNames = <String, String>{};
+      // The names as the review shows them, by final name: a patch is recorded under its own, without the number its
+      // folder takes beside a mod of that name.
+      final shownNames = {for (final row in newRows) row.finalName: row.item.name.trim()};
       final reviewedCharacters = <String, String>{};
       final reviewedMembers = <String, String?>{};
       final targetNames = <String, String>{};
@@ -1532,7 +1545,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
               patchLayer: (planned) {
                 final sources = decided.overBase[planned]?.sources.keys ?? const <String>[];
                 final layer = IngestOriginBuilder.combineSeeds(sources.map((folder) => originSeeds[folder])).layer();
-                return layer.copyWith(name: layer.name ?? planned);
+                return layer.copyWith(name: layer.name ?? shownNames[planned] ?? planned);
               },
               filing: filing,
               container: container,
@@ -1633,6 +1646,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           loc,
           notify,
           decision: patchDecision,
+          layerNames: shownNames,
           importedMods: importedMods,
           modsPath: modsPath,
           applier: UpdateApplier(
@@ -1828,6 +1842,16 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     final measured = await Future.wait([for (final folder in allFolders) sizeOf(folder)]);
     final sizeOfFolder = {for (var i = 0; i < allFolders.length; i++) allFolders[i]: measured[i]};
 
+    // By each row's id, which is unique where two dropped folders can share a name.
+    final patches = (await scanPlannedMods([
+      for (final folder in folders) PlannedMod(name: folder, sources: {folder: ''}),
+      for (final mod in combined)
+        PlannedMod(
+          name: 'combined:${mod.folders.first}',
+          sources: {for (final folder in mod.folders) folder: path.basename(folder)},
+        ),
+    ])).patchShaped;
+
     final combinedItems = <ImportItem>[];
     for (final mod in combined) {
       int? total = 0;
@@ -1847,6 +1871,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           guessedCharacter: guessed.character,
           guessedMember: guessed.member,
           memberTerm: guessed.memberTerm,
+          isPatch: patches.contains('combined:${mod.folders.first}'),
         ),
       );
     }
@@ -1875,10 +1900,22 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           guessedCharacter: guessed.character,
           guessedMember: guessed.member,
           memberTerm: guessed.memberTerm,
+          isPatch: patches.contains(folder),
         ),
       );
     }
     return [...items, ...combinedItems];
+  }
+
+  /// The mods of [library] that are a patch with nothing under it, read from their folders; only those with the name of
+  /// a patch among [items], since only a patch asks.
+  Future<Set<String>> _patchesNamedLike(List<ImportItem> items, List<ModInfo> library, String modsPath) async {
+    final names = {for (final item in items) if (item.isPatch) item.name.trim().toLowerCase()};
+    final scan = await scanPlannedMods([
+      for (final mod in library)
+        if (names.contains(mod.id.toLowerCase())) PlannedMod(name: mod.id, sources: {path.join(modsPath, mod.id): ''}),
+    ]);
+    return scan.patchShaped;
   }
 
   /// Opens Browse on [characterId]'s mods, and on [tab]'s for an agent with members.
