@@ -609,6 +609,9 @@ Future<List<NotificationLines>> applyPatchInstall(
   /// Told the source folder of each patch that did not go in or was not recorded.
   void Function(String folder)? onFailed,
 
+  /// Restore for a mod its write left broken (`restoreBrokenAction`).
+  NotificationAction? Function(BrokenMod? broken)? restore,
+
   /// Runs each write into an existing mod, so the app knows that mod's folder is being written
   /// (`whileWritingMod`). Without it the write just runs.
   Future<UpdateApplyResult> Function(String modId, Future<UpdateApplyResult> Function() write)? whileWriting,
@@ -646,7 +649,7 @@ Future<List<NotificationLines>> applyPatchInstall(
     onPatched?.call(write.into.modId);
     if (!result.success) {
       onFailed?.call(write.source.path);
-      failures.add(_patchWriteFailed(loc, notify, result, write.into));
+      failures.add(_patchWriteFailed(loc, notify, result, write.into, restore?.call(result.brokenMod(write.into.modId))));
       continue;
     }
     if (recorded?.ok != true) {
@@ -667,23 +670,15 @@ Future<List<NotificationLines>> applyPatchInstall(
   );
 }
 
-/// What a patch that did not go into [into] says. A copy that stopped part-way has its own words, since the mod is no
-/// longer as it was and an update's advice does not fit it.
+/// What a patch that did not go into [into] says.
 NotificationLines _patchWriteFailed(
   AppLocalizations loc,
   NotificationCenter notify,
   UpdateApplyResult result,
   InstallIntoMod into,
+  NotificationAction? restore,
 ) {
-  if (result.failure == UpdateApplyFailure.copy) {
-    return NotificationLines(
-      loc.t('mods.make_patch.stopped_title'),
-      loc.t('mods.snackbar.patch_left_changed', params: {'mod': into.modName}),
-      kind: NotificationKind.error,
-      characterId: into.characterId,
-    );
-  }
-  final lines = updateFailureMessage(loc, result, into.modName, notify);
+  final lines = updateFailureMessage(loc, result, into.modName, notify, restore: restore);
   return NotificationLines(lines.title, lines.body, kind: lines.kind, characterId: into.characterId, actions: lines.actions);
 }
 

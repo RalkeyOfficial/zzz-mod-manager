@@ -278,6 +278,24 @@ void main() {
         reason: 'the mod\'s own files are kept again, for the next removal');
   });
 
+  testWidgets('an Undo that fails says what to do and can be pressed again', (tester) async {
+    final origin = await patchedFolder(tester);
+    final run = watched();
+    await press(tester, origin, container: run.container);
+    await confirm(tester);
+    // Part of the saved copy can't be read, as a file another program holds.
+    final saved = p.join(library.snapshots.rootPath, library.uidOf(modName)!, library.snapshotsOf(modName).single, 'files', 'Ellen.ini');
+    Process.runSync('chmod', ['000', saved]);
+    addTearDown(() => Process.runSync('chmod', ['600', saved]));
+
+    final result = await undo(tester, run.container);
+
+    expect((result.kind, result.title), (NotificationKind.error, "Couldn't put the patch back"));
+    expect(result.body, contains('then try again'));
+    expect(result.body, endsWith("The mod stays off until it's restored."));
+    expect([for (final a in result.actions) a.label], ['Try again']);
+  });
+
   testWidgets('Undo with the copy gone says so and changes nothing',
       (tester) async {
     final origin = await patchedFolder(tester);
@@ -296,6 +314,7 @@ void main() {
       "Couldn't put the patch back",
       'The copy saved before the patch was taken out is no longer kept.',
     ));
+    expect(result.actions, isEmpty, reason: 'pressing it again could never work');
     expect(library.read(modName, 'Ellen.ini'), 'the mod');
     expect(library.originOf(modName)!.patches, isEmpty);
   });

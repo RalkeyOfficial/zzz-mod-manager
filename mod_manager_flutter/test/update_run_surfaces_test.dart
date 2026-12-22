@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
 import 'package:mod_manager_flutter/core/palette.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
@@ -16,7 +20,7 @@ import 'package:mod_manager_flutter/services/download/download_progress.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/update_job.dart';
 import 'package:mod_manager_flutter/services/origin_write.dart';
-import 'package:mod_manager_flutter/services/update_apply/update_applier.dart' show UpdateWriteStep;
+import 'package:mod_manager_flutter/services/update_apply/update_applier.dart' show UpdateWriteStep, WriteStop;
 import 'package:mod_manager_flutter/services/update_apply/update_layout.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_prepare.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_run_stages.dart';
@@ -249,7 +253,7 @@ void main() {
     });
 
     testWidgets('a halted run says what stopped it on the rows it holds, landed and unpacked ones included', (t) async {
-      const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.snapshotFailed), bySeq: 9);
+      const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.snapshotFailed), bySeq: 9, modName: 'Ellen');
       await pumpPanel(
         t,
         seeded([
@@ -258,7 +262,7 @@ void main() {
           updateJob(3, state: DownloadJobState.updating, step: UpdateStep.unpacked, halt: halt),
         ]),
       );
-      expect(find.text("Stopped: Couldn't save the old file as a snapshot. Nothing was changed."), findsNWidgets(3));
+      expect(find.text("Waiting: something went wrong with Ellen, and it could happen here too. Press Continue in Downloads to go on."), findsNWidgets(3));
       expect(find.text('Checking what is in the file'), findsNothing);
       expect(find.text('Unpacking'), findsNothing);
     });
@@ -288,6 +292,39 @@ void main() {
       }
     });
 
+    testWidgets('a mod left broken says so and offers Restore; one put back says nothing changed', (t) async {
+      final broken = (modId: 'mod1', snapshot: ModSnapshot(modName: 'mod1', modUid: 'u1', id: 's1', takenAt: aug, sizeBytes: 1, directory: Directory('/nonexistent')));
+      for (final (failure, line, restore) in [
+        (UpdateFailure(UpdateFailureKind.writtenPartway, stop: WriteStop.blocked, broken: broken),
+            "The mod is broken and turned off: it couldn't be put back completely because a file is open in another program", findsOneWidget),
+        (const UpdateFailure(UpdateFailureKind.rolledBack, stop: WriteStop.full),
+            'The drive is full. The old version is back, so nothing changed.', findsNothing),
+      ]) {
+        final job = failed(1, failure).copyWith(
+            modResults: [UpdateModResult(baseOf('mod1', 1), UpdateModEnd.failed, failure: failure)]);
+        await pumpPanel(t, seeded([job], library: [ModInfo(id: 'mod1', name: 'mod1', characterId: 'ellen', isActive: false)]));
+        expect(find.textContaining(line), findsOneWidget);
+        expect(find.text('Restore'), restore);
+        expect(find.text('How to fix it'), findsOneWidget);
+        expect(find.text('Try again'), findsNothing);
+      }
+    });
+
+    testWidgets('a failed job of several says why on the line of the mod it is about, not under the first mod', (t) async {
+      const failure = UpdateFailure(UpdateFailureKind.rolledBack, stop: WriteStop.blocked);
+      final mods = [baseOf('mod1', 1, name: 'Ellen'), baseOf('mod2', 1, name: 'Miyabi')];
+      await pumpPanel(t, seeded([
+        updateJob(1, state: DownloadJobState.failed, mods: mods, error: failure).copyWith(modResults: [
+          UpdateModResult.written(mods.first),
+          UpdateModResult(mods.last, UpdateModEnd.failed, failure: failure),
+        ]),
+      ]));
+      final why = find.textContaining("can't be changed", findRichText: true);
+      expect(why, findsOneWidget);
+      expect(t.widget<Text>(find.ancestor(of: why, matching: find.byType(Text)).first).textSpan?.toPlainText() ??
+          t.widget<Text>(find.ancestor(of: why, matching: find.byType(Text)).first).data, startsWith('Miyabi: '));
+    });
+
     testWidgets('a full disk at the download offers the guide beside Try again', (t) async {
       await pumpPanel(t, seeded([failed(1, const InsufficientSpaceException('', requiredBytes: 2 * mb, availableBytes: mb))]));
       expect(find.text('How to fix it'), findsOneWidget);
@@ -295,9 +332,9 @@ void main() {
     });
 
     testWidgets('a mod held by a halt is not told its own files are in', (t) async {
-      const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.notRecorded), bySeq: 9);
+      const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.notRecorded), bySeq: 9, modName: 'Ellen');
       await pumpPanel(t, seeded([updateJob(1, halt: halt)]));
-      expect(find.text("Stopped: a mod's data couldn't be saved"), findsOneWidget);
+      expect(find.text("Waiting: something went wrong with Ellen, and it could happen here too. Press Continue in Downloads to go on."), findsOneWidget);
     });
 
     testWidgets('Clear finished leaves a failed update in Needs your attention', (t) async {
@@ -427,12 +464,12 @@ void main() {
       expect(queue.pressed, ['cancel all']);
     });
 
-    testWidgets('a halted run has Continue and Cancel all, and the jobs it holds read Stopped', (t) async {
+    testWidgets('a halted run has Continue and Cancel all, and the jobs it holds say why they wait', (t) async {
       final queue = await pumpPanel(t, [
         updateJob(1, halt: halt),
         updateJob(2, state: DownloadJobState.downloaded, halt: halt),
       ]);
-      expect(find.text('Stopped: Not enough space — 2.0 MB needed, 1.0 MB free. Nothing was changed.'), findsNWidgets(2));
+      expect(find.text("Waiting: there wasn't enough room on the drive for another mod. Free some space, then press Continue in Downloads."), findsNWidgets(2));
       expect(find.widgetWithText(TextButton, 'Continue'), findsOneWidget);
       expect(find.widgetWithText(TextButton, 'Cancel all'), findsOneWidget);
 
@@ -551,9 +588,9 @@ void main() {
 
     testWidgets("a mod held because another's record was not saved is not told its own files are in", (t) async {
       for (final into in [null, 'mod3']) {
-        final halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.notRecorded, into: into), bySeq: 9);
+        final halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.notRecorded, into: into), bySeq: 9, modName: 'Ellen');
         await pumpUpdates(t, [updateJob(1, halt: halt)], {'mod1': check(1)}, mods: ['mod1']);
-        expect(inRow('mod1', find.text("a mod's data couldn't be saved")), findsOneWidget);
+        expect(inRow('mod1', find.text("something went wrong with Ellen, and it could happen here too. Press Continue in Downloads to go on.")), findsOneWidget);
       }
     });
 
@@ -801,12 +838,23 @@ void main() {
           reason: 'a failed job is taken off the list only by Remove from the list');
     });
 
-    testWidgets('a halted job that landed reads Stopped with the reason, not as checking', (t) async {
-      const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.snapshotFailed), bySeq: 9);
+    testWidgets('a mod left broken shows the whole reason, and Restore', (t) async {
+      final broken = (modId: 'mod1', snapshot: ModSnapshot(modName: 'mod1', modUid: 'u1', id: 's1', takenAt: aug, sizeBytes: 1, directory: Directory('/nonexistent')));
+      final failure = UpdateFailure(UpdateFailureKind.writtenPartway, stop: WriteStop.blocked, broken: broken);
+      final job = failed(1, failure).copyWith(modResults: [UpdateModResult(baseOf('mod1', 1), UpdateModEnd.failed, failure: failure)]);
+      await pumpUpdates(t, [job], {'mod1': check(1)}, mods: ['mod1']);
+      final reason = inRow('mod1', find.textContaining('then press Restore.'));
+      expect(reason, findsOneWidget);
+      expect(t.renderObject<RenderParagraph>(find.descendant(of: reason, matching: find.byType(RichText)).first).didExceedMaxLines, isFalse);
+      expect(inRow('mod1', find.text('Restore')), findsOneWidget);
+    });
+
+    testWidgets('a halted job that landed reads Waiting with the reason, not as checking', (t) async {
+      const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.snapshotFailed), bySeq: 9, modName: 'Ellen');
       await pumpUpdates(t, [updateJob(1, state: DownloadJobState.downloaded, halt: halt)], {'mod1': check(1)},
           mods: ['mod1']);
-      expect(inRow('mod1', find.text('Stopped')), findsOneWidget);
-      expect(inRow('mod1', find.text("Couldn't save the old file as a snapshot. Nothing was changed.")), findsOneWidget);
+      expect(inRow('mod1', find.text('Waiting')), findsOneWidget);
+      expect(inRow('mod1', find.text("something went wrong with Ellen, and it could happen here too. Press Continue in Downloads to go on.")), findsOneWidget);
       expect(inRow('mod1', find.byType(ProgressTrack)), findsNothing);
     });
 

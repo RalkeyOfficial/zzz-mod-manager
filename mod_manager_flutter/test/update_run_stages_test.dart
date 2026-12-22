@@ -737,17 +737,17 @@ void main() {
   test('how a folder\'s failed write is called: a copy that failed part-way and a snapshot halt the run', () {
     UpdateApplyResult failed(UpdateApplyFailure failure, {SnapshotNoRoom? room}) =>
         UpdateApplyResult.failed(failure, snapshotNoRoom: room);
-    expect(updateFailureOf(failed(UpdateApplyFailure.copy)).kind, UpdateFailureKind.writtenPartway);
-    expect(updateFailureOf(failed(UpdateApplyFailure.snapshot)).kind, UpdateFailureKind.snapshotFailed);
+    expect(updateFailureOf(failed(UpdateApplyFailure.copy), folderId: 'Ellen').kind, UpdateFailureKind.writtenPartway);
+    expect(updateFailureOf(failed(UpdateApplyFailure.snapshot), folderId: 'Ellen').kind, UpdateFailureKind.snapshotFailed);
     final noRoom = updateFailureOf(
-        failed(UpdateApplyFailure.snapshot, room: const SnapshotNoRoom(requiredBytes: 9, availableBytes: 3)));
+        failed(UpdateApplyFailure.snapshot, room: const SnapshotNoRoom(requiredBytes: 9, availableBytes: 3)), folderId: 'Ellen');
     expect((noRoom.kind, noRoom.requiredBytes, noRoom.availableBytes), (UpdateFailureKind.noSpace, 9, 3));
-    expect(updateFailureOf(failed(UpdateApplyFailure.layout)).kind, UpdateFailureKind.refused);
-    final blocked = updateFailureOf(failed(UpdateApplyFailure.recordBlocked));
+    expect(updateFailureOf(failed(UpdateApplyFailure.layout), folderId: 'Ellen').kind, UpdateFailureKind.refused);
+    final blocked = updateFailureOf(failed(UpdateApplyFailure.recordBlocked), folderId: 'Ellen');
     expect((blocked.kind, blocked.haltsRun), (UpdateFailureKind.recordBlocked, false), reason: 'one folder of its own');
-    expect(updateFailureOf(failed(UpdateApplyFailure.diskFull)).kind, UpdateFailureKind.noSpace);
+    expect(updateFailureOf(failed(UpdateApplyFailure.diskFull), folderId: 'Ellen').kind, UpdateFailureKind.noSpace);
     for (final halting in [UpdateApplyFailure.copy, UpdateApplyFailure.snapshot]) {
-      expect(updateFailureOf(failed(halting)).haltsRun, isTrue, reason: halting.name);
+      expect(updateFailureOf(failed(halting), folderId: 'Ellen').haltsRun, isTrue, reason: halting.name);
     }
   });
 

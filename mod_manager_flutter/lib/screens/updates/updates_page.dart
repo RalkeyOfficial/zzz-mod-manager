@@ -41,6 +41,7 @@ import '../components/update_run_words.dart';
 import '../components/update_undo_action.dart';
 import '../components/zenith_controls.dart';
 import '../dialogs/assume_current_dialog.dart';
+import '../dialogs/restore_snapshot_flow.dart' show restoreBrokenAction, watchRestoreOffered;
 import 'updates_coverage.dart';
 
 /// The Library's Updates page: how much of the library the app can check, the mods with a newer file, and the ones
@@ -975,6 +976,15 @@ class _RunStatus extends ConsumerWidget {
         );
       default:
     }
+    final broken = failed ? result?.failure?.broken : null;
+    if (watchRestoreOffered(ref, broken)) {
+      link = ZenithLink(
+        loc.t('mods.backups.restore'),
+        onTap: () => restoreBrokenAction(ProviderScope.containerOf(context, listen: false), loc, context.notify, broken)
+            ?.onPressed(),
+        style: text.bodySmall?.copyWith(fontWeight: FontWeight.w600, color: palette.accent),
+      );
+    }
     // The board's quiet Undo beside the outcome, on the row of a mod whose write the rule still lets it take back.
     if (undoOffered) {
       link = ZenithLink(
@@ -1009,8 +1019,6 @@ class _RunStatus extends ConsumerWidget {
         if (reason != null)
           Text(
             reason,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.end,
             style: text.bodySmall?.copyWith(color: palette.text3),
           ),

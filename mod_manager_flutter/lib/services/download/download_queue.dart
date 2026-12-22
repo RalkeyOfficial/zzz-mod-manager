@@ -666,6 +666,32 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     _replace(seq, (j) => j.copyWith(modResults: all, outcome: allUndone ? JobOutcome.undone : null));
   }
 
+  /// The mod in [folder] is whole again, so no job says any longer that its write left it broken, nor any halt.
+  void markMended(String folder) {
+    final mended = Map<Object, UpdateFailure>.identity();
+    UpdateFailure? of(Object? failure) => failure is UpdateFailure && failure.broken?.modId == folder
+        ? mended.putIfAbsent(failure, failure.mended)
+        : null;
+    final next = [
+      for (final job in state)
+        if (of(job.error) != null || of(job.halt?.cause) != null || job.modResults.any((r) => of(r.failure) != null))
+          job.copyWith(
+            error: of(job.error),
+            modResults: [
+              for (final r in job.modResults)
+                if (of(r.failure) case final failure?) r.withFailure(failure) else r,
+            ],
+          ).withHalt(switch (job.halt) {
+            final halt? => UpdateHalt(
+                cause: of(halt.cause) ?? halt.cause, bySeq: halt.bySeq, modId: halt.modId, modName: halt.modName),
+            null => null,
+          })
+        else
+          job,
+    ];
+    if (mended.isNotEmpty) state = next;
+  }
+
   /// A press of Undo on the mod in the folder [modId] of the update job [seq] did nothing, for [problem]. Its row says "Couldn't undo".
   void markUndoFailed(int seq, String modId, UpdateUndoProblem problem) {
     final job = _jobOf(seq);

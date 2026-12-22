@@ -18,6 +18,7 @@ import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
 import '../components/import_failure_message.dart';
 import 'member_move_flow.dart';
+import 'restore_snapshot_flow.dart' show restoreBrokenAction;
 import 'update_failure_message.dart';
 
 final Logger _log = Logger('update.apply');
@@ -119,7 +120,9 @@ Future<({List<String> updated, List<NotificationLines> failures, Set<String> fai
       return outcome;
     });
     if (!outcome.success) {
-      failures.add(updateFailureMessage(loc, outcome.write, mod.name, container.read(notificationsProvider.notifier)));
+      final notify = container.read(notificationsProvider.notifier);
+      failures.add(updateFailureMessage(loc, outcome.write, mod.name, notify,
+          restore: restoreBrokenAction(container, loc, notify, outcome.write.brokenMod(mod.id))));
       continue;
     }
     // The record still names the old file, so the update check's verdict stays true of it.

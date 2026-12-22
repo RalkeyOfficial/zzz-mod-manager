@@ -11,7 +11,7 @@ import '../../services/download/download_job.dart';
 import '../../services/download/download_progress.dart';
 import '../../services/download/queue_policy.dart';
 import '../../services/download/update_job.dart';
-import '../../services/update_apply/update_applier.dart' show UpdateWriteStep;
+import '../../services/update_apply/update_applier.dart' show UpdateWriteStep, WriteStop;
 import '../../services/update_apply/update_undo.dart' show updateUndoRecordOf;
 import '../../utils/byte_format.dart';
 import 'resolve/resolve_fragments.dart';
@@ -98,15 +98,24 @@ String updateInstallingText(AppLocalizations loc, UpdateWriteStep? step) => step
     ? loc.t('downloads.update.installing')
     : loc.t('downloads.update.card_installing', params: {'step': updateStepText(loc, step)});
 
-/// "Stopped: the disk is full", for a job the run's halt holds.
+/// "Waiting: there wasn't enough room on the drive for Ellen…", for a job the run's halt holds.
 String updateStoppedText(AppLocalizations loc, UpdateHalt halt) =>
     loc.t('downloads.update.stopped', params: {'reason': updateHeldReason(loc, halt)});
 
-/// Why a mod held by [halt] waits. Nothing was written to it, so not in the words of a mod whose files went in.
-String updateHeldReason(AppLocalizations loc, UpdateHalt halt) => switch (halt.cause) {
-      UpdateFailure(kind: UpdateFailureKind.notRecorded) => loc.t('downloads.update.failure.not_recorded_halt'),
-      final cause => updateFailureText(loc, cause),
-    };
+/// Why a mod held by [halt] waits, and what sets it going: which mod failed, never in words that read as this one's.
+String updateHeldReason(AppLocalizations loc, UpdateHalt halt) {
+  final cause = switch (halt.cause) {
+    UpdateFailure(kind: UpdateFailureKind.noSpace) ||
+    UpdateFailure(stop: WriteStop.full) ||
+    InsufficientSpaceException() =>
+      'full',
+    _ => 'other',
+  };
+  final name = halt.modName ?? halt.modId;
+  return name == null
+      ? loc.t('downloads.update.held.${cause}_unnamed')
+      : loc.t('downloads.update.held.$cause', params: {'mod': name});
+}
 
 /// The Updates page row's status for [phase], of [job].
 String updatePhaseLabel(AppLocalizations loc, DownloadJob job, UpdatePhase phase) => switch (phase) {
@@ -206,7 +215,7 @@ String updateQuestionText(AppLocalizations loc, DownloadJob job, {int folderCoun
 /// Why an update failed: one of the run's own failures, or a transfer's.
 /// [keptIn] is the folder an archive that could not be unpacked was left in.
 String updateFailureText(AppLocalizations loc, Object? error, {String? keptIn}) => switch (error) {
-      UpdateFailure(:final kind, :final requiredBytes, :final availableBytes, :final into) => switch (kind) {
+      UpdateFailure(:final kind, :final requiredBytes, :final availableBytes, :final into, :final stop) => switch (kind) {
           UpdateFailureKind.noSpace when requiredBytes != null && availableBytes != null =>
             loc.t('downloads.update.failure.no_space', params: {
               'required': formatBytes(requiredBytes),
@@ -214,7 +223,10 @@ String updateFailureText(AppLocalizations loc, Object? error, {String? keptIn}) 
             }),
           UpdateFailureKind.noSpace => loc.t('downloads.update.failure.no_space_unsized'),
           UpdateFailureKind.snapshotFailed => loc.t('downloads.update.failure.snapshot_failed'),
-          UpdateFailureKind.writtenPartway => loc.t('downloads.update.failure.written_partway'),
+          UpdateFailureKind.rolledBack || UpdateFailureKind.writtenPartway when into != null => loc.t(
+              'downloads.update.failure.in_mod',
+              params: {'mod': into, 'reason': _brokenText(loc, kind, stop)}),
+          UpdateFailureKind.rolledBack || UpdateFailureKind.writtenPartway => _brokenText(loc, kind, stop),
           UpdateFailureKind.writeInterrupted => loc.t('downloads.update.failure.write_interrupted'),
           UpdateFailureKind.unpackFailed => keptIn == null
               ? loc.t('downloads.update.failure.unpack_failed_unplaced')
@@ -235,6 +247,12 @@ String updateFailureText(AppLocalizations loc, Object? error, {String? keptIn}) 
       DownloadStalledException() => loc.t('downloads.update.failure.stalled'),
       _ => downloadFailureText(loc, error),
     };
+
+/// What a write that broke says: why, and whether the old files are back.
+String _brokenText(AppLocalizations loc, UpdateFailureKind kind, WriteStop? stop) {
+  final outcome = kind == UpdateFailureKind.rolledBack ? 'rolled_back' : 'left_broken';
+  return loc.t('downloads.update.failure.${outcome}_${(stop ?? WriteStop.unknown).name}');
+}
 
 /// What went wrong with a transfer, as specifically as the failure allows.
 ///

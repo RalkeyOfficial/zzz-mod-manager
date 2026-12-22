@@ -38,7 +38,7 @@ const _storedReasons = [
   (UpdateUndoProblem.notSaved, "the folder couldn't be saved as a snapshot first, so nothing was changed"),
   (UpdateUndoProblem.recordNotRemoved, "the patch's files were already gone and its record couldn't be removed; no file was moved"),
   (UpdateUndoProblem.recordKept, "the patch's files were taken out, but its record couldn't be saved, so the mod still lists it"),
-  (UpdateUndoProblem.partWay, 'it stopped part-way and the folder is not as it was; History has its saved versions'),
+  (UpdateUndoProblem.partWay, 'it stopped halfway, so the mod may be broken; restore a saved version from its History'),
   (
     UpdateUndoProblem.reorderLeft,
     "files from an earlier change to the patch order couldn't be put back, so nothing was changed and the mod is left off",
@@ -74,13 +74,12 @@ void main() {
       );
 
   /// What the write did to [folder]: [dropped] files removed and the Swap key moved from F7 to F8.
-  AppliedUpdate applied(String folder, {int dropped = 2, List<String> notPutBack = const []}) => AppliedUpdate(
+  AppliedUpdate applied(String folder, {int dropped = 2}) => AppliedUpdate(
         mod: mod(folder),
         result: UpdateApplyResult(
           snapshot: null,
           filesWritten: 3,
           reactivated: false,
-          patchFilesNotPutBack: notPutBack,
           droppedFiles: [for (var i = 0; i < dropped; i++) 'old$i.dds'],
           keybindChanges: const [
             KeybindChange(section: 'KeySwap', displayName: 'Swap', before: 'F7', after: 'F8', kind: KeybindChangeKind.rebound),
@@ -89,12 +88,12 @@ void main() {
       );
 
   /// mod1's job, written, with what its write did and left for Undo; [result] in place of plain "written".
-  DownloadJob written({UpdateModResult? result, List<String> notPutBack = const []}) => updateJob(1, state: DownloadJobState.done).copyWith(
+  DownloadJob written({UpdateModResult? result}) => updateJob(1, state: DownloadJobState.done).copyWith(
         outcome: JobOutcome.updated,
         finishedAt: aug,
         modResults: [result ?? UpdateModResult.written(baseOf('mod1', 1))],
         report: UpdateReport(
-          applied: [applied('mod1', notPutBack: notPutBack)],
+          applied: [applied('mod1')],
           outcome: const GroupWriteOutcome(settledMarks: {'mod1'}, changed: true),
           removedMarks: {'mod1': check(1)},
           undo: {'mod1': record('mod1')},
@@ -241,16 +240,6 @@ void main() {
       await t.tap(find.widgetWithText(FilledButton, 'Close'));
       await t.pumpAndSettle();
       expect(find.text('Swap'), findsNothing);
-    });
-
-    testWidgets("patch files that couldn't be put back are counted on the row", (t) async {
-      await pumpUpdates(t, seeded([written(notPutBack: const ['Body.dds', 'Hair.dds'])], library: ['mod1']), const {});
-      expect(inRow('mod1', find.text("2 patch files couldn't be put back")), findsOneWidget);
-    });
-
-    testWidgets('a patch put back whole is not mentioned', (t) async {
-      await pumpUpdates(t, seeded([written()], library: ['mod1']), const {});
-      expect(inRow('mod1', find.textContaining("couldn't be put back")), findsNothing);
     });
 
     testWidgets('Undo not offered: the plain Updated row, its detail still there', (t) async {

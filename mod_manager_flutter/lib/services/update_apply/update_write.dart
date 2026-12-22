@@ -23,6 +23,7 @@ import '../../models/origin_enums.dart';
 import '../../utils/gamebanana_url.dart';
 import '../../utils/state_providers.dart';
 import '../download/download_job.dart';
+import '../download/download_queue.dart';
 import '../folder_contents.dart';
 import '../mod_manager_service.dart';
 import '../origin_write.dart';
@@ -270,6 +271,7 @@ Future<void> _writeAll({
       applied.add(AppliedUpdate(mod: target.mod, result: result, writesStarted: writesStarted));
       // Whether the write landed or not, and before anything below can throw: a failed write may still have changed the folder, and a file written over one of the same size can keep its times on NTFS (`docs/library-screen.md` §12).
       mods.invalidateKeybinds(target.mod.id);
+      if (result.success) container.read(downloadQueueProvider.notifier).markMended(target.mod.id);
 
       // Before the success check: a snapshot exists once the write got past its snapshot step, and a failed copy sends the user to the rollback menu, which is drawn from this cached set.
       // Pruning runs whenever one was taken, since a copy that failed part-way still added a whole folder to the budget.
@@ -336,7 +338,10 @@ Future<UpdateReport> _writePatch(
 
   var applied = [AppliedUpdate(mod: mod, result: result, writesStarted: writesStarted)];
   final outcome = _withPlacement(const GroupWriteOutcome(settledMarks: <String>{}, changed: false), applied);
-  if (!result.success) return UpdateReport(applied: applied, outcome: outcome);
+  if (!result.success) {
+    if (outcome.changed) container.invalidate(libraryProvider);
+    return UpdateReport(applied: applied, outcome: outcome);
+  }
   final mods = services.mods;
 
   // One write for whichever layer this was, found by its key.
@@ -399,6 +404,7 @@ Future<UpdateApplyResult> _placeLayer(
 /// its in-game keys are read again, and the snapshots pruned when one was taken, as a placement that failed part-way still added a whole folder to the budget (`docs/applying-updates.md` §5).
 Future<void> _afterPlacement(ProviderContainer container, UpdateServices services, String modId, UpdateApplyResult result) async {
   services.mods.invalidateKeybinds(modId);
+  if (result.success) container.read(downloadQueueProvider.notifier).markMended(modId);
   if (result.snapshot != null) {
     container.invalidate(modBackupsProvider);
     await services.snapshots.prune();

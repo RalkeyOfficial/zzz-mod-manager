@@ -39,6 +39,7 @@ import 'named_base_flow.dart' show FetchedBase;
 import 'patch_install_flow.dart';
 import 'patch_install_prompt.dart';
 import 'patch_modal.dart' show PatchSource;
+import 'restore_snapshot_flow.dart' show restoreBrokenAction;
 
 final Logger _files = Logger('fileops');
 final _log = Logger('install');
@@ -689,6 +690,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
       amend: modManager.updateModOrigin,
       onPatched: modManager.invalidateKeybinds,
       onPatchedInto: (modId) => forgetUpdateCheck(container, modId),
+      restore: (broken) => restoreBrokenAction(container, loc, container.read(notificationsProvider.notifier), broken),
       whileWriting: (modId, write) => whileWritingMod(container, modId, write, kind: ModWriteKind.patchInstall),
       patch: patch,
     );

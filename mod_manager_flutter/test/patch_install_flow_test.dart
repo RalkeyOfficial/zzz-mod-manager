@@ -61,9 +61,10 @@ class _FakeActivation implements ModActivationPort {
 
 /// A patch write that ends in [failure].
 class _FailsApplier extends UpdateApplier {
-  _FailsApplier(this.failure, {required super.snapshots}) : super(activation: _FakeActivation());
+  _FailsApplier(this.failure, {required super.snapshots, this.snapshot}) : super(activation: _FakeActivation());
 
   final UpdateApplyFailure failure;
+  final ModSnapshot? snapshot;
 
   @override
   Future<UpdateApplyResult> applyPatchInto({
@@ -75,7 +76,7 @@ class _FailsApplier extends UpdateApplier {
     required PatchPlacement placement,
     DownloadKey? layer,
     void Function(UpdateWriteStep step)? onStep,
-  }) async => UpdateApplyResult.failed(failure);
+  }) async => UpdateApplyResult.failed(failure, snapshot: snapshot);
 }
 
 void main() {
@@ -573,6 +574,8 @@ void main() {
         },
       );
       final keysDropped = <String>[];
+      final snapshot = ModSnapshot(
+          modName: 'Ellen', modUid: 'u1', id: 's1', takenAt: DateTime.utc(2026), sizeBytes: 1, directory: Directory('/nonexistent'));
 
       final lines = await applyPatchInstall(
         loc,
@@ -580,13 +583,16 @@ void main() {
         decision: decision,
         importedMods: const [],
         modsPath: modsPath,
-        applier: _FailsApplier(UpdateApplyFailure.copy, snapshots: SnapshotService(rootPath: p.join(tmp.path, 'backups'))),
+        applier: _FailsApplier(UpdateApplyFailure.copy,
+            snapshots: SnapshotService(rootPath: p.join(tmp.path, 'backups')), snapshot: snapshot),
         amend: amend,
         patch: patchFromAPage,
         onPatched: keysDropped.add,
+        restore: (broken) => broken == null ? null : NotificationAction('Restore ${broken.modId} to ${broken.snapshot.id}', () {}),
       );
 
-      expect(lines.map((l) => l.title), ['Putting the patch in stopped part-way']);
+      expect(lines.map((l) => l.title), ['“Ellen” is broken and turned off']);
+      expect([for (final a in lines.single.actions) a.label], contains('Restore Ellen to s1'));
       expect(keysDropped, ['Ellen']);
     });
 

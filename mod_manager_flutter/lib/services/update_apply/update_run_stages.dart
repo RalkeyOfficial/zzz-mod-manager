@@ -301,7 +301,7 @@ Future<UpdateStageResult> writeUpdateJob(
             ? UpdateModResult.written(mod, patchedInto: into.id)
             : UpdateModResult.skipped(mod, UpdateSkipReason.patchAddedElsewhere, patchedInto: into.id);
       } else {
-        results[mod.modId] = UpdateModResult(mod, UpdateModEnd.failed, failure: updateFailureOf(applied.result));
+        results[mod.modId] = UpdateModResult(mod, UpdateModEnd.failed, failure: updateFailureOf(applied.result, folderId: into.id, into: onTop ? null : into.name));
       }
     }
   } finally {
@@ -320,7 +320,7 @@ Future<UpdateStageResult> writeUpdateJob(
         ? UpdateModResult.written(mod)
         : result.failure == UpdateApplyFailure.modMissing
             ? UpdateModResult.skipped(mod, UpdateSkipReason.modGone)
-            : UpdateModResult(mod, UpdateModEnd.failed, failure: updateFailureOf(result));
+            : UpdateModResult(mod, UpdateModEnd.failed, failure: updateFailureOf(result, folderId: mod.modId));
   }
   for (final skipped in report.skipped) {
     final mod = job.update!.modIn(skipped.id)!;
@@ -881,9 +881,9 @@ UpdateFailure _refusalOf(UpdateTarget target) => target.preview.layout.problem =
     : UpdateFailure(UpdateFailureKind.refused, cause: target.refusal);
 
 /// The failure of one folder's write, as the run calls it.
-/// No room for its snapshot, a snapshot that could not be taken and a copy that failed part-way halt the run.
+/// [folderId] is the folder written, and [into] names it when it is another mod's.
 @visibleForTesting
-UpdateFailure updateFailureOf(UpdateApplyResult result) => switch (result.failure) {
+UpdateFailure updateFailureOf(UpdateApplyResult result, {required String folderId, String? into}) => switch (result.failure) {
       UpdateApplyFailure.snapshot => switch (result.snapshotNoRoom) {
           final room? => UpdateFailure(
               UpdateFailureKind.noSpace,
@@ -892,7 +892,16 @@ UpdateFailure updateFailureOf(UpdateApplyResult result) => switch (result.failur
             ),
           null => UpdateFailure(UpdateFailureKind.snapshotFailed, cause: result.error),
         },
-      UpdateApplyFailure.copy => UpdateFailure(UpdateFailureKind.writtenPartway, cause: result.error),
+      UpdateApplyFailure.rolledBack =>
+        UpdateFailure(UpdateFailureKind.rolledBack, cause: result.error, stop: result.stop, into: into),
+      UpdateApplyFailure.copy =>
+        UpdateFailure(
+          UpdateFailureKind.writtenPartway,
+          cause: result.error,
+          stop: result.stop,
+          into: into,
+          broken: result.brokenMod(folderId),
+        ),
       UpdateApplyFailure.layout || UpdateApplyFailure.baseUnderRefused =>
         UpdateFailure(UpdateFailureKind.refused, cause: result.error),
       UpdateApplyFailure.reorderLeft => UpdateFailure(UpdateFailureKind.reorderLeft, cause: result.error),

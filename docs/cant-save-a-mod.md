@@ -1,8 +1,10 @@
-# "Nothing was changed": when Zenith can't save a mod
+# When Zenith can't save or update a mod
 
 Zenith keeps a small file inside every mod: `.zzz-mod-manager/metadata.json`. It holds the mod's description, its character, and which version you have.
 
-Before an update, a reinstall or a patch, Zenith checks that it can save that file. If it can't, it stops there. **Your mod is exactly as it was**, and you can start the update again once the cause is gone.
+Before an update, a reinstall or a patch, Zenith checks that it can save that file. If it can't, it stops there. If something goes wrong later, while the new files go in, Zenith puts the old ones back. Either way **your mod is exactly as it was**, and you can start the update again once the cause is gone.
+
+If the message says the mod is broken and turned off, go to [The mod is broken and turned off](#the-mod-is-broken-and-turned-off) first.
 
 The usual causes are a full drive, a file another program has open, and a folder that Zenith isn't allowed to change.
 
@@ -27,12 +29,13 @@ If an update stopped while it was still downloading and the drive has room, Zeni
 
 This happens mostly on Windows.
 
-1. Close any text editor, archive program or File Explorer window that has the mod's folder open.
-2. Pause OneDrive, Dropbox or another sync program if your mods are in a folder it syncs.
-3. Wait a minute and try again. A virus scanner can hold a file for a moment after it changes.
-4. Still blocked? Restart the computer and update the mod before you open anything else.
+1. Close the game. It keeps the files of mods that are on open.
+2. Close any text editor, archive program or File Explorer window that has the mod's folder open.
+3. Pause OneDrive, Dropbox or another sync program if your mods are in a folder it syncs.
+4. Wait a minute and try again. A virus scanner can hold a file for a moment after it changes.
+5. Still blocked? Restart the computer and update the mod before you open anything else.
 
-To see which program it is on Windows, install Microsoft PowerToys, right-click `metadata.json` and choose **Unlock with File Locksmith**.
+To see which program it is on Windows, install Microsoft PowerToys, right-click the mod's folder and choose **Unlock with File Locksmith**.
 
 ## Zenith isn't allowed to change the folder
 
@@ -48,6 +51,16 @@ To see which program it is on Windows, install Microsoft PowerToys, right-click 
 2. If the `w` is missing, add it with `chmod -R u+w "<the mod's folder>"`.
 3. If the folder belongs to another user, such as `root`, make it yours with `sudo chown -R "$USER" "<the mod's folder>"`.
 4. If every mod has the problem, the drive may be mounted read-only. This is common with a Windows drive after Windows was hibernated: start Windows and shut it down fully.
+
+## The mod is broken and turned off
+
+Zenith tried to put the old files back, and couldn't. It turned the mod off, so the game doesn't load half of it. The old version is saved.
+
+1. Fix the cause: [the drive is full](#the-drive-is-full), [the file is open in another program](#the-file-is-open-in-another-program) or [Zenith isn't allowed to change the folder](#zenith-isnt-allowed-to-change-the-folder).
+2. Press Restore on the message, or on the mod's row in Downloads. If both are gone, open the mod's page, then History, and restore the newest version there. It comes back on if it was on before.
+3. Do the update, the reinstall or the patch again.
+
+If you turned on another mod of the same character meanwhile, and only one may be on at a time, the restored mod stays off.
 
 ## "The files are in, but Zenith couldn't save that"
 

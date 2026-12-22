@@ -1,11 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 
+import '../../core/constants.dart';
 import '../../utils/directory_copy.dart';
 import '../../utils/directory_size.dart';
 import '../../utils/path_helper.dart';
+import '../layer_store.dart';
 import '../log/logger.dart';
 import '../platform_service_factory.dart';
 import 'retention.dart';
@@ -231,19 +234,189 @@ class SnapshotService {
   ///
   /// A copy, not a replacement: the caller removes what the newer version added afterwards,
   /// so a copy that fails part-way has deleted nothing. The caller asks [isWhole] first.
-  Future<bool> restoreInto(ModSnapshot snapshot, Directory modFolder) async {
+  /// Null when it worked, otherwise what stopped it.
+  Future<Object?> restoreInto(ModSnapshot snapshot, Directory modFolder) async {
     try {
       final files = Directory(path.join(snapshot.directory.path, 'files'));
-      if (!await files.exists()) return false;
+      if (!await files.exists()) return StateError('the saved files are gone');
       if (!await modFolder.exists()) await modFolder.create(recursive: true);
       await copyDirectory(files, modFolder);
-      return true;
+      return null;
     } catch (e) {
       _log.error('could not restore a snapshot', error: e, fields: {
         'mod': snapshot.modName,
         'snapshot': snapshot.id,
       });
-      return false;
+      return e;
+    }
+  }
+
+  /// Makes [modFolder] hold the files of [snapshot] again after a write that broke, and nothing else. Null when it does,
+  /// otherwise the first error, with every file that could be put back in place.
+  ///
+  /// The write's own files go first, which on a full drive is the room the old ones need. A file that is still the
+  /// saved one is left alone: it may be the one another program holds open. The mod's data is not touched, only the
+  /// layers' stores beside it, since a write records what it did after its files.
+  Future<Object?> putBack(ModSnapshot snapshot, Directory modFolder) async {
+    final saved = Directory(path.join(snapshot.directory.path, 'files'));
+    Object? first;
+    Future<void> attempt(String relative, Future<void> Function() step) async {
+      try {
+        await step();
+      } catch (e) {
+        first ??= e;
+        _log.warning('could not put a file back after a write that broke',
+            error: e, fields: {'mod': snapshot.modName, 'file': relative});
+      }
+    }
+
+    try {
+      // Read before anything goes, so a saved copy that can't be read costs no file.
+      final old = await _entriesOf(saved);
+      final left = <String>{};
+      final directories = <Directory>[];
+      for (final entity in await _entriesOf(modFolder)) {
+        if (entity is Directory) {
+          directories.add(entity);
+          continue;
+        }
+        if (entity is! File) continue;
+        final relative = _relative(entity, modFolder);
+        if (!_putsBack(relative)) continue;
+        await attempt(relative, () async {
+          final original = File(path.join(saved.path, relative));
+          if (await original.exists() && await _isStill(entity, original)) {
+            left.add(relative);
+          } else {
+            await entity.delete();
+          }
+        });
+      }
+      // The deepest first, so a folder that held only new folders goes too, and before the copies, since an old
+      // file can have the name of a new folder.
+      for (final directory in directories.reversed) {
+        final relative = _relative(directory, modFolder);
+        if (!_putsBack(relative) || await Directory(path.join(saved.path, relative)).exists()) continue;
+        if (await directory.exists() && await directory.list().isEmpty) await attempt(relative, directory.delete);
+      }
+      for (final entity in old) {
+        final relative = _relative(entity, saved);
+        if (left.contains(relative) || !_putsBack(relative)) continue;
+        final target = path.join(modFolder.path, relative);
+        await attempt(relative, () async {
+          if (entity is Directory) {
+            await Directory(target).create(recursive: true);
+          } else if (entity is File) {
+            await File(target).parent.create(recursive: true);
+            await copyKeepingTime(entity, target);
+          }
+        });
+      }
+    } catch (e) {
+      _log.error('could not read a folder to put it back', error: e, fields: {'mod': snapshot.modName});
+      first ??= e;
+    }
+    return first;
+  }
+
+  /// Whether [file] is still the saved [original]. One that can't be opened, as another program may hold it, is judged by
+  /// its size and time.
+  static Future<bool> _isStill(File file, File original) async {
+    final time = await original.lastModified();
+    final sameTime = (await file.lastModified()).difference(time).abs() < const Duration(seconds: 1);
+    final bool same;
+    try {
+      same = await sameContents(file, original);
+    } on FileSystemException {
+      if (sameTime && await file.length() == await original.length()) return true;
+      rethrow;
+    }
+    // The new version can hold the same bytes under another time, and a shader pair is used by its times.
+    if (same && !sameTime) await file.setLastModified(time);
+    return same;
+  }
+
+  static Future<List<FileSystemEntity>> _entriesOf(Directory root) =>
+      root.list(recursive: true, followLinks: false).toList();
+
+  static String _relative(FileSystemEntity entity, Directory root) =>
+      path.posix.joinAll(path.split(path.relative(entity.path, from: root.path)));
+
+  /// Whether [putBack] is about [relative]: everything but the mod's data, whose stores it does cover.
+  static bool _putsBack(String relative) =>
+      relative.split('/').first.toLowerCase() != AppConstants.modMetadataDirName.toLowerCase() ||
+      LayerStore.holds(relative);
+
+  /// Remembers that [modFolder] was left broken as it is now and [snapshot] is what it goes back to, and whether the mod
+  /// was on before the write that broke it ([wasOn]).
+  ///
+  /// Kept beside the snapshot, so it is still known after a restart, and in memory, since the drive may be too full to
+  /// write it.
+  Future<void> markBroken(ModSnapshot snapshot, Directory modFolder, {required bool wasOn}) async {
+    final state = await _stateOf(modFolder);
+    if (state == null) return;
+    _broken[snapshot.directory.path] = (wasOn: wasOn, state: state);
+    try {
+      await _brokenFile(snapshot).writeAsString(jsonEncode({'was_on': wasOn, 'state': state}));
+    } catch (e) {
+      _log.warning('could not save that a mod is broken', error: e, fields: {'mod': snapshot.modName});
+    }
+  }
+
+  /// What the mod [modUid] goes back to when [modFolder] is still as a write that broke left it, or null. Any change to
+  /// its files since makes it a folder like any other, whose files are worth a snapshot.
+  Future<BrokenState?> brokenState(String modUid, Directory modFolder) async {
+    try {
+      for (final snapshot in await list(modUid)) {
+        final marked = _broken[snapshot.directory.path] ?? await _readBroken(snapshot);
+        if (marked != null && marked.state == await _stateOf(modFolder)) return (snapshot: snapshot, wasOn: marked.wasOn);
+      }
+    } catch (e) {
+      _log.warning('could not read whether a mod is broken', error: e, fields: {'uid': modUid});
+    }
+    return null;
+  }
+
+  /// Forgets that the mod of [snapshot] is broken.
+  Future<void> clearBroken(ModSnapshot snapshot) async {
+    _broken.remove(snapshot.directory.path);
+    try {
+      final file = _brokenFile(snapshot);
+      if (await file.exists()) await file.delete();
+    } catch (e) {
+      // It no longer matches the folder, so it means nothing.
+      _log.warning('could not delete a broken mod\'s mark', error: e, fields: {'mod': snapshot.modName});
+    }
+  }
+
+  final Map<String, ({bool wasOn, String state})> _broken = {};
+
+  static File _brokenFile(ModSnapshot snapshot) => File(path.join(snapshot.directory.path, 'broken.json'));
+
+  static Future<({bool wasOn, String state})?> _readBroken(ModSnapshot snapshot) async {
+    final file = _brokenFile(snapshot);
+    if (!await file.exists()) return null;
+    return switch (jsonDecode(await file.readAsString())) {
+      {'was_on': final bool wasOn, 'state': final String state} => (wasOn: wasOn, state: state),
+      _ => null,
+    };
+  }
+
+  /// The names, sizes and times of the files [putBack] is about, as one hash. Null when they can't be read.
+  static Future<String?> _stateOf(Directory modFolder) async {
+    try {
+      final lines = <String>[];
+      for (final entity in await _entriesOf(modFolder)) {
+        final relative = _relative(entity, modFolder);
+        if (entity is! File || !_putsBack(relative)) continue;
+        final stat = await entity.stat();
+        lines.add('$relative|${stat.size}|${stat.modified.millisecondsSinceEpoch}');
+      }
+      lines.sort();
+      return sha1.convert(utf8.encode(lines.join('\n'))).toString();
+    } catch (e) {
+      _log.warning('could not read a broken mod\'s files', error: e);
+      return null;
     }
   }
 
@@ -462,6 +635,9 @@ enum SnapshotReason {
         SnapshotReason.beforePatchRemoval => 'before_patch_removal',
       };
 }
+
+/// A mod a write left broken: the snapshot it goes back to, and whether it was on before that write.
+typedef BrokenState = ({ModSnapshot snapshot, bool wasOn});
 
 /// One snapshot on disk.
 class ModSnapshot {

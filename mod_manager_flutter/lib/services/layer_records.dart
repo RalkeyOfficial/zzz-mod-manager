@@ -107,6 +107,9 @@ enum LayersNotReady {
 
   /// A reorder that stopped part-way left files that still could not be put back.
   reorderLeft,
+
+  /// A write left the mod broken and its old files still could not be put back.
+  broken,
 }
 
 /// What [LayerRecords.ready] found: the record to plan against, or why the write stops.

@@ -17,6 +17,7 @@ import 'package:mod_manager_flutter/screens/components/downloads_panel.dart';
 import 'package:mod_manager_flutter/screens/components/question_parts.dart';
 import 'package:mod_manager_flutter/screens/components/update_run_words.dart';
 import 'package:mod_manager_flutter/screens/dialogs/install_archive_flow.dart';
+import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
 import 'package:mod_manager_flutter/services/bulk_update_check.dart';
 import 'package:mod_manager_flutter/services/download/download_exceptions.dart';
 import 'package:mod_manager_flutter/services/download/download_handle.dart';
@@ -28,7 +29,7 @@ import 'package:mod_manager_flutter/services/download/update_job.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_endpoints.dart';
 import 'package:mod_manager_flutter/services/log/log_sinks.dart';
-import 'package:mod_manager_flutter/services/update_apply/update_applier.dart' show UpdateWriteStep;
+import 'package:mod_manager_flutter/services/update_apply/update_applier.dart' show UpdateWriteStep, WriteStop;
 import 'package:mod_manager_flutter/services/update_apply/update_layout.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_prepare.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_run_stages.dart';
@@ -681,8 +682,8 @@ void main() {
       await t.pump(const Duration(seconds: 6));
     });
 
-    testWidgets('a job the halt holds after it landed says Stopped on its card, with no sweep', (t) async {
-      const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.snapshotFailed), bySeq: 9);
+    testWidgets('a job the halt holds after it landed says why it waits on its card, with no sweep', (t) async {
+      const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.snapshotFailed), bySeq: 9, modName: 'Ellen');
       final container = seeded([
         updateJob(1, state: DownloadJobState.downloaded, halt: halt),
         updateJob(2, state: DownloadJobState.updating, step: UpdateStep.unpacked, halt: halt),
@@ -690,7 +691,7 @@ void main() {
       await host(t, container);
       expect(stages.prepared, isEmpty);
       for (final card in deck(container)) {
-        expect(card.body, "Stopped: Couldn't save the old file as a snapshot. Nothing was changed.");
+        expect(card.body, "Waiting: something went wrong with Ellen, and it could happen here too. Press Continue in Downloads to go on.");
         expect(card.progress, 0);
       }
       expect(deck(container), hasLength(2));
@@ -795,6 +796,50 @@ void main() {
         expect(errors(container), isEmpty);
       });
     }
+
+    testWidgets('a mod left broken has Restore on the halt card and on its own, and neither outlives the restore', (t) async {
+      final broken = (
+        modId: 'mod1',
+        snapshot: ModSnapshot(
+            modName: 'mod1', modUid: 'u1', id: 's1', takenAt: DateTime.utc(2026), sizeBytes: 1, directory: Directory('/nonexistent')),
+      );
+      final failure = UpdateFailure(UpdateFailureKind.writtenPartway, stop: WriteStop.blocked, broken: broken);
+      Iterable<AppNotification> errors(ProviderContainer container) =>
+          cards(container).where((n) => n.kind == NotificationKind.error);
+      List<String> labels(AppNotification card) => [for (final a in card.actions) a.label];
+      for (final continued in [false, true]) {
+        final container = seeded([landed(1, 10), landed(2, 20)],
+            library: [ModInfo(id: 'mod1', name: 'mod1', characterId: 'ellen', isActive: false)]);
+        await host(t, container);
+        stages.ready(1);
+        await frames(t);
+        stages.writes(1, UpdateStageFailed(failure, results: [UpdateModResult(baseOf('mod1', 1), UpdateModEnd.failed, failure: failure)]));
+        await frames(t);
+        expect(errors(container).single.title, 'Updates stopped');
+        expect(labels(errors(container).single), contains('Restore'));
+        if (continued) {
+          container.read(downloadQueueProvider.notifier).continueUpdates();
+          await frames(t);
+          expect(errors(container).single.title, "Couldn't update mod1");
+          expect(labels(errors(container).single), contains('Restore'));
+        }
+
+        // As any restore of the folder does, History's too.
+        container.read(downloadQueueProvider.notifier).markMended('mod1');
+        await frames(t);
+
+        if (continued) {
+          expect(errors(container), isEmpty);
+        } else {
+          expect(errors(container).single.title, 'Updates stopped', reason: 'the others still wait for Continue');
+          expect(labels(errors(container).single), isNot(contains('Restore')));
+          expect(errors(container).single.body, contains('The old version is back'));
+        }
+        await t.pump(const Duration(seconds: 6));
+        await t.pumpWidget(const SizedBox.shrink());
+        stages = _Stages();
+      }
+    });
 
     testWidgets("a halt names the mod whose write halted it, and the job's other failed mods have their cards",
         (t) async {

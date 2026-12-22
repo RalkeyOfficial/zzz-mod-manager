@@ -25,6 +25,8 @@ import '../ini_parser_service.dart';
 import '../ini_resources.dart';
 import '../patch_detection.dart';
 import '../patch_placement.dart';
+import '../platform_service.dart';
+import '../platform_service_factory.dart';
 import 'dropped_files.dart';
 import 'keybind_changes.dart';
 import 'update_layout.dart';
@@ -96,23 +98,39 @@ class UpdateApplier {
   /// part in one order and part in the other; a sidecar that can't be written turns it back on. A caller given
   /// `turnedOff` turns the mod back on at its end as if it had turned it off itself. A finished journal of a reorder
   /// that started with the mod on, which that reorder left off, counts as turned off here, so it comes back on too.
-  Future<({LayersReady ready, bool turnedOff})> readyLayers(
+  ///
+  /// A mod an earlier write left broken gets its old files back first, so no write starts from, or saves, a half-written
+  /// folder. `mended` says that happened, since what the caller read of the folder before is then out of date. When it
+  /// can't, `broken` is the result to give.
+  Future<({LayersReady ready, bool turnedOff, bool mended, UpdateApplyResult? broken})> readyLayers(
     String modName,
     Directory modFolder, {
     bool underPatch = false,
   }) async {
-    final turnedOff = await store.hasJournal(modFolder) && await activation.isActive(modName);
-    if (turnedOff) await activation.deactivate(modName);
+    final broken = await _brokenState(modFolder);
+    var wasOn = false;
+    if (broken != null) {
+      final active = await activation.isActive(modName);
+      if (active) await activation.deactivate(modName);
+      wasOn = active || broken.wasOn;
+      if (await _finishRollBack((snapshot: broken.snapshot, wasOn: wasOn), modName, modFolder) case final failed?) {
+        return (ready: const LayersReady.failed(LayersNotReady.broken), turnedOff: false, mended: false, broken: failed);
+      }
+    }
+    final mended = broken != null;
+    final journalOff = !wasOn && await store.hasJournal(modFolder) && await activation.isActive(modName);
+    if (journalOff) await activation.deactivate(modName);
+    final turnedOff = wasOn || journalOff;
     final ready = await layers.ready(modFolder, underPatch: underPatch);
     final leftOff = ready.turnBackOn && !turnedOff && !await activation.isActive(modName);
     if (ready.failure == LayersNotReady.sidecar && (turnedOff || leftOff)) {
       await activation.activate(modName);
-      return (ready: ready, turnedOff: false);
+      return (ready: ready, turnedOff: false, mended: mended, broken: null);
     }
     if (ready.failure == LayersNotReady.reorderLeft && turnedOff) {
       _log.warning('mod left off, a reorder that stopped part-way could not be finished', fields: {'mod': modName});
     }
-    return (ready: ready, turnedOff: turnedOff || leftOff);
+    return (ready: ready, turnedOff: turnedOff || leftOff, mended: mended, broken: null);
   }
 
   /// The failure a write reports when [LayerRecords.ready] stopped it. A record that cannot be brought into line is a
@@ -120,6 +138,7 @@ class UpdateApplier {
   static UpdateApplyFailure _notReady(LayersNotReady failure) => switch (failure) {
         LayersNotReady.sidecar => UpdateApplyFailure.snapshot,
         LayersNotReady.reorderLeft => UpdateApplyFailure.reorderLeft,
+        LayersNotReady.broken => UpdateApplyFailure.copy,
       };
 
   /// The failure of a write whose record could not be saved afterwards, or null. Asked before the mod is turned off or
@@ -327,7 +346,8 @@ class UpdateApplier {
       return UpdateApplyResult.failed(UpdateApplyFailure.modMissing);
     }
     if (await _recordBlocked(modFolder) case final blocked?) return blocked;
-    final (:ready, :turnedOff) = await readyLayers(modName, modFolder);
+    final (:ready, :turnedOff, mended: _, :broken) = await readyLayers(modName, modFolder);
+    if (broken != null) return broken;
     if (ready.failure case final failure?) return UpdateApplyResult.failed(_notReady(failure));
 
     // The one decision both the put-back and the record after the files follow. A deeper stack already has its base,
@@ -388,42 +408,24 @@ class UpdateApplier {
     final aside = _findPatch(before, recorded);
 
     final written = <InstalledFile>[];
+    final Map<String, InstalledFile> placedFrom;
     _report(onStep, UpdateWriteStep.replacingFiles);
     try {
       await _wipe(modFolder);
       _log.info('cleared the folder for the new version',
           fields: {'mod': modName, 'files': before.files.length});
-    } catch (e) {
-      _log.error('update failed',
-          error: e, fields: {'mod': modName, 'phase': 'wipe'});
-      await _reactivate(modName, wasActive: wasActive, onStep: onStep);
-      return UpdateApplyResult.failed(
-        UpdateApplyFailure.copy,
-        snapshot: snapshot,
-        error: '$e',
-      );
-    }
-    try {
       written.addAll(await copyByLayout(preview, modFolder));
-    } catch (e) {
-      _log.error('update failed',
-          error: e, fields: {'mod': modName, 'phase': 'copy'});
-      await _reactivate(modName, wasActive: wasActive, onStep: onStep);
-      return UpdateApplyResult.failed(
-        UpdateApplyFailure.copy,
+      placedFrom = await _putPatchBack(
+        modFolder: modFolder,
         snapshot: snapshot,
-        error: '$e',
+        aside: aside,
+        placement: placement,
+        origin: ready.origin,
+        baseUnder: under,
       );
+    } catch (e) {
+      return _rollBack(modName, modFolder, snapshot, wasActive: wasActive, onStep: onStep, error: e);
     }
-
-    final (placed: placedFrom, :notPutBack) = await _putPatchBack(
-      modFolder: modFolder,
-      snapshot: snapshot,
-      aside: aside,
-      placement: placement,
-      origin: ready.origin,
-      baseUnder: under,
-    );
     final placed = placedFrom.values.toList();
     final reactivated = await _reactivate(modName, wasActive: wasActive, onStep: onStep);
 
@@ -447,8 +449,7 @@ class UpdateApplier {
       patchFiles: [for (final file in placed) file.path],
       placedPatchFiles: placed,
       placedFrom: placedFrom,
-      missingPatchFiles: [...aside.missing, ...notPutBack],
-      patchFilesNotPutBack: notPutBack,
+      missingPatchFiles: aside.missing,
       // A **diff**, computed after the copy. Reporting every keybind the mod
       // used to have is unreadable and appears whether anything moved or not;
       // reporting only what differs makes the section self-explanatory, and
@@ -460,6 +461,56 @@ class UpdateApplier {
       reactivated: reactivated,
       baseUnder: under,
     );
+  }
+
+  /// Puts [modFolder] back to [snapshot], taken just before the write that broke with [error], and says how that went.
+  ///
+  /// With every old file back the mod is on or off as it was ([UpdateApplyFailure.rolledBack]). Otherwise it stays off,
+  /// since the game would load part of each version ([UpdateApplyFailure.copy]).
+  Future<UpdateApplyResult> _rollBack(
+    String modName,
+    Directory modFolder,
+    ModSnapshot snapshot, {
+    required bool wasActive,
+    required void Function(UpdateWriteStep step)? onStep,
+    required Object error,
+  }) async {
+    _log.error('write failed, putting the old files back', error: error, fields: {'mod': modName});
+    if (await _finishRollBack((snapshot: snapshot, wasOn: wasActive), modName, modFolder) case final failed?) return failed;
+    _log.info('old files put back', fields: {'mod': modName});
+    // The folder is the snapshot again. Kept, each failed try would push an older version out of the ones kept.
+    await snapshots.delete(snapshot);
+    return UpdateApplyResult.failed(
+      UpdateApplyFailure.rolledBack,
+      error: '$error',
+      stop: writeStopOf(error),
+      reactivated: await _reactivate(modName, wasActive: wasActive, onStep: onStep),
+    );
+  }
+
+  /// Puts the old files of a mod left [broken] back, the mod being off. Null when they are, else the failure to give: the
+  /// folder is remembered as broken, for the next Restore or write to finish.
+  Future<UpdateApplyResult?> _finishRollBack(BrokenState broken, String modName, Directory modFolder) async {
+    final (:snapshot, :wasOn) = broken;
+    final error = await snapshots.putBack(snapshot, modFolder);
+    if (error == null) {
+      await snapshots.clearBroken(snapshot);
+      return null;
+    }
+    _log.error('old files not all put back, the mod is left off', error: error, fields: {'mod': modName});
+    await snapshots.markBroken(snapshot, modFolder, wasOn: wasOn);
+    return UpdateApplyResult.failed(
+      UpdateApplyFailure.copy,
+      snapshot: snapshot,
+      error: '$error',
+      stop: writeStopOf(error),
+    );
+  }
+
+  /// [SnapshotService.brokenState] of the mod now in [modFolder].
+  Future<BrokenState?> _brokenState(Directory modFolder) async {
+    final uid = await uids.read(modFolder);
+    return uid == null ? null : snapshots.brokenState(uid, modFolder);
   }
 
   /// Which of the recorded patch files the folder holds, spelled as they are on
@@ -500,7 +551,8 @@ class UpdateApplier {
   /// Copies the patch back out of the snapshot, onto the base's layout.
   ///
   /// Returns where each file now is, sized and marked, for the caller to record
-  /// — the paths are frequently not the ones it started from.
+  /// — the paths are frequently not the ones it started from. A file that can't go back throws, and the whole write is
+  /// put back: a mod with half its patch is not the version the user had, nor the one they asked for.
   ///
   /// **The stores follow the new base** (`docs/applying-updates.md` §6). Only the base's store is emptied, since it
   /// held the old base's files, which the snapshot has; where the new base wrote a file at a path a patch records, that
@@ -512,7 +564,7 @@ class UpdateApplier {
   /// With [baseUnder], the base goes in under the whole stack: its files are kept under that uid, every layer recorded
   /// counts as a patch above it, and no store is emptied, since none is the new base's yet and the bottom layer's
   /// belongs to what becomes a patch.
-  Future<({Map<String, InstalledFile> placed, List<String> notPutBack})> _putPatchBack({
+  Future<Map<String, InstalledFile>> _putPatchBack({
     required Directory modFolder,
     required ModSnapshot snapshot,
     required _PatchAside aside,
@@ -524,7 +576,7 @@ class UpdateApplier {
     final base = baseUnder ?? (stack.isEmpty ? null : stack.first.uid);
     if (baseUnder == null && base != null) await store.discardLayer(modFolder, base);
     if (aside.taken.isEmpty && aside.missing.isEmpty) {
-      return (placed: const <String, InstalledFile>{}, notPutBack: const <String>[]);
+      return const <String, InstalledFile>{};
     }
 
     // The patches recording [key], bottom first; the last is the one whose file is put back.
@@ -536,43 +588,32 @@ class UpdateApplier {
     final source = Directory(path.join(snapshot.directory.path, 'files'));
     final after = await readFolderContents(modFolder);
     final placed = <String, InstalledFile>{};
-    final notPutBack = <String>[];
     for (final entry in aside.taken.entries) {
       final target = placement.mapping[entry.key] ?? entry.key;
       final onDisk = spellingOver(after, target, entry.value);
-      var stashed = false;
-      try {
-        // The new base may not ship the file this patch replaced in the old one, which is what the role answers.
-        final over = await placeFileOver(
-          store: store,
-          modFolder: modFolder,
-          source: File(path.join(source.path, entry.value)),
-          onDisk: onDisk,
-          keepUnder: base,
-        );
-        stashed = over.kept;
-        placed[entry.key] = over.file;
-        if (onDisk != entry.value) {
-          final recorders = recordersOf(entry.key);
-          for (final uid in recorders.take(recorders.isEmpty ? 0 : recorders.length - 1)) {
-            await store.rename(modFolder: modFolder, uid: uid, from: entry.value, to: onDisk);
-          }
+      // The new base may not ship the file this patch replaced in the old one, which is what the role answers.
+      final over = await placeFileOver(
+        store: store,
+        modFolder: modFolder,
+        source: File(path.join(source.path, entry.value)),
+        onDisk: onDisk,
+        keepUnder: base,
+      );
+      placed[entry.key] = over.file;
+      if (onDisk != entry.value) {
+        final recorders = recordersOf(entry.key);
+        for (final uid in recorders.take(recorders.isEmpty ? 0 : recorders.length - 1)) {
+          await store.rename(modFolder: modFolder, uid: uid, from: entry.value, to: onDisk);
         }
-      } catch (e) {
-        _log.error('could not put a patch file back',
-            error: e, fields: {'file': onDisk, 'phase': 'place'});
-        // The new base's file goes back where it was, so the path is the new version's rather than empty.
-        if (stashed) await store.raise(modFolder: modFolder, uid: base!, relativePath: onDisk);
-        notPutBack.add(entry.value);
       }
     }
     // No patch's file is at these paths any more, so no layer's copy of one is wanted.
-    for (final missing in [...aside.missing, ...notPutBack]) {
+    for (final missing in aside.missing) {
       for (final uid in recordersOf(normalizeIniPath(missing))) {
         await store.drop(modFolder: modFolder, uid: uid, relativePath: missing);
       }
     }
-    return (placed: placed, notPutBack: notPutBack);
+    return placed;
   }
 
   /// Writes a **patch** into a mod folder that already works.
@@ -618,7 +659,8 @@ class UpdateApplier {
     }
     if (await _recordBlocked(modFolder) case final blocked?) return blocked;
     // A new layer needs one under it to keep what it writes over under, so a folder with none gains an unnamed base.
-    final (:ready, :turnedOff) = await readyLayers(modName, modFolder, underPatch: layer == null);
+    final (:ready, :turnedOff, :mended, :broken) = await readyLayers(modName, modFolder, underPatch: layer == null);
+    if (broken != null) return broken;
     if (ready.failure case final failure?) return UpdateApplyResult.failed(_notReady(failure));
     final origin = ready.origin ?? const ModOrigin(provenance: OriginProvenance.importedFolder);
     final own = layer == null ? null : origin.downloadOf(layer);
@@ -627,6 +669,18 @@ class UpdateApplier {
     if (layer != null && (own?.uid == null || origin.namesTwoLayers(layer))) {
       await _reactivate(modName, wasActive: turnedOff, onStep: onStep);
       return UpdateApplyResult.failed(UpdateApplyFailure.layout, error: 'the layer to update is not one layer of the record');
+    }
+    if (mended) {
+      existing = await readFolderContents(modFolder);
+      placement = resolvePatchPlacement(
+        incoming: incoming.files,
+        target: existing.files,
+        own: {for (final file in own?.files ?? const <InstalledFile>[]) normalizeIniPath(file.path)},
+      );
+      if (placement.needsChoice) {
+        await _reactivate(modName, wasActive: turnedOff, onStep: onStep);
+        return UpdateApplyResult.failed(UpdateApplyFailure.layout);
+      }
     }
     final uid = own?.uid ?? newLayerUid({for (final download in origin.downloads) ?download.uid});
 
@@ -736,14 +790,7 @@ class UpdateApplier {
         }
       }
     } catch (e) {
-      _log.error('patch write failed',
-          error: e, fields: {'mod': modName, 'phase': 'copy'});
-      await _reactivate(modName, wasActive: wasActive, onStep: onStep);
-      return UpdateApplyResult.failed(
-        UpdateApplyFailure.copy,
-        snapshot: snapshot,
-        error: '$e',
-      );
+      return _rollBack(modName, modFolder, snapshot, wasActive: wasActive, onStep: onStep, error: e);
     }
 
     await _pruneEmptyParents(modFolder, _parentsOf(deleted));
@@ -819,7 +866,7 @@ class UpdateApplier {
     if (!await modFolder.exists()) {
       return const PatchRemovalResult(failure: UpdateApplyFailure.modMissing);
     }
-    final (:ready, :turnedOff) = await readyLayers(modName, modFolder);
+    final (:ready, :turnedOff, mended: _, broken: _) = await readyLayers(modName, modFolder);
     if (ready.failure case final failure?) return PatchRemovalResult(failure: _notReady(failure));
     final origin = ready.origin;
     final uid = origin == null ? null : layerIn(origin, patch)?.uid;
@@ -960,6 +1007,10 @@ class UpdateApplier {
   /// click from where they were. Files the folder holds and the snapshot does not are removed after the copy,
   /// so what is left is the saved version and nothing of the newer one.
   /// The sidecar comes back with the copy, so the record matches the restored files.
+  ///
+  /// A mod a write left broken is restored with no safety copy: the half-written folder is worth nothing. Its own
+  /// snapshot finishes the rollback as it began. It is turned on again when it was on before that write. A restore that
+  /// breaks leaves the mod broken in the same way, its safety copy being what it goes back to.
   Future<UpdateApplyResult> restore({
     required String modName,
     required Directory modFolder,
@@ -970,16 +1021,30 @@ class UpdateApplier {
 
     final wasActive = await activation.isActive(modName);
     if (wasActive) await activation.deactivate(modName);
+    final broken = await _brokenState(modFolder);
+    final turnOn = wasActive || (broken?.wasOn ?? false);
+    final keptOff = turnOn && (staysOff?.call(modName) ?? false);
 
-    final attempt = await _snapshot(
-      modName: modName,
-      modFolder: modFolder,
-      reason: SnapshotReason.beforeRestore,
-    );
-    final safety = attempt.snapshot;
-    if (safety == null) {
-      if (wasActive) await activation.activate(modName);
-      return UpdateApplyResult.failed(UpdateApplyFailure.snapshot, snapshotNoRoom: attempt.noRoom);
+    if (broken != null && broken.snapshot.id == snapshot.id) {
+      if (await _finishRollBack((snapshot: snapshot, wasOn: turnOn), modName, modFolder) case final failed?) return failed;
+      final restored = await readFolderContents(modFolder);
+      return UpdateApplyResult(
+        snapshot: null,
+        filesWritten: restored.files.length,
+        keybindChanges: const [],
+        reactivated: turnOn && await activation.activate(modName),
+        keptOff: keptOff,
+      );
+    }
+
+    ModSnapshot? safety;
+    if (broken == null) {
+      final attempt = await _snapshot(modName: modName, modFolder: modFolder, reason: SnapshotReason.beforeRestore);
+      safety = attempt.snapshot;
+      if (safety == null) {
+        if (wasActive) await activation.activate(modName);
+        return UpdateApplyResult.failed(UpdateApplyFailure.snapshot, snapshotNoRoom: attempt.noRoom);
+      }
     }
 
     final restoring = await readFolderContents(
@@ -987,11 +1052,15 @@ class UpdateApplier {
     );
     final current = await readFolderContents(modFolder);
 
-    if (!await snapshots.restoreInto(snapshot, modFolder)) {
-      if (wasActive) await activation.activate(modName);
+    if (await snapshots.restoreInto(snapshot, modFolder) case final error?) {
+      // Broken from here on, and left off. The next try saves no copy of the half-restored folder, which could push out
+      // the version it restores.
+      await snapshots.markBroken(broken?.snapshot ?? safety!, modFolder, wasOn: turnOn);
       return UpdateApplyResult.failed(
         UpdateApplyFailure.copy,
         snapshot: safety,
+        error: '$error',
+        stop: writeStopOf(error),
       );
     }
 
@@ -1006,10 +1075,12 @@ class UpdateApplier {
       spelling: current,
     );
 
-    final reactivated = wasActive && await activation.activate(modName);
+    if (broken != null) await snapshots.clearBroken(broken.snapshot);
+    final reactivated = turnOn && await activation.activate(modName);
 
     return UpdateApplyResult(
       snapshot: safety,
+      keptOff: keptOff,
       filesWritten: restoring.files.length,
       droppedFiles: droppedFiles,
       keybindChanges: const [],
@@ -1266,6 +1337,29 @@ enum UpdateWriteStep {
   linking,
 }
 
+/// What broke a write, as far as the user can do something about it.
+enum WriteStop {
+  full,
+
+  /// A file is open in another program or may not be changed.
+  blocked,
+
+  unknown;
+
+  /// Whether the next mod's write would likely meet it too.
+  bool get isShared => this != blocked;
+}
+
+WriteStop writeStopOf(Object error) {
+  if (error is! FileSystemException) return WriteStop.unknown;
+  final platform = PlatformServiceFactory.getInstance();
+  if (platform.isDiskFull(error)) return WriteStop.full;
+  return switch (platform.moveFailureOf(error)) {
+    FolderMoveFailure.inUse || FolderMoveFailure.denied => WriteStop.blocked,
+    _ => WriteStop.unknown,
+  };
+}
+
 enum UpdateApplyFailure {
   /// The archive's layout could not be reconciled with the install.
   layout,
@@ -1276,7 +1370,10 @@ enum UpdateApplyFailure {
   /// The snapshot could not be taken, so nothing was written.
   snapshot,
 
-  /// The copy itself failed part-way. The snapshot is the recovery.
+  /// The write broke and the old files are all back, the mod on or off as it was.
+  rolledBack,
+
+  /// The write broke and some old files could not be put back, so the mod is left off. The snapshot is the recovery.
   copy,
 
   /// A reorder of the patches that stopped part-way earlier left files that still could not be put back, so nothing
@@ -1313,6 +1410,9 @@ class _PatchAside {
   final List<String> missing;
 }
 
+/// A mod a write left broken and off ([UpdateApplyFailure.copy]), and the snapshot Restore puts back.
+typedef BrokenMod = ({String modId, ModSnapshot snapshot});
+
 class UpdateApplyResult {
   const UpdateApplyResult({
     required this.snapshot,
@@ -1328,10 +1428,11 @@ class UpdateApplyResult {
     this.placedFrom = const <String, InstalledFile>{},
     this.patchFiles = const <String>[],
     this.missingPatchFiles = const <String>[],
-    this.patchFilesNotPutBack = const <String>[],
+    this.keptOff = false,
     this.layerUid,
     this.snapshotNoRoom,
     this.baseUnder,
+    this.stop,
   });
 
   factory UpdateApplyResult.failed(
@@ -1339,16 +1440,31 @@ class UpdateApplyResult {
     ModSnapshot? snapshot,
     String? error,
     SnapshotNoRoom? snapshotNoRoom,
+    WriteStop? stop,
+    bool reactivated = false,
   }) =>
       UpdateApplyResult(
         snapshot: snapshot,
         filesWritten: 0,
         keybindChanges: const [],
-        reactivated: false,
+        reactivated: reactivated,
         failure: failure,
         error: error,
         snapshotNoRoom: snapshotNoRoom,
+        stop: stop,
       );
+
+  /// What broke the write, for [UpdateApplyFailure.rolledBack] and [UpdateApplyFailure.copy].
+  final WriteStop? stop;
+
+  /// Whether a restore left a mod off that was on, another mod of its character being on now ([UpdateApplier.staysOff]).
+  final bool keptOff;
+
+  /// The mod in the folder [modId] as this result left it, or null when it did not leave it broken.
+  BrokenMod? brokenMod(String modId) => switch ((failure, snapshot)) {
+        (UpdateApplyFailure.copy, final snapshot?) => (modId: modId, snapshot: snapshot),
+        _ => null,
+      };
 
   /// The snapshot taken before writing. Present even on a [UpdateApplyFailure.copy]
   /// — that is exactly when it matters.
@@ -1423,10 +1539,6 @@ class UpdateApplyResult {
   /// wrote, and the user deleting one of those files afterwards is an edit, not
   /// corruption. Named so the caller can say what it could not put back.
   final List<String> missingPatchFiles;
-
-  /// The ones of [missingPatchFiles] that were in the folder and whose copy back failed, so the patch is not whole any
-  /// more. A file the user had deleted is not one.
-  final List<String> patchFilesNotPutBack;
 
   /// Set with [UpdateApplyFailure.snapshot] when the snapshot was refused for space, with both figures. Nothing was written.
   final SnapshotNoRoom? snapshotNoRoom;

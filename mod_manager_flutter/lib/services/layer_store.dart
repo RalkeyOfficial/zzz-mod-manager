@@ -50,6 +50,10 @@ class LayerStore {
   /// The store of development builds, keyed by the patch that displaced a file. Only [convertLegacy], [discardAll] and [matchTo] touch it.
   static const String _legacyDirName = 'replaced';
 
+  /// Whether [relativePath], relative to a mod folder, is in the stores.
+  static bool holds(String relativePath) => [_dirName, _legacyDirName]
+      .any((dir) => relativePath.toLowerCase().startsWith('${AppConstants.modMetadataDirName}/$dir/'.toLowerCase()));
+
   static Directory rootOf(Directory modFolder) =>
       Directory(path.join(modFolder.path, AppConstants.modMetadataDirName, _dirName));
 
@@ -59,14 +63,18 @@ class LayerStore {
   Future<bool> keep({required Directory modFolder, required String uid, required String relativePath}) =>
       _copy('keep', _live(modFolder, relativePath), () => _target(modFolder, uid, relativePath), uid, relativePath);
 
-  /// Copies [source], an incoming file, into [uid]'s store at [relativePath], replacing what it held.
-  Future<bool> put({
+  /// Copies [source], an incoming file, into [uid]'s store at [relativePath], replacing what it held. A copy that fails throws.
+  Future<void> put({
     required Directory modFolder,
     required String uid,
     required String relativePath,
     required File source,
-  }) =>
-      _copy('put', source, () => _target(modFolder, uid, relativePath), uid, relativePath);
+  }) async {
+    final to = await _target(modFolder, uid, relativePath);
+    await to.parent.create(recursive: true);
+    await copyKeepingTime(source, to.path);
+    _files.debug('copied a layer\'s file', fields: {'op': 'put', 'layer': uid, 'from': source.path, 'to': to.path});
+  }
 
   /// Renames the file on disk at [relativePath] into [uid]'s store, replacing what it held.
   Future<bool> stash({required Directory modFolder, required String uid, required String relativePath}) =>
@@ -139,8 +147,8 @@ class LayerStore {
       final wasFile = wasCopy.file;
       if (wasFile == null) return true;
       try {
-        if (!await _sameBytes(live, nowFile)) {
-          if (await _sameBytes(live, wasFile)) {
+        if (!await sameContents(live, nowFile)) {
+          if (await sameContents(live, wasFile)) {
             return await drop(modFolder: modFolder, uid: was, relativePath: relativePath);
           }
           _log.warning('a reorder left a file that matches neither stored copy',
@@ -160,25 +168,6 @@ class LayerStore {
     }
     if (onDisk && !await stash(modFolder: modFolder, uid: now, relativePath: relativePath)) return false;
     return raise(modFolder: modFolder, uid: was, relativePath: relativePath);
-  }
-
-  /// Whether [a] and [b] hold the same bytes, read a chunk at a time.
-  static Future<bool> _sameBytes(File a, File b) async {
-    if (await a.length() != await b.length()) return false;
-    final (left, right) = (await a.open(), await b.open());
-    try {
-      while (true) {
-        final (x, y) = (await left.read(1 << 20), await right.read(1 << 20));
-        if (x.length != y.length) return false;
-        if (x.isEmpty) return true;
-        for (var i = 0; i < x.length; i++) {
-          if (x[i] != y[i]) return false;
-        }
-      }
-    } finally {
-      await left.close();
-      await right.close();
-    }
   }
 
   /// Deletes the `.zenith-moving` copies a crash in [_copyThenDelete] can leave beside [relativePath] on disk and in

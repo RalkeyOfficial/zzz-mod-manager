@@ -3,15 +3,17 @@ import '../../services/update_apply/update_applier.dart';
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
 
-/// What a write that did not land says, by how it failed: the snapshot, a mod gone, the copy, a reorder left part-way,
+/// What a write that did not land says, by how it failed: the snapshot, a mod gone, a write that broke and was put back or could not be, a reorder left part-way,
 /// a folder that could not be read, a folder whose record already has the base meant to go under it, or a layout that
 /// could not be settled. A sidecar that can't be saved and a full drive carry How to fix it on [notify]. [mod] is the mod's name.
+/// [restore] is Restore for a mod left broken (`restoreBrokenAction`).
 NotificationLines updateFailureMessage(
   AppLocalizations loc,
   UpdateApplyResult result,
   String mod,
-  NotificationCenter notify,
-) =>
+  NotificationCenter notify, {
+  NotificationAction? restore,
+}) =>
     switch (result.failure) {
       UpdateApplyFailure.snapshot => NotificationLines(
           loc.t('mods.update_apply.snapshot_failed_title'),
@@ -24,13 +26,17 @@ NotificationLines updateFailureMessage(
           loc.t('mods.update_apply.mod_missing', params: {'mod': mod}),
           kind: NotificationKind.error,
         ),
-      UpdateApplyFailure.copy => NotificationLines(
-          loc.t('mods.update_apply.copy_failed_title'),
-          loc.t(
-            'mods.update_apply.copy_failed',
-            params: {'mod': mod, 'message': result.error ?? ''},
-          ),
+      UpdateApplyFailure.rolledBack => NotificationLines(
+          loc.t('mods.update_apply.rolled_back_title'),
+          loc.t('mods.update_apply.rolled_back_${(result.stop ?? WriteStop.unknown).name}', params: {'mod': mod}),
           kind: NotificationKind.error,
+          actions: [_wayOn(loc, notify, result, loc.t('mods.update_apply.rolled_back_title'))],
+        ),
+      UpdateApplyFailure.copy => NotificationLines(
+          loc.t('mods.update_apply.left_broken_title', params: {'mod': mod}),
+          loc.t('mods.update_apply.left_broken_${(result.stop ?? WriteStop.unknown).name}'),
+          kind: NotificationKind.error,
+          actions: [?restore, _wayOn(loc, notify, result, loc.t('mods.update_apply.left_broken_title', params: {'mod': mod}))],
         ),
       UpdateApplyFailure.reorderLeft => NotificationLines(
           loc.t('mods.update_apply.reorder_left_title'),
@@ -64,6 +70,13 @@ NotificationLines updateFailureMessage(
           loc.t('mods.update_apply.layout_failed', params: {'mod': mod}),
           kind: NotificationKind.error,
         ),
+    };
+
+/// How to fix it for a cause the user can clear, else the system's own words to copy.
+NotificationAction _wayOn(AppLocalizations loc, NotificationCenter notify, UpdateApplyResult result, String title) =>
+    switch (result.stop) {
+      WriteStop.full || WriteStop.blocked => cantSaveGuideAction(loc, notify),
+      WriteStop.unknown || null => copyDetailsAction(loc, notify, title: title, body: result.error ?? title),
     };
 
 /// What a write says whose files are in [mod] and whose record could not be saved.

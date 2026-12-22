@@ -374,7 +374,7 @@ void main() {
     Process.runSync('chmod', ['555', sidecars.metadataDir(folder.path)]);
     addTearDown(() => Process.runSync('chmod', ['755', sidecars.metadataDir(folder.path)]));
 
-    final (:ready, :turnedOff) = await applier().readyLayers('Ellen', folder);
+    final (:ready, :turnedOff, mended: _, broken: _) = await applier().readyLayers('Ellen', folder);
 
     expect(ready.failure, LayersNotReady.sidecar);
     expect(turnedOff, isFalse);
@@ -417,7 +417,7 @@ void main() {
       (path: 'Textures/Body.dds', from: upperUid, to: lowerUid),
     ])), isTrue);
 
-    final (:ready, :turnedOff) = await applier().readyLayers('Ellen', folder);
+    final (:ready, :turnedOff, mended: _, broken: _) = await applier().readyLayers('Ellen', folder);
 
     expect(ready.ok, isTrue);
     expect(turnedOff, isTrue, reason: 'off before the put-back');

@@ -527,9 +527,29 @@ The patch case is now the exception rather than the rule: with
 ([§6](#base-first-then-patch--for-both-halves-of-a-mixed-folder)), and the
 snapshot is what that read-back comes *from* rather than what pays for a loss.
 
-It is also the only recovery from a wipe or a copy that fails part-way: the folder
-is emptied in place with no aside-folder to fall back on, and a partly-written one
-holds some of the new files and nothing of the old.
+It is also what a write that breaks is put back from: the folder is emptied in place, with no aside-folder to fall back on.
+
+### A write that breaks is rolled back
+
+**A failed update, reinstall or patch leaves the mod as it was.** When the wipe, the copy or the patch put back over it throws, the applier puts the snapshot's files back (`SnapshotService.putBack`) and turns the mod on again if it was on (`UpdateApplyFailure.rolledBack`).
+
+- The write's own files go first. On a full drive they are the room the old files need.
+- A file that is still the old one is left alone, since it may be the one the game holds open.
+- The layers' kept files are put back too. The mod's data isn't touched, since a write records only after its files.
+- The snapshot is then deleted. It equals the folder, and keeping one for every failed try would push older versions out of the ones kept.
+
+**When putting back fails as well, the mod is broken and stays off** (`UpdateApplyFailure.copy`), since the game would load part of each version. The files that could go back are back, and the message has Restore.
+
+**A broken mod is remembered on disk.** `broken.json` beside the good snapshot holds whether the mod was on and a hash of the names, sizes and times of its files (`SnapshotService.markBroken`). The mod counts as broken as long as its files still match that hash. Once anything changed in the folder it is an ordinary folder again, whose files are worth a copy.
+
+- **No snapshot is ever taken of a broken mod**, not by Restore, by History or by the next write. A half-written folder is worth nothing, and its copy could push the good version out.
+- **Restore and History finish the rollback** and turn the mod on if it was on before the write that broke it.
+- **The next write puts the old files back first** (`readyLayers`), whether it is an update, a patch, a Take out or a new patch order. If that fails again, nothing is written.
+- **Another mod the user turned on since wins.** With One at a time on, the restored mod stays off and the message says so (`leftOffAfterWrite`).
+
+**A restore that breaks halfway leaves the mod broken in the same way**, off, with its own safety copy as the version to go back to. Pressing Restore again takes no further copy.
+
+What broke the write is said when the app knows it (`WriteStop`): the drive is full, or a file is open in another program or may not be changed. Otherwise the message says that it doesn't know.
 
 ### A write needs room for its snapshot, and a failed one leaves nothing
 
@@ -671,17 +691,9 @@ If the budget is still exceeded after tier 2, the plan **reports the overage**
 1.2 GB mod is over any sane budget by keeping a single snapshot of it, and the honest
 answer is to say so, not to leave them with no rollback.
 
-Pruning runs **whenever a snapshot has just been taken** — the one moment the budget
-has moved, and already an operation the user is waiting on. Nothing else triggers it,
-and all four paths that take one follow the rule: a base update, a patch placement, a
-patch removal, and a rollback's own safety copy.
+Pruning runs after every write that took a snapshot: a base update, a patch placement, a patch removal and a restore. Nothing else triggers it, and a write into several folders prunes between them ([§4](#one-archive-several-mods-one-download)).
 
-That is deliberately not "after a successful write": the snapshot comes **before** the
-copy, so one that failed part-way still added a whole folder to the budget, and a retry
-against a nearly full disk is exactly when this is load-bearing. It also means a write
-into several folders prunes between them rather than once at the end
-([§4](#one-archive-several-mods-one-download)), and that a rollback's own safety copy
-is pruned on the same terms as any other.
+It runs after a failed write too, since the snapshot was taken before the copy and still counts. A failed restore is the exception: it prunes nothing, since that could remove the version it was restoring.
 
 The count is configurable and the budget is not. There is no separate age number: a mod that is not touched for months keeps its saved versions, and a mod that is updated often loses its oldest ones sooner, which is what a count means.
 
@@ -873,7 +885,7 @@ identity:
 
 **A patch's own files are not places for each other.** A patch that adds `day/glow.dds` and `night/glow.dds` leaves two files of that name in the folder, and by name alone its next version finds two places for each. A file the installed version recorded at the very path the new version ships goes back there (`resolvePatchPlacement`'s `own`). What the record doesn't settle is refused, a patch that renames one of the two folders included: nothing tells a rename from a version packed a folder deeper, and guessing wrong puts a texture where the `.ini` doesn't look. Taking the patch out and installing the new version is the way there.
 
-**A patch file that can't be copied back over a new base is counted on the finished row**, "2 patch files couldn't be put back", with Undo beside it. The new base's file stays at that path. A patch file the user had deleted is not counted.
+**A patch file that can't be copied back over a new base fails the update**, which is rolled back whole. A mod with half its patch is neither the old version nor the new one. A patch file the user had deleted is no failure.
 
 `update_write_route.dart` is that decision, alone and pure, and it is read from the
 layer's **index** — `indexOf` and two cases. A role held *relative* to whichever
@@ -1021,7 +1033,8 @@ A verdict names the folder's layers, so kept it would go on naming the patch tha
 | Written, recorded, folder in the trash | Done, with Show |
 | A check at the press failed | Error, with the reason; nothing changed |
 | The snapshot could not be taken | Error; nothing changed |
-| The copy stopped part-way | Error, with Restore of the target's snapshot and Copy details; the mod untouched |
+| The write broke and the target was put back | Error, with the reason and How to fix it or Copy details; both mods as they were |
+| The write broke and the target could not be put back | Error, with Restore of the target's snapshot; the target off, the mod untouched |
 | Written, the record could not be saved | Error, with Restore; the mod's folder kept |
 | Written and recorded, the trash refused | A warning that stays, the mod left off, with Open folder, and Delete for good… where the platform has no trash |
 | Written and recorded, the mod could not be turned off | A warning that stays, saying it is still on, with Open folder; the mod's folder kept |
@@ -1093,7 +1106,7 @@ One card per folder, on the layer that has the update, marked Patch when that is
 **The run** (`LibraryActions.updateMods`) puts one update job per pick in the download queue in one call (`enqueueUpdates`), and `DownloadQueueHost` downloads, unpacks, previews and writes them in lanes of their own: how many at once and in what order is [`update-runs.md`](update-runs.md) §4.1.
 A job's write is this document's: snapshot, clear, copy, the recorded patch put back, record ([§1](#1-the-mechanism-is-wipe-and-write), [§6](#6-the-order-and-why-it-is-the-safety-argument)).
 - **What stops a job and asks.** The archive's password, asked in the archive password window and asked again after one that did not open the archive; which of the archive's folders is the mod, when the layout is unknown or changed, asked in the folders window; a download shaped like a patch, asked in the patch window, whose answers put it on top of the mod or of a different mod as a patch layer, by placement; and a folder holding a patch nothing records, asked as Update anyway or Skip update ([`update-runs.md`](update-runs.md) §6). Each is asked about the mod it is about, the mod the job is for or another picked mod of the same archive. Closing a window leaves the question waiting; Skip update ends it, writing nothing to that mod and leaving its update mark. A patch-shaped download is never written by the update's clear ([§6](#6-the-order-and-why-it-is-the-safety-argument)).
-- **A failure is the mod's own.** It has its own row, card and reason, and the other jobs go on. A failure every later job would share (no room, a snapshot that could not be taken, a write that failed part-way) holds the jobs not yet written instead, each reading "Stopped" with the reason, reported by one card, "Updates stopped" ([`update-runs.md`](update-runs.md) §4.4). Continue, on that card and on the Downloads panel's Updating heading, sets the held jobs going again once the user has made room, and Cancel all beside it ends the run.
+- **A failure is the mod's own.** It has its own row, card and reason, and the other jobs go on. A failure every later job would share (no room, a snapshot that could not be taken, a write that broke) holds the jobs not yet written instead, each reading "Waiting" with the mod that failed, reported by one card, "Updates stopped" ([`update-runs.md`](update-runs.md) §4.4). Continue, on that card and on the Downloads panel's Updating heading, sets the held jobs going again once the user has made room, and Cancel all beside it ends the run.
 - **A mod whose folder something else is writing at its turn is skipped**, and so is one whose folder something else started writing after its job began reading it, one that left the library or whose folder was renamed meanwhile, one whose update was ignored since the press (in the session's verdict, or a sidecar dismissal written or raised since the press that reaches the picked file), and one whose layer's record names another file than at the press while the session's verdict no longer offers the update (another job of the run, or Update it); each has its reason on its row ([`update-runs.md`](update-runs.md) §10). So another write or an Ignore, made while a job waits or while it reads, is not written over or erased.
   The limit is the session's verdict, which a restore leaves as it is: a restore made before the job's turn that brings back a newer file than the picked one, or a file with no record, leaves the verdict offering the update, and the job writes the picked file over it. That write takes its snapshot first, so the restored version is on the mod's History tab. A restore of a version whose record names the picked file, or whose sidecar holds another dismissal than at the press that reaches it, is read as already updated or ignored.
 - **Mods picked with the same file are one job**: one download, one unpack, and a write per folder in the order picked. The run writes only the picked mods; a member of the archive's group that was not picked stays marked ([§4](#one-archive-several-mods-one-download)).

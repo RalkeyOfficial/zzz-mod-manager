@@ -521,7 +521,7 @@ void main() {
           reason: 'a newer file the repair never showed is not ignored by it');
     });
 
-    test('a copy that fails after the folder was cleared is reported as a failure after a change', () async {
+    test('a copy that fails after the folder was cleared leaves the mod as it was', () async {
       final mod = await installed(origin: recordedOrigin());
       temp.write(modName, 'Hand merged.dds', 'mine');
       const mark = UpdateCheck(outcome: UpdateOutcome.updateAvailable);
@@ -534,13 +534,13 @@ void main() {
 
       final failure = report.applied.single;
       expect(failure.mod.id, modName);
-      expect(failure.result.failure, UpdateApplyFailure.copy);
-      expect(failure.result.snapshot, isNotNull, reason: 'the snapshot taken first is the way back');
-      expect(temp.has(modName, 'Hand merged.dds'), isFalse, reason: 'the folder had been cleared');
-      expect(report.outcome.changed, isTrue);
-      expect(container.read(modUpdateChecksProvider), {modName: mark}, reason: 'a failed write needs its mark more than before');
+      expect(failure.result.failure, UpdateApplyFailure.rolledBack);
+      expect(temp.read(modName, 'Hand merged.dds'), 'mine');
+      expect(temp.read(modName, 'Body.dds'), 'v1');
+      expect(report.outcome.changed, isFalse);
+      expect(container.read(modUpdateChecksProvider), {modName: mark}, reason: 'the update is still to take');
       expect(report.removedMarks, isEmpty);
-      expect(temp.snapshotsOf(modName), hasLength(1));
+      expect(temp.snapshotsOf(modName), isEmpty);
     });
 
     test('a mod that left before the write is a failure with nothing changed', () async {
@@ -711,7 +711,7 @@ void main() {
       final steps = <UpdateWriteStep>[];
       final report = await writeUpdate(container, prepared, targets: [prepared.primary], onStep: (_, step) => steps.add(step));
 
-      expect(report.applied.single.result.failure, UpdateApplyFailure.copy);
+      expect(report.applied.single.result.failure, UpdateApplyFailure.rolledBack);
       expect(steps, [UpdateWriteStep.savingSnapshot, UpdateWriteStep.replacingFiles, UpdateWriteStep.linking]);
       expect(await temp.service.isModActive(modName), isTrue, reason: 'the failed write puts the mod back');
     });
@@ -733,7 +733,7 @@ void main() {
       final steps = <UpdateWriteStep>[];
       final report = await writeUpdate(container, prepared, targets: const [], onStep: (_, step) => steps.add(step));
 
-      expect(report.applied.single.result.failure, UpdateApplyFailure.copy);
+      expect(report.applied.single.result.failure, UpdateApplyFailure.rolledBack);
       expect(steps, [UpdateWriteStep.savingSnapshot, UpdateWriteStep.replacingFiles, UpdateWriteStep.linking]);
       expect(await temp.service.isModActive(modName), isTrue);
     });
@@ -957,7 +957,7 @@ void main() {
             reason: 'the rollback list is read again after the writes');
       });
 
-      test('one folder failing after its files moved leaves the others written and keeps only its own mark', () async {
+      test('one folder failing after its files moved is put back, and the others are written', () async {
         final preparedUpdate = await prepared(await library());
         final miyabi = preparedUpdate.group.targets.firstWhere((t) => t.mod.id == 'Miyabi');
         container.read(modUpdateChecksProvider.notifier).state = {for (final name in names) name: mark};
@@ -968,18 +968,17 @@ void main() {
 
         expect(report.applied.map((a) => (a.mod.id, a.result.failure)), [
           ('Ellen', null),
-          ('Miyabi', UpdateApplyFailure.copy),
+          ('Miyabi', UpdateApplyFailure.rolledBack),
           ('Soukaku', null),
         ]);
         expect(report.outcome.changed, isTrue);
         expect(temp.read('Ellen', 'Body.dds'), 'v2');
         expect(temp.read('Soukaku', 'Body.dds'), 'v2', reason: 'the write went on after the failure');
-        expect(temp.has('Miyabi', 'Body.dds'), isFalse, reason: 'its folder had been cleared');
-        expect(temp.snapshotsOf('Miyabi'), hasLength(1));
+        expect(temp.read('Miyabi', 'Body.dds'), 'v1');
+        expect(temp.snapshotsOf('Miyabi'), isEmpty);
         expect(temp.originOf('Miyabi')?.fileId, 1, reason: 'a failed write records nothing');
         expect(service.keysDropped, ['Ellen', 'Miyabi', 'Soukaku']);
         expect(container.read(modUpdateChecksProvider).keys, unorderedEquals(['Miyabi', 'Nicole']));
-        expect(await container.read(modBackupsProvider.future), contains(temp.uidOf('Miyabi')));
       });
     });
   });

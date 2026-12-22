@@ -120,6 +120,7 @@ Future<bool> removePatchFlow(
           UpdateApplyFailure.modMissing =>
             loc.t('mods.remove_patch.failed_missing'),
           UpdateApplyFailure.reorderLeft => loc.t('mods.remove_patch.failed_reorder_left'),
+          UpdateApplyFailure.copy => loc.t('mods.remove_patch.failed_broken'),
           UpdateApplyFailure.unreadable => loc.t('mods.remove_patch.failed_unreadable'),
           _ => mod.name,
         },

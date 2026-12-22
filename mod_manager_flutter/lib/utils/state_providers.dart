@@ -1562,9 +1562,19 @@ bool turnOffDuringWrite(ProviderContainer container, String modId) {
   return true;
 }
 
-/// Whether [modId] was turned off during its running write, so the write must not turn it back on.
-bool leftOffAfterWrite(ProviderContainer container, String modId) =>
-    container.read(_turnedOffDuringWriteProvider).contains(modId);
+/// Whether the running write of [modId] must not turn it on: it was turned off during the write, or it was off as the
+/// write started (left off by one that broke) and turning it on would turn off another mod under One at a time. The
+/// user picked that one since.
+bool leftOffAfterWrite(ProviderContainer container, String modId) {
+  if (container.read(_turnedOffDuringWriteProvider).contains(modId)) return true;
+  if (container.read(_onAtWriteStartProvider)[modId] ?? true) return false;
+  final library = container.exists(libraryProvider) ? container.read(libraryProvider).valueOrNull : null;
+  final mod = library?.where((m) => m.id == modId).firstOrNull;
+  if (library == null || mod == null) return false;
+  return modsToSwitchOff(library, mod, container.read(oneAtATimeProvider),
+          agentsDefault: container.read(oneAtATimeDefaultProvider))
+      .isNotEmpty;
+}
 
 /// Whether each mod in [modWritesInProgressProvider] was on as its first running write started, by folder id.
 /// A mod the library doesn't hold yet reads off.

@@ -31,6 +31,7 @@ import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
 
+import 'support/breaking_snapshots.dart';
 import 'support/fake_download_transport.dart';
 import 'support/localized_harness.dart';
 import 'support/recording_service.dart';
@@ -258,7 +259,41 @@ void main() {
       expect(card().kind, NotificationKind.error);
     });
 
-    testWidgets('a copy that stops part-way keeps the mod and offers Restore and Copy details', (tester) async {
+    testWidgets("a mod left broken has Restore on the card, which puts its files back; a Restore that fails can be pressed again",
+        (tester) async {
+      final snapshots = BreakingSnapshots(temp.snapshots.rootPath);
+      await mount(tester, snapshots: snapshots);
+      final pair = await folders(tester, targetOn: true);
+      await tester.runAsync(() => container.read(libraryProvider.future));
+
+      await put(tester, pair.mod, pair.target);
+
+      expect(card().title, '“$targetName” is broken and turned off');
+      expect(labels(card()), contains('Restore'));
+      Future<void> pressRestore() async {
+        final before = card().id;
+        await tester.runAsync(() async {
+          card().actions.firstWhere((a) => a.label == 'Restore').onPressed();
+          for (var i = 0; i < 200 && (card().id == before || card().kind == NotificationKind.working); i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        });
+        await tester.pump();
+      }
+
+      await pressRestore();
+      expect((card().kind, card().title), (NotificationKind.error, "Couldn't restore that version"));
+      expect(labels(card()), ['Restore']);
+
+      snapshots.locked = false;
+      await pressRestore();
+      expect(card().kind, NotificationKind.done);
+      expect(temp.read(targetName, 'Body.dds'), 'base body');
+      expect(temp.config.activeMods, [targetName]);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a copy that breaks keeps the mod, puts the other one back and says how to fix it', (tester) async {
       await mount(tester);
       final pair = await folders(tester, modOn: true);
       final unreadable = File(p.join(temp.modFolder(modName).path, 'New.dds'));
@@ -272,8 +307,9 @@ void main() {
       expect(await tester.runAsync(() => temp.service.isModActive(modName)), isTrue);
       final failed = card();
       expect((failed.kind, failed.title, failed.body),
-          (NotificationKind.error, 'Putting the patch in stopped part-way', targetName));
-      expect(labels(failed), ['Restore', 'Copy details']);
+          (NotificationKind.error, 'Nothing was changed',
+              'A file in “$targetName” is open in another program, such as the game, or can\'t be changed. The mod was put back as it was.'));
+      expect(labels(failed), ['How to fix it']);
     });
 
     for (final (name, refuse) in <(String, void Function(RecordingService))>[

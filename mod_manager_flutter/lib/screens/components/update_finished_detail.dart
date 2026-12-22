@@ -20,7 +20,6 @@ class UpdateFinishedFacts {
     this.heldFileDate,
     this.folderId,
     this.dropped = 0,
-    this.patchFilesLost = 0,
     this.hotkeys = const <KeybindChange>[],
     this.leftOut = const <String>[],
   });
@@ -33,9 +32,6 @@ class UpdateFinishedFacts {
 
   /// How many files that were in that folder are not there now.
   final int dropped;
-
-  /// How many files of the folder's patches could not be copied back over the new version.
-  final int patchFilesLost;
 
   /// The keys the write moved or removed in that folder.
   final List<KeybindChange> hotkeys;
@@ -55,7 +51,6 @@ class UpdateFinishedFacts {
       heldFileDate: held,
       folderId: write.mod.id,
       dropped: write.result.droppedFiles.length,
-      patchFilesLost: write.result.patchFilesNotPutBack.length,
       hotkeys: write.result.keybindChanges,
       leftOut: report.leftOut,
     );
@@ -64,7 +59,7 @@ class UpdateFinishedFacts {
   /// The same facts without [leftOut], for a line among the job's others that says it once for them all.
   UpdateFinishedFacts get ownOnly =>
       UpdateFinishedFacts(
-          heldFileDate: heldFileDate, folderId: folderId, dropped: dropped, patchFilesLost: patchFilesLost, hotkeys: hotkeys);
+          heldFileDate: heldFileDate, folderId: folderId, dropped: dropped, hotkeys: hotkeys);
 }
 
 /// "14 old files removed · 2 hotkeys changed · not installed from the file: Previews", in that order and only what is true,
@@ -93,11 +88,6 @@ class UpdateFinishedDetail extends StatelessWidget {
     final hotkeys = facts.hotkeys.length;
     final parts = <Widget>[
       if (lead case final lead?) Text(lead, style: style),
-      if (facts.patchFilesLost > 0)
-        Text(
-          loc.plural('downloads.update.patch_files_lost', facts.patchFilesLost, params: {'count': '${facts.patchFilesLost}'}),
-          style: style?.copyWith(color: palette.amber),
-        ),
       if (facts.dropped > 0)
         Text(loc.plural('downloads.update.dropped', facts.dropped, params: {'count': '${facts.dropped}'}), style: style),
       if (hotkeys > 0)

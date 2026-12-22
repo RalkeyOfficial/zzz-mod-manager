@@ -18,6 +18,7 @@ import '../../services/log/logger.dart';
 import '../../services/patch_scan.dart';
 import '../../services/platform_service.dart';
 import '../../services/shader_fixes/shader_fixes_service.dart';
+import '../../services/update_apply/update_applier.dart' show BrokenMod;
 import '../../services/update_apply/update_run_stages.dart';
 import '../../services/update_apply/update_write.dart' show UpdateReportOf;
 import '../../utils/gone_file.dart';
@@ -34,6 +35,7 @@ import '../dialogs/member_clash_modal.dart';
 import '../dialogs/patch_install_flow.dart' show patchWindowNames, preparePatchQuestion;
 import '../dialogs/patch_install_prompt.dart' show PatchInstallSubject, PatchKind;
 import '../dialogs/patch_modal.dart';
+import '../dialogs/restore_snapshot_flow.dart' show restoreBrokenAction;
 import '../dialogs/unrecorded_patch_dialog.dart';
 import 'install_result_feedback.dart';
 import 'network_link_notice.dart';
@@ -370,7 +372,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// The failure cards of each failed update job, by `seq`, and whether each has Try again.
   /// Each goes once its job is no longer failed, and one with Try again goes once the rule no longer offers it ([offersTryAgain]),
   /// so no card is left whose Try again does nothing.
-  final Map<int, List<({NotificationHandle card, bool tryAgain})>> _failureCards = {};
+  final Map<int, List<({NotificationHandle card, bool tryAgain, BrokenMod? broken})>> _failureCards = {};
 
   late final DownloadQuestions _questions;
 
@@ -653,7 +655,8 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// A job that ends tells its result once: the mods it updated are counted on one Done card, "3 mods updated", whose Show opens the Downloads panel,
   /// the mods whose file went on top as a patch on another, "Patch added to 2 mods", and each mod that failed has an Error card of its own.
   /// A skip says nothing, since the user pressed it or the row says why.
-  /// A failure card goes once its job is no longer failed, and one with Try again once the rule no longer offers it;
+  /// A failure card goes once its job is no longer failed, one with Try again once the rule no longer offers it, and one
+  /// about a broken mod once that mod is whole again;
   /// the job's row still shows the failure.
   /// A halt is one Error card in place of the failure that caused it, which stays until it is closed or the halt ends;
   /// when the halt ends and the user has not closed the card, its own Continue aside, the failure it stood in for takes its place.
@@ -671,7 +674,8 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
       final tryAgainGone = failed && !offersTryAgain(job, jobs);
       final cards = _failureCards[seq]!;
       for (final held in [...cards]) {
-        if (failed && !(tryAgainGone && held.tryAgain)) continue;
+        final mended = held.broken != null && !(job?.modResults.any((r) => r.failure?.broken == held.broken) ?? false);
+        if (failed && !mended && !(tryAgainGone && held.tryAgain)) continue;
         held.card.dismiss();
         cards.remove(held);
       }
@@ -692,13 +696,16 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     if (!identical(halt, _halt)) {
       final ended = _halt;
       // A card the user closed by hand is not brought back.
-      if (ended != null && !_haltCardClosed) _raiseHaltingFailure(ended, jobs, loc, notify, container);
+      final sameHalt = halt != null && ended != null && halt.bySeq == ended.bySeq && halt.modId == ended.modId;
+      if (ended != null && !sameHalt && !_haltCardClosed) _raiseHaltingFailure(ended, jobs, loc, notify, container);
       final card = _haltCard;
       _haltCard = null;
       card?.dismiss();
-      _haltCardClosed = false;
+      // The same halt says something else once its broken mod is whole again.
+      final stayClosed = sameHalt && _haltCardClosed;
+      _haltCardClosed = stayClosed;
       _haltContinuedOnCard = false;
-      _haltCard = halt == null ? null : _raiseHalt(halt, jobs, loc, notify, container);
+      _haltCard = halt == null || stayClosed ? null : _raiseHalt(halt, jobs, loc, notify, container);
       _halt = halt;
     }
 
@@ -831,20 +838,24 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     required ModInfo? mod,
   }) {
     final tryAgain = _tryAgainFor(job, jobs, loc, container);
+    final restore = restoreBrokenAction(container, loc, notify, _brokenOf(failure));
     final guide = hasCantSaveGuide(failure);
     final card = notify.error(
       updateFailedTitle(loc, job, name),
       body: updateFailureText(loc, failure, keptIn: job.archive?.parent.path),
       characterId: mod?.characterId ?? job.characterId,
       actions: [
+        ?restore,
         ?tryAgain,
         if (guide) cantSaveGuideAction(loc, notify),
         // A card carries two actions.
-        if (!guide || tryAgain == null) openDownloadsAction(loc, container),
+        if (!guide || (tryAgain == null && restore == null)) openDownloadsAction(loc, container),
       ],
     );
-    if (job.state == DownloadJobState.failed) (_failureCards[job.seq] ??= []).add((card: card, tryAgain: tryAgain != null));
+    if (job.state == DownloadJobState.failed) (_failureCards[job.seq] ??= []).add((card: card, tryAgain: tryAgain != null, broken: _brokenOf(failure)));
   }
+
+  static BrokenMod? _brokenOf(Object? failure) => failure is UpdateFailure ? failure.broken : null;
 
   /// The failure card [halt]'s card stood in for, raised in its place once the halt has ended:
   /// otherwise no card would name the mod that stopped the run. Nothing when that job is no longer failed or no longer listed.
@@ -877,19 +888,22 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     final mod = modId == null ? null : container.read(modsProvider).where((m) => m.id == modId).firstOrNull;
     final name = mod?.name ?? halt.modName ?? modId;
     final reason = updateFailureText(loc, halt.cause, keptIn: by?.archive?.parent.path);
+    final restore = restoreBrokenAction(container, loc, notify, _brokenOf(halt.cause));
     return notify.error(
       loc.t('downloads.update.halt_title'),
       body: name == null ? reason : loc.t('downloads.update.halt_body', params: {'mod': name, 'reason': reason}),
       characterId: mod?.characterId ?? by?.characterId,
+      // A card carries two actions. The panel has them all, Continue on its heading.
       actions: [
-        NotificationAction(loc.t('downloads.update.continue'), () {
-          _haltContinuedOnCard = true;
-          container.read(downloadQueueProvider.notifier).continueUpdates();
-        }),
-        // A card carries two actions, and the panel's row has the guide too.
+        ?restore,
+        if (restore == null || !hasCantSaveGuide(halt.cause))
+          NotificationAction(loc.t('downloads.update.continue'), () {
+            _haltContinuedOnCard = true;
+            container.read(downloadQueueProvider.notifier).continueUpdates();
+          }),
         if (hasCantSaveGuide(halt.cause))
           cantSaveGuideAction(loc, notify)
-        else
+        else if (restore == null)
           openDownloadsAction(loc, container),
       ],
     );

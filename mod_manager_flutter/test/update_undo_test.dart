@@ -76,6 +76,9 @@ class _Snapshots extends SnapshotService {
   /// While set, a restore's copy fails, as a full disk does.
   bool restoreFails = false;
 
+  /// While set, a write that broke can't be put back.
+  bool putBackFails = false;
+
   /// Run once by the next prune, which a write runs after its folder's own write has ended.
   Future<void> Function()? onNextPrune;
 
@@ -121,8 +124,12 @@ class _Snapshots extends SnapshotService {
   }
 
   @override
-  Future<bool> restoreInto(ModSnapshot snapshot, Directory modFolder) async =>
-      restoreFails ? false : super.restoreInto(snapshot, modFolder);
+  Future<Object?> putBack(ModSnapshot snapshot, Directory modFolder) async =>
+      putBackFails ? const FileSystemException('locked', '', OSError('', 13)) : super.putBack(snapshot, modFolder);
+
+  @override
+  Future<Object?> restoreInto(ModSnapshot snapshot, Directory modFolder) async =>
+      restoreFails ? StateError('no restore') : super.restoreInto(snapshot, modFolder);
 
   @override
   Future<RetentionPlan> prune() async {
@@ -752,6 +759,7 @@ void main() {
     });
 
     test('with that placement stopped part-way, the mod placed into is skipped as left part-way by it', () async {
+      snapshots.putBackFails = true;
       await installed('Ellen', group: 'g1');
       await installed('Miyabi', group: 'g1');
       temp.write('Ellen', 'Miyabi.ini', ini);
@@ -776,6 +784,7 @@ void main() {
     });
 
     test('a placement that stopped part-way leaves its folder to no later placement of the job', () async {
+      snapshots.putBackFails = true;
       await installed('Ellen', group: 'g1');
       await installed('Miyabi', group: 'g1');
       await installed('Nicole', modId: 300);
@@ -805,6 +814,7 @@ void main() {
     });
 
     test('a base write that stopped part-way leaves its folder to no placement of the job', () async {
+      snapshots.putBackFails = true;
       await installed('Ellen', group: 'g1');
       await installed('Miyabi', group: 'g1');
       // Past Ellen's snapshot, the archive's folder for her is gone, so the copy from it fails.
@@ -1111,6 +1121,7 @@ void main() {
       /// A shared archive's job of Ellen and Miyabi: Ellen is written, and Miyabi's copy then fails part-way, so the job fails.
       /// Read as [updated] reads, before the first frame.
       Future<void> failedForMiyabi(WidgetTester t) => t.runAsync(() async {
+            snapshots.putBackFails = true;
             await installed(modName, group: 'g1');
             await installed('Miyabi', group: 'g1');
             container.read(modUpdateChecksProvider.notifier).state = {modName: mark(100), 'Miyabi': mark(100)};
@@ -1133,10 +1144,10 @@ void main() {
             expect(done.resultFor('Miyabi')!.failure?.kind, UpdateFailureKind.writtenPartway);
             expect(temp.read(modName, 'Body.dds'), 'v2');
             await container.read(libraryProvider.future);
-            final snapshots = modSnapshotListProvider(updateUndoRecordOf(job(), modName)!.snapshot.modUid);
-            final sub = container.listen(snapshots, (_, _) {});
+            final saved = modSnapshotListProvider(updateUndoRecordOf(job(), modName)!.snapshot.modUid);
+            final sub = container.listen(saved, (_, _) {});
             addTearDown(sub.close);
-            await container.read(snapshots.future);
+            await container.read(saved.future);
           });
 
       testWidgets("a written mod of a job that failed for another: Undo on its Updates row puts its folder back, and the job stays failed",
@@ -1196,6 +1207,37 @@ void main() {
         expect(find.widgetWithText(TextButton, 'Undo'), findsNothing);
         expect(job().state, DownloadJobState.failed);
         expect(find.text('NEEDS YOUR ATTENTION · 1'), findsOneWidget, reason: 'the failed row stays where it was');
+      });
+
+      testWidgets('Restore on the line of the mod the job left broken puts its old files back and says so', (t) async {
+        await failedForMiyabi(t);
+        await pumpLocalized(
+          t,
+          Align(
+            alignment: Alignment.centerRight,
+            child: SizedBox(width: DownloadsPanel.width, height: 1000, child: DownloadsPanel(clock: () => aug)),
+          ),
+          container: container,
+          surfaceSize: const Size(1200, 1100),
+          settle: false,
+        );
+        await t.pump();
+        expect(temp.has('Miyabi', 'Body.dds'), isFalse);
+        final restore = find.widgetWithText(OutlinedButton, 'Restore');
+        await press(t, restore);
+        expect(restore, findsOneWidget, reason: 'it failed again, so it can be pressed again');
+        final failed = container.read(notificationsProvider).last;
+        expect((failed.kind, failed.body),
+            (NotificationKind.error, "A file is open in another program or can't be changed. Close the game, then try again. The mod stays off until it's restored."));
+        expect([for (final a in failed.actions) a.label], ['Restore']);
+
+        snapshots.putBackFails = false;
+        await press(t, restore);
+
+        expect(temp.read('Miyabi', 'Body.dds'), 'v1');
+        expect(restore, findsNothing);
+        expect(job().state, DownloadJobState.failed);
+        expect(job().resultFor('Miyabi')!.failure?.kind, UpdateFailureKind.rolledBack);
       });
     });
 

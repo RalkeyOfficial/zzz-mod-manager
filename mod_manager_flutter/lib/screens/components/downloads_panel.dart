@@ -24,6 +24,7 @@ import '../../utils/byte_format.dart';
 import '../../utils/member_names.dart' show filingName, modCharacterName;
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
+import '../dialogs/restore_snapshot_flow.dart' show restoreBrokenAction, watchRestoreOffered;
 import '../../utils/relative_age.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
@@ -539,7 +540,9 @@ class _DownloadRow extends ConsumerWidget {
                     children: [
                       name,
                       file,
-                      Text(line, style: lineStyle?.copyWith(color: palette.attention.foreground)),
+                      // A job of several says it on the line of the mod it is about, under the first mod's name here.
+                      if (!failedUpdate || job.update!.mods.length == 1 || job.modResults.isEmpty)
+                        Text(line, style: lineStyle?.copyWith(color: palette.attention.foreground)),
                       // A failed job of several mods may have written or skipped some of them, which only these lines say.
                       if (failedUpdate && job.update!.mods.length > 1) _UpdateModLines(job: job, actions: actions),
                     ],
@@ -548,6 +551,8 @@ class _DownloadRow extends ConsumerWidget {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
+                      // A job of several has it on each mod's own line.
+                      if (failedUpdate && job.update!.mods.length == 1) _RestoreButton(job: job, modId: job.update!.primary.modId),
                       if (failedUpdate && hasCantSaveGuide(job.error))
                         OutlinedButton(
                           style: smallButtonStyle(context),
@@ -572,7 +577,7 @@ class _DownloadRow extends ConsumerWidget {
           ],
         );
 
-      // In line, or held by the run's halt at any gate, where it reads "Stopped: <reason>" in place of its wait.
+      // In line, or held by the run's halt at any gate, where it reads "Waiting: <reason>" in place of its wait.
       case _ when job.isUpdate && (updatePhaseOf(job) is UpdateInLine || updatePhaseOf(job) is UpdateStopped):
         final place = updateQueuedPlace(job, actions.jobs, holds: actions.holds);
         return Opacity(
@@ -1052,7 +1057,7 @@ class _UpdateModLine extends StatelessWidget {
   final _RowCallbacks actions;
   final String? lead;
   final List<String> trailing;
-  final int maxLines;
+  final int? maxLines;
   final Color? color;
 
   @override
@@ -1079,7 +1084,7 @@ class _UpdateModLine extends StatelessWidget {
         if (trailing.isNotEmpty) TextSpan(text: ' · ${trailing.join(' · ')}'),
       ]),
       maxLines: maxLines,
-      overflow: TextOverflow.ellipsis,
+      overflow: maxLines == null ? null : TextOverflow.ellipsis,
       style: style,
     );
   }
@@ -1124,10 +1129,13 @@ class _UpdateModLines extends StatelessWidget {
                         facts: facts,
                         actions: actions,
                         lead: loc.t('downloads.update.mod_lead', params: {'mod': nameOf(result.mod.modId)}),
-                        color: palette.text2,
+                        color: result.failure == null ? palette.text2 : palette.attention.foreground,
+                        // Why it failed ends with what to do about it.
+                        maxLines: result.failure == null ? 2 : null,
                       ),
                     ),
                     _UpdateUndoButton(job: job, modId: result.mod.modId, quiet: true),
+                    _RestoreButton(job: job, modId: result.mod.modId),
                   ],
                 ),
                 _detailOf(job, result, facts.ownOnly, nameOf),
@@ -1136,6 +1144,26 @@ class _UpdateModLines extends StatelessWidget {
           if (leftOut.isNotEmpty) UpdateFinishedDetail(facts: UpdateFinishedFacts(leftOut: leftOut), modName: job.subject),
         ],
       ),
+    );
+  }
+}
+
+/// Restore for the mod [job]'s write for [modId] left broken, drawn only while there is one and nothing writes it.
+class _RestoreButton extends ConsumerWidget {
+  const _RestoreButton({required this.job, required this.modId});
+
+  final DownloadJob job;
+  final String modId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final broken = job.resultFor(modId)?.failure?.broken;
+    if (!watchRestoreOffered(ref, broken)) return const SizedBox.shrink();
+    final container = ProviderScope.containerOf(context, listen: false);
+    return OutlinedButton(
+      style: smallButtonStyle(context),
+      onPressed: () => restoreBrokenAction(container, context.loc, context.notify, broken)?.onPressed(),
+      child: Text(context.loc.t('mods.backups.restore')),
     );
   }
 }

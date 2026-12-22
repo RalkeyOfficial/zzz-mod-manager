@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/services/update_apply/update_applier.dart' show WriteStop;
 import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_mod.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
@@ -961,11 +962,16 @@ void main() {
         final halts = {
           UpdateFailureKind.noSpace,
           UpdateFailureKind.snapshotFailed,
+          UpdateFailureKind.rolledBack,
           UpdateFailureKind.writtenPartway,
           UpdateFailureKind.writeInterrupted,
           UpdateFailureKind.notRecorded,
         }.contains(kind);
         expect(haltsUpdateRun(UpdateFailure(kind)), halts, reason: kind.name);
+      }
+      for (final (stop, halts) in [(WriteStop.full, true), (WriteStop.unknown, true), (WriteStop.blocked, false)]) {
+        expect(haltsUpdateRun(UpdateFailure(UpdateFailureKind.rolledBack, stop: stop)), halts, reason: stop.name);
+        expect(haltsUpdateRun(UpdateFailure(UpdateFailureKind.writtenPartway, stop: stop)), isTrue, reason: stop.name);
       }
       expect(haltsUpdateRun(const DownloadHttpException('gone', statusCode: 404)), isFalse);
       expect(haltsUpdateRun(const DownloadStalledException('', stallTimeout: Duration(seconds: 60))), isFalse);

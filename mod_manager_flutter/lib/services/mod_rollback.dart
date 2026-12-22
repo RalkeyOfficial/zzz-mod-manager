@@ -12,6 +12,7 @@ import '../models/character_info.dart';
 import '../models/mod_download.dart';
 import '../utils/state_providers.dart';
 import 'backup/snapshot_service.dart';
+import 'download/download_queue.dart';
 import 'mod_manager_service.dart';
 import 'patch_record.dart';
 import 'patch_removal.dart';
@@ -59,6 +60,7 @@ Future<UpdateApplyResult> restoreSnapshotFiles(
   final applier = UpdateApplier(
     snapshots: snapshots,
     activation: ModManagerActivationPort(mods, leaveOff: (m) => leftOffAfterWrite(container, m)),
+    staysOff: (m) => leftOffAfterWrite(container, m),
   );
   // The prune is part of the write, so closing the app waits for it too.
   final result = await WritesInFlight.shared.track(() async {
@@ -70,10 +72,11 @@ Future<UpdateApplyResult> restoreSnapshotFiles(
     );
 
     // A rollback takes a safety copy of its own before it writes, so the store's budget moved here as on any other write.
-    // Whether the restore landed or not: the copy was taken first.
-    if (result.snapshot != null) await snapshots.prune();
+    // Not after a restore that failed: its safety copy could push out the very version it was restoring.
+    if (result.success && result.snapshot != null) await snapshots.prune();
     return result;
   });
+  if (result.success) container.read(downloadQueueProvider.notifier).markMended(mod.id);
   container.invalidate(modBackupsProvider);
   // Read again whatever the stamp says: a restore puts back old times, which can match what was there before.
   mods.invalidateKeybinds(mod.id);

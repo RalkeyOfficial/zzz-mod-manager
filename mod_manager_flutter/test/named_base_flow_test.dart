@@ -24,6 +24,8 @@ import 'package:mod_manager_flutter/utils/marketplace_providers.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
 
+import 'support/breaking_snapshots.dart';
+import 'support/library_override.dart';
 import 'support/fake_download_transport.dart';
 import 'support/localized_harness.dart';
 import 'support/origin_shorthand.dart';
@@ -106,8 +108,8 @@ void main() {
     window = ValueNotifier(true);
     addTearDown(window.dispose);
     container = ProviderContainer(overrides: [
-      ...extra,
       ...service.overrides,
+      ...extra,
       downloadServiceProvider.overrideWith(
         (ref) => DownloadService(
           transport: transport,
@@ -477,7 +479,23 @@ void main() {
       expect(builds, 2, reason: 'the folder differs, so the library is read again');
     });
 
-    testWidgets('a copy that stops part-way reports files moved, reads the library again and offers Copy details',
+    testWidgets('a mod left broken has Restore on its card', (tester) async {
+      final mod = await installed(tester);
+      await fetch(tester, mod, serve(2, {'Ellen/Ellen.ini': ini, 'Ellen/Body.dds': 'body'}), extra: [
+        libraryOf([mod]),
+        snapshotServiceProvider.overrideWithValue(BreakingSnapshots(temp.snapshots.rootPath)),
+      ]);
+      await pumpUntil(tester, () => fetched != null);
+      container.read(libraryProvider);
+
+      await tester.runAsync(() => writeFetchedBase(container, loc, notify, fetched! as FetchedBase));
+
+      final card = container.read(notificationsProvider).singleWhere((n) => n.kind == NotificationKind.error);
+      expect(card.title, '“$modName” is broken and turned off');
+      expect([for (final a in card.actions) a.label], contains('Restore'));
+    });
+
+    testWidgets('a copy that breaks puts the folder back and says how to fix it',
         (tester) async {
       final mod = await installed(tester);
       var builds = 0;
@@ -500,14 +518,12 @@ void main() {
       expect(
         written,
         isA<NamedBaseFailed>()
-            .having((f) => f.failure, 'failure', UpdateApplyFailure.copy)
-            .having((f) => f.filesMoved, 'filesMoved', isTrue),
+            .having((f) => f.failure, 'failure', UpdateApplyFailure.rolledBack)
+            .having((f) => f.filesMoved, 'filesMoved', isFalse),
       );
       final card = container.read(notificationsProvider).single;
-      expect(card.title, 'The update failed part-way');
-      expect(card.actions.map((a) => a.label), contains('Copy details'));
-      container.read(libraryProvider);
-      expect(builds, 2, reason: 'the copy moved files, so the library is read again');
+      expect(card.title, 'Nothing was changed');
+      expect(card.actions.map((a) => a.label), ['How to fix it']);
     });
 
     testWidgets("the user's Cancel in the wait window is a declined fetch", (tester) async {

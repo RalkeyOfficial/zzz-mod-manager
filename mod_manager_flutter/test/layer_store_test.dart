@@ -82,16 +82,19 @@ void main() {
       write(incoming, 'Body.dds', 'patch v2');
       write(mod, 'Body.dds', 'patch above');
 
-      expect(
-        await store.put(
-            modFolder: mod, uid: 'aaaaaaaa', relativePath: 'Body.dds', source: File(path.join(incoming.path, 'Body.dds'))),
-        isTrue,
-      );
+      await store.put(
+          modFolder: mod, uid: 'aaaaaaaa', relativePath: 'Body.dds', source: File(path.join(incoming.path, 'Body.dds')));
 
       expect(read(mod, layers('aaaaaaaa', 'Body.dds')), 'patch v2');
       expect(read(mod, 'Body.dds'), 'patch above');
     });
 
+    test('put throws when it can not, so the write it is part of is put back', () async {
+      await expectLater(
+        store.put(modFolder: mod, uid: 'aaaaaaaa', relativePath: 'Body.dds', source: File(path.join(root.path, 'gone.dds'))),
+        throwsA(isA<FileSystemException>()),
+      );
+    });
   });
 
   group('renames', () {

@@ -26,6 +26,7 @@ import 'archive_password_dialog.dart';
 import 'download_with_progress.dart';
 import 'import_selection_dialog.dart';
 import 'progress_modal.dart';
+import 'restore_snapshot_flow.dart' show restoreBrokenAction;
 import 'update_failure_message.dart';
 
 /// What fetching a named base came to ([fetchNamedBase]).
@@ -381,17 +382,12 @@ Future<NamedBaseOutcome> writeFetchedBase(
       return refused(result);
     }
     if (!result.success) {
-      final lines = updateFailureMessage(loc, result, mod.name, notify);
-      final copy = result.failure == UpdateApplyFailure.copy;
       return failed(
-        copy
-            ? NotificationLines(lines.title, lines.body,
-                kind: lines.kind,
-                actions: [...lines.actions, copyDetailsAction(loc, notify, title: lines.title, body: result.error ?? lines.body)])
-            : lines,
+        updateFailureMessage(loc, result, mod.name, notify,
+            restore: restoreBrokenAction(container, loc, notify, result.brokenMod(mod.id))),
         failure: result.failure,
         snapshot: result.snapshot,
-        filesMoved: copy,
+        filesMoved: result.failure == UpdateApplyFailure.copy,
       );
     }
     end = UpdateWritten(mods: [mod.id]);

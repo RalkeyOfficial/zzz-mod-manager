@@ -315,60 +315,297 @@ void main() {
     expect(read(mod, 'Body.dds'), 'v1');
   });
 
-  test('a copy that fails part-way still hands back its snapshot', () async {
-    // The precondition the whole "restore the saved copy" recovery rests on,
-    // and the one the UI reads to decide whether to refresh the rollback menu.
-    // A half-copied folder with no reachable snapshot is the single worst state
-    // this feature can produce.
-    final mod = modFolder('Ellen');
-    write(mod, 'ellen.ini', 'filename = Body.dds');
-    write(mod, 'Body.dds', 'v1');
-    final source = incoming('Ellen');
-    write(source, 'ellen.ini', 'filename = Body.dds');
-    write(source, 'Body.dds', 'v2');
-    // A file the mod folder does not already have: overwriting an existing file
-    // needs no *directory* write, so without this the copy succeeds against a
-    // read-only folder and the test asserts nothing.
-    write(source, 'Added.dds', 'v2');
+  group('a write that breaks', () {
+    /// Every file under [folder] by its path, with what it holds and its time. The mod's data is left out: saving it once
+    /// more before the write is how the applier knows it can.
+    Map<String, (String, DateTime)> contentsOf(Directory folder) => {
+          for (final file in folder.listSync(recursive: true).whereType<File>())
+            if (p.basename(file.path) != 'metadata.json')
+              p.relative(file.path, from: folder.path): (file.readAsStringSync(), file.lastModifiedSync()),
+        };
 
-    final preview = await applier.preview(
-      modFolder: mod,
-      incomingFolders: [source.path],
-    );
-    // **The identity first**, because assigning one is itself a write into this
-    // folder: without it the read-only folder below fails at the snapshot step
-    // instead, which is a different (and correct) refusal than the one under
-    // test. A folder that has ever been snapshotted is already in this state.
-    expect(await applier.uids.ensure(mod), isNotNull);
-    // Read-only, so creating that new file throws. Skipped when the process can
-    // write anyway (running as root), rather than asserting something untrue.
-    await Process.run('chmod', ['500', mod.path]);
-    addTearDown(() => Process.run('chmod', ['700', mod.path]));
-    final writable = File(p.join(mod.path, 'probe'));
-    try {
-      writable.writeAsStringSync('x');
-      writable.deleteSync();
-      return; // permissions not enforced here — nothing to assert
-    } catch (_) {
-      // Good: the copy will fail.
+    void lock(FileSystemEntity entity) {
+      Process.runSync('chmod', ['000', entity.path]);
+      addTearDown(() => Process.runSync('chmod', ['700', entity.path]));
     }
 
-    final result = await applier.apply(
-      modName: 'Ellen',
-      modFolder: mod,
-      preview: preview,
-    );
+    /// Ellen, on, with a file two folders deep, a layer's kept file, and times a copy of today would lose.
+    Future<Directory> ellen() async {
+      final mod = modFolder('Ellen');
+      write(mod, 'ellen.ini', 'filename = Body.dds');
+      write(mod, 'Body.dds', 'v1');
+      write(mod, 'Same.dds', 'same in both');
+      write(mod, 'Old/Deep/Hat.dds', 'v1 hat');
+      write(mod, '${AppConstants.modMetadataDirName}/layers/abc/Body.dds', 'kept under a patch');
+      await applier.uids.ensure(mod);
+      for (final file in mod.listSync(recursive: true).whereType<File>()) {
+        file.setLastModifiedSync(DateTime(2024, 5, 6, 7, 8, 10));
+      }
+      activation.active.add('Ellen');
+      return mod;
+    }
 
-    expect(result.success, isFalse);
-    expect(result.failure, UpdateApplyFailure.copy);
-    expect(result.snapshot, isNotNull,
-        reason: 'the failure message sends the user straight to this');
-    expect(
-      read(Directory(p.join(result.snapshot!.directory.path, 'files')),
-          'Body.dds'),
-      'v1',
-    );
-  });
+    /// The new version, whose last file can't be read, so the copy breaks with the others in place.
+    Directory brokenUpdate() {
+      final source = incoming('Ellen v2');
+      write(source, 'ellen.ini', 'filename = Body.dds');
+      write(source, 'Body.dds', 'v2');
+      write(source, 'Same.dds', 'same in both');
+      write(source, 'New/Scarf.dds', 'v2 scarf');
+      write(source, 'Unreadable.dds', 'v2');
+      lock(File(p.join(source.path, 'Unreadable.dds')));
+      return source;
+    }
+
+    Future<UpdateApplyResult> update(Directory mod, Directory source, {void Function()? afterSnapshot}) async =>
+        applier.apply(
+          modName: 'Ellen',
+          modFolder: mod,
+          preview: await applier.preview(modFolder: mod, incomingFolders: [source.path]),
+          onStep: (step) {
+            if (step == UpdateWriteStep.replacingFiles) afterSnapshot?.call();
+          },
+        );
+
+    /// The saved copy's Body.dds can't be read, so the rollback can't put it back.
+    File savedBody() => Directory(p.join(tmp.path, 'backups'))
+        .listSync(recursive: true)
+        .whereType<File>()
+        .singleWhere((f) => p.basename(f.path) == 'Body.dds' && !f.path.contains(AppConstants.modMetadataDirName));
+
+    test('leaves the mod exactly as it was, still on, and keeps no saved copy of it', () async {
+      final mod = await ellen();
+      final before = contentsOf(mod);
+
+      final result = await update(mod, brokenUpdate());
+
+      expect(result.failure, UpdateApplyFailure.rolledBack);
+      expect(result.stop, WriteStop.blocked);
+      expect(contentsOf(mod), before);
+      expect(Directory(p.join(mod.path, 'New')).existsSync(), isFalse);
+      expect(activation.active, {'Ellen'});
+      expect(result.brokenMod('Ellen'), isNull);
+      expect(await snapshots.listAll(), isEmpty, reason: 'it is the folder again, and would push an older version out');
+    });
+
+    test('of a patch leaves the mod and the kept files of its layers exactly as they were', () async {
+      final mod = await ellen();
+      final before = contentsOf(mod);
+      final source = incoming('patch');
+      write(source, 'Body.dds', 'patched');
+      write(source, 'Extra.dds', 'patch');
+      final contents = await readFolderContents(source);
+      final existing = await readFolderContents(mod);
+      lock(File(p.join(source.path, 'Extra.dds')));
+
+      final result = await applier.applyPatchInto(
+        modName: 'Ellen',
+        modFolder: mod,
+        source: source,
+        incoming: contents,
+        existing: existing,
+        placement: resolvePatchPlacement(incoming: contents.files, target: existing.files),
+      );
+
+      expect(result.failure, UpdateApplyFailure.rolledBack);
+      expect(contentsOf(mod), before);
+      expect(activation.active, {'Ellen'});
+    });
+
+    test('and can not be put back leaves the mod off, with the rest of its files back and the saved copy kept', () async {
+      final mod = await ellen();
+
+      final result = await update(mod, brokenUpdate(), afterSnapshot: () => lock(savedBody()));
+
+      expect(result.failure, UpdateApplyFailure.copy);
+      expect(result.stop, WriteStop.blocked);
+      expect(activation.active, isEmpty);
+      expect(read(mod, 'Body.dds'), isNull);
+      expect(read(mod, 'Old/Deep/Hat.dds'), 'v1 hat');
+      expect(read(mod, 'New/Scarf.dds'), isNull);
+      expect(result.brokenMod('Ellen'), isNotNull);
+      expect(await snapshots.listAll(), hasLength(1));
+    });
+
+    test('is finished by Restore once what stopped it is gone, however often it was pressed before', () async {
+      final mod = await ellen();
+      final before = contentsOf(mod);
+      late File saved;
+      final result = await update(mod, brokenUpdate(), afterSnapshot: () => lock(saved = savedBody()));
+      final broken = result.brokenMod('Ellen')!;
+      Future<UpdateApplyResult> restore() =>
+          applier.restore(modName: 'Ellen', modFolder: mod, snapshot: broken.snapshot);
+
+      for (var press = 0; press < 3; press++) {
+        final failed = await restore();
+        expect((failed.success, failed.stop), (false, WriteStop.blocked));
+        expect(activation.active, isEmpty);
+      }
+      expect(await snapshots.listAll(), hasLength(1), reason: 'copies of the broken folder would push the good one out');
+      Process.runSync('chmod', ['600', saved.path]);
+
+      expect((await restore()).success, isTrue);
+      expect(contentsOf(mod), before);
+      expect(activation.active, {'Ellen'});
+    });
+
+    /// Ellen left broken on purpose: her saved Body.dds is locked, and [unlock] frees it.
+    Future<({Directory mod, ModSnapshot snapshot, void Function() unlock})> brokenEllen() async {
+      final mod = await ellen();
+      late File saved;
+      final result = await update(mod, brokenUpdate(), afterSnapshot: () => lock(saved = savedBody()));
+      expect(result.failure, UpdateApplyFailure.copy);
+      return (mod: mod, snapshot: result.snapshot!, unlock: () => Process.runSync('chmod', ['600', saved.path]));
+    }
+
+    /// The applier as the next start of the app makes it, which only knows what is on disk.
+    UpdateApplier restarted() =>
+        UpdateApplier(snapshots: SnapshotService(rootPath: p.join(tmp.path, 'backups')), activation: activation);
+
+    test('is still known as broken after a restart: History saves no copy of it and turns it on again', () async {
+      final broken = await brokenEllen();
+      final after = restarted();
+
+      expect((await after.restore(modName: 'Ellen', modFolder: broken.mod, snapshot: broken.snapshot)).success, isFalse);
+      expect(await snapshots.listAll(), hasLength(1));
+      broken.unlock();
+      final restored = await after.restore(modName: 'Ellen', modFolder: broken.mod, snapshot: broken.snapshot);
+
+      expect(restored.success, isTrue);
+      expect(read(broken.mod, 'Body.dds'), 'v1');
+      expect(activation.active, {'Ellen'});
+      expect(await snapshots.listAll(), hasLength(1));
+    });
+
+    test('and has a file of the user since is restored with a copy that holds it', () async {
+      final broken = await brokenEllen();
+      write(broken.mod, 'Mine.ini', 'mine');
+      broken.unlock();
+
+      final restored = await applier.restore(modName: 'Ellen', modFolder: broken.mod, snapshot: broken.snapshot);
+
+      expect(restored.success, isTrue);
+      expect(read(broken.mod, 'Mine.ini'), isNull);
+      expect(read(Directory(p.join(restored.snapshot!.directory.path, 'files')), 'Mine.ini'), 'mine');
+    });
+
+    test('is restored to an older version with no copy of the broken one', () async {
+      final mod = await ellen();
+      final older = (await snapshots.take(
+              modName: 'Ellen', modUid: (await applier.uids.read(mod))!, modFolder: mod, reason: SnapshotReason.beforeUpdate))
+          .snapshot!;
+      write(mod, 'Body.dds', 'v1.5');
+      // The newest saved Body.dds is the one to lock.
+      final result = await update(mod, brokenUpdate(),
+          afterSnapshot: () => lock(Directory(p.join(tmp.path, 'backups'))
+              .listSync(recursive: true)
+              .whereType<File>()
+              .singleWhere((f) => p.basename(f.path) == 'Body.dds' && f.readAsStringSync() == 'v1.5')));
+      expect(result.failure, UpdateApplyFailure.copy);
+
+      final restored = await applier.restore(modName: 'Ellen', modFolder: mod, snapshot: older);
+
+      expect((restored.success, restored.snapshot), (true, null));
+      expect(read(mod, 'Body.dds'), 'v1');
+      expect(activation.active, {'Ellen'});
+      expect(await snapshots.listAll(), hasLength(2));
+    });
+
+    test('is put back before the next update, so that one replaces the good version and turns the mod on', () async {
+      final broken = await brokenEllen();
+      final good = incoming('Ellen v3');
+      write(good, 'ellen.ini', 'filename = Body.dds');
+      write(good, 'Body.dds', 'v3');
+
+      final blocked = await update(broken.mod, good);
+      expect((blocked.failure, blocked.stop), (UpdateApplyFailure.copy, WriteStop.blocked));
+      expect(blocked.brokenMod('Ellen')!.snapshot.id, broken.snapshot.id);
+      expect(await snapshots.listAll(), hasLength(1));
+      broken.unlock();
+      final result = await update(broken.mod, good);
+
+      expect(result.success, isTrue);
+      expect(read(broken.mod, 'Body.dds'), 'v3');
+      expect(activation.active, {'Ellen'});
+      expect(read(Directory(p.join(result.snapshot!.directory.path, 'files')), 'Body.dds'), 'v1');
+    });
+
+    test('is put back before a patch goes in, which is placed over the good version', () async {
+      final broken = await brokenEllen();
+      broken.unlock();
+      final source = incoming('patch');
+      write(source, 'Hat.dds', 'patched hat');
+      final contents = await readFolderContents(source);
+      // Read while broken, as the install's window did.
+      final existing = await readFolderContents(broken.mod);
+
+      final result = await applier.applyPatchInto(
+        modName: 'Ellen',
+        modFolder: broken.mod,
+        source: source,
+        incoming: contents,
+        existing: existing,
+        placement: resolvePatchPlacement(incoming: contents.files, target: existing.files),
+      );
+
+      expect(result.success, isTrue);
+      expect(read(broken.mod, 'Body.dds'), 'v1');
+      expect(read(broken.mod, 'Old/Deep/Hat.dds'), 'patched hat');
+      expect(activation.active, {'Ellen'});
+    });
+
+    test('says a full drive from any other cause', () {
+      expect(writeStopOf(const FileSystemException('', '', OSError('', 28))), WriteStop.full);
+      expect(writeStopOf(const FileSystemException('', '', OSError('', 13))), WriteStop.blocked);
+      expect(writeStopOf(const FileSystemException('', '', OSError('', 5))), WriteStop.unknown);
+      expect(writeStopOf(StateError('')), WriteStop.unknown);
+    });
+  }, skip: Platform.isLinux ? null : 'files are locked with chmod');
+
+  group('putting files back (SnapshotService.putBack)', () {
+    late Directory mod;
+    late ModSnapshot saved;
+    final old = DateTime(2024, 5, 6, 7, 8, 10);
+
+    setUp(() async {
+      mod = modFolder('Ellen');
+      write(mod, 'Body.dds', 'v1');
+      write(mod, 'Hat/Top.dds', 'v1 hat');
+      for (final file in mod.listSync(recursive: true).whereType<File>()) {
+        file.setLastModifiedSync(old);
+      }
+      saved = (await snapshots.take(
+              modName: 'Ellen', modUid: 'u1', modFolder: mod, reason: SnapshotReason.beforeUpdate))
+          .snapshot!;
+    });
+
+    test('the new files go before the old ones come: one can be where an old folder was', () async {
+      Directory(p.join(mod.path, 'Hat')).deleteSync(recursive: true);
+      write(mod, 'Hat', 'a file now');
+
+      expect(await snapshots.putBack(saved, mod), isNull);
+      expect(read(mod, 'Hat/Top.dds'), 'v1 hat');
+    });
+
+    test('a file with the same bytes and another time gets its old time back', () async {
+      File(p.join(mod.path, 'Body.dds')).setLastModifiedSync(DateTime(2026));
+
+      expect(await snapshots.putBack(saved, mod), isNull);
+      expect(File(p.join(mod.path, 'Body.dds')).lastModifiedSync(), old);
+    });
+
+    test('an old file another program holds is left alone, and is no reason to call the mod broken', () async {
+      final held = File(p.join(mod.path, 'Hat', 'Top.dds'));
+      Process.runSync('chmod', ['000', held.path]);
+      Process.runSync('chmod', ['500', held.parent.path]);
+      addTearDown(() => Process.runSync('chmod', ['-R', '700', mod.path]));
+      write(mod, 'Body.dds', 'v2');
+
+      expect(await snapshots.putBack(saved, mod), isNull);
+      expect(read(mod, 'Body.dds'), 'v1');
+      expect(held.existsSync(), isTrue);
+    });
+  }, skip: Platform.isLinux ? null : 'files are locked with chmod');
 
   test('a combined install writes each folder back into its subfolder', () async {
     final mod = modFolder('Ellen Pack');

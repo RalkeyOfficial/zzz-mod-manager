@@ -178,20 +178,15 @@ Future<void> putPatchInto(
       }
       final result = placed.applied.result;
       final snapshot = result.snapshot;
-      final restore = [if (snapshot != null) _restoreAction(container, loc, notify, target, snapshot)];
+      final restore = [if (snapshot != null) restoreAction(container, loc, notify, target, snapshot)];
 
       if (!result.success) {
         switch (result.failure) {
-          case UpdateApplyFailure.copy:
-            final title = loc.t('mods.make_patch.stopped_title');
-            return end(NotificationKind.error, title, target.name, actions: [
-              ...restore,
-              copyDetailsAction(loc, notify, title: title, body: result.error ?? target.name),
-            ]);
           case UpdateApplyFailure.modMissing:
             return fail(loc.t('mods.make_patch.reason_gone', params: {'mod': target.name}));
           default:
-            final lines = updateFailureMessage(loc, result, target.name, notify);
+            final lines = updateFailureMessage(loc, result, target.name, notify,
+                restore: restoreBrokenAction(container, loc, notify, result.brokenMod(target.id)));
             return end(NotificationKind.error, lines.title, lines.body, actions: lines.actions);
         }
       }
@@ -397,7 +392,7 @@ Future<void> combineWithBase(
         body: mod.name,
         characterId: mod.characterId,
         actions: [
-          if (snapshot != null) _restoreAction(container, loc, notify, mod, snapshot),
+          if (snapshot != null) restoreAction(container, loc, notify, mod, snapshot),
           cantSaveGuideAction(loc, notify),
         ],
       );
@@ -406,33 +401,6 @@ Future<void> combineWithBase(
       break;
   }
 }
-
-/// Restore, on a card about a write that took [snapshot] of [mod]'s folder first.
-NotificationAction _restoreAction(
-  ProviderContainer container,
-  AppLocalizations loc,
-  NotificationCenter notify,
-  ModInfo mod,
-  ModSnapshot snapshot,
-) =>
-    NotificationAction(
-      loc.t('mods.backups.restore'),
-      () => unawaited(undoSnapshotWrite(
-        container,
-        loc,
-        notify,
-        mod: mod,
-        snapshot: snapshot,
-        wording: UndoWording(
-          working: loc.t('mods.backups.restoring_title'),
-          done: loc.t('mods.backups.restored_title'),
-          failed: loc.t('mods.backups.restore_failed_title'),
-          gone: loc.t('mods.make_patch.snapshot_gone'),
-          missing: loc.t('mods.backups.undo_missing'),
-          body: mod.name,
-        ),
-      )),
-    );
 
 /// The Done card's Undo after the mod it patches went in underneath: the snapshot taken before brings back the files
 /// and the one-layer record together.

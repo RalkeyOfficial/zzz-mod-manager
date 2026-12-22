@@ -18,6 +18,7 @@ import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
 
+import 'support/breaking_snapshots.dart';
 import 'support/held_write.dart';
 import 'support/library_override.dart';
 import 'support/localized_harness.dart';
@@ -110,6 +111,21 @@ void main() {
       expect(result.updated, ['Ellen Maid']);
       expect(result.failures, isEmpty);
       expect(temp.read('Ellen Maid', 'ellen.ini'), 'new ini');
+    });
+
+    test('a mod left broken has Restore on its card', () async {
+      container = ProviderContainer(overrides: [
+        libraryOf([ellen]),
+        ...temp.overrides,
+        snapshotServiceProvider.overrideWithValue(BreakingSnapshots(temp.snapshots.rootPath)),
+      ]);
+      addTearDown(container.dispose);
+
+      final result = await run([updateRow(dropped('Ellen Maid', {'ellen.ini': 'new ini'}), ellen)]);
+
+      expect(result.updated, isEmpty);
+      expect(result.failures.single.title, '“Ellen Maid” is broken and turned off');
+      expect([for (final a in result.failures.single.actions) a.label], contains('Restore'));
     });
 
     test('skips a mod that became busy after the review, names it, and leaves it as it was', () async {

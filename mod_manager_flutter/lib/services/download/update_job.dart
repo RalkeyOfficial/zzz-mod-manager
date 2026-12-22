@@ -5,7 +5,7 @@ library;
 
 import '../../models/gamebanana/gb_file.dart';
 import '../../models/mod_download.dart';
-import '../update_apply/update_applier.dart' show UpdateWriteStep;
+import '../update_apply/update_applier.dart' show BrokenMod, UpdateWriteStep, WriteStop;
 import 'download_exceptions.dart';
 import 'download_job.dart';
 
@@ -197,7 +197,10 @@ enum UpdateFailureKind {
   /// The snapshot could not be taken, so nothing was written. Halts the run.
   snapshotFailed,
 
-  /// The copy failed after the folder was cleared, so the folder is not as it was. Halts the run.
+  /// The write broke and the old files are all back. Halts the run unless what broke it is the mod's own ([WriteStop.isShared]).
+  rolledBack,
+
+  /// The write broke and some old files could not be put back, so the mod is left off. Halts the run.
   writtenPartway,
 
   /// The write stage stopped with an error and how far it got is not known. Halts the run.
@@ -237,7 +240,7 @@ enum UpdateFailureKind {
 }
 
 class UpdateFailure {
-  const UpdateFailure(this.kind, {this.requiredBytes, this.availableBytes, this.cause, this.into});
+  const UpdateFailure(this.kind, {this.requiredBytes, this.availableBytes, this.cause, this.into, this.stop, this.broken});
 
   final UpdateFailureKind kind;
 
@@ -248,8 +251,17 @@ class UpdateFailure {
   /// What went wrong underneath, for the log and a Copy details.
   final Object? cause;
 
-  /// The name of the other mod the files went into, for [UpdateFailureKind.notRecorded] of a patch put there.
+  /// What broke the write, for [UpdateFailureKind.rolledBack] and [UpdateFailureKind.writtenPartway].
+  final WriteStop? stop;
+
+  /// What Restore puts back, for [UpdateFailureKind.writtenPartway].
+  final BrokenMod? broken;
+
+  /// The name of the other mod the files were for, for a patch whose write there broke or was not recorded.
   final String? into;
+
+  /// This failure once its [broken] mod has its old files back.
+  UpdateFailure mended() => UpdateFailure(UpdateFailureKind.rolledBack, cause: cause, stop: stop, into: into);
 
   bool get haltsRun => switch (kind) {
         UpdateFailureKind.noSpace ||
@@ -258,6 +270,7 @@ class UpdateFailure {
         UpdateFailureKind.writeInterrupted ||
         UpdateFailureKind.notRecorded =>
           true,
+        UpdateFailureKind.rolledBack => stop?.isShared ?? true,
         _ => false,
       };
 
@@ -276,6 +289,7 @@ bool haltsUpdateRun(Object? error) => switch (error) {
 /// Whether [error], a failed update job's, is the user's to clear, and `docs/cant-save-a-mod.md` says how.
 bool hasCantSaveGuide(Object? error) => switch (error) {
       UpdateFailure(kind: UpdateFailureKind.noSpace || UpdateFailureKind.recordBlocked || UpdateFailureKind.notRecorded) => true,
+      UpdateFailure(stop: WriteStop.full || WriteStop.blocked) => true,
       InsufficientSpaceException() || DownloadWriteException() => true,
       _ => false,
     };
@@ -425,6 +439,9 @@ class UpdateModResult {
 
   /// The file went into another mod's folder as a patch, which is this mod's skip.
   bool get patchedElsewhere => patchedInto != null && patchedInto != mod.modId;
+
+  /// The same failed result, for [failure].
+  UpdateModResult withFailure(UpdateFailure failure) => UpdateModResult(mod, end, failure: failure);
 
   /// The same result, undone, or with the reason a press of Undo did nothing.
   UpdateModResult withUndo({bool undone = false, UpdateUndoProblem? problem}) => UpdateModResult(

@@ -15,6 +15,31 @@ Future<File> copyKeepingTime(File source, String target) async {
   return copied;
 }
 
+/// Whether [a] and [b] hold the same bytes.
+Future<bool> sameContents(File a, File b) async {
+  if (await a.length() != await b.length()) return false;
+  const chunk = 1024 * 1024;
+  final left = await a.open();
+  try {
+    final right = await b.open();
+    try {
+      while (true) {
+        final some = await left.read(chunk);
+        final other = await right.read(chunk);
+        if (some.length != other.length) return false;
+        if (some.isEmpty) return true;
+        for (var i = 0; i < some.length; i++) {
+          if (some[i] != other[i]) return false;
+        }
+      }
+    } finally {
+      await right.close();
+    }
+  } finally {
+    await left.close();
+  }
+}
+
 /// Recursive directory copy with **overwrite** semantics, shared by the import
 /// path and the update path.
 ///

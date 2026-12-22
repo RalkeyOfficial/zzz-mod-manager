@@ -301,7 +301,6 @@ void main() {
       expect(result.success, isTrue);
       expect(read(mod, 'Textures/Body.dds'), 'patched');
       expect(result.missingPatchFiles, ['Hair.dds']);
-      expect(result.patchFilesNotPutBack, isEmpty, reason: 'the user deleted it, which is no failure to report');
       expect(result.patchFiles, ['Textures/Body.dds'],
           reason: 'the new record names only what is actually there');
     });

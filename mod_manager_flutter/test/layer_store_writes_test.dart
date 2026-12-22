@@ -57,6 +57,30 @@ class _UnreadableStore extends LayerStore {
   Future<LayerFolder?> readFolder(Directory modFolder) async => null;
 }
 
+/// A store that can't write the copies [failsFor] is about, as on a drive that fills up.
+class _FailingStore extends LayerStore {
+  const _FailingStore({this.stash_ = false, this.put_ = false});
+
+  final bool stash_;
+  final bool put_;
+
+  static const _full = FileSystemException('full', '', OSError('No space left on device', 28));
+
+  @override
+  Future<bool> stash({required Directory modFolder, required String uid, required String relativePath}) => stash_
+      ? throw _full
+      : super.stash(modFolder: modFolder, uid: uid, relativePath: relativePath);
+
+  @override
+  Future<void> put({
+    required Directory modFolder,
+    required String uid,
+    required String relativePath,
+    required File source,
+  }) =>
+      put_ ? throw _full : super.put(modFolder: modFolder, uid: uid, relativePath: relativePath, source: source);
+}
+
 /// Takes snapshots that lose [lost] from their files right after they are taken.
 class _LosingSnapshots extends SnapshotService {
   _LosingSnapshots(String rootPath, this.lost) : super(rootPath: rootPath);
@@ -269,7 +293,7 @@ void main() {
     expect(read('ellen.ini'), edited, reason: "the lower patch's copy never goes over the top patch's file");
   });
 
-  test("a patch file whose copy back fails leaves the new version's file there, and is named", () async {
+  test("a patch file that can't go back over the new version fails the whole update, never half a patch", () async {
     write(folder, 'ellen.ini', 'v1 ini');
     write(folder, 'Body.dds', 'patch body');
     await record([layer(upperUid, 222, ['Body.dds'])]);
@@ -281,12 +305,37 @@ void main() {
 
     final result = await baseUpdate({'ellen.ini': 'v2 ini', 'Body.dds': 'v2 body'}, ['Body.dds']);
 
-    expect(result.success, isTrue);
-    expect(read('Body.dds'), 'v2 body', reason: 'never an empty path');
-    expect(kept(baseUid, 'Body.dds'), isNull, reason: 'the stashed file went back');
-    expect(result.missingPatchFiles, ['Body.dds']);
-    expect(result.patchFilesNotPutBack, ['Body.dds']);
-    expect(result.placedFrom, isEmpty);
+    expect(result.success, isFalse);
+    expect(read('ellen.ini'), 'v1 ini');
+    // The saved copy itself is what lost it here, so the file can't come back either.
+    expect(result.failure, anyOf(UpdateApplyFailure.rolledBack, UpdateApplyFailure.copy));
+  });
+
+  test('a write that breaks while putting a patch back over the new version is put back whole, the mod on again', () async {
+    write(folder, 'ellen.ini', 'v1 ini');
+    write(folder, 'Body.dds', 'patch body');
+    await record([layer(upperUid, 222, ['Body.dds'])]);
+    final activation = _RecordedActivation();
+    applier = UpdateApplier(snapshots: snapshots, activation: activation, store: const _FailingStore(stash_: true));
+
+    final result = await baseUpdate({'ellen.ini': 'v2 ini', 'Body.dds': 'v2 body'}, ['Body.dds']);
+
+    expect((result.failure, result.stop), (UpdateApplyFailure.rolledBack, WriteStop.full));
+    expect((read('ellen.ini'), read('Body.dds')), ('v1 ini', 'patch body'));
+    expect(activation.active, isTrue);
+  });
+
+  test("a lower patch's update whose file can't be kept under the top patch is put back whole", () async {
+    write(folder, 'Fix.ini', 'fix v1');
+    write(folder, 'Body.dds', 'upper');
+    keep(lowerUid, 'Body.dds', 'lower v1');
+    await record([layer(lowerUid, 111, ['Body.dds', 'Fix.ini']), layer(upperUid, 222, ['Body.dds'])]);
+    applier = UpdateApplier(snapshots: snapshots, activation: _NoActivation(), store: const _FailingStore(put_: true));
+
+    final result = await placePatch({'Fix.ini': 'fix v2', 'Body.dds': 'lower v2'}, layer: const DownloadKey.patch(111));
+
+    expect((result.failure, result.stop), (UpdateApplyFailure.rolledBack, WriteStop.full));
+    expect((read('Fix.ini'), read('Body.dds'), kept(lowerUid, 'Body.dds')), ('fix v1', 'upper', 'lower v1'));
   });
 
   test("a patch's own update keeps a dropped path it cannot take out in its record", () async {

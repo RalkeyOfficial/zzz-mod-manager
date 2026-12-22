@@ -85,15 +85,16 @@ Future<PatchOrderResult> writePatchOrder({
 }) async {
   if (!await modFolder.exists()) return const PatchOrderResult(PatchOrderOutcome.folderMissing);
   // Files a reorder left part-way are put back first, so the library and the keys are read again whatever follows.
-  final leftover = await applier.store.hasJournal(modFolder);
-  final (:ready, :turnedOff) = await applier.readyLayers(modName, modFolder);
+  final journal = await applier.store.hasJournal(modFolder);
+  final (:ready, :turnedOff, :mended, broken: _) = await applier.readyLayers(modName, modFolder);
+  final leftover = journal || mended || ready.failure == LayersNotReady.broken;
   Future<PatchOrderResult> stop(PatchOrderOutcome outcome, {LayerRefusal? refusal}) async {
     if (turnedOff) await applier.activation.activate(modName);
     return PatchOrderResult(outcome, refusal: refusal, movedFiles: leftover);
   }
 
   switch (ready.failure) {
-    case LayersNotReady.reorderLeft:
+    case LayersNotReady.reorderLeft || LayersNotReady.broken:
       return PatchOrderResult(PatchOrderOutcome.unfinished, movedFiles: leftover);
     case LayersNotReady.sidecar:
       return PatchOrderResult(PatchOrderOutcome.writeFailed, movedFiles: leftover);
