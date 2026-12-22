@@ -29,6 +29,7 @@ import '../../utils/relative_age.dart';
 import '../../utils/state_providers.dart';
 import '../../utils/zzz_characters.dart';
 import 'character_tile.dart';
+import 'mod_thumb.dart';
 import 'download_queue_host.dart';
 import 'marketplace/gb_thumbnail.dart';
 import 'progress_track.dart';
@@ -417,6 +418,14 @@ class _RowCallbacks {
     return null;
   }
 
+  /// The mod in the library [job] is about: the one an update or a reinstall writes, or the one an install made.
+  ModInfo? libraryModOf(DownloadJob job) {
+    for (final id in [?job.update?.primary.modId, ...job.installed]) {
+      if (mod(id) case final found?) return found;
+    }
+    return null;
+  }
+
   /// [characterOf] by name, with its member: "Sunbringer · Eldreda". An install's member is the one it files under;
   /// an update keeps each mod's own, so its row names the first of its mods filed under that character.
   String? characterNameOf(DownloadJob job, AppLocalizations loc) {
@@ -455,7 +464,7 @@ class _DownloadRow extends ConsumerWidget {
     final lineStyle = text.bodySmall?.copyWith(color: palette.text3);
     final name = Text(job.subject, maxLines: 1, overflow: TextOverflow.ellipsis, style: nameStyle);
     final file = _FileLine(job.file);
-    final tile = _Tile(job: job, characterId: actions.characterOf(job));
+    final tile = _Tile(job: job, characterId: actions.characterOf(job), mod: actions.libraryModOf(job));
 
     Widget iconButton(IconData icon, String tooltip, VoidCallback onPressed) => IconButton(
           style: smallButtonStyle(context, iconOnly: true),
@@ -790,15 +799,17 @@ class _FileLine extends StatelessWidget {
 }
 
 /// The row's 56×42 lead: the mod page's first image on the character's element tile, the misc tile for a category or
-/// Unknown, or for a waiting download its question's icon on an amber tile.
+/// Unknown, or for a waiting download its question's icon on an amber tile. A job that carries no page, as an update
+/// does not, shows the cover of its mod in the library.
 class _Tile extends ConsumerWidget {
-  const _Tile({required this.job, required this.characterId});
+  const _Tile({required this.job, required this.characterId, required this.mod});
 
   static const double width = 56;
   static const double height = 42;
 
   final DownloadJob job;
   final String? characterId;
+  final ModInfo? mod;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -817,6 +828,9 @@ class _Tile extends ConsumerWidget {
       );
     }
     final image = job.mod?.coverImage;
+    if (mod case final mod? when image == null && mod.imagePath != null) {
+      return ModThumb(mod: mod, width: width, height: height, radius: 7);
+    }
     Widget? cover;
     if (image != null) {
       // The user asked for this download, so a mature preview is blurred rather than left out.

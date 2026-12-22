@@ -12,6 +12,7 @@ import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/screens/components/downloads_button.dart';
 import 'package:mod_manager_flutter/screens/components/downloads_panel.dart';
 import 'package:mod_manager_flutter/screens/components/library_actions_host.dart';
+import 'package:mod_manager_flutter/screens/components/mod_thumb.dart';
 import 'package:mod_manager_flutter/screens/components/progress_track.dart';
 import 'package:mod_manager_flutter/screens/updates/updates_page.dart';
 import 'package:mod_manager_flutter/services/download/download_exceptions.dart';
@@ -110,6 +111,17 @@ void main() {
     }
 
     double top(WidgetTester t, String text) => t.getTopLeft(find.text(text)).dy;
+
+    testWidgets("an update's row shows its mod's cover, and the character's tile when it has none", (t) async {
+      final covered = ModInfo(id: 'mod1', name: 'mod 1', characterId: 'unassigned', isActive: false, imagePath: '/covers/mod1.png');
+      final bare = ModInfo(id: 'mod2', name: 'mod 2', characterId: 'unassigned', isActive: false);
+      await pumpPanel(t, seeded([downloading(1), written(2)], library: [covered, bare]));
+      expect(t.widget<ModThumb>(find.byType(ModThumb)).mod, covered);
+
+      await t.pumpWidget(const SizedBox());
+      await pumpPanel(t, seeded([written(1)], library: [covered]));
+      expect(find.byType(ModThumb), findsOneWidget, reason: 'a finished update keeps it');
+    });
 
     testWidgets('a panel with only reinstalls says Reinstalling, and with an update beside them Updating', (t) async {
       final reinstalls = [for (final seq in [1, 2]) updateJob(seq, kind: UpdateKind.reinstall)];
