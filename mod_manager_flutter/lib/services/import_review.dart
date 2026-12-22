@@ -9,6 +9,7 @@ import '../models/mod_origin.dart';
 import '../utils/member_tabs.dart';
 import '../utils/numbered_name.dart';
 import '../utils/zzz_characters.dart';
+import 'windows_names.dart';
 
 /// What a mod of an agent with members changes: one member, or with a null [member] the whole agent. A null
 /// `MemberAnswer?` is no answer yet.
@@ -27,7 +28,7 @@ enum OnClash {
 enum NameProblem {
   empty,
 
-  /// The rename rules: no `\ / < > : " | ? *`, no leading `.` or `__`.
+  /// The rename rules ([isInvalidModName]).
   invalid,
 
   /// Another row ends up in the same folder.
@@ -247,8 +248,13 @@ class ImportReview {
 /// A character a mod's folder name can't have.
 final RegExp forbiddenModNameCharacter = RegExp(r'[\\/<>:"|?*]');
 
-/// Whether [name] breaks the rename rules.
-bool isInvalidModName(String name) => forbiddenModNameCharacter.hasMatch(name) || isHiddenModName(name);
+/// Whether [name] breaks the rename rules: no `\ / < > : " | ? *`, no leading `.` or `__`, and a name Windows takes.
+bool isInvalidModName(String name) =>
+    forbiddenModNameCharacter.hasMatch(name) || isHiddenModName(name) || isRefusedByWindows(name);
+
+/// Whether Windows refuses a folder [name] for its ending in a dot or being a device's, on every system: a library may
+/// be shared with one.
+bool isRefusedByWindows(String name) => name.endsWith('.') || isWindowsDeviceName(name);
 
 /// Whether a folder named [name] in the library is left out of it: one starting with `.` or `__`.
 bool isHiddenModName(String name) => name.startsWith('.') || name.startsWith('__');
@@ -306,7 +312,8 @@ ImportReview evaluateImport(List<ImportItem> items, Iterable<ExistingMod> librar
     NameProblem? problem;
     if (names[i].isEmpty) {
       problem = NameProblem.empty;
-    } else if (isInvalidModName(names[i])) {
+    } else if (isInvalidModName(names[i]) && !(mod != null && choices[i] == OnClash.update)) {
+      // An update goes into the folder that is there, whatever its name.
       problem = NameProblem.invalid;
     } else if ((claimed[finals[i].toLowerCase()] ?? 0) > 1) {
       problem = NameProblem.twin;

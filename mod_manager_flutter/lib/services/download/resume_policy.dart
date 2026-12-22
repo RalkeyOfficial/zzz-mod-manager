@@ -23,7 +23,6 @@ class ResumeDecision {
     this.totalSize,
     this.etag,
     this.reason = '',
-    this.retryable = false,
   });
 
   final ResumeAction action;
@@ -39,9 +38,6 @@ class ResumeDecision {
 
   /// Developer-facing explanation; not shown to users.
   final String reason;
-
-  /// Whether a failure is worth trying again later (5xx) or is terminal (404).
-  final bool retryable;
 }
 
 /// Decides how a response combines with whatever is already on disk.
@@ -122,14 +118,6 @@ class ResumePolicy {
         reason: bytesOnDisk > 0
             ? '200 answering a ranged request — upstream copy changed'
             : 'fresh download',
-      );
-    }
-
-    if (statusCode >= 500 || statusCode == 429 || statusCode == 408) {
-      return ResumeDecision(
-        ResumeAction.fail,
-        reason: 'HTTP $statusCode',
-        retryable: true,
       );
     }
 

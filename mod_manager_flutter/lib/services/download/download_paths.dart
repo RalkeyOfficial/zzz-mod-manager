@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as path;
 
+import '../windows_names.dart';
+
 /// Filenames and layout for the downloads directory.
 ///
 /// Pure enough to test without a network: everything here is string handling
@@ -49,14 +51,7 @@ class DownloadPaths {
     if (name.isEmpty) name = fallback;
 
     // Windows refuses these regardless of extension.
-    const reserved = {
-      'con', 'prn', 'aux', 'nul', //
-      'com1', 'com2', 'com3', 'com4', 'com5', 'com6', 'com7', 'com8', 'com9',
-      'lpt1', 'lpt2', 'lpt3', 'lpt4', 'lpt5', 'lpt6', 'lpt7', 'lpt8', 'lpt9',
-    };
-    if (reserved.contains(path.basenameWithoutExtension(name).toLowerCase())) {
-      name = '_$name';
-    }
+    if (isWindowsDeviceName(name)) name = '_$name';
 
     return _capLength(name);
   }

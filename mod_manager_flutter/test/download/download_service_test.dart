@@ -362,7 +362,7 @@ void main() {
         build().start(request()).done,
         throwsA(isA<DownloadHttpException>()
             .having((e) => e.statusCode, 'statusCode', 404)
-            .having((e) => e.retryable, 'retryable', isFalse)),
+            .having((e) => e.isGone, 'isGone', isTrue)),
       );
 
       expect(paths.finalFile('mod.rar').existsSync(), isFalse);
@@ -371,13 +371,13 @@ void main() {
           reason: 'the connection must be released, not leaked');
     });
 
-    test('a 503 is reported as retryable', () async {
+    test('a 503 does not say the file is gone', () async {
       transport.enqueue(url, statusCode: 503);
 
       await expectLater(
         build().start(request()).done,
         throwsA(isA<DownloadHttpException>()
-            .having((e) => e.retryable, 'retryable', isTrue)),
+            .having((e) => e.isGone, 'isGone', isFalse)),
       );
     });
 

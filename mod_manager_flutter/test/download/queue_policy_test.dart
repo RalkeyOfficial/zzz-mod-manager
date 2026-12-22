@@ -804,7 +804,8 @@ void main() {
         for (final error in <Object>[
           const DownloadStalledException('stalled', stallTimeout: Duration(seconds: 60)),
           const DownloadNetworkException('reset'),
-          const DownloadHttpException('gone', statusCode: 404),
+          const DownloadHttpException('slow down', statusCode: 429),
+          const DownloadHttpException('refused', statusCode: 403),
           const InsufficientSpaceException('full', requiredBytes: 2, availableBytes: 1),
           const DownloadWriteException('disk'),
         ]) {
@@ -813,6 +814,17 @@ void main() {
             expect(offersTryAgain(failed, [failed]), isTrue, reason: '$error, ${kind.name}');
             expect(rowActions(failed, [failed]), [DownloadRowAction.retry, DownloadRowAction.dismiss]);
           }
+        }
+      });
+
+      test('a file GameBanana no longer has is not offered again, by an update or a download', () {
+        for (final status in [404, 410]) {
+          final error = DownloadHttpException('gone', statusCode: status);
+          final update = failedWith(error);
+          expect(offersTryAgain(update, [update]), isFalse);
+          expect(rowActions(update, [update]), [DownloadRowAction.dismiss]);
+          final download = job(state: DownloadJobState.failed).copyWith(error: error);
+          expect(rowActions(download, [download]), [DownloadRowAction.dismiss]);
         }
       });
 

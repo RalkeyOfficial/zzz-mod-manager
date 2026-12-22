@@ -45,13 +45,15 @@ class DownloadHttpException extends DownloadException {
   const DownloadHttpException(
     super.message, {
     required this.statusCode,
-    this.retryable = false,
   });
 
   final int statusCode;
 
-  /// Whether trying again later is plausible (5xx) or pointless (404).
-  final bool retryable;
+  /// Whether the server no longer has the file, so asking again gets the same answer.
+  bool get isGone => statusCode == 404 || statusCode == 410;
+
+  /// Whether the server asked for fewer requests, so asking again helps only after a wait.
+  bool get isRateLimited => statusCode == 429;
 }
 
 /// The request never produced a response: no connectivity, DNS, TLS, timeout.

@@ -149,6 +149,24 @@ void main() {
       expect(answers.single!.combinedName, 'Shark Hoodie');
     });
 
+    testWidgets("One mod under a name a mod can't have is refused, and separate mods don't mind it", (tester) async {
+      await open(tester, install, [previews, hood, down]);
+      await tester.tap(find.text('Shark Hoodie (Hood up)/'));
+      await tester.tap(find.text('One mod'));
+      await tester.pump();
+
+      for (final (name, reason) in [('../x', 'Name contains invalid characters'), ('CON', "Windows can't use this name: it ends in a dot, or is a word it keeps for itself, such as CON")]) {
+        await tester.enterText(find.byType(TextField), name);
+        await tester.pump();
+        expect(find.text(reason), findsOneWidget, reason: name);
+        expect(primary(tester).onPressed, isNull, reason: name);
+      }
+
+      await tester.tap(find.text('Separate mods'));
+      await tester.pump();
+      expect(primary(tester).onPressed, isNotNull);
+    });
+
     testWidgets("Don't install is an answer, and closing the window is none", (tester) async {
       final answers = await open(tester, install, [hood, down]);
       await tester.tap(find.text("Don't install"));

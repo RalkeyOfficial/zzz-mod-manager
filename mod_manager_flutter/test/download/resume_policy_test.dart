@@ -138,21 +138,9 @@ void main() {
   });
 
   group('failures', () {
-    test('404 is terminal', () {
-      final d = decide(status: 404);
-      expect(d.action, ResumeAction.fail);
-      expect(d.retryable, isFalse);
-    });
-
-    test('403 is terminal', () {
-      expect(decide(status: 403).retryable, isFalse);
-    });
-
-    test('503, 500, 429 and 408 are worth another go later', () {
-      for (final status in [500, 503, 429, 408]) {
-        final d = decide(status: status);
-        expect(d.action, ResumeAction.fail, reason: 'status $status');
-        expect(d.retryable, isTrue, reason: 'status $status');
+    test('an answer with no file in it fails the transfer', () {
+      for (final status in [403, 404, 408, 410, 429, 500, 503]) {
+        expect(decide(status: status).action, ResumeAction.fail, reason: 'status $status');
       }
     });
   });

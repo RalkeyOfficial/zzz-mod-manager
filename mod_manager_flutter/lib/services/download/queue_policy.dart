@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show setEquals;
 
 import '../../models/mod_download.dart';
+import 'download_exceptions.dart';
 import 'download_job.dart';
 import 'update_job.dart';
 
@@ -443,10 +444,14 @@ bool failedInTransfer(DownloadJob job) =>
     job.error is! UpdateFailure &&
     job.intent != DownloadIntent.callerHandles;
 
+bool _fileGone(Object? error) => error is DownloadHttpException && error.isGone;
+
 /// Whether Try again can fetch [job] again, given the rest of the list: the one rule the panel's row, the Updates page's row,
 /// the failure card and [DownloadQueue.retry] read (`docs/update-runs.md` §7).
 ///
 /// - **A failed transfer only** ([failedInTransfer]): past it, fetching the bytes again changes nothing.
+/// - **Not for a file GameBanana no longer has** ([DownloadHttpException.isGone]): the answer would be the same. A rate
+///   limit still offers it, and its reason says to wait first.
 /// - **Not while another job fetches the same file**, since two transfers of one file share a `.part`:
 ///   the failed row stays by design, and pressing Download or Update again is what a user does with it.
 /// - **Not for an update while another update job of one of its folders has not ended**, whatever their order,
@@ -455,6 +460,7 @@ bool failedInTransfer(DownloadJob job) =>
 ///   This covers its own layer, which is in one job at a time.
 bool offersTryAgain(DownloadJob job, List<DownloadJob> jobs) =>
     failedInTransfer(job) &&
+    !_fileGone(job.error) &&
     activeJobForFile(jobs, job.file.idRow) == null &&
     !(job.isUpdate &&
         jobs.any((other) => isLiveUpdate(other) && other.update!.folders.any(job.update!.folders.contains)));

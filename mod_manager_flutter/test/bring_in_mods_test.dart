@@ -39,7 +39,11 @@ void main() {
       expect(libraryNameFor('DISABLED'), 'Mod');
       expect(libraryNameFor('DISABLED_'), 'Mod');
       expect(libraryNameFor('__'), 'Mod');
-      for (final name in ['__Ellen', 'DISABLED.Ellen', 'DISABLED___x', 'DISABLED', 'a<b>c', '.x']) {
+      expect(libraryNameFor('Ellen. .'), 'Ellen');
+      expect(libraryNameFor('...'), 'Mod');
+      expect(libraryNameFor('CON'), '_CON');
+      expect(libraryNameFor('DISABLED_nul.old.'), '_nul.old');
+      for (final name in ['__Ellen', 'DISABLED.Ellen', 'DISABLED___x', 'DISABLED', 'a<b>c', '.x', 'x.', 'CON', '__CON.', 'DISABLED aux', 'com1:']) {
         expect(isInvalidModName(libraryNameFor(name)), isFalse, reason: name);
         expect(isSkippedByZzmi(libraryNameFor(name)), isFalse, reason: name);
       }

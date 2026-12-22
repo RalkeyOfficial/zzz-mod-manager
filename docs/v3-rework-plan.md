@@ -119,7 +119,6 @@ The numbers name the phases; they are not the order of work. A session told to c
 
 - **Review follow-ups**, by area: what the reviews of phase 8, phase 8b, the Patch order slice, phase 9, phase 12 and the dev sandbox found and left, each checked against the code (the dev sandbox's on 2026-12-20, the rest on 2026-12-19). They have no phase number: they are taken up beside a phase that changes the same area, or on their own when asked for.
    - **Downloads, the queue and the run's engine:**
-     - Try again is offered after every failed transfer, a rate limit (429) and a 404 included: `offersTryAgain` (`queue_policy.dart`) reads only `failedInTransfer`, and the `retryable` flag `resume_policy.dart` sets is read by nothing, while `notifications.md` §8 says never after a rate limit; the code or the doc is wrong.
      - A download URL that does not parse fails as `DownloadNetworkException('Unusable download url')` (`download_queue.dart`) and offers Try again, which fails again at once.
      - A Browse download's failure card keeps its Try again after the job is tried again from its panel row, so pressing it does nothing; update failure cards already go once the rule stops offering it.
      - When a drain's `.part` cannot be opened, `File.openWrite`'s asynchronous error reaches the zone unhandled in `pump_body.dart`, so on the isolate pump the job fails as `DownloadNetworkException: Download worker failed` rather than a `DownloadWriteException`, and `haltsUpdateRun` does not halt the run; the inline pump throws the `DownloadWriteException` but still leaves the error unhandled. A disk filling mid-transfer may take the same path.
@@ -157,7 +156,6 @@ The numbers name the phases; they are not the order of work. A session told to c
    - **Phase 8's dialogs:**
      - On Linux every non-zero `gio trash` exit reads as "trash unavailable", so a real permission failure also offers Delete for good, where the permanent delete then fails visibly.
      - A patch dropped under its base's name with "Update it" selected replaces that mod, since Update it rows skip the patch question.
-     - Windows reserved names (`CON`, `NUL`, `COM1`) and a trailing dot pass the rename rules: `isInvalidModName` (`import_review.dart`) for the Import review, and its copy in Edit info's `_nameError`.
      - Editing a symlinked `.ini` replaces the link with a plain file, and the path guard is lexical (stated in `key-editing.md`).
      - Windows trash: the call passes a null window handle with confirmation prompts on, and paths over 260 characters aren't handled.
      - The tracking dialog's Save is live as soon as it opens on a mod with an exact recorded file whose page now gives that file a different version or description, since re-picking the recorded row writes them.
@@ -216,7 +214,6 @@ The numbers name the phases; they are not the order of work. A session told to c
      - The write that finishes a part-way reorder turns the mod back on when it was on, bypassing One at a time: if the user turned on another mod of that character meanwhile, both end up on.
    - **Agents with members (phase 12):**
      - While an import runs, the Library's drop card still reads "Release to add it", but the page ignores the drop (`mods_screen.dart`).
-     - `ModKeysList` (`mod_detail_parts.dart`) puts a row's keycaps in a `Wrap` inside a `Row`, which gives the `Wrap` no width to wrap in, so a long key combination overflows the row, in the details panel and on a mod's Keys tab.
      - Small windows, for one later pass over the minimum size: at 800×500 Sunbringer's pinned member tile row takes about 350 of the page's 428px, and below a page about 200px wide (a window under about 700px) the hero's portrait row, the member tiles and the hero button overflow. The window's minimum size is part of that pass.
 11. **Rename to Zenith:** the application id in its three places, the window title, and the app-data folder moved with a migration. This goes with the v3 release.
 

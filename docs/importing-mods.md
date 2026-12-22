@@ -37,7 +37,7 @@ A row is the mod that will exist, not the folder that was dropped. A drop of thr
 | Source line | The archive's file name or the folder's, and the size of what will be copied in, which is the unpacked folder's for an archive too, so every row is measured the same way. |
 | Character | The character the user dropped on, when they dropped on one they picked or on one of an agent's tiles other than Everything. Otherwise the app's guess from the name and the archive's name. Otherwise no answer, drawn in the amber needs-a-choice look. Unassigned is an answer. |
 | Changes | Only for an agent with members, under the character: the whole agent ("All three") and each member as a row of buttons (`MemberChoice`, as in Edit info), with the reason under it when the name gave the answer or found none, and "Picked by you." after the user's own pick on a row whose name gave none. See below. |
-| Name | The folder the mod will be, defaulting to the dropped folder's name. It follows the rename rules (no `\ / < > : " | ? *`, no leading `.` or `__`), checked as the user types. |
+| Name | The folder the mod will be, defaulting to the dropped folder's name. It follows the rename rules (no `\ / < > : " | ? *`, no leading `.` or `__`, and no name Windows refuses, one ending in a dot or a device's such as `CON` or `nul.old`, on Linux too), checked as the user types. A row that updates an existing mod keeps that mod's name, whatever it is. |
 
 Importing is enabled when every row has a character, every row of an agent with members says what it changes, and no row has an empty, invalid or repeated name. The button names how many mods the press will write, updates included. While it is disabled, a line under the card names the first row that stops it, and how many more do.
 

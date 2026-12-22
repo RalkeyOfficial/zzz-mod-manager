@@ -10,17 +10,21 @@ import 'package:mod_manager_flutter/models/gamebanana/gb_mod.dart';
 import 'package:mod_manager_flutter/models/install_result.dart';
 import 'package:mod_manager_flutter/screens/components/download_queue_host.dart';
 import 'package:mod_manager_flutter/screens/dialogs/install_archive_flow.dart';
+import 'package:mod_manager_flutter/services/download/download_exceptions.dart';
 import 'package:mod_manager_flutter/services/download/download_handle.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_progress.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/download_request.dart';
+import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
+import 'package:mod_manager_flutter/services/gamebanana/gamebanana_endpoints.dart';
 import 'package:mod_manager_flutter/services/platform_service.dart';
 import 'package:mod_manager_flutter/services/shader_fixes/shader_fixes_service.dart';
 import 'package:mod_manager_flutter/utils/marketplace_providers.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 
+import 'support/fake_http_transport.dart';
 import 'support/library_override.dart';
 import 'support/localized_harness.dart';
 import 'support/seeded_queue.dart';
@@ -72,9 +76,14 @@ void main() {
 
   late SeededQueue queue;
 
+  late FakeHttpTransport transport;
+  final page = const GameBananaEndpoints().modProfile(1001);
+  setUp(() => transport = FakeHttpTransport());
+
   ProviderContainer seeded(List<DownloadJob> jobs, {List<Override> extra = const []}) {
     final container = ProviderContainer(
       overrides: [
+        gameBananaClientProvider.overrideWithValue(GameBananaClient(transport: transport, maxRetries: 0)),
         downloadQueueProvider.overrideWith(() => queue = SeededQueue(jobs)),
         ...extra,
       ],
@@ -771,6 +780,27 @@ void main() {
       queue.tick();
       await t.pump();
       expect(container.read(notificationsProvider), hasLength(2), reason: 'reported once');
+    });
+
+    testWidgets('a file GameBanana no longer has offers no Try again, and the mod page is read again', (t) async {
+      final container = seeded([job(state: DownloadJobState.running)]);
+      transport.enqueue(page, body: '{"_idRow":1001,"_sName":"before"}');
+      transport.enqueue(page, body: '{"_idRow":1001,"_sName":"after"}');
+      Future<String?> name() async => (await container.read(modProfileProvider(1001).future)).name;
+      expect(await name(), 'before');
+      await pump(t, container);
+
+      container.read(downloadQueueProvider.notifier).markFailed(1, const DownloadHttpException('gone', statusCode: 404));
+      await t.pump();
+
+      final card = container.read(notificationsProvider).single;
+      expect(card.title, "Couldn't download the mod");
+      expect(card.actions.map((a) => a.label), ['Open Downloads']);
+      expect(await name(), 'after');
+      queue.tick();
+      await t.pump();
+      expect(await name(), 'after');
+      expect(transport.callCount, 2, reason: 'read again once, not on every change of the queue');
     });
 
     testWidgets("a cancelled download's card goes, and the rest of the deck stays", (t) async {

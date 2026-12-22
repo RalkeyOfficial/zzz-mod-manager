@@ -691,6 +691,15 @@ void main() {
   });
 
   group('Name', () {
+    testEdit('a mod already under a refused name can be edited without renaming it', (tester) async {
+      temp.createMod('__Ellen');
+      await openEdit(tester, mod('__Ellen'));
+
+      await tester.enterText(descriptionField(), 'New text');
+      await tester.pump();
+      expect(saveEnabled(tester), isTrue);
+    });
+
     testEdit('refuses invalid characters, a taken name in any letter case, and an empty one', (tester) async {
       temp.createMod('Winter Maid');
       temp.createMod('Summer Maid');
@@ -705,6 +714,13 @@ void main() {
         await tester.enterText(nameField(), bad);
         await tester.pump();
         expect(find.text('Name contains invalid characters'), findsOneWidget, reason: bad);
+      }
+
+      for (final bad in ['Winter.', 'CON', 'nul.old']) {
+        await tester.enterText(nameField(), bad);
+        await tester.pump();
+        expect(find.text("Windows can't use this name: it ends in a dot, or is a word it keeps for itself, such as CON"), findsOneWidget, reason: bad);
+        expect(saveEnabled(tester), isFalse);
       }
 
       await tester.enterText(nameField(), 'SUMMER maid');

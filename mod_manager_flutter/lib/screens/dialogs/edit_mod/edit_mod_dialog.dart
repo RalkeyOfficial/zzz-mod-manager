@@ -18,6 +18,7 @@ import '../../../services/api_service.dart';
 import '../../../services/gamebanana/character_skins_tree.dart';
 import '../../../services/gamebanana/remote_mod_metadata.dart';
 import '../../../services/installed_record.dart';
+import '../../../services/import_review.dart' show isInvalidModName;
 import '../../../services/ini_key_editor.dart';
 import '../../../services/log/logger.dart';
 import '../../../services/mod_manager_service.dart'
@@ -37,6 +38,7 @@ import '../../components/tags_field.dart';
 import '../../components/zenith_dialog.dart';
 import '../member_clash_modal.dart' show MemberClashAnswer;
 import '../member_move_flow.dart';
+import '../mod_name_text.dart';
 import '../resolve_origin_dialog.dart';
 import 'edit_cover.dart';
 import 'edit_keys.dart';
@@ -207,9 +209,7 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
 
   String? _nameError(AppLocalizations loc, String name) {
     if (name == _mod.name) return null;
-    if (RegExp(r'[\\/<>:"|?*]').hasMatch(name) || name.startsWith('.') || name.startsWith('__')) {
-      return loc.t('mods.dialog.rename_invalid');
-    }
+    if (isInvalidModName(name)) return invalidModNameText(loc, name);
     if (_otherNames().contains(name.toLowerCase())) return loc.t('mods.dialog.rename_exists');
     return null;
   }

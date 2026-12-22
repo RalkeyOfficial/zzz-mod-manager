@@ -371,7 +371,6 @@ class _Run {
       throw DownloadHttpException(
         decision.reason,
         statusCode: session.statusCode,
-        retryable: decision.retryable,
       );
     }
 

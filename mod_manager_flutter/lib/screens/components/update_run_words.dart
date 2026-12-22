@@ -238,13 +238,14 @@ String updateFailureText(AppLocalizations loc, Object? error, {String? keptIn}) 
 
 /// What went wrong with a transfer, as specifically as the failure allows.
 ///
-/// A stall is the one transfer failure with a way out, so it says so instead of sharing the generic wording with a
-/// 404. An install failure carries its own message: the bytes arrived fine, so "Download failed" would name the one
+/// A stall, a rate limit and a file that is gone are each answered differently, so each says so. An install failure carries its own message: the bytes arrived fine, so "Download failed" would name the one
 /// half that worked.
 String downloadFailureText(AppLocalizations loc, Object? error) => switch (error) {
       InstallFailure(:final message) => message,
       DownloadStalledException() => loc.t('downloads.failed_stalled'),
       DownloadNetworkException() => loc.t('downloads.failed_network'),
+      DownloadHttpException(isGone: true) => loc.t('downloads.failed_gone'),
+      DownloadHttpException(isRateLimited: true) => loc.t('downloads.failed_busy'),
       // Named with its numbers, or "not enough space" is a dead end.
       InsufficientSpaceException(:final requiredBytes, :final availableBytes) => loc.t('downloads.failed_space', params: {
           'required': formatBytes(requiredBytes),

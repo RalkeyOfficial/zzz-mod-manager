@@ -8,6 +8,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/character_info.dart';
 import '../../models/install_result.dart';
 import '../../services/api_service.dart';
+import '../../services/download/download_exceptions.dart';
 import '../../services/download/download_job.dart';
 import '../../services/download/download_queue.dart';
 import '../../services/download/queue_policy.dart';
@@ -19,6 +20,7 @@ import '../../services/platform_service.dart';
 import '../../services/shader_fixes/shader_fixes_service.dart';
 import '../../services/update_apply/update_run_stages.dart';
 import '../../services/update_apply/update_write.dart' show UpdateReportOf;
+import '../../utils/gone_file.dart';
 import '../../utils/marketplace_providers.dart';
 import '../../utils/member_clash.dart';
 import '../../utils/member_names.dart';
@@ -452,6 +454,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// base's card goes once its bytes are handed over, since its fetch and write report it (`fetchNamedBase`, `writeFetchedBase`).
   /// An update run's jobs have a deck of their own ([_syncUpdates]).
   void _syncCards(List<DownloadJob> jobs) {
+    _rereadGoneFiles(jobs);
     _reportFailedTransfers(jobs);
     _syncNeedsYou(jobs);
     _scheduleUpdateSync();
@@ -570,6 +573,19 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
       _needsYou = context.notify.needsYou(title, body: body, characterId: characterId, actions: actions);
     }
     if (previous != null && previous.id != _needsYou!.id) previous.dismiss();
+  }
+
+  /// The jobs whose mod page was read again because their file is gone, by `seq`.
+  final Set<int> _reread = {};
+
+  /// Reads the page of each job whose file GameBanana no longer has again, once ([rereadGoneFilePage]).
+  void _rereadGoneFiles(List<DownloadJob> jobs) {
+    for (final job in jobs) {
+      if (job.state != DownloadJobState.failed) continue;
+      if (job.error case DownloadHttpException(isGone: true) when _reread.add(job.seq)) {
+        unawaited(rereadGoneFilePage(context, ref, job));
+      }
+    }
   }
 
   /// A transfer that failed gets a card of its own, since the panel row is

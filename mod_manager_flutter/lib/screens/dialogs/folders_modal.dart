@@ -15,11 +15,13 @@ import '../../l10n/app_localizations.dart';
 import '../../models/character_info.dart';
 import '../../services/archive_folder_summary.dart';
 import '../../utils/byte_format.dart';
+import '../../services/import_review.dart' show isInvalidModName;
 import '../components/question_parts.dart';
 import '../components/resolve/resolve_fragments.dart' show formatResolveDate;
 import '../components/zenith_controls.dart';
 import '../components/zenith_dialog.dart';
 import 'import_selection_dialog.dart' show ImportFolderChoice;
+import 'mod_name_text.dart';
 import 'mod_update_parts.dart' show UpdateGroup;
 
 /// Which of the two the folders window is.
@@ -130,7 +132,9 @@ class _FoldersModalState extends State<FoldersModal> {
 
   bool get _update => widget.question is FoldersUpdate;
 
-  bool get _ready => _ticked.isNotEmpty && (!_combine || _name.text.trim().isNotEmpty);
+  bool get _ready => _ticked.isNotEmpty && (!_combine || (_name.text.trim().isNotEmpty && !_nameInvalid));
+
+  bool get _nameInvalid => isInvalidModName(_name.text.trim());
 
   void _confirm() {
     if (!_ready) return;
@@ -328,7 +332,12 @@ class _FoldersModalState extends State<FoldersModal> {
             controller: _name,
             onChanged: (_) => setState(() {}),
             style: Theme.of(context).textTheme.bodyMedium,
-            decoration: InputDecoration(isDense: true, hintText: loc.t('mods.folders.field_mod_name')),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: loc.t('mods.folders.field_mod_name'),
+              errorText: _nameInvalid ? invalidModNameText(loc, _name.text.trim()) : null,
+              errorMaxLines: 2,
+            ),
           ),
         ),
     ];

@@ -16,6 +16,7 @@ import '../components/resolve/resolve_fragments.dart' show formatResolveDate;
 import '../components/zenith_controls.dart';
 import '../components/zenith_dialog.dart';
 import '../components/zenith_switch.dart';
+import 'mod_name_text.dart';
 
 /// What the user settled in the review: every row as it stands, and whether the new mods are turned on afterwards.
 class ImportReviewResult {
@@ -213,7 +214,7 @@ class _ItemCardState extends State<_ItemCard> {
                     decoration: InputDecoration(
                       errorText: switch (row.problem) {
                         NameProblem.empty => loc.t('mods.import.name_empty'),
-                        NameProblem.invalid => loc.t('mods.dialog.rename_invalid'),
+                        NameProblem.invalid => invalidModNameText(loc, item.name.trim()),
                         _ => null,
                       },
                       errorMaxLines: 2,

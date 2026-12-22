@@ -746,6 +746,22 @@ void main() {
       expect(inRow('mod1', find.text('Try again')), findsNothing, reason: 'past the download a second one changes nothing');
     });
 
+    testWidgets('a refused download says why, and offers Try again unless the file is gone', (t) async {
+      await pumpUpdates(
+        t,
+        [
+          failed(1, const DownloadHttpException('gone', statusCode: 404)),
+          failed(2, const DownloadHttpException('slow down', statusCode: 429)),
+        ],
+        {'mod1': check(1), 'mod2': check(2)},
+        mods: ['mod1', 'mod2'],
+      );
+      expect(inRow('mod1', find.text('GameBanana no longer has this file')), findsOneWidget);
+      expect(inRow('mod1', find.text('Try again')), findsNothing);
+      expect(inRow('mod2', find.text('Too many requests to GameBanana — wait a few minutes, then try again')), findsOneWidget);
+      expect(inRow('mod2', find.text('Try again')), findsOneWidget);
+    });
+
     testWidgets("Try again on a row tries the job again, a reinstall's included", (t) async {
       final jobs = [
         failed(1, const DownloadNetworkException('reset')),

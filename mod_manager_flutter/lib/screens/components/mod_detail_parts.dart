@@ -300,18 +300,29 @@ class ModKeysList extends StatelessWidget {
                   decoration: BoxDecoration(
                     border: i == keys.length - 1 ? null : Border(bottom: BorderSide(color: palette.divider)),
                   ),
-                  child: Row(
-                    spacing: 12,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          keys[i].$1,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.bodyMedium?.copyWith(color: palette.text),
+                  child: LayoutBuilder(
+                    builder: (context, row) => Row(
+                      spacing: 12,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            keys[i].$1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodyMedium?.copyWith(color: palette.text),
+                          ),
                         ),
-                      ),
-                      Wrap(spacing: 4, children: [for (final cap in keyCaps(keys[i].$2)) Keycap(cap)]),
-                    ],
+                        // A long combination wraps, so the name keeps its room.
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: row.maxWidth * 0.6),
+                          child: Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            alignment: WrapAlignment.end,
+                            children: [for (final cap in keyCaps(keys[i].$2)) Keycap(cap)],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
             ],

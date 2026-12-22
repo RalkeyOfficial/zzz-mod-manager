@@ -172,6 +172,14 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
     );
   }
 
+  /// The files ticked, of those [mod] lists: a page read again may no longer have one. The default picks when the user
+  /// picked none, or none that is left.
+  Set<int> _picksOn(GbMod mod) {
+    final listed = {for (final file in [...?mod.files, ...?mod.archivedFiles]) file.idRow};
+    final kept = _picked?.intersection(listed);
+    return kept == null || (kept.isEmpty && _picked!.isNotEmpty) ? defaultPickedFiles(mod.files) : kept;
+  }
+
   /// Back, "Browse / Ellen Joe / Victorian Ballgown", and Open on GameBanana, the way out to everything this page
   /// doesn't draw: comments, threads, credits. A member's category is named by its agent ("Browse / Sunbringer /
   /// …") once the Character Skins tree is loaded, the member being on the tag in the panel.
@@ -239,7 +247,7 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
     // never falls back to guessing from the folder's name.
     final fromCategory = (id: category ?? unknownCharacterId, member: filing?.member);
     final target = _pickedCharacter ?? fromCategory;
-    final picked = _picked ?? defaultPickedFiles(mod.files);
+    final picked = _picksOn(mod);
 
     final main = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -266,7 +274,7 @@ class _GbDetailViewState extends ConsumerState<GbDetailView> {
       picked: picked,
       onToggleFile: (file) => setState(() {
         // The picks as they are now, not as this build saw them: two presses can land before the next build.
-        final next = {...(_picked ?? defaultPickedFiles(mod.files))};
+        final next = {..._picksOn(mod)};
         if (!next.remove(file.idRow)) next.add(file.idRow);
         _picked = next;
       }),

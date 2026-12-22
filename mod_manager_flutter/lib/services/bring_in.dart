@@ -5,6 +5,7 @@ library;
 import '../utils/directory_size.dart';
 import '../utils/zzz_characters.dart';
 import 'import_review.dart' show forbiddenModNameCharacter, isInvalidModName;
+import 'windows_names.dart';
 import 'platform_service.dart' show FolderMoveFailure, isTemporaryLinkName;
 import 'shader_fixes/zzmi_layout.dart' show isSkippedByZzmi;
 
@@ -132,10 +133,12 @@ typedef BringInProgress = void Function(int done, int total, BringInOutcome outc
 
 final RegExp _disabledPrefix = RegExp(r'^disabled[\s._-]*', caseSensitive: false);
 final RegExp _hiddenStart = RegExp(r'^[\s._]+');
+final RegExp _dotEnd = RegExp(r'[\s.]+$');
 
 /// The name a Mods folder entry named [name] takes in the library: a name the library shows and ZZMI loads. Leading
 /// `DISABLED`s go, each with the spaces, dots, `_` and `-` after it; characters a mod name can't have become spaces,
-/// and leading dots and `__`, which hide a folder from the library, go. `Mod` when nothing is left.
+/// and leading dots and `__`, which hide a folder from the library, go, as do dots at the end. A name Windows keeps for
+/// a device gets a `_` in front. `Mod` when nothing is left.
 String libraryNameFor(String name) {
   var clean = name.trim();
   while (isSkippedByZzmi(clean) || isInvalidModName(clean)) {
@@ -144,7 +147,9 @@ String libraryNameFor(String name) {
         .replaceAll(forbiddenModNameCharacter, ' ')
         .replaceAll(RegExp(r'\s{2,}'), ' ')
         .replaceFirst(_hiddenStart, '')
+        .replaceFirst(_dotEnd, '')
         .trim();
+    if (isWindowsDeviceName(clean)) clean = '_$clean';
   }
   return clean.isEmpty ? 'Mod' : clean;
 }

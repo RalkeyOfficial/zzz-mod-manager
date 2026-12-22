@@ -91,7 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Ignore on a mod's card writes at once and Undo takes it back, there or on the mod's History tab.
   - Finished updates are counted on one notification, "3 mods updated", whose Show opens Downloads; a download put on top of its mod as a patch has its own, "Patch added to <mod>", and so do reinstalls, "<mod> reinstalled".
   - A finished mod's row on the Updates page and in Downloads says which file is kept as a snapshot, how many old files were removed, whether any patch files couldn't be put back, which hotkeys changed (opening a list of each key before and after) and which of the download's folders were not installed, and Undo puts the mod back as it was, or takes out a patch the update added, as long as nothing else has changed the folder since.
-  - A mod that fails says why on its row and in a notification of its own, and the others go on; a download that failed has Try again there and in Downloads. A failure every update would share, such as a full disk, stops the rest, which read "Stopped" with the reason, and one notification names the mod that stopped them and why; Continue, there or in Downloads, sets them going again once you have made room.
+  - A mod that fails says why on its row and in a notification of its own, and the others go on; a download that failed has Try again there and in Downloads, unless GameBanana no longer has the file. A failure every update would share, such as a full disk, stops the rest, which read "Stopped" with the reason, and one notification names the mod that stopped them and why; Continue, there or in Downloads, sets them going again once you have made room.
   - Cancel all in Downloads stops every update that can stop; one already installing finishes, and says so.
   - The list warns when the picked files and a saved copy of each picked mod may not fit on the disk, without stopping you.
   - A mod whose folder is being changed by something else when its turn comes, that left the library, whose update you ignored meanwhile or that was updated meanwhile is skipped and not written, and so is a patch meant for a mod the same update already changed, which says so.
@@ -160,7 +160,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Notifications offer what to do next: Open folder, Copy details on an error, Open Settings when a setting needs fixing, Try again after an update check that couldn't reach some mods, and Open Downloads.
 - Restoring a previous version and taking a patch out have an Undo on their notification.
 - Turning several mods on or off, deleting them, marking them as current, restoring a version, taking a patch out, fetching a mod page for Reinstall, writing an update, and unpacking or patching a dropped mod show a progress notification while they run.
-- A download that fails says so in a notification, with Try again.
+- A download that fails says so in a notification, with Try again unless GameBanana no longer has the file.
 - Settings' Mods section has **Snapshots to keep**, from 1 to 10 saved versions per mod and three until changed.
 - Settings' Mods section has **One active mod per character**, which sets the default for every character you haven't switched yourself.
 - **Remind me to press F10** says "Ellen Swimsuit is on, press F10 in game to apply the change" after you turn a mod on or off while the game is running, with an Undo.
@@ -271,6 +271,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Renaming a mod that is on, when its link can't be made under the new name, keeps its old name and leaves it on, and says so, instead of renaming it and turning it off.
 - On Windows, a mod whose folder name contains `&`, `^` or `%` can no longer start another program or be linked to the wrong folder.
 - The app's settings file is no longer left half-written, losing your folders and which mods are on, when the app is closed while saving it or two changes save at once.
+- A mod can no longer be given a name Windows refuses, one ending in a dot or a word such as `CON`.
+- Installing several folders as one mod refuses a name a mod can't have, such as one with `/` in it, instead of putting the files somewhere else.
 - A mod's description, tags and character are no longer lost when the app is closed or crashes while saving them.
 - Closing the app while a mod is being installed waits up to 30 seconds for the files and the record being written, instead of cutting them off half-written; what the install had not started yet, such as filling in its description and pictures, is left undone.
 - On Windows, opening a folder whose path contains a comma opens that folder instead of another one.

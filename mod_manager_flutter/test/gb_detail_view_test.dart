@@ -85,6 +85,7 @@ void main() {
   Future<ProviderContainer> pumpDetail(
     WidgetTester tester, {
     GbMod? profile,
+    GbMod Function()? readProfile,
     Size surfaceSize = const Size(1400, 1400),
     InstalledModsIndex installed = InstalledModsIndex.empty,
     Future<List<GbUpdate>> Function()? updates,
@@ -95,7 +96,7 @@ void main() {
     Future<void> Function(ProviderContainer container)? beforeMount,
   }) async {
     final container = ProviderContainer(overrides: [
-      modProfileProvider(700727).overrideWith((ref) async => profile ?? mod()),
+      modProfileProvider(700727).overrideWith((ref) async => readProfile?.call() ?? profile ?? mod()),
       modUpdatesProvider(700727).overrideWith((ref) => (updates ?? () async => const <GbUpdate>[])()),
       contentFilterProvider.overrideWith((ref) => ContentFilterMode.show),
       // Overridden rather than left to load: unoverridden it reaches for `ApiService`, which resolves to an error
@@ -379,6 +380,20 @@ void main() {
       );
       expect(find.widgetWithText(ZenithBadge, 'Bangboo'), findsOneWidget);
     });
+  });
+
+  testWidgets('a page read again without the ticked file goes back to its default pick', (tester) async {
+    var files = threeFiles;
+    final container = await pumpDetail(tester, readProfile: () => mod(files: files));
+    await tester.tap(find.text('second.zip'));
+    await tester.pump();
+    expect(find.text('Install 1 file'), findsOneWidget);
+
+    files = const [GbFile(idRow: 14, file: 'only.zip')];
+    container.invalidate(modProfileProvider(700727));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Install 1 file'));
+    expect(queued.single.$1, [14]);
   });
 
   group('Install for', () {

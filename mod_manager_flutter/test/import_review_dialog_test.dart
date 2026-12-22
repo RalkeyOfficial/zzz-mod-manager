@@ -265,6 +265,12 @@ void main() {
 
       expect(find.text("Name contains invalid characters"), findsOneWidget);
       expect(confirmEnabled(tester), isFalse);
+
+      await tester.enterText(find.byType(TextField), 'CON');
+      await tester.pumpAndSettle();
+
+      expect(find.text("Windows can't use this name: it ends in a dot, or is a word it keeps for itself, such as CON"), findsOneWidget);
+      expect(confirmEnabled(tester), isFalse);
     });
 
     testWidgets('an empty name asks for one', (tester) async {

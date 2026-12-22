@@ -65,11 +65,25 @@ void main() {
       expect(empty.blocked!.kind, BlockedKind.name);
       expect(empty.blocked!.name, 'folder_x');
 
-      for (final bad in ['a/b', r'a\b', 'a:b', '.hidden', '__x', 'what?']) {
+      for (final bad in ['a/b', r'a\b', 'a:b', '.hidden', '__x', 'what?', 'CON', 'nul.old', 'Com1', 'Ellen.']) {
         final review = evaluateImport([item(bad, guess: 'ellen')], const []);
         expect(review.rows.single.problem, NameProblem.invalid, reason: bad);
         expect(review.canImport, isFalse, reason: bad);
       }
+    });
+
+    test('a name that only holds a word Windows keeps for itself is fine', () {
+      for (final good in ['Console', 'CON Ellen', 'Ellen CON', 'COM10', 'v1.2', 'Ellen (2)']) {
+        expect(evaluateImport([item(good, guess: 'ellen')], const []).rows.single.problem, isNull, reason: good);
+      }
+    });
+
+    test('a mod already in the library under such a name can still be updated', () {
+      const existing = ExistingMod(id: 'Ellen.', characterId: 'ellen');
+      ImportReview review(OnClash choice) =>
+          evaluateImport([item('Ellen.', guess: 'ellen').copyWith(choice: choice)], [existing]);
+      expect(review(OnClash.update).canImport, isTrue);
+      expect(review(OnClash.keepBoth).rows.single.problem, NameProblem.invalid);
     });
 
     test('two rows that end up in one folder are twins, ignoring letter case', () {

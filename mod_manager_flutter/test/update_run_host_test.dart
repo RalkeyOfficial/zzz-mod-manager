@@ -10,19 +10,23 @@ import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_mod.dart';
 import 'package:mod_manager_flutter/models/install_result.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
+import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/components/download_queue_host.dart';
 import 'package:mod_manager_flutter/screens/components/downloads_panel.dart';
 import 'package:mod_manager_flutter/screens/components/question_parts.dart';
 import 'package:mod_manager_flutter/screens/components/update_run_words.dart';
 import 'package:mod_manager_flutter/screens/dialogs/install_archive_flow.dart';
-import 'package:mod_manager_flutter/services/download/download_exceptions.dart' show InsufficientSpaceException;
+import 'package:mod_manager_flutter/services/bulk_update_check.dart';
+import 'package:mod_manager_flutter/services/download/download_exceptions.dart';
 import 'package:mod_manager_flutter/services/download/download_handle.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/download_request.dart';
 import 'package:mod_manager_flutter/services/download/queue_policy.dart';
 import 'package:mod_manager_flutter/services/download/update_job.dart';
+import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
+import 'package:mod_manager_flutter/services/gamebanana/gamebanana_endpoints.dart';
 import 'package:mod_manager_flutter/services/log/log_sinks.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart' show UpdateWriteStep;
 import 'package:mod_manager_flutter/services/update_apply/update_layout.dart';
@@ -31,8 +35,10 @@ import 'package:mod_manager_flutter/services/update_apply/update_run_stages.dart
 import 'package:mod_manager_flutter/services/update_check.dart';
 import 'package:mod_manager_flutter/services/writes_in_flight.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
-import 'package:mod_manager_flutter/utils/state_providers.dart' show downloadsPanelRequestProvider, modUpdateChecksProvider;
+import 'package:mod_manager_flutter/utils/state_providers.dart'
+    show downloadsPanelRequestProvider, gameBananaClientProvider, libraryProvider, modUpdateChecksProvider;
 
+import 'support/fake_http_transport.dart';
 import 'support/held_write.dart';
 import 'support/library_override.dart';
 import 'support/localized_harness.dart';
@@ -77,9 +83,14 @@ void main() {
   });
   tearDown(WritesInFlight.shared.reopenForTests);
 
-  ProviderContainer seeded(List<DownloadJob> jobs, {List<ModInfo> library = const []}) {
+  ProviderContainer seeded(List<DownloadJob> jobs, {List<ModInfo> library = const [], FakeHttpTransport? transport}) {
     final container = ProviderContainer(
-      overrides: [downloadQueueProvider.overrideWith(() => SeededQueue(jobs)), libraryOf(library)],
+      overrides: [
+        downloadQueueProvider.overrideWith(() => SeededQueue(jobs)),
+        libraryOf(library),
+        if (transport != null)
+          gameBananaClientProvider.overrideWithValue(GameBananaClient(transport: transport, maxRetries: 0)),
+      ],
     );
     addTearDown(container.dispose);
     container.read(downloadQueueProvider);
@@ -419,6 +430,52 @@ void main() {
       expect(failure.body, 'The file has no mod folder in it. Nothing was changed.');
       expect(jobOf(container, 2).outcome, JobOutcome.updated, reason: "one mod's failure leaves the others running");
       await t.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('an update whose file is gone has no Try again, and its mod is checked again', (t) async {
+      final transport = FakeHttpTransport();
+      DateTime at(int seconds) => DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true);
+      GbFile file(int id, int seconds) => GbFile(idRow: id, file: '$id.zip', dateAdded: at(seconds));
+      final mod = ModInfo(
+        id: 'mod1',
+        name: 'mod 1',
+        characterId: 'ellen',
+        isActive: false,
+        origin: ModOrigin(provenance: OriginProvenance.downloaded, downloads: [ModDownload(
+          modId: 1,
+          modIdConfidence: OriginConfidence.exact,
+          fileId: 10,
+          versionConfidence: OriginConfidence.exact,
+          baselineRemoteDate: at(1000),
+        )]),
+      );
+      final container = seeded([updateJob(1, state: DownloadJobState.running)], library: [mod], transport: transport);
+      await container.read(libraryProvider.future);
+      container.read(modUpdateChecksProvider.notifier).state = {
+        'mod1': UpdateCheck(
+          outcome: UpdateOutcome.updateAvailable,
+          installedFile: file(10, 1000),
+          newerFiles: [file(1, 2000)],
+          subject: const DownloadKey.base(1),
+        ),
+      };
+      transport.stub(
+        const GameBananaEndpoints().modsMulti([1], updateCheckProperties),
+        body: '[{"_idRow":1,"_sName":"mod 1","_tsDateAdded":500,"_tsDateUpdated":3000,"_aFiles":['
+            '{"_idRow":10,"_sFile":"10.zip","_tsDateAdded":1000},{"_idRow":12,"_sFile":"12.zip","_tsDateAdded":3000}]}]',
+      );
+      await host(t, container);
+
+      container.read(downloadQueueProvider.notifier).markFailed(1, const DownloadHttpException('gone', statusCode: 404));
+      await frames(t);
+
+      final failure = cards(container).singleWhere((n) => n.kind == NotificationKind.error);
+      expect(failure.body, 'GameBanana no longer has this file');
+      expect(failure.actions.map((a) => a.label), ['Open Downloads']);
+      expect(container.read(modUpdateChecksProvider)['mod1']!.newerFiles.map((f) => f.idRow), [12],
+          reason: 'pressing Update again takes the file that is there now');
+      container.read(downloadQueueProvider.notifier).retry(1);
+      expect(jobOf(container, 1).state, DownloadJobState.failed);
     });
 
     testWidgets("a reinstall's deck card and failure card say Reinstalling and Couldn't reinstall, and two finished merge",

@@ -968,6 +968,7 @@
     "dialog": {
       "search_category": "Search characters & categories…",
       "rename_invalid": "Name contains invalid characters",
+      "rename_windows": "Windows can't use this name: it ends in a dot, or is a word it keeps for itself, such as CON",
       "rename_exists": "A mod with this name already exists",
       "rename_link_taken": "ZZMI's Mods folder already has a {name} that isn't this mod. Pick another name.",
       "rename_failed_title": "Couldn't rename the mod",
@@ -2299,6 +2300,8 @@
     "failed": "Download failed",
     "failed_stalled": "Stopped responding — try again to resume",
     "failed_network": "Couldn't reach GameBanana",
+    "failed_gone": "GameBanana no longer has this file",
+    "failed_busy": "Too many requests to GameBanana — wait a few minutes, then try again",
     "failed_space": "Not enough space — {required} needed, {available} free",
     "failed_install": "The download arrived but couldn't be installed",
     "cancel": "Cancel",
