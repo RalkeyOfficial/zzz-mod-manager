@@ -859,7 +859,9 @@ two grounds are very different:
 
 `UpdateCheck.newerFiles` carries the list and is already filtered by every
 suppression, so a co-released sibling or a file stamped with the installed
-version never appears in it. On the `assumed_latest` path every file published
+version never appears in it. When the installed file is archived or gone, files
+published before it are left out too, by its date on the page or the one recorded
+at install; with only such files left, they are all listed. On the `assumed_latest` path every file published
 since the baseline is listed and none is marked, because nothing there knows
 which file is installed.
 

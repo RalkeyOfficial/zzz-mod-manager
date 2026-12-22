@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../../../core/button_working.dart';
 import '../../../core/palette.dart';
@@ -76,7 +77,7 @@ const Map<StorageCategoryId, String> _hintKeys = {
   StorageCategoryId.logs: 'storage.categories.logs_hint',
 };
 
-class _StorageSectionState extends ConsumerState<StorageSection> {
+class _StorageSectionState extends ConsumerState<StorageSection> with WindowListener {
   bool _refreshedOnEntry = false;
 
   /// The category under the pointer or holding keyboard focus, on the meter or in the list.
@@ -91,12 +92,32 @@ class _StorageSectionState extends ConsumerState<StorageSection> {
   bool _actionRunning() => _running || ref.watch(reclaimControllerProvider).isLoading;
 
   @override
+  void initState() {
+    super.initState();
+    windowManager.addListener(this);
+  }
+
+  @override
+  void dispose() {
+    windowManager.removeListener(this);
+    super.dispose();
+  }
+
+  /// The rows open their folders in the file manager, so what was deleted there is gone from the numbers on return.
+  @override
+  void onWindowFocus() => _readCheapAgain();
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Here rather than `initState`: `invalidate` resolves the provider with `listen: true`, which throws there.
     if (_refreshedOnEntry) return;
     _refreshedOnEntry = true;
-    // The ones that re-read in milliseconds. **Not the library walk**: bouncing off this section must not re-walk gigabytes, so that stays cached behind the explicit Rescan.
+    _readCheapAgain();
+  }
+
+  /// Reads the ones that take milliseconds. **Not the library walk**: bouncing off this section must not re-walk gigabytes, so that stays cached behind the explicit Rescan.
+  void _readCheapAgain() {
     for (final id in cheapStorageCategories) {
       ref.invalidate(storageCategoryProvider(id));
     }

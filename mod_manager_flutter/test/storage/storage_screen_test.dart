@@ -27,9 +27,11 @@ import 'package:mod_manager_flutter/services/storage/storage_providers.dart';
 import 'package:mod_manager_flutter/services/storage/storage_roots.dart';
 import 'package:mod_manager_flutter/services/storage/storage_scanner.dart';
 import 'package:mod_manager_flutter/services/storage/storage_usage.dart';
+import 'package:mod_manager_flutter/utils/byte_format.dart';
 import 'package:mod_manager_flutter/utils/process_probe.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:path/path.dart' as path;
+import 'package:window_manager/window_manager.dart';
 
 import '../support/all_mods_harness.dart';
 import '../support/library_override.dart';
@@ -294,6 +296,53 @@ void main() {
   }
 
   group('the hero and the meter', () {
+    testWidgets('the total holds the saved versions, and drops by them once they are deleted', (tester) async {
+      final library = stockedLibrary();
+      write('gone/body.dds', 20 * 1024);
+      final roots = rootsOver(library: library);
+      await snapshotOf(tester, roots, 'gone', 'gone-uid', 'Gone');
+      final container = await mount(tester, scannerOver(roots));
+
+      int total() => container.read(storageTotalsProvider).bytes;
+      final before = total();
+      expect(inRow(StorageCategoryId.savedVersions, find.text('20.0 KB')), findsOneWidget);
+      expect(find.text(formatBytes(before)), findsOneWidget);
+
+      // Deleted elsewhere in the app: the page is left and opened again.
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => SnapshotService(rootPath: roots.backups.path).deleteGroup('gone-uid'));
+      await pumpLocalized(tester, sectionPage(), container: container, surfaceSize: const Size(1200, 900));
+      for (var i = 0; i < 20 && total() == before; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(total(), before - 20 * 1024);
+      expect(find.text(formatBytes(before - 20 * 1024)), findsOneWidget);
+    });
+
+    testWidgets('files deleted in the file manager are gone from the total once the window has focus again', (tester) async {
+      final library = stockedLibrary();
+      write('gone/body.dds', 20 * 1024);
+      final roots = rootsOver(library: library);
+      await snapshotOf(tester, roots, 'gone', 'gone-uid', 'Gone');
+      final scanner = countingScannerOver(roots);
+      final container = await mount(tester, scanner);
+      int total() => container.read(storageTotalsProvider).bytes;
+      final before = total();
+      final walks = scanner.reads[StorageCategoryId.mods];
+
+      roots.backups.deleteSync(recursive: true);
+      (tester.state(find.byType(StorageSection)) as WindowListener).onWindowFocus();
+      for (var i = 0; i < 20 && total() == before; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(find.text(formatBytes(before - 20 * 1024)), findsOneWidget);
+      expect(scanner.reads[StorageCategoryId.mods], walks, reason: 'the library is not walked again');
+    });
+
     testWidgets('the total, what is free, and when it was measured', (tester) async {
       final library = stockedLibrary();
       final roots = rootsOver(library: library);

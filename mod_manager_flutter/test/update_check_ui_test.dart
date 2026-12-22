@@ -724,7 +724,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('6 newer files on GameBanana'), findsOneWidget);
+      expect(find.text('1 newer file on GameBanana'), findsOneWidget);
       // Both sides of the comparison are named, not just the verdict.
       expect(find.textContaining('7.4'), findsWidgets);
       expect(find.textContaining('7.7'), findsWidgets);
@@ -784,7 +784,7 @@ void main() {
       await pumpDialog(tester, mod('Ellen', origin: guessed));
       await tester.pumpAndSettle();
 
-      expect(find.text('6 newer files on GameBanana'), findsOneWidget);
+      expect(find.text('1 newer file on GameBanana'), findsOneWidget);
       expect(find.textContaining('best guess'), findsOneWidget);
     });
 
@@ -900,7 +900,7 @@ void main() {
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
 
-      expect(find.text('6 newer files on GameBanana'), findsOneWidget);
+      expect(find.text('1 newer file on GameBanana'), findsOneWidget);
       expect(find.text('Try again'), findsNothing);
     });
 
@@ -912,7 +912,7 @@ void main() {
       final target = mod('Ellen', origin: origin(fileId: 1696178));
       final written = await pumpDialog(tester, target);
       await tester.pumpAndSettle();
-      expect(find.text('6 newer files on GameBanana'), findsOneWidget);
+      expect(find.text('1 newer file on GameBanana'), findsOneWidget);
       expect(written.single?.base?.name, isNotNull, reason: "the check saves the page's title first");
 
       written.clear();
@@ -926,7 +926,7 @@ void main() {
       // The dialog says what was ignored, and in words that do not promise the file is never offered again.
       expect(find.text('Update ignored'), findsOneWidget);
       expect(
-        find.text("These 6 files won't show as an update for Ellen again; anything uploaded after them will."),
+        find.text("This file won't show as an update for Ellen again; anything uploaded after it will."),
         findsOneWidget,
       );
       expect(find.text('You can undo this here or from the mod\'s History tab.'), findsOneWidget);
@@ -940,7 +940,7 @@ void main() {
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
       expect(written.single?.updatesDismissedUntil, isNull);
-      expect(find.text('6 newer files on GameBanana'), findsOneWidget);
+      expect(find.text('1 newer file on GameBanana'), findsOneWidget);
     });
 
     testWidgets('…including when the dialog was opened from the card badge',

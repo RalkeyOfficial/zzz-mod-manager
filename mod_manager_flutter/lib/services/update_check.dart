@@ -1070,17 +1070,24 @@ UpdateCheck _judgeAgainstFile({
         ];
 
   if (!stillOffered) {
-    final byLabel = _newestWithLabel(offered, label);
+    // A file published before the installed one is no replacement for it. With only such files left, every one is listed.
+    final since = file?.dateAdded ?? download.fileUploadedAt;
+    final notOlder = [
+      for (final f in offered)
+        if (since == null || !(f.dateAdded?.isBefore(since) ?? false)) f,
+    ];
+    final options = notOlder.isEmpty ? offered : notOlder;
+    final byLabel = _newestWithLabel(options, label);
     return result(
       outcome: UpdateOutcome.updateAvailable,
       // The successor by label, or — when the mod now publishes exactly one
       // file — that one, because there is nothing to choose between.
-      candidate: byLabel ?? (offered.length == 1 ? offered.single : null),
+      candidate: byLabel ?? (options.length == 1 ? options.single : null),
       matchesVariant: byLabel != null,
-      // Every current file, because the installed one is gone and *any* of them
+      // Every one of them, because the installed one is gone and *any* of them
       // could be its replacement. This is the case where naming one file is
       // least defensible and showing the list matters most.
-      options: offered,
+      options: options,
       // With nothing offered but the files released with it, no newer file dates the finding.
       newestListed: offered.isEmpty ? _newest(current)?.dateAdded : null,
     );

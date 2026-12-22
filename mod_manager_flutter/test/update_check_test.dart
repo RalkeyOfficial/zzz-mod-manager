@@ -1018,6 +1018,34 @@ void main() {
       expect(check.candidate?.idRow, 21);
     });
 
+    test('a superseded install lists no file older than itself', () {
+      final older = file(5, 'Old demo', v1.subtract(const Duration(days: 30)));
+      final newer = file(20, 'SFW', v2);
+      final gone = file(10, 'SFW Variants Only', v1, archived: true);
+
+      final archived = checkForUpdate(
+        origin: holdingSfw(),
+        remote: GbMod(idRow: 1, files: [older, newer], archivedFiles: [gone]),
+      );
+      expect(archived.newerFiles.map((f) => f.idRow), [20]);
+      expect(archived.candidate?.idRow, 20, reason: 'the one newer file is the replacement');
+
+      // Deleted outright, the date recorded at install is what is left.
+      final recorded = holdingSfw();
+      final dated = recorded.copyWith(
+        downloads: [recorded.downloads.single.copyWith(fileUploadedAt: v1)],
+      );
+      final deleted = checkForUpdate(origin: dated, remote: GbMod(idRow: 1, files: [older, newer]));
+      expect(deleted.newerFiles.map((f) => f.idRow), [20]);
+
+      final onlyOlder = checkForUpdate(
+        origin: holdingSfw(),
+        remote: GbMod(idRow: 1, files: [older], archivedFiles: [gone]),
+      );
+      expect(onlyOlder.outcome, UpdateOutcome.updateAvailable);
+      expect(onlyOlder.newerFiles.map((f) => f.idRow), [5], reason: 'nothing else is left to install');
+    });
+
     test('a superseded install with no matching successor names none', () {
       // Definitely out of date — the installed file is archived — but the mod
       // now publishes two files and neither is identifiably its replacement.
