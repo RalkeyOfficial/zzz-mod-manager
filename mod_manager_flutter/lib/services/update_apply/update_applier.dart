@@ -866,6 +866,8 @@ class UpdateApplier {
     if (!await modFolder.exists()) {
       return const PatchRemovalResult(failure: UpdateApplyFailure.modMissing);
     }
+    // The patch leaves the record after its files, so a record that can't be saved stops it before any is moved.
+    if (await _recordBlocked(modFolder) case final blocked?) return PatchRemovalResult(failure: blocked.failure);
     final (:ready, :turnedOff, mended: _, broken: _) = await readyLayers(modName, modFolder);
     if (ready.failure case final failure?) return PatchRemovalResult(failure: _notReady(failure));
     final origin = ready.origin;

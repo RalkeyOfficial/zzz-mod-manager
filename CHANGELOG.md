@@ -72,7 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - An update empties the mod folder before writing the new version, so nothing of the old one is left loading. Anything you added to the folder by hand goes with it, and the saved copy still has all of it.
   - Every update saves a copy of the mod first, and Restore on the mod's History tab puts it back. The confirmation says that anything added to the folder since is removed.
   - An update, a restore, a patch installed into a mod you have or taking a patch out stops before changing anything when there isn't room on the disk to save that copy first.
-  - An update or a patch also stops before changing anything when the mod's own data can't be saved, because the drive is full or another program has the file open, and How to fix it opens a guide.
+  - An update, a patch or taking a patch out also stops before changing anything when the mod's own data can't be saved, because the drive is full or another program has the file open, and How to fix it opens a guide.
   - An update, a reinstall or a patch that goes wrong while its files go in puts the old ones back and says why. If that fails too, the mod is turned off and Restore tries again.
   - Closing the app while an update, a restore, a patch installed into a mod you have or taking a patch out is writing waits for it to finish, up to 30 seconds.
   - Saved versions survive renaming a mod, including renaming its folder outside the app.
@@ -181,7 +181,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The Importing window while a mod is copied is drawn like the other windows.
-- Picking which folders of an archive to install ticks nothing for you: each folder says what it holds and its size, folders of only images are pointed out as previews, and Don't install ends the download.
+- Picking which folders of an archive to install ticks nothing for you: each folder says what it holds and its size, folders of only images are pointed out as previews, only one of the folders that are versions of the same patch can be picked, and Don't install ends the download.
 - Delete moves a mod's folder to your system trash instead of removing it from the disk. If the drive has no trash, nothing is deleted until you choose "Delete for good…". Delete in All mods does the same, and both ask whether the mod's snapshots go too.
 - The right-click menu lists a mod's actions with their keys: Space turns it on or off, F favourites it, E opens Edit info and Del deletes it, while the menu is open. It also has Make this a patch for…, which puts a mod into another mod you have as a patch, or installs the mod it patches from GameBanana underneath it, and one Remove patch entry per patch.
 - Dialogs, and the choice of a mod's character in them, share one new look: a card with a header and footer, and a searchable list of characters and types.

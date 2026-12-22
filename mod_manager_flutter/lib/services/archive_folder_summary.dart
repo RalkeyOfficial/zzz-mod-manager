@@ -10,6 +10,7 @@ import 'dart:isolate';
 import 'package:path/path.dart' as p;
 
 import '../core/constants.dart';
+import 'patch_detection.dart' show isGameAsset;
 
 const Set<String> _imageExtensions = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'};
 
@@ -22,6 +23,7 @@ class FolderSummary {
     required this.bytes,
     this.firstIni,
     this.shaderOnly = false,
+    this.assetNames = const <String>{},
   });
 
   /// Absolute path of the folder.
@@ -41,6 +43,9 @@ class FolderSummary {
   /// It holds shader files and nothing else, a mod of its own that needs no `.ini`.
   final bool shaderOnly;
 
+  /// The names of its game assets ([isGameAsset]), lower-cased, without their folders.
+  final Set<String> assetNames;
+
   String get name => p.basename(path);
 
   /// No `.ini`, and every file an image: most likely the archive's previews.
@@ -58,6 +63,7 @@ FolderSummary summariseFolderSync(String folder) {
   var bytes = 0;
   var shaderFiles = 0;
   final inis = <String>[];
+  final assetNames = <String>{};
   try {
     for (final entity in Directory(folder).listSync(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
@@ -71,6 +77,8 @@ FolderSummary summariseFolderSync(String folder) {
       final extension = p.extension(relative).toLowerCase();
       if (extension == '.ini') inis.add(relative);
       if (_imageExtensions.contains(extension)) images++;
+      final name = p.basename(relative).toLowerCase();
+      if (isGameAsset(name)) assetNames.add(name);
       if (parts.first.toLowerCase() == 'shaderfixes') shaderFiles++;
     }
   } catch (_) {
@@ -84,7 +92,26 @@ FolderSummary summariseFolderSync(String folder) {
     bytes: bytes,
     firstIni: inis.isEmpty ? null : p.basename(inis.first),
     shaderOnly: inis.isEmpty && files > 0 && shaderFiles == files,
+    assetNames: assetNames,
   );
+}
+
+/// The folders of [summaries] that are versions of one patch, each path with the paths of the others it can't be
+/// installed with: no folder has an `.ini`, and the two hold a game asset of the same name.
+///
+/// A patch's file goes where the mod keeps that name (`patch_placement.dart`), so of two versions put in together one
+/// would overwrite the other. With an `.ini` in any folder the files are a mod's own, which can share names.
+Map<String, Set<String>> patchVersionsOf(Iterable<FolderSummary> summaries) {
+  if (summaries.any((summary) => summary.firstIni != null)) return const {};
+  final versions = <String, Set<String>>{};
+  for (final one in summaries) {
+    if (one.shaderOnly) continue;
+    for (final other in summaries) {
+      if (other.path == one.path || other.shaderOnly) continue;
+      if (one.assetNames.any(other.assetNames.contains)) versions.putIfAbsent(one.path, () => {}).add(other.path);
+    }
+  }
+  return versions;
 }
 
 /// Whether [folderName] is named like [mod]'s own folder or one of the folders its record says it was installed from.

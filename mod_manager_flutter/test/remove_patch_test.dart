@@ -126,6 +126,22 @@ void main() {
   Future<PatchRemovalResult> remove([ModDownload patch = thePatch]) =>
       applier.removePatch(modName: 'Ellen Swimsuit', modFolder: folder, patch: patch);
 
+  test("a record that can't be saved stops it before anything moves", () async {
+    await patched();
+    activation.active.add('Ellen Swimsuit');
+    final sidecar = p.join(folder.path, '.zzz-mod-manager');
+    Process.runSync('chmod', ['555', sidecar]);
+    addTearDown(() => Process.runSync('chmod', ['755', sidecar]));
+
+    final result = await remove();
+
+    expect(result.failure, UpdateApplyFailure.recordBlocked);
+    expect(result.snapshot, isNull);
+    expect(read('Textures/Body.dds'), "the patch's body");
+    expect(read('patch.ini'), 'the patch');
+    expect(activation.log, isEmpty);
+  }, skip: Platform.isWindows);
+
   test('the mod comes back and the patch goes', () async {
     await patched();
 

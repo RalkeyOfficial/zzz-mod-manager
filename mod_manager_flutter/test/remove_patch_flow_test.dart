@@ -568,6 +568,32 @@ void main() {
     expect(libraryReads, 2, reason: 'the library is read again');
   });
 
+  testWidgets("a Take out of a mod whose data can't be saved moves nothing, says why and links the guide", (tester) async {
+    final origin = await patchedFolder(tester);
+    final before = library.read(modName, 'Ellen.ini');
+    final container = ProviderContainer(overrides: [
+      modManagerServiceProvider.overrideWith((ref) async => library.service),
+      snapshotServiceProvider.overrideWithValue(library.snapshots),
+      isGameRunningProvider.overrideWithValue(() async => false),
+    ]);
+    addTearDown(container.dispose);
+    final sidecar = '${library.modFolder(modName).path}/.zzz-mod-manager';
+    Process.runSync('chmod', ['555', sidecar]);
+    addTearDown(() => Process.runSync('chmod', ['755', sidecar]));
+
+    await press(tester, origin, container: container);
+    await confirm(tester);
+    await tester.pump();
+
+    expect(changed, isFalse);
+    final card = container.read(notificationsProvider).single;
+    expect((card.kind, card.title), (NotificationKind.error, 'Could not remove the patch'));
+    expect(card.body, contains('so nothing was changed'));
+    expect(card.actions, hasLength(1), reason: 'the way to the guide');
+    expect(library.read(modName, 'Ellen.ini'), before);
+    expect(library.snapshotsOf(modName), isEmpty);
+  }, skip: Platform.isWindows);
+
   testWidgets('a file with no saved original stays, and is warned about first',
       (tester) async {
     library.createMod(modName);

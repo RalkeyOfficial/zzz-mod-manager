@@ -117,6 +117,10 @@ class FoldersModal extends StatefulWidget {
 class _FoldersModalState extends State<FoldersModal> {
   final Set<String> _ticked = <String>{};
   bool _combine = false;
+
+  /// The folders that are versions of one patch, of which one can be picked ([patchVersionsOf]).
+  late final Map<String, Set<String>> _versions =
+      patchVersionsOf([for (final choice in widget.choices) ?widget.summaries[choice.path]]);
   late final TextEditingController _name = TextEditingController(
     text: switch (widget.question) {
       FoldersInstall(:final defaultCombinedName) => defaultCombinedName,
@@ -198,6 +202,11 @@ class _FoldersModalState extends State<FoldersModal> {
             caption: loc.t('mods.folders.caption_hints'),
             child: _folderGroup(context),
           ),
+          if (_versions.isNotEmpty)
+            Text(
+              loc.t('mods.folders.versions_note'),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: ZenithPalette.of(context).text2, height: 1.6),
+            ),
           if (question case FoldersUpdate(:final mod))
             Text(
               loc.t('mods.folders.update_note', params: {'mod': mod.name}),
@@ -260,9 +269,13 @@ class _FoldersModalState extends State<FoldersModal> {
                 summary: widget.summaries[choice.path],
                 hint: _hintFor(loc, choice),
                 ticked: _ticked.contains(choice.path),
+                pickOne: _versions.containsKey(choice.path),
                 last: i == widget.choices.length - 1,
                 onTap: () => setState(() {
-                  if (!_ticked.remove(choice.path)) _ticked.add(choice.path);
+                  if (_ticked.remove(choice.path)) return;
+                  _ticked
+                    ..removeAll(_versions[choice.path] ?? const <String>{})
+                    ..add(choice.path);
                 }),
               ),
           ],
@@ -368,6 +381,7 @@ class _FolderRow extends StatelessWidget {
     required this.summary,
     required this.hint,
     required this.ticked,
+    required this.pickOne,
     required this.last,
     required this.onTap,
   });
@@ -376,6 +390,9 @@ class _FolderRow extends StatelessWidget {
   final FolderSummary? summary;
   final String? hint;
   final bool ticked;
+
+  /// Ticking it unticks another folder, so it is drawn as a radio.
+  final bool pickOne;
   final bool last;
   final VoidCallback onTap;
 
@@ -387,6 +404,7 @@ class _FolderRow extends StatelessWidget {
     final size = summary == null ? null : formatBytes(summary!.bytes);
     return Semantics(
       checked: ticked,
+      inMutuallyExclusiveGroup: pickOne,
       onTap: onTap,
       excludeSemantics: true,
       label: ['${choice.name}/', if (description.isNotEmpty) description, ?hint, ?size].join(', '),
@@ -399,7 +417,7 @@ class _FolderRow extends StatelessWidget {
             padding: _FolderLine.padding,
             decoration: BoxDecoration(border: last ? null : Border(bottom: BorderSide(color: palette.rowDivider))),
             child: _FolderLine(
-              leading: ChoiceCheck(ticked: ticked),
+              leading: pickOne ? ChoiceRadio(selected: ticked) : ChoiceCheck(ticked: ticked),
               name: choice.name,
               line: description,
               hint: hint,

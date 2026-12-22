@@ -1458,6 +1458,7 @@
       "hint_previews": "Looks like preview images",
       "hint_same_name": "Same name as your folder",
       "hint_named_like_file": "Named like the file",
+      "versions_note": "Folders with a round button hold files of the same name, as versions of one patch do. Pick the version you want.",
       "update_note": "The ticked folders replace what {mod} has now, together. It keeps its name, its character and whether it's on. To keep the other folder as a mod of its own, install it from the mod page.",
       "label_install_as": "Install the ticked folders as",
       "one_title": "One mod",

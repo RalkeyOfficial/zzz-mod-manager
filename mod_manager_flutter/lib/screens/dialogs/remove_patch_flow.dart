@@ -122,8 +122,14 @@ Future<bool> removePatchFlow(
           UpdateApplyFailure.reorderLeft => loc.t('mods.remove_patch.failed_reorder_left'),
           UpdateApplyFailure.copy => loc.t('mods.remove_patch.failed_broken'),
           UpdateApplyFailure.unreadable => loc.t('mods.remove_patch.failed_unreadable'),
+          UpdateApplyFailure.recordBlocked => loc.t('mods.update_apply.record_blocked', params: {'mod': mod.name}),
+          UpdateApplyFailure.diskFull => loc.t('mods.update_apply.disk_full', params: {'mod': mod.name}),
           _ => mod.name,
         },
+        actions: [
+          if (result.failure == UpdateApplyFailure.recordBlocked || result.failure == UpdateApplyFailure.diskFull)
+            cantSaveGuideAction(loc, notify),
+        ],
       );
       ended = true;
       return false;

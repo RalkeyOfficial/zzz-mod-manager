@@ -369,7 +369,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   bool _haltCardClosed = false;
   bool _haltContinuedOnCard = false;
 
-  /// The failure cards of each failed update job, by `seq`, and whether each has Try again.
+  /// The failure cards of each failed update job, and of each other download whose card has Try again, by `seq`, and whether each has Try again.
   /// Each goes once its job is no longer failed, and one with Try again goes once the rule no longer offers it ([offersTryAgain]),
   /// so no card is left whose Try again does nothing.
   final Map<int, List<({NotificationHandle card, bool tryAgain, BrokenMod? broken})>> _failureCards = {};
@@ -602,11 +602,14 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
       if (!failedInTransfer(job) || !_cards.containsKey(job.seq)) continue;
       final loc = context.loc;
       final container = ProviderScope.containerOf(context, listen: false);
+      final tryAgain = _tryAgainFor(job, jobs, loc, container);
       final actions = [
-        ?_tryAgainFor(job, jobs, loc, container),
+        ?tryAgain,
         openDownloadsAction(loc, container),
       ];
-      _takeCardFor(job)!.update(
+      final card = _takeCardFor(job)!;
+      if (tryAgain != null) (_failureCards[job.seq] ??= []).add((card: card, tryAgain: true, broken: null));
+      card.update(
         kind: NotificationKind.error,
         title: loc.t('downloads.failed_title'),
         body: job.subject,

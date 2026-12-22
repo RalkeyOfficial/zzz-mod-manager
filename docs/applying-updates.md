@@ -973,7 +973,7 @@ because the loss is invisible otherwise.
 
 ### Taking a patch back out
 
-The reverse operation, and the same order: **deactivate, snapshot, change, reactivate**, with no snapshot meaning no write. `planPatchRemoval` (`services/patch_removal.dart`) decides it through the planner of [§5](#every-layers-own-version-is-kept-in-the-folder); `UpdateApplier.removePatch` performs it.
+The reverse operation, and the same order: **deactivate, snapshot, change, reactivate**, with no snapshot meaning no write. Before any of it, a mod whose record can't be saved is refused, as an update is ([`cant-save-a-mod.md`](cant-save-a-mod.md)). `planPatchRemoval` (`services/patch_removal.dart`) decides it through the planner of [§5](#every-layers-own-version-is-kept-in-the-folder); `UpdateApplier.removePatch` performs it.
 
 Five outcomes per recorded file:
 

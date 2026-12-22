@@ -262,13 +262,64 @@ void main() {
     });
   });
 
+  group('versions of one patch', () {
+    FolderSummary folder(String name, Set<String> files, {String? ini}) =>
+        FolderSummary(path: '/v/$name', files: files.length, images: 0, bytes: 1, firstIni: ini, assetNames: files);
+    final sfw = folder('SFW', {'body.dds'});
+    final nsfw = folder('NSFW', {'body.dds', 'legs.dds'});
+    final extras = folder('Extras', {'hat.dds'});
+
+    test('are folders without an .ini that share a file name', () {
+      expect(patchVersionsOf([sfw, nsfw, extras]), {
+        '/v/SFW': {'/v/NSFW'},
+        '/v/NSFW': {'/v/SFW'},
+      });
+      expect(patchVersionsOf([sfw, nsfw, folder('Mod', {'mod.ini'}, ini: 'mod.ini')]), isEmpty,
+          reason: "a mod's own folders can share names");
+    });
+
+    testWidgets('only one can be picked, beside a folder that is not one', (tester) async {
+      final answers = <FolderPick?>[];
+      await pumpLocalized(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => answers.add(await showFoldersModal(
+              context,
+              question: const FoldersInstall(archiveName: 'Patch.zip', defaultCombinedName: 'Patch'),
+              choices: [for (final f in [sfw, nsfw, extras]) ImportFolderChoice(path: f.path, name: f.name)],
+              summaries: {for (final f in [sfw, nsfw, extras]) f.path: f},
+            )),
+            child: const Text('open'),
+          ),
+        ),
+        surfaceSize: const Size(1440, 900),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Pick the version you want'), findsOneWidget);
+      expect(find.byType(ChoiceCheck), findsOneWidget, reason: 'the extras keep their checkbox');
+
+      for (final name in ['SFW', 'Extras', 'NSFW']) {
+        await tester.tap(find.text('$name/'));
+        await tester.pump();
+      }
+      await tester.tap(find.text('One mod'));
+      await tester.pump();
+      await tester.tap(find.text('Install 1 mod'));
+      await tester.pumpAndSettle();
+      expect(answers.single!.folders, [nsfw.path, extras.path]);
+    });
+  });
+
   test('a folder is summarised from what is in it', () {
     final root = Directory.systemTemp.createTempSync('zzz_folder_summary_');
     addTearDown(() => root.deleteSync(recursive: true));
     final mod = Directory(p.join(root.path, 'Mod'))..createSync();
     File(p.join(mod.path, 'b.ini')).writeAsStringSync('');
     File(p.join(mod.path, 'A.ini')).writeAsStringSync('');
-    File(p.join(mod.path, 'body.dds')).writeAsStringSync('12345');
+    File(p.join(mod.path, 'Body.dds')).writeAsStringSync('12345');
+    File(p.join(mod.path, 'Thumbs.db')).writeAsStringSync('');
     Directory(p.join(mod.path, '.zzz-mod-manager')).createSync();
     File(p.join(mod.path, '.zzz-mod-manager', 'meta.json')).writeAsStringSync('{}');
     final pics = Directory(p.join(root.path, 'Pics'))..createSync();
@@ -278,9 +329,10 @@ void main() {
     File(p.join(shaders.path, 'x.txt')).writeAsStringSync('');
 
     final modSummary = summariseFolderSync(mod.path);
-    expect(modSummary.files, 3, reason: "the app's own sidecar folder is not the mod's");
+    expect(modSummary.files, 4, reason: "the app's own sidecar folder is not the mod's");
     expect(modSummary.firstIni, 'A.ini');
     expect(modSummary.bytes, 5);
+    expect(modSummary.assetNames, {'body.dds'}, reason: 'a Thumbs.db in two folders makes them no versions of each other');
     expect(modSummary.looksLikePreviews, isFalse);
     expect(summariseFolderSync(pics.path).looksLikePreviews, isTrue);
     expect(summariseFolderSync(p.join(root.path, 'Shaders')).shaderOnly, isTrue);

@@ -2,7 +2,7 @@
 
 Zenith keeps a small file inside every mod: `.zzz-mod-manager/metadata.json`. It holds the mod's description, its character, and which version you have.
 
-Before an update, a reinstall or a patch, Zenith checks that it can save that file. If it can't, it stops there. If something goes wrong later, while the new files go in, Zenith puts the old ones back. Either way **your mod is exactly as it was**, and you can start the update again once the cause is gone.
+Before an update, a reinstall, a patch or taking a patch out, Zenith checks that it can save that file. If it can't, it stops there. If something goes wrong later, while the new files go in, Zenith puts the old ones back. Either way **your mod is exactly as it was**, and you can start the update again once the cause is gone.
 
 If the message says the mod is broken and turned off, go to [The mod is broken and turned off](#the-mod-is-broken-and-turned-off) first.
 

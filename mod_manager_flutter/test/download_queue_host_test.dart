@@ -782,6 +782,19 @@ void main() {
       expect(container.read(notificationsProvider), hasLength(2), reason: 'reported once');
     });
 
+    testWidgets('a failed transfer tried again from its row takes its card away', (t) async {
+      final container = seeded([job(state: DownloadJobState.running)]);
+      await pump(t, container);
+      container.read(downloadQueueProvider.notifier).markFailed(1, StateError('stalled'));
+      await t.pump();
+      expect(container.read(notificationsProvider).single.actions.map((a) => a.label), contains('Try again'));
+
+      queue.put(1, DownloadJobState.queued);
+      await t.pump();
+      await t.pump();
+      expect(container.read(notificationsProvider).where((n) => n.kind == NotificationKind.error), isEmpty);
+    });
+
     testWidgets('a file GameBanana no longer has offers no Try again, and the mod page is read again', (t) async {
       final container = seeded([job(state: DownloadJobState.running)]);
       transport.enqueue(page, body: '{"_idRow":1001,"_sName":"before"}');
