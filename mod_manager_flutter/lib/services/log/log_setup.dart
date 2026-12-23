@@ -222,12 +222,12 @@ String buildModeName({bool release = kReleaseMode, bool profile = kProfileMode})
 /// The half that costs nothing: no process, no file read beyond what is already
 /// in memory. Whatever needs probing is appended afterwards by the system probe
 /// so that startup is never waiting on `where 7z` walking a cold PATH.
-void logStartupHeader({required bool fileLogging}) {
+void logStartupHeader({required bool fileLogging, bool release = kReleaseMode, bool profile = kProfileMode}) {
   final log = Log.of('app');
   final redactor = Log.router.redactor;
   log.info('started', fields: {
     'version': AppConstants.appVersion,
-    'build': buildModeName(),
+    'build': buildModeName(release: release, profile: profile),
     'os': Platform.operatingSystem,
     'os_version': Platform.operatingSystemVersion,
     'dart': Platform.version.split(' ').first,

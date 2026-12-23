@@ -50,8 +50,6 @@ import 'support/update_jobs.dart';
 class _Queue extends SeededQueue {
   _Queue() : super(const []);
 
-  void hold(DownloadJob job) => state = [job];
-
   /// Told each step of a folder's write as it starts, before the queue is.
   void Function(UpdateWriting writing)? onWriteStep;
 

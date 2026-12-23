@@ -1,7 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/core/palette.dart';
@@ -11,26 +10,19 @@ import 'package:mod_manager_flutter/screens/shell/title_bar_search.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 
 import 'support/localized_harness.dart';
+import 'support/window_manager_mock.dart';
 
 /// The title bar's search field (`docs/command-palette.md` §1, `docs/desktop-integration.md` §4): its width and
 /// place, that a press opens the palette at once, and that the window still drags, maximises and opens its menu on
 /// both sides of it.
 void main() {
-  const channel = MethodChannel('window_manager');
-  final calls = <String>[];
+  late List<String> calls;
   var maximized = false;
 
   setUp(() {
-    calls.clear();
     maximized = false;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call.method);
-      return call.method == 'isMaximized' ? maximized : null;
-    });
+    calls = mockWindowManager(maximized: () => maximized);
   });
-  tearDown(
-    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null),
-  );
 
   Future<ProviderContainer> pumpBar(WidgetTester tester, {bool search = true, double width = 1440}) async {
     final container = ProviderContainer();

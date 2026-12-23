@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
-import 'package:mod_manager_flutter/models/gamebanana/gb_mod.dart';
 import 'package:mod_manager_flutter/models/install_result.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
@@ -20,10 +19,8 @@ import 'package:mod_manager_flutter/screens/dialogs/install_archive_flow.dart';
 import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
 import 'package:mod_manager_flutter/services/bulk_update_check.dart';
 import 'package:mod_manager_flutter/services/download/download_exceptions.dart';
-import 'package:mod_manager_flutter/services/download/download_handle.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
-import 'package:mod_manager_flutter/services/download/download_request.dart';
 import 'package:mod_manager_flutter/services/download/queue_policy.dart';
 import 'package:mod_manager_flutter/services/download/update_job.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
@@ -39,6 +36,7 @@ import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart'
     show downloadsPanelRequestProvider, gameBananaClientProvider, libraryProvider, modUpdateChecksProvider;
 
+import 'support/browse_jobs.dart';
 import 'support/fake_http_transport.dart';
 import 'support/held_write.dart';
 import 'support/library_override.dart';
@@ -84,19 +82,12 @@ void main() {
   });
   tearDown(WritesInFlight.shared.reopenForTests);
 
-  ProviderContainer seeded(List<DownloadJob> jobs, {List<ModInfo> library = const [], FakeHttpTransport? transport}) {
-    final container = ProviderContainer(
-      overrides: [
-        downloadQueueProvider.overrideWith(() => SeededQueue(jobs)),
+  ProviderContainer seeded(List<DownloadJob> jobs, {List<ModInfo> library = const [], FakeHttpTransport? transport}) =>
+      queueContainer(SeededQueue(jobs), [
         libraryOf(library),
         if (transport != null)
           gameBananaClientProvider.overrideWithValue(GameBananaClient(transport: transport, maxRetries: 0)),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.read(downloadQueueProvider);
-    return container;
-  }
+      ]);
 
   Future<void> frames(WidgetTester t) async {
     for (var i = 0; i < 5; i++) {
@@ -2060,16 +2051,8 @@ void main() {
 List<AppNotification> cards(ProviderContainer container) => container.read(notificationsProvider);
 
 /// A Browse install whose file has landed, or at [state].
-DownloadJob _browse(int seq, {DownloadJobState state = DownloadJobState.downloaded}) => DownloadJob(
-      seq: seq,
-      request: DownloadRequest(url: Uri.parse('https://gamebanana.com/dl/$seq')),
-      intent: DownloadIntent.install,
-      subject: 'Browse $seq',
-      file: GbFile(idRow: seq),
-      mod: GbMod(idRow: 1000 + seq, name: 'Browse $seq'),
-      state: state,
-      result: DownloadResult(file: File('/nonexistent/browse$seq.zip'), totalBytes: 1),
-    );
+DownloadJob _browse(int seq, {DownloadJobState state = DownloadJobState.downloaded}) =>
+    browseJob(seq, subject: 'Browse $seq', state: state, archive: File('/nonexistent/browse$seq.zip'));
 
 /// The two stages of an update job, each run ending when the test says.
 class _Stages {

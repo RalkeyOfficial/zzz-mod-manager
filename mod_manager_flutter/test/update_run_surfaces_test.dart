@@ -17,7 +17,6 @@ import 'package:mod_manager_flutter/screens/components/progress_track.dart';
 import 'package:mod_manager_flutter/screens/updates/updates_page.dart';
 import 'package:mod_manager_flutter/services/download/download_exceptions.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
-import 'package:mod_manager_flutter/services/download/download_progress.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/update_job.dart';
 import 'package:mod_manager_flutter/services/origin_write.dart';
@@ -33,6 +32,7 @@ import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'support/all_mods_harness.dart';
 import 'support/library_override.dart';
 import 'support/localized_harness.dart';
+import 'support/recording_queue.dart';
 import 'support/seeded_queue.dart';
 import 'support/update_jobs.dart';
 
@@ -42,45 +42,8 @@ void main() {
   final dark = ZenithPalette.dark(AccentChoice.violet);
   final aug = DateTime.utc(2026, 8, 12);
 
-  ProviderContainer seeded(List<DownloadJob> jobs, {List<ModInfo> library = const [], SeededQueue? queue}) {
-    final container = ProviderContainer(
-      overrides: [downloadQueueProvider.overrideWith(() => queue ?? SeededQueue(jobs)), libraryOf(library)],
-    );
-    addTearDown(container.dispose);
-    return container;
-  }
-
-  DownloadJob downloading(int seq, {int size = 233 * mb, int received = 79 * mb, double? rate = 4.1 * mb}) =>
-      updateJob(seq, state: DownloadJobState.running, size: size).copyWith(
-        progress: DownloadProgress(
-          state: DownloadState.downloading,
-          received: received,
-          total: size,
-          bytesPerSecond: rate,
-        ),
-      );
-
-  DownloadJob writing(int seq, UpdateWriteStep? step) {
-    final job = updateJob(seq, state: DownloadJobState.updating, step: UpdateStep.writing);
-    return step == null ? job : job.withWriting(UpdateWriting('mod$seq', step));
-  }
-
-  DownloadJob asking(int seq, UpdateWait wait, {Object? prepared}) =>
-      updateJob(seq, state: DownloadJobState.waiting).copyWith(prepared: prepared).withUpdateWait(wait);
-
-  DownloadJob failed(int seq, Object error) => updateJob(seq, state: DownloadJobState.failed, error: error);
-
-  DownloadJob written(int seq, {UpdateReport? report}) => updateJob(seq, state: DownloadJobState.done).copyWith(
-        outcome: JobOutcome.updated,
-        report: report,
-        modResults: [UpdateModResult.written(baseOf('mod$seq', seq))],
-      );
-
-  DownloadJob skipped(int seq) => updateJob(seq, state: DownloadJobState.done).copyWith(
-        outcome: JobOutcome.skipped,
-        skipReason: UpdateSkipReason.skippedByUser,
-        modResults: [UpdateModResult.skipped(baseOf('mod$seq', seq), UpdateSkipReason.skippedByUser)],
-      );
+  ProviderContainer seeded(List<DownloadJob> jobs, {List<ModInfo> library = const [], SeededQueue? queue}) =>
+      queueContainer(queue ?? SeededQueue(jobs), [libraryOf(library)]);
 
   const unpack = UpdateUnpacked(root: null, folders: ['/tmp/a/One', '/tmp/a/Two'], archiveMd5: null);
   const foldersKept = UpdateRunKept(
@@ -115,11 +78,11 @@ void main() {
     testWidgets("an update's row shows its mod's cover, and the character's tile when it has none", (t) async {
       final covered = ModInfo(id: 'mod1', name: 'mod 1', characterId: 'unassigned', isActive: false, imagePath: '/covers/mod1.png');
       final bare = ModInfo(id: 'mod2', name: 'mod 2', characterId: 'unassigned', isActive: false);
-      await pumpPanel(t, seeded([downloading(1), written(2)], library: [covered, bare]));
+      await pumpPanel(t, seeded([downloadingJob(1), writtenJob(2)], library: [covered, bare]));
       expect(t.widget<ModThumb>(find.byType(ModThumb)).mod, covered);
 
       await t.pumpWidget(const SizedBox());
-      await pumpPanel(t, seeded([written(1)], library: [covered]));
+      await pumpPanel(t, seeded([writtenJob(1)], library: [covered]));
       expect(find.byType(ModThumb), findsOneWidget, reason: 'a finished update keeps it');
     });
 
@@ -139,13 +102,13 @@ void main() {
     testWidgets('questions and failures need attention, the rest is Updating in its order, and the footer says so',
         (t) async {
       final container = seeded([
-        asking(1, const UpdateWait(UpdateQuestionKind.folders), prepared: foldersKept),
-        failed(2, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb)),
-        downloading(3),
-        writing(4, UpdateWriteStep.replacingFiles),
+        askingJob(1, const UpdateWait(UpdateQuestionKind.folders), prepared: foldersKept),
+        failedJob(2, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb)),
+        downloadingJob(3),
+        writingJob(4, UpdateWriteStep.replacingFiles),
         updateJob(5, size: 50 * mb),
         updateJob(6, size: 80 * mb),
-        written(7),
+        writtenJob(7),
       ]);
       await pumpPanel(t, container);
 
@@ -179,8 +142,8 @@ void main() {
 
     testWidgets("each question's row says it, with its own answer button and Skip update", (t) async {
       final container = seeded([
-        asking(1, const UpdateWait(UpdateQuestionKind.patchShaped, modId: 'mod1')),
-        asking(2, const UpdateWait(UpdateQuestionKind.unrecordedPatch, modId: 'mod2')),
+        askingJob(1, const UpdateWait(UpdateQuestionKind.patchShaped, modId: 'mod1')),
+        askingJob(2, const UpdateWait(UpdateQuestionKind.unrecordedPatch, modId: 'mod2')),
       ]);
       await pumpPanel(t, container);
 
@@ -244,7 +207,7 @@ void main() {
       expect(find.text('20.0 MB · 1 ahead of it'), findsOneWidget);
 
       container = seeded([
-        for (final seq in [1, 2, 3]) asking(seq, const UpdateWait(UpdateQuestionKind.patchShaped)),
+        for (final seq in [1, 2, 3]) askingJob(seq, const UpdateWait(UpdateQuestionKind.patchShaped)),
         updateJob(4, size: 10 * mb),
       ]);
       await pumpPanel(t, container);
@@ -273,7 +236,7 @@ void main() {
     });
 
     testWidgets('a download in its first second says Connecting...', (t) async {
-      await pumpPanel(t, seeded([downloading(1, received: 0, rate: null)]));
+      await pumpPanel(t, seeded([downloadingJob(1, received: 0, rate: null)]));
       expect(find.text('Connecting...'), findsOneWidget);
     });
 
@@ -312,7 +275,7 @@ void main() {
         (UpdateFailureKind.notRecorded, findsOneWidget),
         (UpdateFailureKind.refused, findsNothing),
       ]) {
-        await pumpPanel(t, seeded([failed(1, UpdateFailure(kind))]));
+        await pumpPanel(t, seeded([failedJob(1, UpdateFailure(kind))]));
         expect(find.text('How to fix it'), offered, reason: kind.name);
       }
     });
@@ -325,7 +288,7 @@ void main() {
         (const UpdateFailure(UpdateFailureKind.rolledBack, stop: WriteStop.full),
             'The drive is full. The old version is back, so nothing changed.', findsNothing),
       ]) {
-        final job = failed(1, failure).copyWith(
+        final job = failedJob(1, failure).copyWith(
             modResults: [UpdateModResult(baseOf('mod1', 1), UpdateModEnd.failed, failure: failure)]);
         await pumpPanel(t, seeded([job], library: [ModInfo(id: 'mod1', name: 'mod1', characterId: 'ellen', isActive: false)]));
         expect(find.textContaining(line), findsOneWidget);
@@ -351,7 +314,7 @@ void main() {
     });
 
     testWidgets('a full disk at the download offers the guide beside Try again', (t) async {
-      await pumpPanel(t, seeded([failed(1, const InsufficientSpaceException('', requiredBytes: 2 * mb, availableBytes: mb))]));
+      await pumpPanel(t, seeded([failedJob(1, const InsufficientSpaceException('', requiredBytes: 2 * mb, availableBytes: mb))]));
       expect(find.text('How to fix it'), findsOneWidget);
       expect(find.text('Try again'), findsOneWidget);
     });
@@ -364,8 +327,8 @@ void main() {
 
     testWidgets('Clear finished leaves a failed update in Needs your attention', (t) async {
       final container = seeded([
-        failed(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb)),
-        written(2),
+        failedJob(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb)),
+        writtenJob(2),
       ]);
       await pumpPanel(t, container);
       await t.tap(find.widgetWithText(TextButton, 'Clear finished'));
@@ -383,17 +346,17 @@ void main() {
     }
 
     testWidgets('an update waiting on a question is the amber pill', (t) async {
-      await pumpItem(t, seeded([asking(1, const UpdateWait(UpdateQuestionKind.password)), writing(2, null)]));
+      await pumpItem(t, seeded([askingJob(1, const UpdateWait(UpdateQuestionKind.password)), writingJob(2, null)]));
       expect(find.byTooltip('1 download needs your attention'), findsOneWidget);
     });
 
     testWidgets('a failed update is the red pill', (t) async {
-      await pumpItem(t, seeded([failed(1, const DownloadNetworkException('gone'))]));
+      await pumpItem(t, seeded([failedJob(1, const DownloadNetworkException('gone'))]));
       expect(find.byTooltip('1 download failed'), findsOneWidget);
     });
 
     testWidgets('updates at work are the plain count', (t) async {
-      await pumpItem(t, seeded([downloading(1), writing(2, null), written(3)]));
+      await pumpItem(t, seeded([downloadingJob(1), writingJob(2, null), writtenJob(3)]));
       expect(find.text('2'), findsOneWidget);
     });
   });
@@ -417,16 +380,16 @@ void main() {
       expectBuilt(DownloadsPanel);
     }
 
-    Future<_PressQueue> pumpPanel(WidgetTester t, List<DownloadJob> jobs) async {
-      final queue = _PressQueue(jobs);
+    Future<RowActionQueue> pumpPanel(WidgetTester t, List<DownloadJob> jobs) async {
+      final queue = RowActionQueue(jobs);
       await pumpPanelOn(t, jobs, queue);
       return queue;
     }
 
     testWidgets('every job waiting on a question: the Updating heading stays, with Cancel all and no row under it', (t) async {
       final queue = await pumpPanel(t, [
-        asking(1, const UpdateWait(UpdateQuestionKind.password)),
-        asking(2, const UpdateWait(UpdateQuestionKind.folders)),
+        askingJob(1, const UpdateWait(UpdateQuestionKind.password)),
+        askingJob(2, const UpdateWait(UpdateQuestionKind.folders)),
       ]);
       expect(find.text('UPDATING'), findsOneWidget);
       expect(find.widgetWithText(TextButton, 'Cancel all'), findsOneWidget);
@@ -435,28 +398,28 @@ void main() {
           reason: 'the questions are in Needs your attention, above it');
 
       await t.tap(find.text('Cancel all'));
-      expect(queue.pressed, ['cancel all']);
+      expect(queue.calls, ['cancel all']);
     });
 
     testWidgets('a halt whose held jobs all wait on questions has Continue on the heading', (t) async {
       await pumpPanel(t, [
-        asking(1, const UpdateWait(UpdateQuestionKind.password)).withHalt(halt),
-        asking(2, const UpdateWait(UpdateQuestionKind.folders)).withHalt(halt),
+        askingJob(1, const UpdateWait(UpdateQuestionKind.password)).withHalt(halt),
+        askingJob(2, const UpdateWait(UpdateQuestionKind.folders)).withHalt(halt),
       ]);
       expect(find.widgetWithText(TextButton, 'Continue'), findsOneWidget);
       expect(find.widgetWithText(TextButton, 'Cancel all'), findsOneWidget);
     });
 
     testWidgets('no update job, no Updating heading', (t) async {
-      await pumpPanel(t, [written(1)]);
+      await pumpPanel(t, [writtenJob(1)]);
       expect(find.text('UPDATING'), findsNothing);
     });
 
     testWidgets("the heading's Cancel all against the real queue: what can stop goes, and a write says it will finish", (t) async {
       final jobs = [
-        writing(1, UpdateWriteStep.replacingFiles),
+        writingJob(1, UpdateWriteStep.replacingFiles),
         updateJob(2),
-        asking(3, const UpdateWait(UpdateQuestionKind.password)),
+        askingJob(3, const UpdateWait(UpdateQuestionKind.password)),
       ];
       final queue = SeededQueue(jobs);
       await pumpPanelOn(t, jobs, queue);
@@ -473,20 +436,20 @@ void main() {
     });
 
     testWidgets('one update at work has no Cancel all', (t) async {
-      await pumpPanel(t, [downloading(1)]);
+      await pumpPanel(t, [downloadingJob(1)]);
       expect(find.text('UPDATING'), findsOneWidget);
       expect(find.text('Cancel all'), findsNothing);
       expect(find.text('Continue'), findsNothing);
     });
 
     testWidgets("more than one has Cancel all at the Updating heading's right, a question's job counted", (t) async {
-      final queue = await pumpPanel(t, [downloading(1), asking(2, const UpdateWait(UpdateQuestionKind.password))]);
+      final queue = await pumpPanel(t, [downloadingJob(1), askingJob(2, const UpdateWait(UpdateQuestionKind.password))]);
       expect(find.widgetWithText(TextButton, 'Cancel all'), findsOneWidget);
       expect(find.text('Continue'), findsNothing, reason: 'nothing is halted');
       expect(t.getTopLeft(find.text('Cancel all')).dx, greaterThan(t.getTopLeft(find.text('UPDATING')).dx));
 
       await t.tap(find.text('Cancel all'));
-      expect(queue.pressed, ['cancel all']);
+      expect(queue.calls, ['cancel all']);
     });
 
     testWidgets('a halted run has Continue and Cancel all, and the jobs it holds say why they wait', (t) async {
@@ -499,7 +462,7 @@ void main() {
       expect(find.widgetWithText(TextButton, 'Cancel all'), findsOneWidget);
 
       await t.tap(find.text('Continue'));
-      expect(queue.pressed, ['continue']);
+      expect(queue.calls, ['continue']);
     });
 
     testWidgets('a single job held by a halt still has Continue and Cancel all', (t) async {
@@ -510,7 +473,7 @@ void main() {
 
     testWidgets('a write Cancel all reached says it will finish, and is no reason for another Cancel all', (t) async {
       await pumpPanel(t, [
-        writing(1, UpdateWriteStep.replacingFiles).copyWith(stopOnSettle: true),
+        writingJob(1, UpdateWriteStep.replacingFiles).copyWith(stopOnSettle: true),
         updateJob(2, state: DownloadJobState.updating, step: UpdateStep.unpacking).copyWith(stopOnSettle: true),
       ]);
       expect(find.text('Installing · will finish'), findsOneWidget);
@@ -519,15 +482,15 @@ void main() {
     });
 
     testWidgets('a write Cancel all has not reached reads Installing', (t) async {
-      await pumpPanel(t, [writing(1, UpdateWriteStep.replacingFiles), updateJob(2)]);
+      await pumpPanel(t, [writingJob(1, UpdateWriteStep.replacingFiles), updateJob(2)]);
       expect(find.text('Installing'), findsOneWidget);
       expect(find.text('Installing · will finish'), findsNothing);
     });
 
     testWidgets('a failed download has Try again beside Remove from the list; a failure past it only Remove', (t) async {
       final queue = await pumpPanel(t, [
-        failed(1, const DownloadStalledException('stalled', stallTimeout: Duration(seconds: 60))),
-        failed(2, const UpdateFailure(UpdateFailureKind.unpackFailed)),
+        failedJob(1, const DownloadStalledException('stalled', stallTimeout: Duration(seconds: 60))),
+        failedJob(2, const UpdateFailure(UpdateFailureKind.unpackFailed)),
         updateJob(3, state: DownloadJobState.failed, kind: UpdateKind.reinstall, error: const DownloadNetworkException('x')),
       ]);
       expect(find.widgetWithText(OutlinedButton, 'Try again'), findsNWidgets(2), reason: 'the stall and the reinstall');
@@ -540,7 +503,7 @@ void main() {
           reason: "the board's order: Retry, then Remove, on the same row");
 
       await t.tap(find.widgetWithText(OutlinedButton, 'Try again').first);
-      expect(queue.pressed, ['retry 1']);
+      expect(queue.calls, ['retry 1']);
     });
   });
 
@@ -694,11 +657,11 @@ void main() {
       await pumpUpdates(
         t,
         [
-          downloading(1),
-          asking(2, const UpdateWait(UpdateQuestionKind.password)),
-          writing(3, UpdateWriteStep.linking),
+          downloadingJob(1),
+          askingJob(2, const UpdateWait(UpdateQuestionKind.password)),
+          writingJob(3, UpdateWriteStep.linking),
           updateJob(4, state: DownloadJobState.downloaded),
-          asking(5, const UpdateWait(UpdateQuestionKind.unrecordedPatch)),
+          askingJob(5, const UpdateWait(UpdateQuestionKind.unrecordedPatch)),
           updateJob(6),
         ],
         {for (final (i, id) in ['mod1', 'mod2', 'mod3', 'mod4', 'mod5', 'mod6', 'mod7'].indexed) id: check(i + 1)},
@@ -733,7 +696,7 @@ void main() {
       final container = await pumpUpdates(
         t,
         [
-          written(
+          writtenJob(
             1,
             report: UpdateReport(
               applied: const [],
@@ -741,7 +704,7 @@ void main() {
               removedMarks: {'mod1': removed},
             ),
           ),
-          downloading(2),
+          downloadingJob(2),
         ],
         {'mod2': check(2)},
         mods: ['mod1', 'mod2'],
@@ -760,11 +723,8 @@ void main() {
       expect(container.read(downloadQueueProvider), hasLength(1));
     });
 
-    DownloadJob reinstalled(int seq) => updateJob(seq, state: DownloadJobState.done, kind: UpdateKind.reinstall)
-        .copyWith(outcome: JobOutcome.reinstalled, modResults: [UpdateModResult.written(baseOf('mod$seq', seq))]);
-
     testWidgets('a reinstall alone shows no run line', (t) async {
-      await pumpUpdates(t, [reinstalled(1)], {'mod2': check(2)}, mods: ['mod1', 'mod2']);
+      await pumpUpdates(t, [reinstalledJob(1)], {'mod2': check(2)}, mods: ['mod1', 'mod2']);
       expect(find.textContaining('updated'), findsNothing);
       expect(find.widgetWithText(TextButton, 'Clear finished'), findsNothing);
     });
@@ -772,7 +732,7 @@ void main() {
     testWidgets('a reinstall beside an update is not counted on the run line, and Clear finished there leaves it',
         (t) async {
       final container =
-          await pumpUpdates(t, [reinstalled(1), written(2)], {'mod2': check(2)}, mods: ['mod1', 'mod2']);
+          await pumpUpdates(t, [reinstalledJob(1), writtenJob(2)], {'mod2': check(2)}, mods: ['mod1', 'mod2']);
       expect(find.text('1 of 1 updated'), findsOneWidget, reason: 'only the update job is counted');
       await t.tap(find.widgetWithText(TextButton, 'Clear finished'));
       await t.pump();
@@ -785,9 +745,9 @@ void main() {
       await pumpUpdates(
         t,
         [
-          failed(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 3 * mb, availableBytes: mb)),
-          skipped(2),
-          failed(3, const DownloadStalledException('stalled', stallTimeout: Duration(seconds: 60))),
+          failedJob(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 3 * mb, availableBytes: mb)),
+          skippedJob(2),
+          failedJob(3, const DownloadStalledException('stalled', stallTimeout: Duration(seconds: 60))),
         ],
         {'mod1': check(1), 'mod2': check(2), 'mod3': check(3)},
         mods: ['mod1', 'mod2', 'mod3'],
@@ -812,8 +772,8 @@ void main() {
       await pumpUpdates(
         t,
         [
-          failed(1, const DownloadHttpException('gone', statusCode: 404)),
-          failed(2, const DownloadHttpException('slow down', statusCode: 429)),
+          failedJob(1, const DownloadHttpException('gone', statusCode: 404)),
+          failedJob(2, const DownloadHttpException('slow down', statusCode: 429)),
         ],
         {'mod1': check(1), 'mod2': check(2)},
         mods: ['mod1', 'mod2'],
@@ -826,15 +786,15 @@ void main() {
 
     testWidgets("Try again on a row tries the job again, a reinstall's included", (t) async {
       final jobs = [
-        failed(1, const DownloadNetworkException('reset')),
+        failedJob(1, const DownloadNetworkException('reset')),
         updateJob(2, state: DownloadJobState.failed, kind: UpdateKind.reinstall, error: const DownloadNetworkException('x')),
       ];
-      final queue = _PressQueue(jobs);
+      final queue = RowActionQueue(jobs);
       await pumpUpdates(t, jobs, {'mod1': check(1), 'mod2': check(2)}, mods: ['mod1', 'mod2'], queue: queue);
 
       await t.tap(inRow('mod1', find.text('Try again')));
       await t.tap(inRow('mod2', find.text('Try again')));
-      expect(queue.pressed, ['retry 1', 'retry 2']);
+      expect(queue.calls, ['retry 1', 'retry 2']);
     });
 
     testWidgets("a job that failed for one mod reads each mod's own result", (t) async {
@@ -866,7 +826,7 @@ void main() {
     testWidgets('a mod left broken shows the whole reason, and Restore', (t) async {
       final broken = (modId: 'mod1', snapshot: ModSnapshot(modName: 'mod1', modUid: 'u1', id: 's1', takenAt: aug, sizeBytes: 1, directory: Directory('/nonexistent')));
       final failure = UpdateFailure(UpdateFailureKind.writtenPartway, stop: WriteStop.blocked, broken: broken);
-      final job = failed(1, failure).copyWith(modResults: [UpdateModResult(baseOf('mod1', 1), UpdateModEnd.failed, failure: failure)]);
+      final job = failedJob(1, failure).copyWith(modResults: [UpdateModResult(baseOf('mod1', 1), UpdateModEnd.failed, failure: failure)]);
       await pumpUpdates(t, [job], {'mod1': check(1)}, mods: ['mod1']);
       final reason = inRow('mod1', find.textContaining('then press Restore.'));
       expect(reason, findsOneWidget);
@@ -923,7 +883,7 @@ void main() {
 
     testWidgets('a pick that joins a downloading job counts on the run line', (t) async {
       final container =
-          await pumpUpdates(t, [downloading(1)], {'mod1': check(1), 'mod2': check(1)}, mods: ['mod1', 'mod2']);
+          await pumpUpdates(t, [downloadingJob(1)], {'mod1': check(1), 'mod2': check(1)}, mods: ['mod1', 'mod2']);
       expect(find.text('0 of 1 updated'), findsOneWidget);
 
       final job = container.read(downloadQueueProvider).single;
@@ -935,20 +895,4 @@ void main() {
       expect(find.text('0 of 2 updated'), findsOneWidget);
     });
   });
-}
-
-/// A seeded queue that keeps the run's presses rather than acting on them, so no transfer leaves the test.
-class _PressQueue extends SeededQueue {
-  _PressQueue(super.seed);
-
-  final List<String> pressed = [];
-
-  @override
-  void retry(int seq) => pressed.add('retry $seq');
-
-  @override
-  void continueUpdates() => pressed.add('continue');
-
-  @override
-  Future<void> cancelAllUpdates() async => pressed.add('cancel all');
 }

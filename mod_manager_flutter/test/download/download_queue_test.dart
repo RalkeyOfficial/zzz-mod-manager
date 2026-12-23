@@ -43,15 +43,6 @@ void main() {
   /// Whether the row left the list, as a cancelled or declined one does.
   bool gone(int seq) => jobs().every((j) => j.seq != seq);
 
-  /// Closing a `StreamController` nobody ever listened to never completes, and a
-  /// queued job's response is exactly that — so these are dropped rather than
-  /// awaited.
-  void closeAll(Iterable<StreamController<List<int>>> controllers) {
-    for (final c in controllers) {
-      if (!c.isClosed) unawaited(c.close());
-    }
-  }
-
   late DownloadQueueRig rig;
 
   setUp(() {
@@ -78,13 +69,7 @@ void main() {
 
   group('the cap', () {
     test('runs two and holds the third', () async {
-      final controllers = [
-        for (var i = 0; i < 3; i++) StreamController<List<int>>()
-      ];
-      for (var i = 0; i < 3; i++) {
-        transport.enqueueControlled(urlFor(i + 1), controllers[i],
-            contentLength: body.length);
-      }
+      final controllers = [for (var i = 1; i <= 3; i++) rig.controlled(i, contentLength: body.length)];
 
       for (var i = 1; i <= 3; i++) {
         enqueue(i);
@@ -105,15 +90,12 @@ void main() {
       );
 
       expect(jobOf(3).state, DownloadJobState.running);
-      closeAll(controllers);
     });
   });
 
   group('asking twice', () {
     test('the same file is never fetched twice at once', () async {
-      final controller = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), controller,
-          contentLength: body.length);
+      rig.controlled(1, contentLength: body.length);
 
       final first = enqueue(1);
       final second = enqueue(1);
@@ -124,7 +106,6 @@ void main() {
       // One transfer, one `.part`, one resume record. Two would append two
       // streams into one plausible and corrupt archive.
       expect(transport.callCount, 1);
-      closeAll([controller]);
     });
 
     test('but a finished one can be asked for again', () async {
@@ -227,12 +208,8 @@ void main() {
 
   group('stopping', () {
     test('a queued job is cancelled without ever connecting', () async {
-      final controllers = [
-        for (var i = 0; i < 3; i++) StreamController<List<int>>()
-      ];
-      for (var i = 0; i < 3; i++) {
-        transport.enqueueControlled(urlFor(i + 1), controllers[i],
-            contentLength: body.length);
+      for (var i = 1; i <= 3; i++) {
+        rig.controlled(i, contentLength: body.length);
       }
       for (var i = 1; i <= 3; i++) {
         enqueue(i);
@@ -242,16 +219,11 @@ void main() {
       await queue().cancel(3);
       expect(gone(3), isTrue);
       expect(transport.callCount, 2);
-      closeAll(controllers);
     });
 
     test('a running job stops and frees its slot', () async {
-      final controllers = [
-        for (var i = 0; i < 3; i++) StreamController<List<int>>()
-      ];
-      for (var i = 0; i < 3; i++) {
-        transport.enqueueControlled(urlFor(i + 1), controllers[i],
-            contentLength: body.length);
+      for (var i = 1; i <= 3; i++) {
+        rig.controlled(i, contentLength: body.length);
       }
       for (var i = 1; i <= 3; i++) {
         enqueue(i);
@@ -265,15 +237,12 @@ void main() {
       );
 
       expect(gone(1), isTrue);
-      closeAll(controllers);
     });
 
     test('a cancelled transfer leaves the list and takes its partial with it', () async {
       // Nothing to read on a row the user asked to stop, and no failure the
       // sidebar should count.
-      final controller = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), controller,
-          contentLength: body.length);
+      final controller = rig.controlled(1, contentLength: body.length);
       enqueue(1);
       await settle();
       controller.add(body.sublist(0, 50));
@@ -282,7 +251,6 @@ void main() {
       await queue().cancel(1);
       await waitUntil(() => gone(1), 'the row to leave');
       expect(temp.listSync().whereType<File>().where((f) => f.path.endsWith('.part')), isEmpty);
-      closeAll([controller]);
     });
 
     test('an installing job cannot be cancelled', () async {
@@ -329,12 +297,9 @@ void main() {
 
   group('pause', () {
     test('keeps the partial, frees the slot for the next job, and Resume puts it first in line', () async {
-      final first = StreamController<List<int>>();
-      final second = StreamController<List<int>>();
-      final third = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), first, contentLength: body.length);
-      transport.enqueueControlled(urlFor(2), second, contentLength: body.length);
-      transport.enqueueControlled(urlFor(3), third, contentLength: body.length);
+      final first = rig.controlled(1, contentLength: body.length);
+      final second = rig.controlled(2, contentLength: body.length);
+      rig.controlled(3, contentLength: body.length);
       for (var i = 1; i <= 3; i++) {
         enqueue(i);
       }
@@ -360,29 +325,24 @@ void main() {
       unawaited(second.close());
       await waitUntil(() => jobOf(1).state == DownloadJobState.downloaded, 'the resumed transfer to finish');
       expect(jobOf(1).archive!.readAsBytesSync(), body);
-      closeAll([first, second, third]);
     });
 
     test('a second Install of a paused file resumes it rather than starting another', () async {
-      final controller = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), controller, contentLength: body.length);
+      rig.controlled(1, contentLength: body.length);
       final job = enqueue(1);
       await settle();
       await queue().pause(1);
       await waitUntil(() => jobOf(1).state == DownloadJobState.paused, 'the pause');
 
-      final controller2 = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), controller2, contentLength: body.length);
+      rig.controlled(1, contentLength: body.length);
       final again = enqueue(1);
       expect(again.seq, job.seq);
       expect(jobs(), hasLength(1));
       await waitUntil(() => jobOf(1).state == DownloadJobState.running, 'the resume');
-      closeAll([controller, controller2]);
     });
 
     test('cancelling a paused job deletes its partial and leaves the list', () async {
-      final controller = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), controller, contentLength: body.length);
+      final controller = rig.controlled(1, contentLength: body.length);
       enqueue(1);
       await settle();
       controller.add(body.sublist(0, 40));
@@ -395,13 +355,11 @@ void main() {
       expect(gone(1), isTrue);
       expect(File('${temp.path}/mod1.rar.part').existsSync(), isFalse);
       expect(File('${temp.path}/mod1.rar.part.json').existsSync(), isFalse);
-      closeAll([controller]);
     });
 
     test('Resume pressed before the pause has stopped the transfer waits for the stop, and the row keeps going',
         () async {
-      final first = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), first, contentLength: body.length);
+      final first = rig.controlled(1, contentLength: body.length);
       enqueue(1);
       await settle();
       first.add(body.sublist(0, 80));
@@ -419,12 +377,10 @@ void main() {
       expect(jobs(), hasLength(1));
       expect(transport.requests, hasLength(2));
       expect(jobOf(1).archive!.readAsBytesSync(), body);
-      closeAll([first]);
     });
 
     test('Cancel pressed before the pause has stopped the transfer still takes the row and the partial', () async {
-      final controller = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), controller, contentLength: body.length);
+      final controller = rig.controlled(1, contentLength: body.length);
       enqueue(1);
       await settle();
       controller.add(body.sublist(0, 40));
@@ -437,16 +393,12 @@ void main() {
 
       expect(gone(1), isTrue);
       expect(File('${temp.path}/mod1.rar.part').existsSync(), isFalse);
-      closeAll([controller]);
     });
 
     test('Remove from queue on a resumed download takes its partial too', () async {
-      final first = StreamController<List<int>>();
-      final second = StreamController<List<int>>();
-      final third = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), first, contentLength: body.length);
-      transport.enqueueControlled(urlFor(2), second, contentLength: body.length);
-      transport.enqueueControlled(urlFor(3), third, contentLength: body.length);
+      final first = rig.controlled(1, contentLength: body.length);
+      rig.controlled(2, contentLength: body.length);
+      rig.controlled(3, contentLength: body.length);
       for (var i = 1; i <= 3; i++) {
         enqueue(i);
       }
@@ -466,19 +418,16 @@ void main() {
       expect(gone(1), isTrue);
       expect(File('${temp.path}/mod1.rar.part').existsSync(), isFalse);
       expect(File('${temp.path}/mod1.rar.part.json').existsSync(), isFalse);
-      closeAll([first, second, third]);
     });
 
     test('a new press on a paused file takes over what happens once it lands', () async {
-      final controller = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), controller, contentLength: body.length);
+      rig.controlled(1, contentLength: body.length);
       queue().enqueue(file: fileFor(1), subject: 'mod 1', intent: DownloadIntent.keepArchive);
       await settle();
       await queue().pause(1);
       await waitUntil(() => jobOf(1).state == DownloadJobState.paused, 'the pause');
 
-      final controller2 = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), controller2, contentLength: body.length);
+      rig.controlled(1, contentLength: body.length);
       queue().enqueue(
         file: fileFor(1),
         subject: 'Mod One',
@@ -496,17 +445,14 @@ void main() {
       expect(job.turnOn, isTrue);
       expect(job.subject, 'Mod One');
       await waitUntil(() => jobOf(1).state == DownloadJobState.running, 'the resume');
-      closeAll([controller, controller2]);
     });
 
     test('an update download does not pause', () async {
-      final controller = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), controller, contentLength: body.length);
+      rig.controlled(1, contentLength: body.length);
       enqueue(1, intent: DownloadIntent.callerHandles);
       await settle();
       await queue().pause(1);
       expect(jobOf(1).state, DownloadJobState.running);
-      closeAll([controller]);
     });
   });
 
@@ -662,9 +608,7 @@ void main() {
         'the first attempt to fail',
       );
 
-      final controller = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), controller,
-          contentLength: body.length);
+      rig.controlled(1, contentLength: body.length);
       final second = enqueue(1);
       await settle();
       expect(jobOf(second.seq).state, DownloadJobState.running);
@@ -677,7 +621,6 @@ void main() {
           reason: 'the stale row must stay put rather than restart');
       expect(transport.callCount, callsBefore,
           reason: 'no second transfer of a file already in flight');
-      closeAll([controller]);
     });
 
     test('a retried job can be awaited again', () async {
@@ -773,10 +716,8 @@ void main() {
 
   group('clearing', () {
     test('takes the finished rows and leaves the rest', () async {
-      final controller = StreamController<List<int>>();
       transport.enqueue(urlFor(1), body: body);
-      transport.enqueueControlled(urlFor(2), controller,
-          contentLength: body.length);
+      rig.controlled(2, contentLength: body.length);
 
       final finished = enqueue(1, intent: DownloadIntent.callerHandles);
       enqueue(2);
@@ -785,19 +726,15 @@ void main() {
 
       queue().clearFinished();
       expect(jobs().map((j) => j.seq), [2]);
-      closeAll([controller]);
     });
 
     test('a running job cannot be removed', () async {
-      final controller = StreamController<List<int>>();
-      transport.enqueueControlled(urlFor(1), controller,
-          contentLength: body.length);
+      rig.controlled(1, contentLength: body.length);
       enqueue(1);
       await settle();
 
       queue().remove(1);
       expect(jobs(), hasLength(1));
-      closeAll([controller]);
     });
   });
 

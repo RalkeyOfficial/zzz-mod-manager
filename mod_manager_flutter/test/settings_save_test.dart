@@ -151,6 +151,24 @@ void main() {
   /// The ZZMI row's Change button, the first of the two.
   Finder changeZzmi() => find.widgetWithText(OutlinedButton, 'Change').first;
 
+  testWidgets('a development build refuses a ZZMI folder outside its sandbox, naming the sandbox, and saves nothing',
+      (tester) async {
+    final outside = p.join(Directory.systemTemp.path, 'zzz_settings_zzmi_${DateTime.now().microsecondsSinceEpoch}');
+    await pumpFolders(tester, pick: () => outside);
+    final zzmiBefore = temp.config.zzmiPath;
+    DevSandbox.overrideForTests(active: true, root: temp.root.path);
+
+    await tapWithIo(tester, changeZzmi());
+
+    expect(find.text("Can't use this folder"), findsOneWidget);
+    expect(
+      find.text('Development builds only use folders inside ${temp.root.path}. $outside is outside it.'),
+      findsOneWidget,
+    );
+    expect(temp.config.zzmiPath, zzmiBefore);
+    expect(container.read(zzmiPathProvider), zzmiBefore);
+  });
+
   testWidgets('picking the XXMI Launcher folder saves the ZZMI folder inside it', (tester) async {
     final launcher = p.join(Directory.systemTemp.path, 'zzz_settings_xxmi_${DateTime.now().microsecondsSinceEpoch}');
     await pumpFolders(tester, pick: () => launcher);

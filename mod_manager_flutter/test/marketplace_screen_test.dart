@@ -21,6 +21,7 @@ import 'package:mod_manager_flutter/utils/state_providers.dart';
 
 import 'support/fixtures.dart';
 import 'support/localized_harness.dart';
+import 'support/seeded_queue.dart';
 
 /// The marketplace *screen* — the shell that owns which of the two views is
 /// showing, and the lifecycle work around them.
@@ -633,10 +634,9 @@ DownloadJob _job(GbFile file, DownloadJobState state) => DownloadJob(
     );
 
 /// A queue that starts nothing: [initial] is what it already holds, and an enqueue hands back a job in [enqueued].
-class _StubQueue extends DownloadQueue {
-  _StubQueue({this.initial = const [], this.enqueued = DownloadJobState.running});
+class _StubQueue extends SeededQueue {
+  _StubQueue({List<DownloadJob> initial = const [], this.enqueued = DownloadJobState.running}) : super(initial);
 
-  final List<DownloadJob> initial;
   final DownloadJobState enqueued;
 
   /// Every enqueue, as the file, the mod page and the intent it was given.
@@ -647,12 +647,6 @@ class _StubQueue extends DownloadQueue {
 
   /// The member each enqueue in [calls] carried beside its character.
   final List<String?> members = [];
-
-  @override
-  List<DownloadJob> build() {
-    super.build();
-    return initial;
-  }
 
   @override
   DownloadJob enqueue({

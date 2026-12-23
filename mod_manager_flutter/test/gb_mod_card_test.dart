@@ -25,6 +25,7 @@ import 'support/library_override.dart';
 import 'support/localized_harness.dart';
 import 'support/origin_shorthand.dart';
 import 'support/recording_queue.dart';
+import 'support/seeded_queue.dart';
 import 'support/temp_library.dart';
 
 /// The results-grid card, as the Browse artboard draws it.
@@ -395,7 +396,7 @@ void main() {
         width: 300,
         card: mod(id: 7),
         overrides: [
-          downloadQueueProvider.overrideWith(() => _HeldQueue([job])),
+          downloadQueueProvider.overrideWith(() => SeededQueue([job])),
         ],
       );
       final button = tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Queued'));
@@ -804,17 +805,4 @@ void main() {
       });
     }
   });
-}
-
-/// A queue holding [jobs] and starting nothing.
-class _HeldQueue extends DownloadQueue {
-  _HeldQueue(this.jobs);
-
-  final List<DownloadJob> jobs;
-
-  @override
-  List<DownloadJob> build() {
-    super.build();
-    return jobs;
-  }
 }

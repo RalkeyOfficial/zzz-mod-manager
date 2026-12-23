@@ -865,6 +865,7 @@ void main() {
       expect(temp.read('Miyabi', 'Ellen.ini'), patchIni);
       expect(temp.read('Miyabi', 'Body.dds'), 'm1');
       expect((await service.readModOrigin('Miyabi'))!.downloads.last.modId, 100);
+      expect((result.report! as UpdateReport).undo.keys, [modName]);
       expect(temp.read(modName, 'Ellen.ini'), ini, reason: 'the mod the update was for is not written');
       expect(temp.snapshotsOf(modName), isEmpty);
       expect((await service.readModOrigin(modName))!.downloads.single.updatesDismissedUntil, isNull,
@@ -886,6 +887,51 @@ void main() {
       final failure = resultFor(result, modName).failure!;
       expect((failure.kind, failure.into), (UpdateFailureKind.notRecorded, 'Miyabi'));
       expect(temp.read(modName, 'Ellen.ini'), ini);
+    });
+
+    test('a reinstall put on top adds the file as a layer, keeps the Ignore on the base and records no other', () async {
+      final ignored = DateTime.utc(2026, 5, 1);
+      await installed(recorded: origin().copyBase(fileId: 2, updatesDismissedUntil: ignored));
+      final job = landed(zip('patch.zip', {'Ellen Fix/Ellen.ini': patchIni}), published: picked).copyWith(
+            update: UpdateTask(kind: UpdateKind.reinstall, mods: [baseOf(modName, 100, heldFileId: 2)]),
+          );
+      final ready = await answered(job, const PlaceAsPatch(modName));
+
+      final result = await writeUpdateJob(container, unpacked(job, ready));
+
+      expect(resultFor(result, modName).patchAdded, isTrue);
+      expect(temp.read(modName, 'Ellen.ini'), patchIni);
+      expect(temp.read(modName, 'Body.dds'), 'v1', reason: 'placed, never written by the wipe');
+      expect(temp.snapshotsOf(modName), hasLength(1));
+      final stack = (await service.readModOrigin(modName))!.downloads;
+      expect([for (final layer in stack) layer.fileId], [2, 2]);
+      expect(stack.first.updatesDismissedUntil, ignored);
+      expect(stack.last.updatesDismissedUntil, isNull, reason: 'a reinstall passes nothing over');
+    });
+
+    test('a patch that lands while something else is writing its folder gets no Undo', () async {
+      await installed();
+      temp.write('Miyabi', 'Ellen.ini', ini);
+      await temp.writeOrigin('Miyabi', originFixture(modId: 200, modIdConfidence: OriginConfidence.exact, fileId: 7));
+      final job = patchJob();
+      final ready = await answered(job, const PlaceAsPatch('Miyabi'));
+      // Read ahead of the stage, so the first thing to name the folder is its placement, after the check that would skip it.
+      await container.read(libraryProvider.future);
+      final folder = p.join(temp.mods.path, 'Miyabi');
+      HeldWrite? other;
+
+      final result = await IOOverrides.runZoned(
+        () => writeUpdateJob(container, unpacked(job, ready)),
+        createDirectory: (path) {
+          if (path == folder) other ??= holdWrite(container, 'Miyabi');
+          return Zone.root.run(() => Directory(path));
+        },
+      );
+      await other!.release();
+
+      expect(resultFor(result, modName).patchedInto, 'Miyabi', reason: 'the write started before the other one was seen');
+      expect(temp.read('Miyabi', 'Ellen.ini'), patchIni);
+      expect(((result as UpdateStageSkipped).report! as UpdateReport).undo, isEmpty);
     });
 
     test('Update anyway at an unrecorded patch is kept, and the update is written', () async {

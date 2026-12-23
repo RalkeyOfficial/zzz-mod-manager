@@ -32,6 +32,23 @@ void main() {
     });
   });
 
+  group('PathHelper.appDataPathFor with variables missing', () {
+    test('a release build on Windows without APPDATA uses the roaming folder of the user profile', () {
+      expect(PathHelper.appDataPathFor(dev: false, windows: true, env: {'USERPROFILE': r'C:\Users\al'}),
+          r'C:\Users\al\AppData\Roaming\zzz-mod-manager');
+    });
+
+    test('with neither APPDATA nor USERPROFILE no folder is made up', () {
+      expect(() => PathHelper.appDataPathFor(dev: false, windows: true, env: {}), throwsException);
+    });
+
+    test('with no HOME on Linux no folder is made up, XDG_DATA_HOME set or not', () {
+      expect(() => PathHelper.appDataPathFor(dev: false, windows: false, env: {}), throwsException);
+      expect(() => PathHelper.appDataPathFor(dev: false, windows: false, env: {'XDG_DATA_HOME': '/x'}),
+          throwsException);
+    });
+  });
+
   group('isWithinRoot', () {
     test('the root itself and anything below it are inside', () {
       expect(isWithinRoot('/s/zenith-dev', '/s/zenith-dev', p.posix), isTrue);

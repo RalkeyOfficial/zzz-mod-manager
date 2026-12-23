@@ -39,3 +39,36 @@ class RecordingQueue extends SeededQueue {
     ];
   }
 }
+
+/// A seeded queue that keeps what the rows and headings of the panel and the Updates page ask for and does none of it,
+/// so no transfer leaves the test.
+class RowActionQueue extends SeededQueue {
+  RowActionQueue(super.seed);
+
+  /// Each call in order, as its name and the job's number.
+  final List<String> calls = [];
+
+  @override
+  Future<void> pause(int seq) async => calls.add('pause $seq');
+
+  @override
+  void resume(int seq) => calls.add('resume $seq');
+
+  @override
+  Future<void> cancel(int seq) async => calls.add('cancel $seq');
+
+  @override
+  Future<void> decline(int seq) async => calls.add('decline $seq');
+
+  @override
+  void retry(int seq) => calls.add('retry $seq');
+
+  @override
+  void remove(int seq) => calls.add('remove $seq');
+
+  @override
+  void continueUpdates() => calls.add('continue');
+
+  @override
+  Future<void> cancelAllUpdates() async => calls.add('cancel all');
+}

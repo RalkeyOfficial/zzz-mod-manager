@@ -36,6 +36,7 @@ import 'package:window_manager/window_manager.dart';
 import '../support/all_mods_harness.dart';
 import '../support/library_override.dart';
 import '../support/localized_harness.dart';
+import '../support/seeded_queue.dart';
 
 /// A platform that answers only how much space is free, by path.
 class _FakePlatform implements PlatformService {
@@ -48,18 +49,6 @@ class _FakePlatform implements PlatformService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _SeededQueue extends DownloadQueue {
-  _SeededQueue(this._seed);
-
-  final List<DownloadJob> _seed;
-
-  @override
-  List<DownloadJob> build() {
-    super.build();
-    return _seed;
-  }
 }
 
 /// A scanner that counts how often each category is read.
@@ -901,7 +890,7 @@ void main() {
         mods: [mod('Ellen'), mod('Nicole')],
         overrides: [
           storageRootsProvider.overrideWithValue(roots),
-          downloadQueueProvider.overrideWith(() => _SeededQueue(queue)),
+          downloadQueueProvider.overrideWith(() => SeededQueue(queue)),
         ],
       );
       await tapWithIo(tester, inRow(StorageCategoryId.downloads, find.widgetWithText(OutlinedButton, 'Clear')));
@@ -935,7 +924,7 @@ void main() {
         mods: [mod('Ellen'), mod('Nicole')],
         overrides: [
           storageRootsProvider.overrideWithValue(roots),
-          downloadQueueProvider.overrideWith(() => _SeededQueue([job(DownloadJobState.waiting)])),
+          downloadQueueProvider.overrideWith(() => SeededQueue([job(DownloadJobState.waiting)])),
         ],
       );
 

@@ -29,6 +29,8 @@ import 'package:mod_manager_flutter/utils/state_providers.dart';
 
 import 'support/library_override.dart';
 import 'support/localized_harness.dart';
+import 'support/recording_queue.dart';
+import 'support/seeded_queue.dart';
 import 'support/update_jobs.dart';
 
 /// The Downloads panel and the sidebar row that opens it (`docs/downloads.md` §13 and §14).
@@ -94,19 +96,14 @@ void main() {
 
   ProviderContainer seeded(List<DownloadJob> jobs, {List<ModInfo> library = const []}) {
     questions = _RecordingQuestions();
-    final container = ProviderContainer(
-      overrides: [
-        downloadQueueProvider.overrideWith(() => _RecordingQueue(jobs)),
-        downloadQuestionsProvider.overrideWithValue(questions),
-        libraryOf(library),
-      ],
-    );
-    addTearDown(container.dispose);
-    return container;
+    return queueContainer(RowActionQueue(jobs), [
+      downloadQuestionsProvider.overrideWithValue(questions),
+      libraryOf(library),
+    ]);
   }
 
   List<String> calls(ProviderContainer container) =>
-      (container.read(downloadQueueProvider.notifier) as _RecordingQueue).calls;
+      (container.read(downloadQueueProvider.notifier) as RowActionQueue).calls;
 
   Future<void> pumpPanel(
     WidgetTester t,
@@ -601,7 +598,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           downloadQueueProvider.overrideWith(
-            () => _RecordingQueue([
+            () => RowActionQueue([
               job(state: DownloadJobState.done, outcome: JobOutcome.installed, installed: const ['Ellen Maid']),
             ]),
           ),
@@ -1066,41 +1063,6 @@ void main() {
       expect(find.text('0'), findsNothing);
     });
   });
-}
-
-/// A queue that starts with rows already in it, and records the calls the rows make.
-///
-/// The real one only reaches these states by running downloads, and a widget test that had to fetch something to
-/// render a failed row would be testing the transport.
-class _RecordingQueue extends DownloadQueue {
-  _RecordingQueue(this._seed);
-
-  final List<DownloadJob> _seed;
-  final List<String> calls = [];
-
-  @override
-  List<DownloadJob> build() {
-    super.build();
-    return _seed;
-  }
-
-  @override
-  Future<void> pause(int seq) async => calls.add('pause $seq');
-
-  @override
-  void resume(int seq) => calls.add('resume $seq');
-
-  @override
-  Future<void> cancel(int seq) async => calls.add('cancel $seq');
-
-  @override
-  Future<void> decline(int seq) async => calls.add('decline $seq');
-
-  @override
-  void retry(int seq) => calls.add('retry $seq');
-
-  @override
-  void remove(int seq) => calls.add('remove $seq');
 }
 
 class _RecordingQuestions extends DownloadQuestions {

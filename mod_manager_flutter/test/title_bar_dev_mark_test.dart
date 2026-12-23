@@ -1,30 +1,20 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/screens/shell/app_frame.dart';
 import 'package:mod_manager_flutter/screens/shell/title_bar.dart';
 import 'package:mod_manager_flutter/utils/dev_sandbox.dart';
 
 import 'support/localized_harness.dart';
+import 'support/window_manager_mock.dart';
 
 /// The DEV mark beside the wordmark: a development build shows it with the sandbox folder in its tooltip, a release
 /// build never does, and the bar still drags the window from it.
 void main() {
-  const channel = MethodChannel('window_manager');
-  final calls = <String>[];
+  late List<String> calls;
 
-  setUp(() {
-    calls.clear();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call.method);
-      return call.method == 'isMaximized' ? false : null;
-    });
-  });
-  tearDown(
-    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null),
-  );
+  setUp(() => calls = mockWindowManager());
 
   Future<void> pumpBar(WidgetTester tester, {bool search = true}) async {
     await pumpLocalized(

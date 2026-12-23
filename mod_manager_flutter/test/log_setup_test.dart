@@ -157,6 +157,16 @@ void main() {
       expect(Log.recent.single, contains('still here'));
     });
 
+    test('the startup header names the mode the app was built in', () {
+      for (final (release, profile, mode) in [(true, false, 'release'), (false, true, 'profile')]) {
+        Log.install(buildProductionRouter(fileLogging: false, logsDirectory: logs()));
+
+        logStartupHeader(fileLogging: false, release: release, profile: profile);
+
+        expect(Log.recent.join('\n'), contains('build=$mode'));
+      }
+    });
+
     test('the startup header says what it is censoring', () async {
       Log.install(buildProductionRouter(
         fileLogging: true,

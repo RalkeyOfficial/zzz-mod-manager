@@ -173,6 +173,10 @@ class ApiService {
     _container = null;
   }
 
+  /// Lets [initialize] build the real services again, for a test of startup itself over a temp app-data folder.
+  @visibleForTesting
+  static void allowInitializeForTests() => _refuseRealLibrary = false;
+
   /// Forgets an installed test library, so the next caller builds the real one.
   @visibleForTesting
   static void resetForTests() {
@@ -185,7 +189,7 @@ class ApiService {
   ///
   /// Armed once per test isolate from `test/flutter_test_config.dart`, which
   /// Flutter runs before `main()` in every file under `test/`. From then on
-  /// [initialize] throws unless [useLibraryForTests] has installed one.
+  /// [initialize] throws unless [useLibraryForTests] has installed one, or [allowInitializeForTests] has lifted this.
   ///
   /// It exists because [useLibraryForTests] is opt-in and this is not. Several
   /// providers reach this facade — `installedModsIndexProvider` calls

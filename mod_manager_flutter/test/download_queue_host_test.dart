@@ -5,17 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
-import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
-import 'package:mod_manager_flutter/models/gamebanana/gb_mod.dart';
 import 'package:mod_manager_flutter/models/install_result.dart';
 import 'package:mod_manager_flutter/screens/components/download_queue_host.dart';
 import 'package:mod_manager_flutter/screens/dialogs/install_archive_flow.dart';
 import 'package:mod_manager_flutter/services/download/download_exceptions.dart';
-import 'package:mod_manager_flutter/services/download/download_handle.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_progress.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
-import 'package:mod_manager_flutter/services/download/download_request.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_endpoints.dart';
 import 'package:mod_manager_flutter/services/platform_service.dart';
@@ -24,6 +20,7 @@ import 'package:mod_manager_flutter/utils/marketplace_providers.dart';
 import 'package:mod_manager_flutter/utils/notifications.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 
+import 'support/browse_jobs.dart';
 import 'support/fake_http_transport.dart';
 import 'support/library_override.dart';
 import 'support/localized_harness.dart';
@@ -52,23 +49,16 @@ void main() {
     bool turnOn = false,
   }) {
     final seq = ++nextSeq;
-    return DownloadJob(
-      seq: seq,
-      request: DownloadRequest(
-        url: Uri.parse('https://gamebanana.com/dl/$seq'),
-        expectedSize: expectedSize,
-      ),
-      intent: intent,
+    return browseJob(
+      seq,
       subject: subject ?? 'Mod $seq',
+      state: state,
+      intent: intent,
       characterId: characterId,
       turnOn: turnOn,
-      file: GbFile(idRow: seq),
-      mod: GbMod(idRow: 1000 + seq, name: subject ?? 'Mod $seq'),
-      state: state,
       progress: progress,
-      result: state == DownloadJobState.downloaded
-          ? DownloadResult(file: File('/tmp/mod$seq.zip'), totalBytes: 1)
-          : null,
+      expectedSize: expectedSize,
+      archive: state == DownloadJobState.downloaded ? File('/tmp/mod$seq.zip') : null,
     );
   }
 
@@ -80,19 +70,11 @@ void main() {
   final page = const GameBananaEndpoints().modProfile(1001);
   setUp(() => transport = FakeHttpTransport());
 
-  ProviderContainer seeded(List<DownloadJob> jobs, {List<Override> extra = const []}) {
-    final container = ProviderContainer(
-      overrides: [
+  ProviderContainer seeded(List<DownloadJob> jobs, {List<Override> extra = const []}) =>
+      queueContainer(queue = SeededQueue(jobs), [
         gameBananaClientProvider.overrideWithValue(GameBananaClient(transport: transport, maxRetries: 0)),
-        downloadQueueProvider.overrideWith(() => queue = SeededQueue(jobs)),
         ...extra,
-      ],
-    );
-    addTearDown(container.dispose);
-    // Forces the override to build, so `queue` is assigned before a test uses it.
-    container.read(downloadQueueProvider);
-    return container;
-  }
+      ]);
 
   /// Fixed frames rather than settling: the Working card's spinner and sweep repeat for as long as it shows.
   Future<void> frames(WidgetTester t) async {

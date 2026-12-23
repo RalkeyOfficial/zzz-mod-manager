@@ -16,6 +16,7 @@ import 'package:path/path.dart' as p;
 
 import 'support/library_override.dart';
 import 'support/localized_harness.dart';
+import 'support/seeded_queue.dart';
 import 'support/temp_library.dart';
 
 /// The character a Browse install files its mod under is the one the job carries, the mod page's pick, and the
@@ -49,7 +50,7 @@ void main() {
   late Directory downloads;
   late BuildContext context;
   late WidgetRef ref;
-  late _HeldQueue queue;
+  late SeededQueue queue;
 
   Future<void> mount(WidgetTester tester) async {
     await tester.runAsync(() async {
@@ -57,7 +58,7 @@ void main() {
       downloads = Directory.systemTemp.createTempSync('zzz_flow_zip_');
     });
     addTearDown(() => downloads.deleteSync(recursive: true));
-    queue = _HeldQueue();
+    queue = SeededQueue(const []);
     await pumpLocalized(
       tester,
       Consumer(
@@ -97,10 +98,10 @@ void main() {
         state: DownloadJobState.installing,
         result: DownloadResult(file: zip, totalBytes: zip.lengthSync()),
       );
-      queue.add(job);
+      queue.hold(job);
       final step = await runArchiveInstall(context, ref, job);
       result = (step as InstallEnds).result;
-      queue.finished(seq, result!.mods);
+      queue.markDone(seq, outcome: JobOutcome.installed, installed: result!.mods);
     });
     await tester.pumpAndSettle();
     return result;
@@ -329,17 +330,4 @@ void main() {
     expect(other?.mods, isEmpty);
     expect(temp.modFolder('Ellen Maid (v2)').existsSync(), isFalse);
   });
-}
-
-/// The queue's rows the install reads: each job as it runs, then as finished with what it installed.
-class _HeldQueue extends DownloadQueue {
-  @override
-  List<DownloadJob> build() {
-    super.build();
-    return const [];
-  }
-
-  void add(DownloadJob job) => state = [...state, job];
-
-  void finished(int seq, List<String> mods) => markDone(seq, outcome: JobOutcome.installed, installed: mods);
 }

@@ -17,6 +17,7 @@ import 'package:mod_manager_flutter/services/download/download_request.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 
 import 'support/localized_harness.dart';
+import 'support/seeded_queue.dart';
 
 /// **The modal does not close when the bytes land.**
 ///
@@ -181,19 +182,12 @@ DownloadJob _running(GbFile file, String subject, DownloadIntent intent) => Down
       ),
     );
 
-/// One queued job whose completion the test decides, beside the [initial] jobs already in the queue.
-class _StubQueue extends DownloadQueue {
-  _StubQueue([this.initial = const []]);
+/// One queued job whose completion the test decides, beside the seeded jobs already in the queue.
+class _StubQueue extends SeededQueue {
+  _StubQueue([super.initial = const []]);
 
-  final List<DownloadJob> initial;
   final _completer = Completer<DownloadResult>();
   final _progress = StreamController<DownloadProgress>.broadcast();
-
-  @override
-  List<DownloadJob> build() {
-    super.build();
-    return initial;
-  }
 
   @override
   DownloadJob enqueue({

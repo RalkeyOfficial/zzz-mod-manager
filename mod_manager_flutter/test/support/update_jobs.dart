@@ -4,8 +4,11 @@ import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/services/download/download_handle.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
+import 'package:mod_manager_flutter/services/download/download_progress.dart';
 import 'package:mod_manager_flutter/services/download/download_request.dart';
 import 'package:mod_manager_flutter/services/download/update_job.dart';
+import 'package:mod_manager_flutter/services/update_apply/update_applier.dart' show UpdateWriteStep;
+import 'package:mod_manager_flutter/services/update_apply/update_write.dart' show UpdateReport;
 
 const int mb = 1024 * 1024;
 
@@ -49,6 +52,48 @@ DownloadJob updateJob(
     error: error,
   );
 }
+
+/// [updateJob] in its transfer, [received] of [size] bytes in.
+DownloadJob downloadingJob(int seq, {int size = 233 * mb, int received = 79 * mb, double? rate = 4.1 * mb}) =>
+    updateJob(seq, state: DownloadJobState.running, size: size).copyWith(
+      progress: DownloadProgress(
+        state: DownloadState.downloading,
+        received: received,
+        total: size,
+        bytesPerSecond: rate,
+      ),
+    );
+
+/// [updateJob] being written, at [step] once the write has reported one.
+DownloadJob writingJob(int seq, UpdateWriteStep? step) {
+  final job = updateJob(seq, state: DownloadJobState.updating, step: UpdateStep.writing);
+  return step == null ? job : job.withWriting(UpdateWriting('mod$seq', step));
+}
+
+/// [updateJob] waiting on the question [wait].
+DownloadJob askingJob(int seq, UpdateWait wait, {Object? prepared}) =>
+    updateJob(seq, state: DownloadJobState.waiting).copyWith(prepared: prepared).withUpdateWait(wait);
+
+/// [updateJob] failed with [error].
+DownloadJob failedJob(int seq, Object error) => updateJob(seq, state: DownloadJobState.failed, error: error);
+
+/// [updateJob] ended with its mod updated.
+DownloadJob writtenJob(int seq, {UpdateReport? report}) => updateJob(seq, state: DownloadJobState.done).copyWith(
+      outcome: JobOutcome.updated,
+      report: report,
+      modResults: [UpdateModResult.written(baseOf('mod$seq', seq))],
+    );
+
+/// [updateJob] ended with its mod skipped by the user.
+DownloadJob skippedJob(int seq) => updateJob(seq, state: DownloadJobState.done).copyWith(
+      outcome: JobOutcome.skipped,
+      skipReason: UpdateSkipReason.skippedByUser,
+      modResults: [UpdateModResult.skipped(baseOf('mod$seq', seq), UpdateSkipReason.skippedByUser)],
+    );
+
+/// [updateJob] ended with its mod reinstalled.
+DownloadJob reinstalledJob(int seq) => updateJob(seq, state: DownloadJobState.done, kind: UpdateKind.reinstall)
+    .copyWith(outcome: JobOutcome.reinstalled, modResults: [UpdateModResult.written(baseOf('mod$seq', seq))]);
 
 /// The base layer of the folder [modId], whose mod page is [remoteId], picked while its record named [heldFileId],
 /// from a check whose Ignore would have dismissed up to [dismissUpTo].

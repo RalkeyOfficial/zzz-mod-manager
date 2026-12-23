@@ -14,6 +14,7 @@ import 'package:path/path.dart' as p;
 
 import 'support/localized_harness.dart';
 import 'support/log_capture.dart';
+import 'support/seeded_queue.dart';
 import 'support/temp_library.dart';
 
 /// Path to a 7-Zip binary, or null when none is installed.
@@ -206,7 +207,7 @@ void main() {
       });
       late BuildContext context;
       late WidgetRef ref;
-      final queue = _HeldQueue();
+      final queue = SeededQueue(const []);
       await pumpLocalized(
         tester,
         Consumer(
@@ -255,15 +256,4 @@ void main() {
       expect(archive.existsSync(), isFalse, reason: 'unpacked, so the archive is spent');
     }, skip: _sevenZip == null);
   });
-}
-
-/// A queue holding the one job the install runs for, as the host's queue does while it installs.
-class _HeldQueue extends DownloadQueue {
-  @override
-  List<DownloadJob> build() {
-    super.build();
-    return const [];
-  }
-
-  void hold(DownloadJob job) => state = [job];
 }
