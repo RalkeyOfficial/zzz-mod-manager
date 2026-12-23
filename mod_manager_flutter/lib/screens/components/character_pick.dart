@@ -8,6 +8,7 @@ import '../../core/palette.dart';
 import '../../core/type_scale.dart';
 import '../../l10n/app_localizations.dart';
 import '../../utils/categories.dart';
+import '../../utils/member_names.dart';
 import '../../utils/zzz_characters.dart';
 import 'character_tile.dart';
 import 'member_step_box.dart';
@@ -18,13 +19,30 @@ import 'zenith_menu.dart';
 /// [groupId] is a roster id, a built-in category id or [unknownCharacterId]. Null is a mod that has no answer yet,
 /// drawn in the amber "needs a choice" look so the user sees what is left to do.
 class CharacterPick extends StatelessWidget {
-  const CharacterPick({super.key, required this.groupId, required this.onChanged, this.offerUnassigned = true});
+  const CharacterPick({
+    super.key,
+    required this.groupId,
+    required this.onChanged,
+    this.offerUnassigned = true,
+    this.member,
+    this.askMember = false,
+    this.memberOpen = false,
+  });
 
   final String? groupId;
-  final ValueChanged<String> onChanged;
+  final ValueChanged<CharacterChoice> onChanged;
 
   /// Whether the list offers Unassigned.
   final bool offerUnassigned;
+
+  /// What the mod changes of an agent with members, null for the whole agent. Shown and asked only with [askMember].
+  final String? member;
+
+  /// Whether the pill names the member and the list asks for it.
+  final bool askMember;
+
+  /// Nobody has said which member yet, so the pill names the agent alone.
+  final bool memberOpen;
 
   Future<void> _open(BuildContext context) async {
     final box = context.findRenderObject() as RenderBox;
@@ -33,9 +51,11 @@ class CharacterPick extends StatelessWidget {
       context,
       currentId: groupId ?? '',
       offerUnassigned: offerUnassigned,
+      currentMember: member,
+      askMember: askMember,
       anchor: anchor,
     );
-    if (picked != null) onChanged(picked.id);
+    if (picked != null) onChanged(picked);
   }
 
   @override
@@ -45,7 +65,11 @@ class CharacterPick extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final id = groupId;
     final needs = id == null;
-    final name = needs ? loc.t('mods.picker.choose') : libraryGroupName(id, loc);
+    final name = needs
+        ? loc.t('mods.picker.choose')
+        : askMember && !memberOpen
+            ? filingName(loc, id, member)
+            : libraryGroupName(id, loc);
     final color = needs ? palette.needsPick.foreground : palette.text;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(8),

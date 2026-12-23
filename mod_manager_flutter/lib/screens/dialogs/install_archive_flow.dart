@@ -34,6 +34,7 @@ import '../components/extract_failure_message.dart';
 import '../components/import_failure_message.dart';
 import 'archive_password_dialog.dart';
 import 'duplicate_archive_dialog.dart';
+import 'folders_modal.dart';
 import 'import_selection_dialog.dart';
 import 'named_base_flow.dart' show FetchedBase;
 import 'patch_install_flow.dart';
@@ -292,7 +293,7 @@ Future<InstallStep> runArchiveInstall(BuildContext context, WidgetRef ref, Downl
 
     if (prepared.destinations == null) {
       final plan = prepared.plan!;
-      final scan = prepared.scan ?? await scanPlannedMods(plannedMods(plan, plan.folders));
+      final scan = prepared.scan ?? await scanPlannedMods(_planned(plan));
       if (scan.patchShaped.isNotEmpty) {
         return InstallWaits(
           InstallWait(InstallQuestion.patch, patchRefused: prepared.patchRefusals.isNotEmpty),
@@ -358,6 +359,7 @@ Future<InstallAnswer> answerInstallQuestion(
 
   if (prepared.plan == null) {
     if (prepared.folders.length > 1) {
+      final takenNames = await _libraryNames();
       if (!context.mounted) return AnswerKept(wait, prepared: prepared);
       // From the name the download **asked for**: a collision suffix has no business in the folder picker.
       final archiveName = job.result?.requestedName ?? (job.archive == null ? null : path.basename(job.archive!.path));
@@ -368,6 +370,8 @@ Future<InstallAnswer> answerInstallQuestion(
         shaderSources: prepared.shaderSources,
         archiveName: archiveName,
         characterId: job.characterId,
+        filingOf: (_) => (character: job.characterId ?? unknownCharacterId, member: job.characterMember, memberOpen: false),
+        takenNames: takenNames,
       );
       if (answer == null) {
         return AnswerKept(
@@ -388,7 +392,7 @@ Future<InstallAnswer> answerInstallQuestion(
 
   if (prepared.destinations == null) {
     final plan = prepared.plan!;
-    final scan = prepared.scan ?? await scanPlannedMods(plannedMods(plan, plan.folders));
+    final scan = prepared.scan ?? await scanPlannedMods(_planned(plan));
     prepared = prepared.copyWith(scan: scan);
     if (scan.patchShaped.isEmpty) {
       prepared = prepared.copyWith(destinations: const <String, PatchDestination>{});
@@ -436,6 +440,22 @@ Future<InstallAnswer> answerInstallQuestion(
 ImportPlan _singlePlan(List<String> folders) =>
     ImportPlan(folders: List<String>.from(folders), combine: false, combinedName: '');
 
+/// The mods [plan] makes, under the names the folders window gave them.
+List<PlannedMod> _planned(ImportPlan plan) => plannedMods(plan, plan.folders, names: plan.names);
+
+/// The names taken in the mods folder, in lower case.
+Future<Set<String>> _libraryNames() async {
+  final modsPath = (await ApiService.getConfig())['mods_path'] ?? '';
+  if (modsPath.isEmpty) return const <String>{};
+  try {
+    return {await for (final entry in Directory(modsPath).list()) path.basename(entry.path).toLowerCase()};
+  } on FileSystemException catch (error) {
+    // The install says what is wrong with the folder; here a taken name is only missed.
+    _log.warning('could not list the mods folder for the names taken', error: error);
+    return const <String>{};
+  }
+}
+
 /// The finish, in the slot: the patch writes planned from the kept answers, the folder names, each named base's
 /// download and its check, the import, the new folders made base first, the metadata, the patch writes into library
 /// mods and the result. Deletes the unpacked folders once it has read them, except when a patch answer can't be
@@ -470,8 +490,8 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
     // **Here rather than at the answer**, because the mod a patch goes into can change between the two; a folder
     // gone by then is the `goneMod` refusal.
     final destinations = prepared.destinations ?? const <String, PatchDestination>{};
-    final scan = prepared.scan ?? await scanPlannedMods(plannedMods(plan, plan.folders));
-    final planned = plannedMods(plan, plan.folders);
+    final scan = prepared.scan ?? await scanPlannedMods(_planned(plan));
+    final planned = _planned(plan);
     final decision = destinations.isEmpty
         ? PatchInstallDecision(scan: scan)
         : await resolvePatchDestinations(
@@ -479,6 +499,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
             destinations: destinations,
             folders: plan.folders,
             modsPath: modsPath,
+            names: plan.names,
             planned: planned,
           );
     // **A refused answer installs nothing**, the other folders included, and the question waits again with the
@@ -499,30 +520,40 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
     // **The folders going into an existing mod are not imported at all.** No new mod folder exists at the end of
     // that branch — the library mod the user picked is the one that ends up holding both downloads — so they are
     // taken out of the import and written afterwards, by the update machinery rather than by `importMods`.
-    final directoriesToImport = [...plan.folders]..removeWhere(decision.excludes);
+    final directoriesToImport = [...plan.folders]..removeWhere((dir) => decision.excludes(dir, names: plan.names));
 
     // Every folder came out of this one archive, so one seed covers all of them; `archiveMd5` is null-or-exact and a
     // null merely costs the fast path at resolution time.
     final effectiveSeed = _seedFor(mod, file, archiveMd5: archiveMd5);
 
-    // The character is told to the import rather than left to the autofill below, because that fills absence only,
-    // and name detection would already have filled the slot with its guess. The two disagree in exactly the case
-    // that matters: a Zhao skin named "Zhao Nicole" reads as Nicole, since the longest matching term wins. Unassigned
-    // is told too, for a page that names no character, so the mod is filed there rather than under a guess.
-    final character = job.characterId;
-    // The member goes in beside it, and only for an agent that lists it.
-    final member = storedMember(character, job.characterMember);
+    // What a mod is filed under: what the user chose for it in the folders window, else what the job carries.
+    //
+    // It is told to the import rather than left to the autofill below, because that fills absence only, and name
+    // detection would already have filled the slot with its guess. The two disagree in exactly the case that matters:
+    // a Zhao skin named "Zhao Nicole" reads as Nicole, since the longest matching term wins. Unassigned is told too,
+    // for a page that names no character, so the mod is filed there rather than under a guess.
+    ({String? character, String? member}) filedAs(FolderMod? asked) {
+      final chosen = asked != null && asked.picked;
+      final character = chosen ? asked.character : job.characterId;
+      // The member goes in beside it, and only for an agent that lists it.
+      return (character: character, member: storedMember(character, chosen ? asked.member : job.characterMember));
+    }
+
+    // The same, by a planned mod's name.
+    ({String? character, String? member}) filing(String planned) =>
+        filedAs(plan.oneMod ?? plan.mods.where((asked) => asked.name == planned).firstOrNull);
+
     // No tree: the job's character and member override the page's.
     final page = RemoteModMetadata.fromMod(mod, tree: CharacterSkinsTree.empty);
-    final remote = RemoteModMetadata(
-      description: page.description,
-      author: page.author,
-      tags: page.tags,
-      // Unassigned is stored as absence, so the autofill never writes the placeholder.
-      characterId: storedCharacterId(character),
-      characterMember: member,
-      imageUrls: page.imageUrls,
-    );
+    RemoteModMetadata remoteFor(({String? character, String? member}) filed) => RemoteModMetadata(
+          description: page.description,
+          author: page.author,
+          tags: page.tags,
+          // Unassigned is stored as absence, so the autofill never writes the placeholder.
+          characterId: storedCharacterId(filed.character),
+          characterMember: filed.member,
+          imageUrls: page.imageUrls,
+        );
 
     // A later file of the same mod page goes in beside an earlier one's folder of the same name rather than being
     // skipped: the picked variants of one mod often share an inner folder name.
@@ -538,7 +569,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
     final targetNames = <String, String>{};
     if (!plan.combine) {
       for (final dir in directoriesToImport) {
-        final name = await nameFor(path.basename(dir));
+        final name = await nameFor(plan.names[dir] ?? path.basename(dir));
         if (name != path.basename(dir)) targetNames[dir] = name;
       }
     }
@@ -558,7 +589,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
       decision: decision,
       modsPath: modsPath,
       folderNames: overBaseNames,
-      filing: (_) => (character: job.characterId, member: job.characterMember),
+      filing: filing,
     )) {
       case PatchBasesRefused(:final refused):
         keepUnpack = true;
@@ -584,8 +615,8 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
                 await nameFor(plan.combinedName),
                 detectionHint: archiveBaseName,
                 origin: effectiveSeed,
-                knownCharacter: character,
-                knownMember: member,
+                knownCharacter: filedAs(plan.oneMod).character,
+                knownMember: filedAs(plan.oneMod).member,
               )
             : await modManager.importMods(
                 directoriesToImport,
@@ -597,11 +628,11 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
                 },
                 knownCharacters: {
                   for (final dir in directoriesToImport)
-                    if (character != null) dir: character,
+                    if (filedAs(plan.modOf(dir)).character case final character?) dir: character,
                 },
                 knownMembers: {
                   for (final dir in directoriesToImport)
-                    if (member != null) dir: member,
+                    if (filedAs(plan.modOf(dir)).member case final member?) dir: member,
                 },
                 targetNames: targetNames,
               );
@@ -637,7 +668,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
       patchLayer: (_) => patch.layer,
       folderNames: overBaseNames,
       hint: archiveBaseName,
-      filing: (_) => (character: character, member: member),
+      filing: filing,
       container: container,
     );
     final newMods = [...importedMods, ...overBase.made];
@@ -670,7 +701,18 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
     // better than ours). After the import, deliberately: the folders have to exist.
     //
     // Its result is not reported: filling in a description and a gallery is what an install is *for*.
-    await modManager.applyRemoteMetadata(newMods, remote);
+    // What each new mod folder was filed under, by its name.
+    final filedFolders = <String, ({String? character, String? member})>{
+      for (final dir in directoriesToImport) targetNames[dir] ?? path.basename(dir): filedAs(plan.modOf(dir)),
+      for (final planned in decision.overBase.keys) overBaseNames[planned]!: filing(planned),
+    };
+    ({String? character, String? member}) filedFolder(String name) =>
+        plan.combine ? filedAs(plan.oneMod) : filedFolders[name] ?? filedAs(null);
+    for (final name in newMods) {
+      await modManager.applyRemoteMetadata([name], remoteFor(filedFolder(name)));
+    }
+    final filed = newMods.isEmpty ? filedAs(null) : filedFolder(newMods.first);
+    final filedUnder = storedCharacterId(filed.character);
     // The page is in hand, so the card and the details panel can name its file and author now rather than after a
     // check.
     keepModPages(ref, {mod.idRow: mod});
@@ -705,7 +747,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
     // down. Success, not `cancelled()` — the mod is installed and its metadata is filled; the only thing lost is
     // the sentence describing it.
     if (!context.mounted) {
-      return InstallEnds(InstallResult.success(newMods, characterId: remote.characterId));
+      return InstallEnds(InstallResult.success(newMods, characterId: filedUnder, filed: filed));
     }
 
     // **Only what the user has to act on**, each its own warning beside the success.
@@ -719,7 +761,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
         ),
     ];
 
-    return InstallEnds(InstallResult.success(newMods, warnings: warnings, characterId: remote.characterId));
+    return InstallEnds(InstallResult.success(newMods, warnings: warnings, characterId: filedUnder, filed: filed));
   } finally {
     for (final base in fetchedBases?.fetched.values ?? const <FetchedBase>[]) {
       await base.end(const UpdateDeclined());

@@ -294,6 +294,20 @@ void main() {
 
     InstallEnds installed() => InstallEnds(InstallResult.success(const ['Installed Mod']));
 
+    testWidgets('a job records what its install filed under, over what the press carried', (t) async {
+      final container = seeded([job(characterId: 'ellen'), job(characterId: 'ellen')]);
+      await host(t, container);
+
+      gate.release(InstallEnds(InstallResult.success(const ['Mod 1'], filed: (character: 'sunbringer', member: 'eldreda'))));
+      await frames(t);
+      gate.release(InstallEnds(InstallResult.success(const ['Mod 2'], filed: (character: 'unknown', member: null))));
+      await frames(t);
+
+      expect((jobOf(container, 1).characterId, jobOf(container, 1).characterMember), ('sunbringer', 'eldreda'));
+      expect((jobOf(container, 2).characterId, jobOf(container, 2).characterMember), ('unknown', null));
+      await t.pump(const Duration(seconds: 6));
+    });
+
     testWidgets('a lone job turns its Working card into the result', (t) async {
       final container = seeded([job(subject: 'Ellen Swimsuit')]);
       await host(t, container);

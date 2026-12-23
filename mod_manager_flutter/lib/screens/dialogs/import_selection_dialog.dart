@@ -36,11 +36,28 @@ class ImportPlan {
   /// Name of the combined mod (only meaningful when [combine] is true).
   final String combinedName;
 
+  /// What the folders window said about each mod, in the order of [folders], or about the one mod with [combine].
+  /// Empty when the window was not asked.
+  final List<FolderMod> mods;
+
   const ImportPlan({
     required this.folders,
     required this.combine,
     required this.combinedName,
+    this.mods = const <FolderMod>[],
   });
+
+  /// What the window said about [folder]'s own mod.
+  FolderMod? modOf(String folder) => combine || mods.isEmpty ? null : mods[folders.indexOf(folder)];
+
+  /// What the window said about the one mod of [combine].
+  FolderMod? get oneMod => combine ? mods.firstOrNull : null;
+
+  /// The name of each folder's own mod, by folder, where the window gave one.
+  Map<String, String> get names => {
+        for (final folder in folders)
+          if (modOf(folder) case final mod?) folder: mod.name,
+      };
 }
 
 /// What an install's folders question came to: a plan, or Don't install.
@@ -73,6 +90,8 @@ Future<ImportAnswer?> resolveImportSelection(
   Map<String, String> shaderSources = const {},
   String? archiveName,
   String? characterId,
+  FolderFiling Function(String? folder)? filingOf,
+  Set<String> takenNames = const <String>{},
 }) async {
   if (folderPaths.length <= 1) {
     // Return a copy, never the caller's own list: both call sites do
@@ -96,6 +115,8 @@ Future<ImportAnswer?> resolveImportSelection(
       archiveName: archiveName,
       defaultCombinedName: defaultCombinedName,
       characterId: characterId,
+      filingOf: filingOf,
+      takenNames: takenNames,
     ),
     choices: choices,
     summaries: {for (final summary in summaries) summary.path: summary},
@@ -108,6 +129,7 @@ Future<ImportAnswer?> resolveImportSelection(
     folders: pick.folders,
     combine: pick.combine,
     combinedName: pick.combinedName,
+    mods: pick.mods,
   ));
 }
 

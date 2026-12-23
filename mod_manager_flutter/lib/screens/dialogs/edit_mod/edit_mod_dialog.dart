@@ -665,9 +665,9 @@ class _EditModDialogState extends ConsumerState<EditModDialog> {
                 label: _label(context, loc.t('mods.edit.character')),
                 child: CharacterPick(
                   groupId: _characterId,
-                  onChanged: (id) => setState(() {
-                    if (id != _characterId) _member = null;
-                    _characterId = id;
+                  onChanged: (choice) => setState(() {
+                    if (choice.id != _characterId) _member = null;
+                    _characterId = choice.id;
                   }),
                 ),
               ),

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -9,6 +10,7 @@ import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
+import 'package:mod_manager_flutter/screens/components/character_pick.dart';
 import 'package:mod_manager_flutter/screens/dialogs/folders_modal.dart';
 import 'package:mod_manager_flutter/screens/dialogs/import_selection_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/install_archive_flow.dart';
@@ -18,6 +20,7 @@ import 'package:mod_manager_flutter/services/download/download_handle.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_request.dart';
 import 'package:mod_manager_flutter/services/update_check.dart';
+import 'package:mod_manager_flutter/utils/zzz_characters.dart' show unknownCharacterId;
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
 
@@ -421,4 +424,158 @@ void main() {
       expect(temp.read('Ellen Maid', 'sfw/fix.ini'), modIni);
     });
   });
+  group('the names and characters of the folders window', () {
+    /// Installs a two-folder archive, answering the folders window with [plan] of the unpacked folders, sorted.
+    Future<InstallEnds> installAs(
+      WidgetTester tester,
+      Map<String, String> entries,
+      ImportPlan Function(List<String> folders) plan,
+    ) async {
+      final archive = zipOf(File(p.join(downloads.path, 'Ellen Pack.zip')), entries);
+      final waits = await run(tester, jobFor(archive)) as InstallWaits;
+      final folders = [...waits.prepared.folders]..sort((a, b) => p.basename(a).compareTo(p.basename(b)));
+      final answered = waits.prepared.copyWith(plan: plan(folders));
+      return await run(tester, jobFor(archive, prepared: answered)) as InstallEnds;
+    }
+
+    String? characterOf(String mod) => switch (temp.read(mod, '.zzz-mod-manager/metadata.json')) {
+      final sidecar? => (jsonDecode(sidecar) as Map<String, dynamic>)['character_id'] as String?,
+      null => null,
+    };
+
+    const two = {'Ellen A/a.ini': modIni, 'Ellen B/b.ini': modIni};
+
+    testWidgets("each mod takes its row's name and character, the job's where the row was left", (tester) async {
+      await mount(tester);
+      final done = await installAs(
+        tester,
+        two,
+        (folders) => ImportPlan(folders: folders, combine: false, combinedName: '', mods: const [
+          FolderMod(name: 'Swim', character: 'ellen'),
+          FolderMod(name: 'Ellen B', character: 'miyabi', picked: true),
+        ]),
+      );
+
+      expect(done.result.mods, unorderedEquals(['Swim', 'Ellen B']));
+      expect(temp.read('Swim', 'a.ini'), modIni);
+      expect(characterOf('Swim'), 'ellen');
+      expect(characterOf('Ellen B'), 'miyabi');
+    });
+
+    testWidgets("a row set to Unassigned is not filled in with the page's character", (tester) async {
+      await mount(tester);
+      await installAs(
+        tester,
+        two,
+        (folders) => ImportPlan(folders: folders, combine: false, combinedName: '', mods: const [
+          FolderMod(name: 'Ellen A', character: unknownCharacterId, picked: true),
+          FolderMod(name: 'Ellen B', character: 'ellen'),
+        ]),
+      );
+
+      expect(characterOf('Ellen A'), isNull);
+      expect(characterOf('Ellen B'), 'ellen');
+    });
+
+    testWidgets("a chosen member is written, and the result says what the first mod was filed under", (tester) async {
+      await mount(tester);
+      final done = await installAs(
+        tester,
+        two,
+        (folders) => ImportPlan(folders: folders, combine: false, combinedName: '', mods: const [
+          FolderMod(name: 'Ellen A', character: 'sunbringer', member: 'eldreda', picked: true),
+          FolderMod(name: 'Ellen B', character: 'ellen'),
+        ]),
+      );
+
+      expect(temp.read('Ellen A', '.zzz-mod-manager/metadata.json'), contains('eldreda'));
+      final first = done.result.mods.first;
+      expect(done.result.filed, first == 'Ellen A' ? (character: 'sunbringer', member: 'eldreda') : (character: 'ellen', member: null));
+    });
+
+    testWidgets('a mod set to Unassigned is reported as Unassigned, not as nothing', (tester) async {
+      await mount(tester);
+      final done = await installAs(
+        tester,
+        two,
+        (folders) => ImportPlan(folders: folders, combine: true, combinedName: 'Both', mods: const [
+          FolderMod(name: 'Both', character: unknownCharacterId, picked: true),
+        ]),
+      );
+
+      expect(done.result.filed, (character: unknownCharacterId, member: null));
+    });
+
+    testWidgets("One mod takes its row's character", (tester) async {
+      await mount(tester);
+      final done = await installAs(
+        tester,
+        two,
+        (folders) => ImportPlan(folders: folders, combine: true, combinedName: 'Both', mods: const [
+          FolderMod(name: 'Both', character: 'miyabi', picked: true),
+        ]),
+      );
+
+      expect(done.result.mods, ['Both']);
+      expect(characterOf('Both'), 'miyabi');
+    });
+
+    testWidgets('a renamed patch is asked about, and written, under its new name', (tester) async {
+      await mount(tester);
+      temp.write('Ellen Maid', 'fix.ini', 'an older fix');
+      final archive = zipOf(File(p.join(downloads.path, 'Ellen Pack.zip')), {'Fix/fix.ini': patchIni, 'Mod/a.ini': modIni});
+      final waits = await run(tester, jobFor(archive)) as InstallWaits;
+      final folders = [...waits.prepared.folders]..sort((a, b) => p.basename(a).compareTo(p.basename(b)));
+      final asked = await run(
+        tester,
+        jobFor(archive, prepared: waits.prepared.copyWith(plan: ImportPlan(folders: folders, combine: false, combinedName: '', mods: const [
+          FolderMod(name: 'My fix', character: 'ellen'),
+          FolderMod(name: 'My mod', character: 'ellen'),
+        ]))),
+      ) as InstallWaits;
+      expect(asked.wait.question, InstallQuestion.patch);
+
+      late InstallAnswer given;
+      await tester.runAsync(() async {
+        given = await answerInstallQuestion(
+          context,
+          ref,
+          jobFor(archive, prepared: asked.prepared, wait: asked.wait),
+          prompt: (context, {required List<PatchInstallSubject> subjects, required List<ModInfo> library, bool combined = false}) async {
+            expect(subjects.map((s) => s.modName), ['My fix']);
+            return const PatchPromptAnswer({'My fix': InstallIntoMod(modId: 'Ellen Maid', modName: 'Ellen Maid', characterId: 'ellen')});
+          },
+        );
+      });
+      final done = await run(tester, jobFor(archive, prepared: (given as AnswerGiven).prepared)) as InstallEnds;
+
+      expect(done.result.mods, ['My mod']);
+      expect(temp.read('Ellen Maid', 'fix.ini'), patchIni);
+      expect(Directory(p.join(temp.mods.path, 'My fix')).existsSync(), isFalse);
+    });
+
+    testWidgets("the window starts on the job's character, and refuses a typed name the library has", (tester) async {
+      await mount(tester);
+      temp.write('Taken', 'mod.ini', modIni);
+      final archive = zipOf(File(p.join(downloads.path, 'Ellen Pack.zip')), two);
+      final waits = await run(tester, jobFor(archive)) as InstallWaits;
+
+      Future<InstallAnswer>? pending;
+      await tester.runAsync(() async {
+        pending = answerInstallQuestion(context, ref, jobFor(archive, prepared: waits.prepared, wait: waits.wait));
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ellen A/'));
+      await tester.pump();
+      expect(tester.widget<CharacterPick>(find.byType(CharacterPick)).groupId, 'ellen');
+      await tester.enterText(find.byType(TextField), 'taken');
+      await tester.pump();
+      expect(find.text('You already have a mod with this name.'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(await tester.runAsync(() => pending!), isA<AnswerKept>());
+    });
+  });
+
 }

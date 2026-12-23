@@ -1503,6 +1503,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
         outcome: JobOutcome.installed,
         installed: result.mods,
         filedUnder: result.characterId ?? job.characterId,
+        filed: result.filed,
       );
     } else if (result.failureKind == NotificationKind.error) {
       queue.markFailed(
@@ -1568,6 +1569,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
         ...notes,
       ],
       characterId: result.characterId,
+      filed: result.filed,
     );
   }
 }

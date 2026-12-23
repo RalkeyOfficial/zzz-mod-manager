@@ -199,7 +199,7 @@ class _ItemCardState extends State<_ItemCard> {
                 flex: 10,
                 child: CharacterPick(
                   groupId: row.character,
-                  onChanged: (id) => widget.onChanged(item.copyWith(pickedCharacter: id)),
+                  onChanged: (choice) => widget.onChanged(item.copyWith(pickedCharacter: choice.id)),
                 ),
               ),
               Expanded(

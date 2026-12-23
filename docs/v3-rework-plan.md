@@ -122,7 +122,6 @@ The numbers name the phases; they are not the order of work. A session told to c
      - Product calls left as built: a job already queued for a mod writes the picked file after a check finds the mod current; a restore that brings back a newer file or a file with no record leaves the session verdict alone, so the picked file is written over it and the restored version stays in History; a mod whose verdict stops offering the update by something other than the run leaves the Updates page's list, its job still on the panel.
    - **The run's questions and surfaces:**
      - The status cell (at most 320 px) squeezes the file columns on narrow rows, and Ukrainian lengths in it at narrow widths are unchecked.
-     - Against the boards: the install folders window has no name and character rows for each new mod; window dates and sizes read "2026-07-15" and "3.0 MB" where the board has "15 Jul" and "3 MB".
    - **Phase 8's dialogs:**
      - Windows trash: the call passes a null window handle with confirmation prompts on, and paths over 260 characters aren't handled.
    - **Space, snapshots, settings and closing:**

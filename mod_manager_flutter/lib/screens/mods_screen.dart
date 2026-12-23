@@ -61,6 +61,7 @@ import 'dialogs/duplicate_archive_dialog.dart';
 import 'dialogs/edit_mod/edit_mod_dialog.dart';
 import 'dialogs/import_progress_dialog.dart';
 import 'dialogs/import_update_flow.dart';
+import 'dialogs/folders_modal.dart';
 import 'dialogs/import_review_dialog.dart';
 import 'dialogs/import_selection_dialog.dart';
 import 'dialogs/member_move_flow.dart';
@@ -78,6 +79,9 @@ import 'updates/updates_page.dart';
 
 final Logger _log = Logger('mods');
 final Logger _files = Logger('fileops');
+
+/// What the folders window answered for one mod, and the guess it showed for it.
+typedef _AskedInWindow = ({FolderMod mod, ImportGuess? shown});
 
 /// The Library: the character view (the character list, the character on screen with their mods, and the details
 /// panel for the mod selected among them) or the All mods table, with a mod's page over either
@@ -1219,6 +1223,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       //
       // The items where the user picked One mod: the folders to put together, and the name typed for the mod.
       final combined = <({List<String> folders, String name})>[];
+      // What the folders window said, by the folder of each mod, a One mod's by its first folder.
+      final asked = <String, _AskedInWindow>{};
+      // Read before the questions, which guess each mod's character, and before the patch question, which needs the
+      // library on disk to offer a destination in it.
+      final modManagerService = await ref.read(modManagerServiceProvider.future);
       // The name a folder's mod starts with in the review, where it differs from the folder's own name: a folder
       // of variants installed whole takes the name typed under One mod.
       final defaultNames = <String, String>{};
@@ -1242,14 +1251,26 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           await cleanupTempFolders();
           return;
         }
+        final combinedDefault = item.archive == null
+            ? path.basename(item.folders.single)
+            : path.basenameWithoutExtension(item.archive!.path);
+        // What the window showed for each mod, by folder, null for the One mod.
+        final shown = <String?, ImportGuess>{};
         final answer = await resolveImportSelection(
           context,
           folders,
-          defaultCombinedName: item.archive == null
-              ? path.basename(item.folders.single)
-              : path.basenameWithoutExtension(item.archive!.path),
+          defaultCombinedName: combinedDefault,
           shaderSources: shaderSources,
           archiveName: item.archive?.name,
+          filingOf: (folder) {
+            final guessed = shown[folder] ??= _guessImport(
+              modManagerService,
+              folder == null ? combinedDefault : path.basename(folder),
+              detectionHints[folder ?? folders.first],
+              droppedOn,
+            );
+            return (character: guessed.character, member: guessed.member?.member, memberOpen: guessed.member == null);
+          },
         );
         if (answer == null) {
           await cleanupTempFolders();
@@ -1267,12 +1288,16 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           folderPaths.add(pack);
           itemOf[pack] = key;
           if (plan.combinedName != path.basename(pack)) defaultNames[pack] = plan.combinedName;
+          if (plan.oneMod case final mod?) asked[pack] = (mod: mod, shown: shown[null]);
         } else if (plan.combine) {
           combined.add((folders: plan.folders, name: plan.combinedName));
+          if (plan.oneMod case final mod?) asked[plan.folders.first] = (mod: mod, shown: shown[null]);
         } else {
           folderPaths.addAll(plan.folders);
+          defaultNames.addAll(plan.names);
           for (final folder in plan.folders) {
             itemOf[folder] = key;
+            if (plan.modOf(folder) case final mod?) asked[folder] = (mod: mod, shown: shown[folder]);
           }
         }
       }
@@ -1295,11 +1320,6 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         await cleanupTempFolders();
         return;
       }
-      // Read here rather than after the copy: the patch question below needs
-      // the library on disk to offer a destination in it.
-      final modManagerService = await ref.read(
-        modManagerServiceProvider.future,
-      );
       final modsPath = modManagerService.modsPath;
 
       // **The review, before anything is copied** (`docs/importing-mods.md` §2): each mod's name and character as
@@ -1313,6 +1333,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         folders: folderPaths,
         combined: combined,
         names: defaultNames,
+        asked: asked,
         archiveOf: archiveOf,
         detectionHints: detectionHints,
         droppedOn: droppedOn,
@@ -1808,11 +1829,23 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     }
   }
 
+  ImportGuess _guessImport(
+    ModManagerService service,
+    String name,
+    String? hint,
+    ({String? character, String? page, MemberTab? tab}) droppedOn,
+  ) => guessImport(
+    service.guessCharacter(name, hint: hint),
+    droppedOn: droppedOn.character,
+    page: droppedOn.page,
+    tab: droppedOn.tab,
+  );
+
   /// The review's rows: one per mod the import will create, with the name and character the app would give it.
   ///
-  /// The character is the one the user dropped on, else the guess from the names, else none, and the review asks.
-  /// What a mod of an agent with members changes comes from the tile or tab it was dropped on, else the names
-  /// ([guessImport]).
+  /// The character is the one [asked] in the folders window, else the one the user dropped on, else the guess from the
+  /// names, else none, and the review asks. What a mod of an agent with members changes comes from the window, else the
+  /// tile or tab it was dropped on, else the names ([guessImport]).
   ///
   /// Each of [folders] becomes a mod of its own, named after the folder unless [names] gives another name. Each entry
   /// of [combined] becomes one mod holding its folders.
@@ -1820,17 +1853,32 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     required List<String> folders,
     required List<({List<String> folders, String name})> combined,
     required Map<String, String> names,
+    required Map<String, _AskedInWindow> asked,
     required Map<String, XFile> archiveOf,
     required Map<String, String> detectionHints,
     required ({String? character, String? page, MemberTab? tab}) droppedOn,
     required ModManagerService service,
   }) async {
-    ImportGuess guess(String name, String? hint) => guessImport(
-      service.guessCharacter(name, hint: hint),
-      droppedOn: droppedOn.character,
-      page: droppedOn.page,
-      tab: droppedOn.tab,
-    );
+    // What the window showed stands, renamed or not; where it showed no character, the typed name is guessed from.
+    ImportItem filed(ImportItem item, _AskedInWindow? answer, String? hint) {
+      final seen = answer?.shown;
+      final guessed = seen?.character != null ? seen! : _guessImport(service, item.name, hint, droppedOn);
+      final picked = answer != null && answer.mod.picked ? answer.mod : null;
+      return ImportItem(
+        id: item.id,
+        sources: item.sources,
+        label: item.label,
+        kind: item.kind,
+        name: item.name,
+        bytes: item.bytes,
+        guessedCharacter: guessed.character,
+        guessedMember: guessed.member,
+        memberTerm: guessed.memberTerm,
+        pickedCharacter: picked?.character,
+        pickedMember: picked == null ? null : (member: picked.member),
+        isPatch: item.isPatch,
+      );
+    }
 
     Future<int?> sizeOf(String folder) async {
       final size = await measureDirectory(folder);
@@ -1859,19 +1907,19 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         final bytes = sizeOfFolder[folder];
         total = bytes == null || total == null ? null : total + bytes;
       }
-      final guessed = guess(mod.name, detectionHints[mod.folders.first]);
       combinedItems.add(
-        ImportItem(
-          id: 'combined:${mod.folders.first}',
-          sources: mod.folders,
-          label: mod.name,
-          kind: ImportSourceKind.combined,
-          name: mod.name,
-          bytes: total,
-          guessedCharacter: guessed.character,
-          guessedMember: guessed.member,
-          memberTerm: guessed.memberTerm,
-          isPatch: patches.contains('combined:${mod.folders.first}'),
+        filed(
+          ImportItem(
+            id: 'combined:${mod.folders.first}',
+            sources: mod.folders,
+            label: mod.name,
+            kind: ImportSourceKind.combined,
+            name: mod.name,
+            bytes: total,
+            isPatch: patches.contains('combined:${mod.folders.first}'),
+          ),
+          asked[mod.folders.first],
+          detectionHints[mod.folders.first],
         ),
       );
     }
@@ -1888,19 +1936,19 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       final name = names[folder] ?? folderName;
       final archive = archiveOf[folder];
       final alone = archive != null && foldersPerArchive[archive.path] == 1;
-      final guessed = guess(name, detectionHints[folder]);
       items.add(
-        ImportItem(
-          id: folder,
-          sources: [folder],
-          label: archive == null ? folderName : (alone ? archive.name : '${archive.name}/$folderName'),
-          kind: archive == null ? ImportSourceKind.folder : ImportSourceKind.archive,
-          name: name,
-          bytes: sizeOfFolder[folder],
-          guessedCharacter: guessed.character,
-          guessedMember: guessed.member,
-          memberTerm: guessed.memberTerm,
-          isPatch: patches.contains(folder),
+        filed(
+          ImportItem(
+            id: folder,
+            sources: [folder],
+            label: archive == null ? folderName : (alone ? archive.name : '${archive.name}/$folderName'),
+            kind: archive == null ? ImportSourceKind.folder : ImportSourceKind.archive,
+            name: name,
+            bytes: sizeOfFolder[folder],
+            isPatch: patches.contains(folder),
+          ),
+          asked[folder],
+          detectionHints[folder],
         ),
       );
     }

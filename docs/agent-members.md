@@ -101,6 +101,7 @@ Moving a mod: drag its card onto a tile. The target lights up and reads "Move it
 
 - **Edit info:** under the character, "Changes: All three · Eldreda · Lindverne · Dracaene", as a row of buttons. When the pick differs from GameBanana's category it is marked Edited, with "Use GameBanana's". An update never changes it ([`applying-updates.md`](applying-updates.md)), and the footer says so.
 - **Import review:** the same row of buttons per mod, with the reason for a suggestion.
+- **Folders window:** each mod's character picker is the install picker, with the member step of §9. A member the name points at is already picked on a drop ([`importing-mods.md`](importing-mods.md) §1).
 - **Wherever a mod's character is named** (the mod page, All mods' character cell, the Updates page, dialog bylines): "Sunbringer · Eldreda", or "Sunbringer · all three".
 
 Edit info and the import review keep a row of buttons for now; with five members they would want the picker of §9.

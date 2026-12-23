@@ -183,6 +183,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The Importing window while a mod is copied is drawn like the other windows.
+- Picking which folders of an archive to install asks each new mod's name and character, filled in with what the app knows.
 - Picking which folders of an archive to install ticks nothing for you: each folder says what it holds and its size, folders of only images are pointed out as previews, only one of the folders that are versions of the same patch can be picked, and Don't install ends the download.
 - Delete moves a mod's folder to your system trash instead of removing it from the disk. If the drive has no trash, nothing is deleted until you choose "Delete for good…". Delete in All mods does the same, and both ask whether the mod's snapshots go too.
 - The right-click menu lists a mod's actions with their keys: Space turns it on or off, F favourites it, E opens Edit info and Del deletes it, while the menu is open. It also has Make this a patch for…, which puts a mod into another mod you have as a patch, or installs the mod it patches from GameBanana underneath it, and one Remove patch entry per patch.

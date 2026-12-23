@@ -25,7 +25,7 @@ void main() {
           padding: const EdgeInsets.all(40),
           child: SizedBox(
             width: 300,
-            child: CharacterPick(groupId: groupId, offerUnassigned: offerUnassigned, onChanged: (id) => picked = id),
+            child: CharacterPick(groupId: groupId, offerUnassigned: offerUnassigned, onChanged: (choice) => picked = choice.id),
           ),
         ),
       ),

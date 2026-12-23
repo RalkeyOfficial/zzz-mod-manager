@@ -7,6 +7,7 @@ import 'package:mod_manager_flutter/models/mod_ingest.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
 import 'package:mod_manager_flutter/screens/components/question_parts.dart';
+import 'package:mod_manager_flutter/screens/components/character_pick.dart';
 import 'package:mod_manager_flutter/screens/dialogs/folders_modal.dart';
 import 'package:mod_manager_flutter/screens/dialogs/import_selection_dialog.dart';
 import 'package:mod_manager_flutter/services/archive_folder_summary.dart';
@@ -100,8 +101,19 @@ void main() {
 
   FilledButton primary(WidgetTester tester) => tester.widget<FilledButton>(find.byType(FilledButton));
 
+  List<String> typed(WidgetTester tester) =>
+      [for (final field in tester.widgetList<TextField>(find.byType(TextField))) field.controller!.text];
+
+  List<CharacterPick> picks(WidgetTester tester) => tester.widgetList<CharacterPick>(find.byType(CharacterPick)).toList();
+
   group('install', () {
     const install = FoldersInstall(archiveName: 'SharkHoodie_Pack.zip', defaultCombinedName: 'SharkHoodie_Pack');
+    final filed = FoldersInstall(
+      archiveName: 'SharkHoodie_Pack.zip',
+      defaultCombinedName: 'SharkHoodie_Pack',
+      filingOf: (_) => (character: 'ellen', member: null, memberOpen: false),
+      takenNames: const {'taken mod'},
+    );
 
     testWidgets('nothing is ticked, each folder says what it holds, and previews are hinted', (tester) async {
       await open(tester, install, [previews, hood, down]);
@@ -167,6 +179,128 @@ void main() {
       expect(primary(tester).onPressed, isNotNull);
     });
 
+    testWidgets('each ticked folder gets a name and a character, starting on what the folder says', (tester) async {
+      final answers = await open(tester, filed, [previews, hood, down]);
+      expect(find.byType(TextField), findsNothing, reason: 'nothing is ticked yet');
+      await tester.tap(find.text('Shark Hoodie (Hood up)/'));
+      await tester.tap(find.text('Shark Hoodie (Hood down)/'));
+      await tester.pump();
+
+      expect(find.text('NAMES'), findsOneWidget);
+      expect(typed(tester), ['Shark Hoodie (Hood up)', 'Shark Hoodie (Hood down)']);
+      expect([for (final pick in picks(tester)) pick.groupId], ['ellen', 'ellen']);
+
+      await tester.enterText(find.byType(TextField).first, '  Hood up  ');
+      await tester.pump();
+      await tester.tap(find.text('Install 2 mods'));
+      await tester.pumpAndSettle();
+
+      expect([for (final mod in answers.single!.mods) (mod.name, mod.character, mod.picked)], [
+        ('Hood up', 'ellen', false),
+        ('Shark Hoodie (Hood down)', 'ellen', false),
+      ]);
+    });
+
+    testWidgets('One mod gets one name and one character', (tester) async {
+      final answers = await open(tester, filed, [hood, down]);
+      await tester.tap(find.text('Shark Hoodie (Hood up)/'));
+      await tester.tap(find.text('One mod'));
+      await tester.pump();
+
+      expect(find.text('NAME'), findsOneWidget);
+      expect(typed(tester), ['SharkHoodie_Pack']);
+      expect(picks(tester).single.groupId, 'ellen');
+      await tester.enterText(find.byType(TextField), 'Shark Hoodie');
+      await tester.pump();
+      await tester.tap(find.text('Install 1 mod'));
+      await tester.pumpAndSettle();
+
+      expect(answers.single!.combinedName, 'Shark Hoodie');
+      expect(answers.single!.mods.single.name, 'Shark Hoodie');
+    });
+
+    testWidgets("an agent with members whose member isn't known yet is named alone", (tester) async {
+      await open(
+        tester,
+        FoldersInstall(
+          defaultCombinedName: 'Pack',
+          filingOf: (folder) => (character: 'sunbringer', member: null, memberOpen: folder == hood.path),
+        ),
+        [hood, down],
+      );
+      await tester.tap(find.text('Shark Hoodie (Hood up)/'));
+      await tester.tap(find.text('Shark Hoodie (Hood down)/'));
+      await tester.pump();
+
+      expect(find.text('Sunbringer'), findsOneWidget);
+      expect(find.text('Sunbringer · all three'), findsOneWidget);
+    });
+
+    testWidgets('a character chosen in the window is marked as chosen', (tester) async {
+      final answers = await open(tester, filed, [hood]);
+      await tester.tap(find.text('Shark Hoodie (Hood up)/'));
+      await tester.pump();
+      await tester.tap(find.byType(CharacterPick));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, 'Miyabi');
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Install 1 mod'));
+      await tester.pumpAndSettle();
+
+      expect((answers.single!.mods.single.character, answers.single!.mods.single.picked), ('miyabi', true));
+    });
+
+    testWidgets("an empty, refused or repeated name, or one typed that the library has, holds Install back",
+        (tester) async {
+      await open(tester, filed, [hood, down]);
+      await tester.tap(find.text('Shark Hoodie (Hood up)/'));
+      await tester.tap(find.text('Shark Hoodie (Hood down)/'));
+      await tester.pump();
+
+      for (final (name, reason) in [
+        ('', 'Give the mod a name.'),
+        ('a/b', 'Name contains invalid characters'),
+        ('shark hoodie (hood DOWN)', 'Two of these have the same name.'),
+        ('taken MOD', 'You already have a mod with this name.'),
+      ]) {
+        await tester.enterText(find.byType(TextField).first, name);
+        await tester.pump();
+        expect(find.text(reason), findsAtLeastNWidgets(1), reason: name);
+        expect(primary(tester).onPressed, isNull, reason: name);
+      }
+      await tester.enterText(find.byType(TextField).first, 'Fine');
+      await tester.pump();
+      expect(primary(tester).onPressed, isNotNull);
+    });
+
+    testWidgets("a folder's own name that the library has is left for the install to report", (tester) async {
+      await open(
+        tester,
+        const FoldersInstall(defaultCombinedName: 'Pack', takenNames: {'shark hoodie (hood up)'}),
+        [hood, down],
+      );
+      await tester.tap(find.text('Shark Hoodie (Hood up)/'));
+      await tester.pump();
+
+      expect(find.text('You already have a mod with this name.'), findsNothing);
+      expect(primary(tester).onPressed, isNotNull);
+    });
+
+    testWidgets('names typed are kept while a folder is unticked and ticked again', (tester) async {
+      await open(tester, filed, [hood, down]);
+      await tester.tap(find.text('Shark Hoodie (Hood up)/'));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), 'Hood up');
+      await tester.tap(find.text('Shark Hoodie (Hood up)/'));
+      await tester.pump();
+      await tester.tap(find.text('Shark Hoodie (Hood up)/'));
+      await tester.pump();
+
+      expect(typed(tester), ['Hood up']);
+    });
+
     testWidgets("Don't install is an answer, and closing the window is none", (tester) async {
       final answers = await open(tester, install, [hood, down]);
       await tester.tap(find.text("Don't install"));
@@ -191,6 +325,9 @@ void main() {
 
     testWidgets('fits the narrowest window', (tester) async {
       await open(tester, install, [previews, hood, down], surfaceSize: const Size(480, 900));
+      await tester.tap(find.text('Shark Hoodie (Hood up)/'));
+      await tester.pump();
+      expectBuilt(CharacterPick);
       expect(tester.takeException(), isNull);
     });
   });

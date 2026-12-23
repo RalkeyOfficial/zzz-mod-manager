@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/screens/components/character_pick.dart';
+import 'package:mod_manager_flutter/screens/dialogs/folders_modal.dart';
 import 'package:mod_manager_flutter/models/mod_origin_seed.dart';
 import 'package:mod_manager_flutter/services/import_result.dart';
 import 'package:mod_manager_flutter/services/variant_folders.dart';
@@ -205,6 +207,89 @@ void main() {
       expect(library(), ['Ellen maid', 'Ellen pack']);
       expect(temp.read('Ellen pack', 'Ellen one/x.ini'), ini);
       expect(temp.read('Ellen pack', 'Ellen two/x.ini'), ini);
+      await settle(tester);
+    });
+
+    Map<String, dynamic> sidecar(String mod) =>
+        jsonDecode(temp.read(mod, '.zzz-mod-manager/metadata.json')!) as Map<String, dynamic>;
+
+    final nameFields = find.descendant(of: find.byType(FoldersModal), matching: find.byType(TextField));
+
+    Future<void> pickInWindow(WidgetTester tester, Finder pill, String search) async {
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, search);
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets("the folders window's names and characters are what the review starts on", (tester) async {
+      final pack = zip('Pack.zip', {'Ellen one/x.ini': ini, 'Miyabi two/x.ini': ini});
+      await paste(tester, [pack.path]);
+      await waitFor(tester, pickWhat);
+      await tester.tap(find.text('Ellen one/'));
+      await tester.tap(find.text('Miyabi two/'));
+      await tester.pump();
+      // A name with no character in it: the Ellen Joe the window showed has to travel with it.
+      final miyabiRow = find.ancestor(of: find.widgetWithText(TextField, 'Miyabi two'), matching: find.byType(Row)).first;
+      await pickInWindow(tester, find.descendant(of: miyabiRow, matching: find.byType(CharacterPick)), 'Nicole');
+      await tester.enterText(find.widgetWithText(TextField, 'Ellen one'), 'Hood up');
+      await tester.pump();
+      await tester.tap(find.text('Install 2 mods'));
+      await tester.pump();
+
+      await waitFor(tester, confirm);
+      await importAndWait(tester, ['Hood up', 'Miyabi two']);
+      expect(library(), ['Hood up', 'Miyabi two']);
+      expect(sidecar('Hood up')['character_id'], 'ellen');
+      expect(sidecar('Miyabi two')['character_id'], 'nicole');
+      expect(temp.read('Hood up', 'x.ini'), ini);
+      await settle(tester);
+    });
+
+    testWidgets("a member picked in the folders window reaches the mod, and one nobody said is still asked", (tester) async {
+      final pack = zip('Pack.zip', {'Sunbringer outfit/x.ini': ini, 'Ellen one/x.ini': ini});
+      await paste(tester, [pack.path]);
+      await waitFor(tester, pickWhat);
+      await tester.tap(find.text('Sunbringer outfit/'));
+      await tester.tap(find.text('Ellen one/'));
+      await tester.pump();
+
+      final window = find.byType(FoldersModal);
+      expect(find.descendant(of: window, matching: find.text('Sunbringer')), findsOneWidget);
+      expect(find.descendant(of: window, matching: find.text('Sunbringer · all three')), findsNothing);
+      final row = find.ancestor(of: find.widgetWithText(TextField, 'Sunbringer outfit'), matching: find.byType(Row)).first;
+      await tester.tap(find.descendant(of: row, matching: find.byType(CharacterPick)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byType(InstallMembersStep), matching: find.text('Dracaene')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Install 2 mods'));
+      await tester.pump();
+
+      await waitFor(tester, confirm);
+      await importAndWait(tester, ['Sunbringer outfit', 'Ellen one']);
+      expect(sidecar('Sunbringer outfit')['character_member'], 'dracaene');
+      await settle(tester);
+    });
+
+    testWidgets("One mod takes the folders window's name and character", (tester) async {
+      final pack = zip('Pack.zip', {'Ellen one/x.ini': ini, 'Ellen two/x.ini': ini});
+      await paste(tester, [pack.path]);
+      await waitFor(tester, pickWhat);
+      await tester.tap(find.text('Ellen one/'));
+      await tester.tap(find.text('Ellen two/'));
+      await tester.tap(find.text('One mod'));
+      await tester.pump();
+      await tester.enterText(nameFields, 'Both');
+      await pickInWindow(tester, find.byType(CharacterPick), 'Nicole');
+      await tester.tap(find.text('Install 1 mod'));
+      await tester.pump();
+
+      await waitFor(tester, confirm);
+      await importAndWait(tester, ['Both']);
+      expect(library(), ['Both']);
+      expect(sidecar('Both')['character_id'], 'nicole');
       await settle(tester);
     });
 

@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/models/gamebanana/gamebanana.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
+import 'package:mod_manager_flutter/screens/dialogs/folders_modal.dart';
 import 'package:mod_manager_flutter/screens/dialogs/import_selection_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/install_archive_flow.dart';
 import 'package:mod_manager_flutter/screens/dialogs/named_base_flow.dart';
@@ -310,6 +311,45 @@ void main() {
     expect(result.mods, ['Ellen Other']);
     expect(result.warnings, isEmpty, reason: "the user's own cancel needs no card");
     expect(nothingOfThePatch(), isTrue);
+  });
+
+  testWidgets("a patch renamed in the folders window is made over its base under that name and that row's character",
+      (tester) async {
+    await mount(tester);
+    final base = serveBase(zipBytes({'Ellen Maid/Ellen Maid.ini': modIni, 'Ellen Maid/Body.dds': 'base body'}));
+    final archive = File(p.join(downloads.path, 'Ellen Pack.zip'))
+      ..writeAsBytesSync(zipBytes({'Ellen Other/other.ini': modIni, ...patchArchive()}));
+    late InstallStep first;
+    await tester.runAsync(() async => first = await runArchiveInstall(context, ref, jobFor(archive)));
+    final waits = first as InstallWaits;
+    final folders = [...waits.prepared.folders]..sort((a, b) => p.basename(a).compareTo(p.basename(b)));
+    final named = waits.prepared.copyWith(
+      plan: ImportPlan(folders: folders, combine: false, combinedName: '', mods: const [
+        FolderMod(name: 'My fix', character: 'miyabi', picked: true),
+        FolderMod(name: 'Other', character: 'ellen'),
+      ]),
+    );
+    late InstallStep second;
+    await tester.runAsync(() async => second = await runArchiveInstall(context, ref, jobFor(archive, prepared: named)));
+    final patch = second as InstallWaits;
+    late InstallAnswer given;
+    await tester.runAsync(() async {
+      given = await answerInstallQuestion(
+        context,
+        ref,
+        jobFor(archive, prepared: patch.prepared, wait: patch.wait),
+        prompt: (context, {required subjects, required library, bool combined = false}) async =>
+            PatchPromptAnswer({'My fix': newMod(base)}),
+      );
+    });
+
+    final step = await finish(tester, jobFor(archive, prepared: (given as AnswerGiven).prepared));
+
+    expect((step as InstallEnds).result.mods, unorderedEquals(['Other', 'My fix']));
+    expect(temp.read('My fix', 'Body.dds'), 'base body');
+    expect(temp.read('My fix', 'fix.ini'), patchIni);
+    expect(temp.read('My fix', '.zzz-mod-manager/metadata.json'), contains('"miyabi"'));
+    expect(temp.modFolder('Ellen Fix').existsSync(), isFalse);
   });
 
   testWidgets('a name another library folder has fetches no base, leaves that folder alone and says the name is taken',

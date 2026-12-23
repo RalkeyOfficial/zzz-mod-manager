@@ -481,6 +481,10 @@ class DownloadJob {
   /// The same job out of its wait, an install's or an update's, holding [password] for the unpack it was given for.
   DownloadJob withNoQuestion({String? password}) => _rebuild(wait: null, updateWait: null, password: password);
 
+  /// The same job filed under [characterId] and [characterMember].
+  DownloadJob withFiling(String? characterId, String? characterMember) =>
+      _rebuild(characterId: characterId, characterMember: characterMember);
+
   /// The same job held back by [halt], or let go when it is null.
   DownloadJob withHalt(UpdateHalt? halt) => _rebuild(halt: halt);
 

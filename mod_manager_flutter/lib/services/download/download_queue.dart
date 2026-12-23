@@ -869,17 +869,19 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
   }
 
   /// Finished: [outcome], the mod folders it [installed], where it [filedUnder], and for an install that put nothing
-  /// in, the result's [headline].
+  /// in, the result's [headline]. [filed] is what an install filed its mod under, where that is known: it replaces what
+  /// the press carried, which the folders window can override.
   void markDone(
     int seq, {
     JobOutcome? outcome,
     List<String> installed = const <String>[],
     String? filedUnder,
     String? headline,
+    ({String? character, String? member})? filed,
   }) =>
       _replace(
         seq,
-        (j) => j
+        (j) => (filed?.character == null ? j : j.withFiling(filed!.character, filed.member))
             .copyWith(
               state: DownloadJobState.done,
               outcome: outcome,

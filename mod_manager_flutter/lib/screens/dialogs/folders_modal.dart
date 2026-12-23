@@ -1,6 +1,6 @@
 /// The folders window, "Pick what to install" (board `FoldersModal`): which of an archive's folders are installed, in two contexts.
 ///
-/// An install's makes new mods: the folders ticked, and whether they are one mod or each its own.
+/// An install's makes new mods: the folders ticked, whether they are one mod or each its own, and each mod's name and character.
 /// An update's fills one mod that already exists: there is nothing to name and no separate mods, the ticked folders replace what the mod has, together,
 /// and the mod keeps its name, its character and whether it is on (`docs/update-runs.md` §6).
 ///
@@ -16,6 +16,7 @@ import '../../models/character_info.dart';
 import '../../services/archive_folder_summary.dart';
 import '../../utils/byte_format.dart';
 import '../../services/import_review.dart' show isInvalidModName;
+import '../components/character_pick.dart';
 import '../components/question_parts.dart';
 import '../components/resolve/resolve_fragments.dart' show formatResolveDate;
 import '../components/zenith_controls.dart';
@@ -23,6 +24,22 @@ import '../components/zenith_dialog.dart';
 import 'import_selection_dialog.dart' show ImportFolderChoice;
 import 'mod_name_text.dart';
 import 'mod_update_parts.dart' show UpdateGroup;
+
+/// What a mod is filed under: a roster, category or Unassigned id, and the member for an agent that lists them. A null
+/// [character] is no answer yet, and [memberOpen] says nobody has said which member.
+typedef FolderFiling = ({String? character, String? member, bool memberOpen});
+
+/// What one mod the window makes is called and filed under.
+class FolderMod {
+  const FolderMod({required this.name, this.character, this.member, this.picked = false});
+
+  final String name;
+  final String? character;
+  final String? member;
+
+  /// The user chose [character] and [member] in the window, rather than leaving what it started on.
+  final bool picked;
+}
 
 /// Which of the two the folders window is.
 sealed class FoldersContext {
@@ -34,13 +51,26 @@ sealed class FoldersContext {
 
 /// An install: the ticked folders become new mods, one or each its own.
 final class FoldersInstall extends FoldersContext {
-  const FoldersInstall({super.archiveName, required this.defaultCombinedName, this.characterId});
+  const FoldersInstall({
+    super.archiveName,
+    required this.defaultCombinedName,
+    this.characterId,
+    this.filingOf,
+    this.takenNames = const <String>{},
+  });
 
   /// The name One mod starts with.
   final String defaultCombinedName;
 
   /// The install's character, whose ground the header's tile is drawn on.
   final String? characterId;
+
+  /// What the mod of the folder at a path starts filed under; the path is null for the one mod of One mod.
+  final FolderFiling Function(String? folder)? filingOf;
+
+  /// The library's folder names in lower case. A name typed in the window that is one of them is refused; a folder's own
+  /// name is left for the install to report.
+  final Set<String> takenNames;
 }
 
 /// An update of [mod]: the ticked folders replace what it has, together.
@@ -68,12 +98,14 @@ final class FoldersUpdate extends FoldersContext {
 /// What the folders window was answered with: the folders ticked and how they are installed, or Don't install, Skip this update or Skip this reinstall ([declined]).
 /// Closing the window answers nothing, which is null.
 class FolderPick {
-  const FolderPick({required this.folders, this.combine = false, this.combinedName = ''}) : declined = false;
+  const FolderPick({required this.folders, this.combine = false, this.combinedName = '', this.mods = const <FolderMod>[]})
+      : declined = false;
 
   const FolderPick.declined()
       : folders = const <String>[],
         combine = false,
         combinedName = '',
+        mods = const <FolderMod>[],
         declined = true;
 
   /// The ticked folders' paths, in the order offered.
@@ -82,6 +114,9 @@ class FolderPick {
   /// One mod, named [combinedName]; otherwise each folder is its own.
   final bool combine;
   final String combinedName;
+
+  /// An install's mods: one per ticked folder in the order of [folders], or the one mod's alone with [combine].
+  final List<FolderMod> mods;
 
   final bool declined;
 }
@@ -114,6 +149,10 @@ class FoldersModal extends StatefulWidget {
   State<FoldersModal> createState() => _FoldersModalState();
 }
 
+/// One mod the window asks a name and a character for. [folder] is null for the one mod of One mod, and [own] is the
+/// name it starts with.
+typedef _NameRow = ({String key, String? folder, String own, TextEditingController name});
+
 class _FoldersModalState extends State<FoldersModal> {
   final Set<String> _ticked = <String>{};
   bool _combine = false;
@@ -128,24 +167,70 @@ class _FoldersModalState extends State<FoldersModal> {
     },
   );
 
+  /// The separate mods' names, by folder path, kept while a folder is unticked.
+  final Map<String, TextEditingController> _names = <String, TextEditingController>{};
+
+  /// The characters the user chose, by [_NameRow.key].
+  final Map<String, FolderFiling> _filed = <String, FolderFiling>{};
+
   @override
   void dispose() {
     _name.dispose();
+    for (final name in _names.values) {
+      name.dispose();
+    }
     super.dispose();
   }
 
   bool get _update => widget.question is FoldersUpdate;
 
-  bool get _ready => _ticked.isNotEmpty && (!_combine || (_name.text.trim().isNotEmpty && !_nameInvalid));
+  List<_NameRow> get _rows {
+    final question = widget.question;
+    if (question is! FoldersInstall || _ticked.isEmpty) return const <_NameRow>[];
+    if (_combine) return [(key: '', folder: null, own: question.defaultCombinedName, name: _name)];
+    return [
+      for (final choice in widget.choices)
+        if (_ticked.contains(choice.path))
+          (
+            key: choice.path,
+            folder: choice.path,
+            own: choice.name,
+            name: _names.putIfAbsent(choice.path, () => TextEditingController(text: choice.name)),
+          ),
+    ];
+  }
 
-  bool get _nameInvalid => isInvalidModName(_name.text.trim());
+  FolderFiling _filingOf(_NameRow row) =>
+      _filed[row.key] ??
+      (widget.question as FoldersInstall).filingOf?.call(row.folder) ??
+      (character: null, member: null, memberOpen: false);
+
+  /// Why [row]'s name can't be used, or null.
+  String? _problemOf(AppLocalizations loc, _NameRow row, List<_NameRow> rows) {
+    final name = row.name.text.trim();
+    if (name.isEmpty) return loc.t('mods.import.name_empty');
+    if (isInvalidModName(name)) return invalidModNameText(loc, name);
+    final folded = name.toLowerCase();
+    if (rows.where((other) => other.name.text.trim().toLowerCase() == folded).length > 1) return loc.t('mods.import.twin');
+    final taken = (widget.question as FoldersInstall).takenNames.contains(folded);
+    return taken && name != row.own ? loc.t('mods.folders.name_taken') : null;
+  }
 
   void _confirm() {
-    if (!_ready) return;
+    final mods = [
+      for (final row in _rows)
+        FolderMod(
+          name: row.name.text.trim(),
+          character: _filingOf(row).character,
+          member: _filingOf(row).member,
+          picked: _filed.containsKey(row.key),
+        ),
+    ];
     Navigator.of(context).pop(FolderPick(
       folders: [for (final choice in widget.choices) if (_ticked.contains(choice.path)) choice.path],
       combine: !_update && _combine,
       combinedName: _name.text.trim(),
+      mods: mods,
     ));
   }
 
@@ -154,6 +239,9 @@ class _FoldersModalState extends State<FoldersModal> {
     final loc = context.loc;
     final question = widget.question;
     final count = _ticked.length;
+    final rows = _rows;
+    final problems = {for (final row in rows) row.key: _problemOf(loc, row, rows)};
+    final ready = _ticked.isNotEmpty && problems.values.every((problem) => problem == null);
 
     final (String leave, String go, String status) = switch (question) {
       FoldersUpdate(:final mod, :final reinstall) => (
@@ -185,12 +273,12 @@ class _FoldersModalState extends State<FoldersModal> {
       subtitleWidget: _subtitle(context),
       closeAlignsStart: false,
       headerPadding: const EdgeInsets.fromLTRB(24, 20, 24, 14),
-      onSubmit: _ready ? _confirm : null,
+      onSubmit: ready ? _confirm : null,
       footerStart: TextButton(
         onPressed: () => Navigator.of(context).pop(const FolderPick.declined()),
         child: Text(leave),
       ),
-      actions: [QuestionFooterEnd(status: status, label: go, onPressed: _ready ? _confirm : null)],
+      actions: [QuestionFooterEnd(status: status, label: go, onPressed: ready ? _confirm : null)],
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 16,
@@ -212,7 +300,7 @@ class _FoldersModalState extends State<FoldersModal> {
               loc.t('mods.folders.update_note', params: {'mod': mod.name}),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(color: ZenithPalette.of(context).text2, height: 1.6),
             ),
-          if (question is FoldersInstall) ..._installAs(context),
+          if (question is FoldersInstall) ..._installAs(context, rows, problems),
         ],
       ),
     );
@@ -297,7 +385,7 @@ class _FoldersModalState extends State<FoldersModal> {
     return null;
   }
 
-  List<Widget> _installAs(BuildContext context) {
+  List<Widget> _installAs(BuildContext context, List<_NameRow> rows, Map<String, String?> problems) {
     final loc = context.loc;
     return [
       UpdateGroup(
@@ -338,22 +426,58 @@ class _FoldersModalState extends State<FoldersModal> {
           ],
         ),
       ),
-      if (_combine && _ticked.isNotEmpty)
+      if (rows.isNotEmpty)
         UpdateGroup(
-          label: loc.t('mods.folders.label_name'),
-          child: TextField(
-            controller: _name,
-            onChanged: (_) => setState(() {}),
-            style: Theme.of(context).textTheme.bodyMedium,
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: loc.t('mods.folders.field_mod_name'),
-              errorText: _nameInvalid ? invalidModNameText(loc, _name.text.trim()) : null,
-              errorMaxLines: 2,
-            ),
+          label: loc.t(_combine ? 'mods.folders.label_name' : 'mods.folders.label_names'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [for (final row in rows) _nameRow(context, row, problems[row.key])],
           ),
         ),
     ];
+  }
+
+  Widget _nameRow(BuildContext context, _NameRow row, String? problem) {
+    final loc = context.loc;
+    final filing = _filingOf(row);
+    return Row(
+      key: ValueKey(row.key),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        Expanded(
+          child: Semantics(
+            label: row.folder == null
+                ? loc.t('mods.folders.field_mod_name')
+                : loc.t('mods.folders.name_for', params: {'folder': row.own}),
+            child: TextField(
+              controller: row.name,
+              onChanged: (_) => setState(() {}),
+              style: Theme.of(context).textTheme.bodyMedium,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: loc.t('mods.folders.field_mod_name'),
+                errorText: problem,
+                errorMaxLines: 2,
+              ),
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 232,
+          child: CharacterPick(
+            groupId: filing.character,
+            member: filing.member,
+            askMember: true,
+            memberOpen: filing.memberOpen,
+            onChanged: (choice) => setState(
+              () => _filed[row.key] = (character: choice.id, member: choice.member, memberOpen: false),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 

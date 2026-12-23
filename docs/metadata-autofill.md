@@ -88,7 +88,7 @@ Five decisions inside that are load-bearing rather than arbitrary:
   Everything else about the fill is unchanged, and the fill still assigns the character on the paths that were never told one — notably the resolve dialog, which runs against a mod that was installed long ago.
 
   Two consequences worth stating. **Unassigned is told too**, for a page whose category names no character, such as one filed under `Other/Misc`: the mod is filed under Unassigned, stored as absence, and its folder name is never read. Only an import given no character, a drag-and-drop or a paste with none picked, reads the name.
-  And the told character is one fact for the whole archive, so an archive that became several mods files them all under the page's character — which is what a mod page filed under one character is asserting.
+  And the told character is one fact for the whole archive, so an archive that became several mods files them all under the page's character — which is what a mod page filed under one character is asserting. The folders window starts each mod there, and what the user changes in it is told instead ([`importing-mods.md`](importing-mods.md) §1).
   A genuinely mixed pack cannot be filed under a character upstream, so every folder of it goes under Unassigned unless the user picks a character under Install for.
 - **`Software Used` tags are dropped.** Each tag is a badge on the Library's details panel, read as a fact about the mod, so noise there costs more than a noisy sentence in a description does.
   And this is not a marginal family: 3 of the 6 distinct tag values across the captured listings are it.

@@ -17,6 +17,7 @@ class InstallResult {
     this.failure,
     this.failureKind,
     this.characterId,
+    this.filed,
     this.failureSaid = false,
   });
 
@@ -50,15 +51,20 @@ class InstallResult {
   /// five folders still has one character.
   final String? characterId;
 
+  /// What a Browse install filed its first new mod under, Unassigned included: what its job records.
+  final ({String? character, String? member})? filed;
+
   factory InstallResult.success(
     List<String> mods, {
     List<NotificationLines> warnings = const [],
     String? characterId,
+    ({String? character, String? member})? filed,
   }) =>
       InstallResult._(
         mods: mods,
         warnings: warnings,
         characterId: characterId,
+        filed: filed,
       );
 
   /// Nothing installed, and nothing went wrong: every folder already exists.
