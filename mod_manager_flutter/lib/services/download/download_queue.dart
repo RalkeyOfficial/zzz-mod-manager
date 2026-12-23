@@ -3,14 +3,11 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/character_info.dart';
 import '../../models/gamebanana/gb_file.dart';
 import '../../models/gamebanana/gb_mod.dart';
-import '../../utils/state_providers.dart' show updatableModsProvider;
 import '../archive_service.dart';
 import '../log/confirmations.dart';
 import '../log/logger.dart';
-import '../update_check.dart';
 import '../writes_in_flight.dart';
 import 'download_exceptions.dart';
 import 'download_handle.dart';
@@ -66,24 +63,6 @@ final downloadQueueProvider =
 final updateJobOfModProvider = Provider.family<ModUpdateState?, String>(
   (ref, modId) => updateJobOfMod(ref.watch(downloadQueueProvider), modId),
 );
-
-/// The mods Update N offers: those with a newer file to install ([updatableModsProvider]) whose layer is not already in
-/// an update job that has not ended ([layersInRun]), one Cancel all reached included until its stage settles.
-/// A press during a run adds only these (`docs/update-runs.md` §9).
-final modsToUpdateProvider = Provider<List<(ModInfo, UpdateCheck)>>((ref) {
-  final updatable = ref.watch(updatableModsProvider);
-  if (updatable.isEmpty) return const [];
-  // Selected, so a progress tick does not recompute the list.
-  final inRun = ref.watch(downloadQueueProvider.select(layersInRun));
-  if (inRun.isEmpty) return updatable;
-  return [
-    for (final entry in updatable)
-      if (entry.$2.subject case final layer? when !inRun.contains(entry.$1.id, layer)) entry,
-  ];
-});
-
-/// How many mods [modsToUpdateProvider] holds: the N of "Update N".
-final modsToUpdateCountProvider = Provider<int>((ref) => ref.watch(modsToUpdateProvider).length);
 
 /// How the download of a named base (`fetchNamedBase`) ended, told to [DownloadQueue.endUpdate].
 sealed class UpdateEnd {
@@ -627,13 +606,14 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
   bool answerUpdate(int seq, {required int asking, Object? prepared, String? password, UpdateModResult? skipping}) {
     final job = _jobOf(seq);
     if (job == null || !job.isUpdate || !job.waitsOnUpdate(asking)) return false;
-    markAnswered(seq, prepared: prepared, password: password);
+    // The skip first, so the job is never back in line without it.
     if (skipping != null) {
       _replace(seq, (j) => j.copyWith(modResults: [
             for (final result in j.modResults) if (!result.mod.sameLayerAs(skipping.mod)) result,
             skipping,
           ]));
     }
+    markAnswered(seq, prepared: prepared, password: password);
     return true;
   }
 

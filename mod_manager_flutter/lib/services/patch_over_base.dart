@@ -2,6 +2,8 @@
 /// `docs/applying-updates.md`, An install makes its folder base first).
 library;
 
+import 'space_shortfall.dart';
+
 sealed class PatchOverBaseResult {
   const PatchOverBaseResult();
 }
@@ -21,10 +23,9 @@ class PatchOverBaseNameTaken extends PatchOverBaseResult {
 
 /// The base and the patch would not fit on the library's drive; nothing was written.
 class PatchOverBaseNoRoom extends PatchOverBaseResult {
-  const PatchOverBaseNoRoom({required this.requiredBytes, required this.availableBytes});
+  const PatchOverBaseNoRoom(this.shortfall);
 
-  final int requiredBytes;
-  final int availableBytes;
+  final SpaceShortfall shortfall;
 }
 
 /// The write failed part-way. The folder it made is removed; [leftBehind] says the removal failed too, and the

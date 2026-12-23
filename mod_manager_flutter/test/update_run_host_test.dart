@@ -228,7 +228,7 @@ void main() {
     stages.ready(2);
     await frames(t);
 
-    stages.writeFails(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2, availableBytes: 1));
+    stages.writeFails(1, const UpdateFailure(UpdateFailureKind.noSpace, shortfall: (requiredBytes: 2, availableBytes: 1)));
     await frames(t);
     expect(jobOf(container, 1).state, DownloadJobState.failed);
     expect(stages.written, [1], reason: 'the unpacked job is not written');
@@ -724,7 +724,7 @@ void main() {
         await host(t, container);
         stages.ready(1);
         await frames(t);
-        stages.writeFails(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb));
+        stages.writeFails(1, const UpdateFailure(UpdateFailureKind.noSpace, shortfall: (requiredBytes: 2 * mb, availableBytes: mb)));
         await frames(t);
         expect(cards(container).singleWhere((n) => n.kind == NotificationKind.error).title, title);
       }
@@ -735,7 +735,7 @@ void main() {
       await host(t, container);
       stages.ready(1);
       await frames(t);
-      stages.writeFails(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb));
+      stages.writeFails(1, const UpdateFailure(UpdateFailureKind.noSpace, shortfall: (requiredBytes: 2 * mb, availableBytes: mb)));
       await frames(t);
 
       final errors = [for (final n in cards(container)) if (n.kind == NotificationKind.error) n];
@@ -758,7 +758,7 @@ void main() {
 
     testWidgets("Cancel all ends a halt: the halting mod's own card takes the halt card's place, with its Try again",
         (t) async {
-      const full = InsufficientSpaceException('full', requiredBytes: 2 * mb, availableBytes: mb);
+      const full = InsufficientSpaceException('full', (requiredBytes: 2 * mb, availableBytes: mb));
       const halt = UpdateHalt(cause: full, bySeq: 1, modId: 'mod1');
       // Two jobs the halt holds in line, so nothing leaves the test.
       final container = seeded([
@@ -790,7 +790,7 @@ void main() {
         await host(t, container);
         stages.ready(1);
         await frames(t);
-        stages.writeFails(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb));
+        stages.writeFails(1, const UpdateFailure(UpdateFailureKind.noSpace, shortfall: (requiredBytes: 2 * mb, availableBytes: mb)));
         await frames(t);
         expect(cards(container).where((n) => n.title == 'Updates stopped'), hasLength(1));
         return container;
@@ -877,7 +877,7 @@ void main() {
       stages.ready(1);
       await frames(t);
       // Room for the first folder's snapshot and not the second's.
-      final noRoom = UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb);
+      final noRoom = UpdateFailure(UpdateFailureKind.noSpace, shortfall: (requiredBytes: 2 * mb, availableBytes: mb));
       stages.writes(
         1,
         UpdateStageFailed(noRoom, results: [
@@ -906,7 +906,7 @@ void main() {
         landed(2, 20),
       ]);
       await host(t, container);
-      stages.prepareFails(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb));
+      stages.prepareFails(1, const UpdateFailure(UpdateFailureKind.noSpace, shortfall: (requiredBytes: 2 * mb, availableBytes: mb)));
       await frames(t);
 
       expect(jobOf(container, 2).halt?.modId, 'mod1');
@@ -1066,9 +1066,9 @@ void main() {
       await t.runAsync(() => skipUpdateQuestion(container, job));
       await frames(t);
       expect(stages.prepared, [1, 1], reason: 'the job goes back in line with the other mod');
-      final kept = stages.preparedWith.last! as UpdateRunKept;
-      expect(kept.answers['Shrine'], isA<SkipThisMod>());
-      expect(kept.answers.containsKey('mod1'), isFalse);
+      expect([for (final r in jobOf(container, 1).modResults) (r.mod.modId, r.skipReason)], [
+        ('Shrine', UpdateSkipReason.skippedByUser),
+      ]);
     });
 
     testWidgets('the unrecorded-patch question asks Update anyway or Skip update, and Update anyway is kept as the answer',
@@ -1439,7 +1439,7 @@ void main() {
         1,
         const UpdateStageAsks(
           UpdateWait(UpdateQuestionKind.unrecordedPatch, modId: 'Shrine'),
-          prepared: UpdateRunKept(unpacked: patchUnpack, answers: {'mod1': SkipThisMod(UpdateSkipReason.modGone)}),
+          prepared: UpdateRunKept(unpacked: patchUnpack),
         ),
       );
       await frames(t);
@@ -1450,10 +1450,7 @@ void main() {
         1,
         const UpdateStageAsks(
           UpdateWait(UpdateQuestionKind.unrecordedPatch, modId: 'Ellen'),
-          prepared: UpdateRunKept(unpacked: patchUnpack, answers: {
-            'mod1': SkipThisMod(UpdateSkipReason.modGone),
-            'Shrine': SkipThisMod(),
-          }),
+          prepared: UpdateRunKept(unpacked: patchUnpack),
         ),
       );
       await frames(t);
@@ -1472,14 +1469,15 @@ void main() {
     testWidgets('a skip of the last mod left for a reason the answer found is logged with that mod', (t) async {
       final capture = LogCapture.install();
       final container = seeded([
-        landed(1, 10, mods: [baseOf('mod1', 1), baseOf('Shrine', 1)]),
+        landed(1, 10, mods: [baseOf('mod1', 1), baseOf('Shrine', 1)])
+            .copyWith(modResults: [UpdateModResult.skipped(baseOf('mod1', 1), UpdateSkipReason.skippedByUser)]),
       ], library: [kimono, shrine]);
       await host(t, container);
       stages.answers(
         1,
         const UpdateStageAsks(
           UpdateWait(UpdateQuestionKind.unrecordedPatch, modId: 'Shrine'),
-          prepared: UpdateRunKept(unpacked: patchUnpack, answers: {'mod1': SkipThisMod()}),
+          prepared: UpdateRunKept(unpacked: patchUnpack),
         ),
       );
       await frames(t);
@@ -1532,7 +1530,7 @@ void main() {
         1,
         const UpdateStageAsks(
           UpdateWait(UpdateQuestionKind.unrecordedPatch, modId: 'Shrine'),
-          prepared: UpdateRunKept(unpacked: patchUnpack, answers: {'mod1': SkipThisMod()}),
+          prepared: UpdateRunKept(unpacked: patchUnpack),
         ),
       );
       await frames(t);
@@ -1543,7 +1541,7 @@ void main() {
       final job = jobOf(container, 1);
       expect(job.state, DownloadJobState.waiting, reason: 'the question about Shrine still waits');
       expect(job.updateWait?.modId, 'Shrine');
-      expect((job.prepared! as UpdateRunKept).answers['mod1'], isA<SkipThisMod>(), reason: 'the Skip stands');
+      expect(job.resultFor('mod1')?.skipReason, UpdateSkipReason.skippedByUser, reason: 'the Skip stands');
       expect(stages.prepared, [1, 1], reason: 'the dropped answer sent nothing back in line');
       expect(cards(container).where((n) => n.kind == NotificationKind.error), isEmpty);
       expect([for (final r in capture.records) if (r.fields['action'] == 'update.patch') r.fields], isEmpty,
@@ -1763,7 +1761,7 @@ void main() {
               1,
               const UpdateStageAsks(
                 UpdateWait(UpdateQuestionKind.unrecordedPatch, modId: 'Shrine'),
-                prepared: UpdateRunKept(unpacked: patchUnpack, answers: {'mod1': SkipThisMod()}),
+                prepared: UpdateRunKept(unpacked: patchUnpack),
               ),
             );
             await frames(t);

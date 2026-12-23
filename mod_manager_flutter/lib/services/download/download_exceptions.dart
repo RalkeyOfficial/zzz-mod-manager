@@ -7,6 +7,8 @@
 /// These carry developer-facing text only. The UI maps them onto l10n keys.
 library;
 
+import '../space_shortfall.dart';
+
 sealed class DownloadException implements Exception {
   const DownloadException(this.message);
 
@@ -79,14 +81,8 @@ class DownloadWriteException extends DownloadException {
 /// answer is unknown — which means a refusal can always say what it wanted and
 /// what it found, and a caller never has to phrase "there may not be room".
 class InsufficientSpaceException extends DownloadException {
-  const InsufficientSpaceException(
-    super.message, {
-    required this.requiredBytes,
-    required this.availableBytes,
-  });
+  const InsufficientSpaceException(super.message, this.shortfall);
 
-  /// Everything in flight has still to write, this transfer included.
-  final int requiredBytes;
-
-  final int availableBytes;
+  /// What it needed counts everything in flight still to write, this transfer included.
+  final SpaceShortfall shortfall;
 }

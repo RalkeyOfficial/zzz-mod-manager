@@ -21,9 +21,10 @@ import '../components/question_parts.dart';
 import '../components/resolve/resolve_fragments.dart' show formatResolveDate;
 import '../components/zenith_controls.dart';
 import '../components/zenith_dialog.dart';
-import 'import_selection_dialog.dart' show ImportFolderChoice;
+import 'import_selection_dialog.dart' show ImportFolderChoice, ImportPlan;
 import 'mod_name_text.dart';
 import 'mod_update_parts.dart' show UpdateGroup;
+import 'window_answer.dart';
 
 /// What a mod is filed under: a roster, category or Unassigned id, and the member for an agent that lists them. A null
 /// [character] is no answer yet, and [memberOpen] says nobody has said which member.
@@ -95,40 +96,15 @@ final class FoldersUpdate extends FoldersContext {
   final bool reinstall;
 }
 
-/// What the folders window was answered with: the folders ticked and how they are installed, or Don't install, Skip this update or Skip this reinstall ([declined]).
-/// Closing the window answers nothing, which is null.
-class FolderPick {
-  const FolderPick({required this.folders, this.combine = false, this.combinedName = '', this.mods = const <FolderMod>[]})
-      : declined = false;
-
-  const FolderPick.declined()
-      : folders = const <String>[],
-        combine = false,
-        combinedName = '',
-        mods = const <FolderMod>[],
-        declined = true;
-
-  /// The ticked folders' paths, in the order offered.
-  final List<String> folders;
-
-  /// One mod, named [combinedName]; otherwise each folder is its own.
-  final bool combine;
-  final String combinedName;
-
-  /// An install's mods: one per ticked folder in the order of [folders], or the one mod's alone with [combine].
-  final List<FolderMod> mods;
-
-  final bool declined;
-}
-
 /// Opens the folders window over [choices], each summarised in [summaries] by its path.
-Future<FolderPick?> showFoldersModal(
+/// Declined is Don't install, Skip this update or Skip this reinstall; an update's plan carries its folders alone.
+Future<WindowAnswer<ImportPlan>?> showFoldersModal(
   BuildContext context, {
   required FoldersContext question,
   required List<ImportFolderChoice> choices,
   Map<String, FolderSummary> summaries = const <String, FolderSummary>{},
 }) =>
-    showDialog<FolderPick>(
+    showDialog<WindowAnswer<ImportPlan>>(
       context: context,
       builder: (_) => FoldersModal(question: question, choices: choices, summaries: summaries),
     );
@@ -226,12 +202,12 @@ class _FoldersModalState extends State<FoldersModal> {
           picked: _filed.containsKey(row.key),
         ),
     ];
-    Navigator.of(context).pop(FolderPick(
+    Navigator.of(context).pop(WindowAnswer(ImportPlan(
       folders: [for (final choice in widget.choices) if (_ticked.contains(choice.path)) choice.path],
       combine: !_update && _combine,
       combinedName: _name.text.trim(),
       mods: mods,
-    ));
+    )));
   }
 
   @override
@@ -275,7 +251,7 @@ class _FoldersModalState extends State<FoldersModal> {
       headerPadding: const EdgeInsets.fromLTRB(24, 20, 24, 14),
       onSubmit: ready ? _confirm : null,
       footerStart: TextButton(
-        onPressed: () => Navigator.of(context).pop(const FolderPick.declined()),
+        onPressed: () => Navigator.of(context).pop(const WindowAnswer<ImportPlan>.declined()),
         child: Text(leave),
       ),
       actions: [QuestionFooterEnd(status: status, label: go, onPressed: ready ? _confirm : null)],

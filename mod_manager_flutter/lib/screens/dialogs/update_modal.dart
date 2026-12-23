@@ -8,7 +8,6 @@ import '../../l10n/app_localizations.dart';
 import '../../models/character_info.dart';
 import '../../models/gamebanana/gamebanana.dart';
 import '../../models/mod_download.dart';
-import '../../services/download/download_queue.dart';
 import '../../services/log/logger.dart';
 import '../../services/origin_write.dart';
 import '../../services/update_apply/update_space.dart';

@@ -11,6 +11,7 @@ import '../../utils/path_helper.dart';
 import '../layer_store.dart';
 import '../log/logger.dart';
 import '../platform_service_factory.dart';
+import '../space_shortfall.dart';
 import 'retention.dart';
 
 final Logger _log = Logger('snapshot');
@@ -533,16 +534,15 @@ class SnapshotService {
     }
   }
 
-  /// A refusal when [modFolder] provably will not fit in the backups volume, or null to carry on: an unknown free space, an empty folder, or room.
+  /// The shortfall when [modFolder] provably will not fit in the backups volume, or null to carry on: an unknown free space, an empty folder, or room.
   ///
   /// The free space is asked first, so an unknown one costs no walk. A walk that could not read everything still refuses when what it did read is over the free space, since the copy needs at least that.
-  Future<SnapshotNoRoom?> _spaceShortfall(Directory modFolder) async {
+  Future<SpaceShortfall?> _spaceShortfall(Directory modFolder) async {
     final freeSpace = _freeSpace ?? PlatformServiceFactory.getInstance().freeSpaceBytes;
     final available = await freeSpace(await _nearestExisting(rootPath));
     if (available == null) return null;
     final needed = (await measureDirectory(modFolder.path)).bytes;
-    if (needed <= available) return null;
-    return SnapshotNoRoom(requiredBytes: needed, availableBytes: available);
+    return spaceShortfallOf(required: needed, available: available);
   }
 
   /// [dirPath], or its nearest ancestor that exists: free space is asked of a path that exists, and `backups/` is made by the first snapshot.
@@ -592,23 +592,15 @@ class SnapshotService {
 /// What [SnapshotService.take] came to: a snapshot, or none, and when the reason is space, the figures.
 class SnapshotAttempt {
   const SnapshotAttempt.taken(ModSnapshot this.snapshot) : noRoom = null;
-  const SnapshotAttempt.refused(SnapshotNoRoom this.noRoom) : snapshot = null;
+  const SnapshotAttempt.refused(SpaceShortfall this.noRoom) : snapshot = null;
   const SnapshotAttempt.failed()
       : snapshot = null,
         noRoom = null;
 
   final ModSnapshot? snapshot;
 
-  /// Set when the snapshot was refused before copying because it would not fit.
-  final SnapshotNoRoom? noRoom;
-}
-
-/// A snapshot refused for space: what the mod folder holds and what the backups volume has free, in bytes. The words are the caller's.
-class SnapshotNoRoom {
-  const SnapshotNoRoom({required this.requiredBytes, required this.availableBytes});
-
-  final int requiredBytes;
-  final int availableBytes;
+  /// Set when the snapshot was refused before copying because it would not fit: what the mod folder holds, and what the backups volume has free.
+  final SpaceShortfall? noRoom;
 }
 
 /// Why a snapshot was taken. Shown in the restore list, because "before the

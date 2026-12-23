@@ -39,7 +39,7 @@ class _RefusingSnapshots extends SnapshotService {
     String? versionLabel,
     DateTime? now,
   }) async =>
-      const SnapshotAttempt.refused(SnapshotNoRoom(requiredBytes: 2, availableBytes: 1));
+      const SnapshotAttempt.refused((requiredBytes: 2, availableBytes: 1));
 }
 
 /// A mod that is off and stays off.

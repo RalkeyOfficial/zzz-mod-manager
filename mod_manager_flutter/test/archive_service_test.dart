@@ -25,14 +25,15 @@ File _makeZip(String zipPath, Map<String, String> entries) {
   return file;
 }
 
-/// An [UnpacksInFlight] that remembers the size of every unpack registered with it.
+/// An [UnpacksInFlight] that remembers every unpack registered with it.
 class _RecordingUnpacks extends UnpacksInFlight {
-  final List<int> begun = [];
+  final List<UnpackInFlight> begun = [];
 
   @override
-  void Function() begin(int bytes, Directory into) {
-    begun.add(bytes);
-    return super.begin(bytes, into);
+  UnpackInFlight begin() {
+    final unpack = super.begin();
+    begun.add(unpack);
+    return unpack;
   }
 }
 
@@ -346,8 +347,8 @@ void main() {
 
       expect(result.success, isFalse);
       expect(result.failure, ExtractFailure.insufficientSpace);
-      expect(result.requiredBytes, 5000);
-      expect(result.availableBytes, 4999);
+      expect(result.shortfall?.requiredBytes, 5000);
+      expect(result.shortfall?.availableBytes, 4999);
       expect(dest.listSync(), isEmpty,
           reason: 'a refusal must not leave half an unpack behind');
       expect(zip.existsSync(), isTrue,
@@ -439,7 +440,7 @@ void main() {
       );
 
       expect(result.failure, ExtractFailure.insufficientSpace);
-      expect(result.requiredBytes, 5000);
+      expect(result.shortfall?.requiredBytes, 5000);
       expect(dest.listSync(), isEmpty);
     }, skip: _sevenZip == null ? '7z not installed' : null);
 
@@ -503,32 +504,32 @@ void main() {
 
       test('counts what two unpacks in flight still have to write', () async {
         final unpacks = ledger(written: 1000);
-        unpacks.begin(4000, Directory(path.join(tmp.path, 'a')));
-        unpacks.begin(3000, Directory(path.join(tmp.path, 'b')));
+        unpacks.begin().writes = (bytes: 4000, into: Directory(path.join(tmp.path, 'a')));
+        unpacks.begin().writes = (bytes: 3000, into: Directory(path.join(tmp.path, 'b')));
 
         // 5000 for this one, 3000 and 2000 left for the others.
         final refused = await extract(unpacks, 9999);
         expect(refused.failure, ExtractFailure.insufficientSpace);
-        expect(refused.requiredBytes, 10000);
-        expect(refused.availableBytes, 9999);
+        expect(refused.shortfall?.requiredBytes, 10000);
+        expect(refused.shortfall?.availableBytes, 9999);
 
         expect((await extract(unpacks, 10000)).success, isTrue);
       });
 
       test('an unpack that has ended is not counted', () async {
         final unpacks = ledger();
-        final end = unpacks.begin(4000, Directory(path.join(tmp.path, 'a')));
+        final other = unpacks.begin()..writes = (bytes: 4000, into: Directory(path.join(tmp.path, 'a')));
         expect((await extract(unpacks, 5000)).failure, ExtractFailure.insufficientSpace);
 
-        end();
-        end();
+        other.end();
+        other.end();
         expect((await extract(unpacks, 5000)).success, isTrue);
         expect(unpacks.count, 0, reason: 'each unpack lets go of its place when it ends');
       });
 
       test('an unpack further along than its listing counts nothing more', () async {
         final unpacks = ledger(written: 9000);
-        unpacks.begin(4000, Directory(path.join(tmp.path, 'a')));
+        unpacks.begin().writes = (bytes: 4000, into: Directory(path.join(tmp.path, 'a')));
         expect((await extract(unpacks, 5000)).success, isTrue);
       });
 
@@ -546,7 +547,7 @@ void main() {
         );
 
         expect(result.success, isFalse);
-        expect(unpacks.begun, [5000], reason: 'it was registered before the unpack failed');
+        expect(unpacks.begun.single.writes?.bytes, 5000, reason: 'it was registered before the unpack failed');
         expect(unpacks.count, 0);
       });
 
@@ -568,7 +569,7 @@ void main() {
         expect(results.where((r) => r.success), hasLength(1));
         final refused = results.singleWhere((r) => !r.success);
         expect(refused.failure, ExtractFailure.insufficientSpace);
-        expect(refused.requiredBytes, 10000);
+        expect(refused.shortfall?.requiredBytes, 10000);
         expect(unpacks.count, 0);
       });
     });

@@ -19,6 +19,7 @@ import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
 import 'package:mod_manager_flutter/services/download/download_request.dart';
 import 'package:mod_manager_flutter/services/download/update_job.dart';
+import 'package:mod_manager_flutter/services/space_shortfall.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_layout.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_prepare.dart';
@@ -29,6 +30,7 @@ import 'package:mod_manager_flutter/utils/state_providers.dart';
 import 'package:path/path.dart' as p;
 
 import 'support/all_mods_harness.dart';
+import 'support/breaking_snapshots.dart';
 import 'support/held_write.dart';
 import 'support/localized_harness.dart';
 import 'support/log_capture.dart';
@@ -672,6 +674,52 @@ void main() {
       expect(container.read(modUpdateChecksProvider), isNot(contains(modName)));
     });
 
+    group("a patch layer's write, on what the folder's verdict becomes:", () {
+      const patchPage = 605460;
+      const verdict = UpdateCheck(outcome: UpdateOutcome.updateAvailable, subject: DownloadKey.patch(patchPage));
+
+      Future<DownloadJob> patchInstalled({UpdateKind kind = UpdateKind.update}) async {
+        temp.write(modName, 'Ellen.ini', ini);
+        temp.write(modName, 'Body.dds', 'v1');
+        await temp.writeOrigin(
+          modName,
+          origin(patches: [
+            patchFixture(fileId: 9, files: const [InstalledFile(path: 'Body.dds', role: InstalledFileRole.replaced)]),
+          ]),
+        );
+        return landed(zip('fix.zip', {'Fix/Body.dds': 'p2', 'Fix/New.dds': 'n2'})).copyWith(
+          update: UpdateTask(kind: kind, mods: [patchOf(modName, patchPage, heldFileId: 9)]),
+        );
+      }
+
+      test('a reinstall leaves it as it was, and removes no mark', () async {
+        final job = await patchInstalled(kind: UpdateKind.reinstall);
+        final ready = await prepared(job);
+        container.read(modUpdateChecksProvider.notifier).state = {modName: verdict};
+
+        final result = await writeUpdateJob(container, unpacked(job, ready));
+        expect(temp.read(modName, 'Body.dds'), 'p2');
+        expect(((result as UpdateStageWritten).report! as UpdateReport).removedMarks, isEmpty);
+        expect(container.read(modUpdateChecksProvider)[modName], same(verdict));
+      });
+
+      test('one that broke part-way drops it and keeps it as the mark it removed', () async {
+        final job = await patchInstalled();
+        final breaking = ProviderContainer(overrides: [
+          ...service.overrides,
+          snapshotServiceProvider.overrideWithValue(BreakingSnapshots(p.join(temp.root.path, 'backups'))),
+        ]);
+        addTearDown(breaking.dispose);
+        final ready = await prepared(job, within: breaking);
+        breaking.read(modUpdateChecksProvider.notifier).state = {modName: verdict};
+
+        final result = await writeUpdateJob(breaking, unpacked(job, ready)) as UpdateStageFailed;
+        expect(result.failure.kind, UpdateFailureKind.writtenPartway);
+        expect((result.report! as UpdateReport).removedMarks[modName], same(verdict));
+        expect(breaking.read(modUpdateChecksProvider), isNot(contains(modName)));
+      }, testOn: 'linux');
+    });
+
     test('no room for the snapshot halts the run, with both figures, and nothing is written', () async {
       await installed();
       final job = landed(plainZip());
@@ -687,8 +735,8 @@ void main() {
       final failure = ((await writeUpdateJob(full, unpacked(job, ready))) as UpdateStageFailed).failure;
       expect(failure.kind, UpdateFailureKind.noSpace);
       expect(failure.haltsRun, isTrue);
-      expect(failure.availableBytes, 1);
-      expect(failure.requiredBytes, greaterThan(1));
+      expect(failure.shortfall?.availableBytes, 1);
+      expect(failure.shortfall?.requiredBytes, greaterThan(1));
       expect(temp.read(modName, 'Body.dds'), 'v1');
     });
   });
@@ -735,13 +783,13 @@ void main() {
   });
 
   test('how a folder\'s failed write is called: a copy that failed part-way and a snapshot halt the run', () {
-    UpdateApplyResult failed(UpdateApplyFailure failure, {SnapshotNoRoom? room}) =>
+    UpdateApplyResult failed(UpdateApplyFailure failure, {SpaceShortfall? room}) =>
         UpdateApplyResult.failed(failure, snapshotNoRoom: room);
     expect(updateFailureOf(failed(UpdateApplyFailure.copy), folderId: 'Ellen').kind, UpdateFailureKind.writtenPartway);
     expect(updateFailureOf(failed(UpdateApplyFailure.snapshot), folderId: 'Ellen').kind, UpdateFailureKind.snapshotFailed);
     final noRoom = updateFailureOf(
-        failed(UpdateApplyFailure.snapshot, room: const SnapshotNoRoom(requiredBytes: 9, availableBytes: 3)), folderId: 'Ellen');
-    expect((noRoom.kind, noRoom.requiredBytes, noRoom.availableBytes), (UpdateFailureKind.noSpace, 9, 3));
+        failed(UpdateApplyFailure.snapshot, room: (requiredBytes: 9, availableBytes: 3)), folderId: 'Ellen');
+    expect((noRoom.kind, noRoom.shortfall), (UpdateFailureKind.noSpace, (requiredBytes: 9, availableBytes: 3)));
     expect(updateFailureOf(failed(UpdateApplyFailure.layout), folderId: 'Ellen').kind, UpdateFailureKind.refused);
     final blocked = updateFailureOf(failed(UpdateApplyFailure.recordBlocked), folderId: 'Ellen');
     expect((blocked.kind, blocked.haltsRun), (UpdateFailureKind.recordBlocked, false), reason: 'one folder of its own');
@@ -1190,8 +1238,10 @@ void main() {
         'Ellen': const UpdateCheck(outcome: UpdateOutcome.updateAvailable, subject: DownloadKey.base(100)),
         'Miyabi': const UpdateCheck(outcome: UpdateOutcome.updateAvailable, subject: DownloadKey.base(100)),
       };
-      final job = placing('Ellen.ini');
-      final ready = await answeredWith(job, {'Ellen': const SkipThisMod(), 'Miyabi': const PlaceAsPatch('Ellen')});
+      final job = placing('Ellen.ini').copyWith(modResults: [
+        UpdateModResult.skipped(baseOf('Ellen', 100, heldFileId: 1), UpdateSkipReason.skippedByUser),
+      ]);
+      final ready = await answeredWith(job, {'Miyabi': const PlaceAsPatch('Ellen')});
 
       final result = await writeUpdateJob(container, unpacked(job, ready));
       expect(result, isA<UpdateStageSkipped>());
@@ -1224,9 +1274,11 @@ void main() {
       expect(temp.read('Miyabi', 'Body.dds'), 'v1');
 
       // Skip on Miyabi's question leaves Miyabi as it was and writes Ellen.
-      final kept = (asks.prepared! as UpdateRunKept).withAnswer('Miyabi', const SkipThisMod());
-      final ready = await prepareUpdateJob(container, picks.copyWith(prepared: kept)) as UpdateStageReady;
-      final written = await writeUpdateJob(container, unpacked(picks, ready));
+      final skipped = picks.copyWith(prepared: asks.prepared, modResults: [
+        UpdateModResult.skipped(baseOf('Miyabi', 100, heldFileId: 1), UpdateSkipReason.skippedByUser),
+      ]);
+      final ready = await prepareUpdateJob(container, skipped) as UpdateStageReady;
+      final written = await writeUpdateJob(container, unpacked(skipped, ready));
       expect(resultFor(written, 'Ellen').end, UpdateModEnd.written);
       expect(resultFor(written, 'Miyabi').skipReason, UpdateSkipReason.skippedByUser);
       expect(temp.read('Ellen', 'Body.dds'), 'v2');

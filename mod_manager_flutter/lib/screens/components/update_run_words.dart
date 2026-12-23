@@ -11,6 +11,7 @@ import '../../services/download/download_job.dart';
 import '../../services/download/download_progress.dart';
 import '../../services/download/queue_policy.dart';
 import '../../services/download/update_job.dart';
+import '../../services/space_shortfall.dart';
 import '../../services/update_apply/update_applier.dart' show UpdateWriteStep, WriteStop;
 import '../../services/update_apply/update_undo.dart' show updateUndoRecordOf;
 import '../../utils/byte_format.dart';
@@ -229,12 +230,9 @@ String updateQuestionText(AppLocalizations loc, DownloadJob job, {int folderCoun
 /// Why an update failed: one of the run's own failures, or a transfer's.
 /// [keptIn] is the folder an archive that could not be unpacked was left in.
 String updateFailureText(AppLocalizations loc, Object? error, {String? keptIn}) => switch (error) {
-      UpdateFailure(:final kind, :final requiredBytes, :final availableBytes, :final into, :final stop) => switch (kind) {
-          UpdateFailureKind.noSpace when requiredBytes != null && availableBytes != null =>
-            loc.t('downloads.update.failure.no_space', params: {
-              'required': formatBytes(requiredBytes),
-              'available': formatBytes(availableBytes),
-            }),
+      UpdateFailure(:final kind, :final shortfall, :final into, :final stop) => switch (kind) {
+          UpdateFailureKind.noSpace when shortfall != null =>
+            loc.t('downloads.update.failure.no_space', params: shortfall.params),
           UpdateFailureKind.noSpace => loc.t('downloads.update.failure.no_space_unsized'),
           UpdateFailureKind.snapshotFailed => loc.t('downloads.update.failure.snapshot_failed'),
           UpdateFailureKind.rolledBack || UpdateFailureKind.writtenPartway when into != null => loc.t(
@@ -279,10 +277,7 @@ String downloadFailureText(AppLocalizations loc, Object? error) => switch (error
       DownloadHttpException(isGone: true) => loc.t('downloads.failed_gone'),
       DownloadHttpException(isRateLimited: true) => loc.t('downloads.failed_busy'),
       // Named with its numbers, or "not enough space" is a dead end.
-      InsufficientSpaceException(:final requiredBytes, :final availableBytes) => loc.t('downloads.failed_space', params: {
-          'required': formatBytes(requiredBytes),
-          'available': formatBytes(availableBytes),
-        }),
+      InsufficientSpaceException(:final shortfall) => loc.t('downloads.failed_space', params: shortfall.params),
       _ => loc.t('downloads.failed'),
     };
 

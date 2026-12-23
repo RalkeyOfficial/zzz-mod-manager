@@ -2,7 +2,7 @@ import 'package:path/path.dart' as p;
 
 import '../../l10n/app_localizations.dart';
 import '../../services/archive_service.dart';
-import '../../utils/byte_format.dart';
+import '../../services/space_shortfall.dart';
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
 
@@ -29,8 +29,7 @@ NotificationLines extractFailureMessage(
   AppLocalizations loc, {
   required String archivePath,
   ExtractFailure reason = ExtractFailure.other,
-  int? requiredBytes,
-  int? availableBytes,
+  SpaceShortfall? shortfall,
   NotificationCenter? notify,
 }) {
   final actions = [
@@ -41,16 +40,10 @@ NotificationLines extractFailureMessage(
   // whose body is numbers rather than the archive's path, and it says the
   // archive is still there in the same breath — nothing was written, so
   // clearing space and pressing install again is all there is to do.
-  if (reason == ExtractFailure.insufficientSpace &&
-      requiredBytes != null &&
-      availableBytes != null) {
+  if (reason == ExtractFailure.insufficientSpace && shortfall != null) {
     return NotificationLines(
       loc.t('marketplace.extract_no_space_title'),
-      loc.t('marketplace.extract_no_space_body', params: {
-        'required': formatBytes(requiredBytes),
-        'available': formatBytes(availableBytes),
-        'path': archivePath,
-      }),
+      loc.t('marketplace.extract_no_space_body', params: {...shortfall.params, 'path': archivePath}),
       kind: NotificationKind.error,
       actions: actions,
     );

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../../services/download/download_queue.dart';
+import '../../utils/state_providers.dart';
 import '../dialogs/update_modal.dart';
 import 'library_actions_host.dart';
 

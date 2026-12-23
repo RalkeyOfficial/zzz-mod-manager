@@ -27,6 +27,7 @@ import '../patch_detection.dart';
 import '../patch_placement.dart';
 import '../platform_service.dart';
 import '../platform_service_factory.dart';
+import '../space_shortfall.dart';
 import 'dropped_files.dart';
 import 'keybind_changes.dart';
 import 'update_layout.dart';
@@ -1441,7 +1442,7 @@ class UpdateApplyResult {
     UpdateApplyFailure failure, {
     ModSnapshot? snapshot,
     String? error,
-    SnapshotNoRoom? snapshotNoRoom,
+    SpaceShortfall? snapshotNoRoom,
     WriteStop? stop,
     bool reactivated = false,
   }) =>
@@ -1543,7 +1544,7 @@ class UpdateApplyResult {
   final List<String> missingPatchFiles;
 
   /// Set with [UpdateApplyFailure.snapshot] when the snapshot was refused for space, with both figures. Nothing was written.
-  final SnapshotNoRoom? snapshotNoRoom;
+  final SpaceShortfall? snapshotNoRoom;
 
   /// The uid the base's kept files went under when [UpdateApplier.applyBaseThenPatch] wrote it under the folder's stack,
   /// which the record after the files inserts it with. Null for every other write.
@@ -1613,7 +1614,7 @@ class PatchRemovalResult {
   final UpdateApplyFailure? failure;
 
   /// Set with [UpdateApplyFailure.snapshot] when the snapshot was refused for space, with both figures.
-  final SnapshotNoRoom? snapshotNoRoom;
+  final SpaceShortfall? snapshotNoRoom;
 
   bool get success => failure == null;
 }

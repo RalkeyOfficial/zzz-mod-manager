@@ -58,8 +58,8 @@ void main() {
     await expectLater(
       service.start(request(expectedSize: 2000)).done,
       throwsA(isA<InsufficientSpaceException>()
-          .having((e) => e.requiredBytes, 'required', 2000)
-          .having((e) => e.availableBytes, 'available', 500)),
+          .having((e) => e.shortfall.requiredBytes, 'required', 2000)
+          .having((e) => e.shortfall.availableBytes, 'available', 500)),
     );
     expect(transport.callCount, 0,
         reason: 'the point is not waiting for the failure');
@@ -159,7 +159,7 @@ void main() {
           ))
           .done,
       throwsA(isA<InsufficientSpaceException>()
-          .having((e) => e.requiredBytes, 'required', 1400)),
+          .having((e) => e.shortfall.requiredBytes, 'required', 1400)),
     );
 
     held.add(body);

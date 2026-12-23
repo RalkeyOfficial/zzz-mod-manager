@@ -15,6 +15,7 @@ import 'package:mod_manager_flutter/screens/dialogs/install_archive_flow.dart';
 import 'package:mod_manager_flutter/screens/dialogs/named_base_flow.dart';
 import 'package:mod_manager_flutter/screens/dialogs/patch_install_flow.dart';
 import 'package:mod_manager_flutter/screens/dialogs/patch_install_prompt.dart';
+import 'package:mod_manager_flutter/screens/dialogs/window_answer.dart';
 import 'package:mod_manager_flutter/services/download/download_handle.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
 import 'package:mod_manager_flutter/services/download/download_queue.dart';
@@ -146,7 +147,7 @@ void main() {
         ref,
         jobFor(file, prepared: waits.prepared, wait: waits.wait),
         prompt: (context, {required subjects, required library, bool combined = false}) async =>
-            PatchPromptAnswer({patchName: answer}),
+            WindowAnswer<Map<String, PatchDestination>>({patchName: answer}),
       );
     });
     return jobFor(file, prepared: (given as AnswerGiven).prepared);
@@ -297,7 +298,7 @@ void main() {
         context,
         ref,
         jobFor(archive, prepared: patch.prepared, wait: patch.wait),
-        prompt: (context, {required subjects, required library, bool combined = false}) async => PatchPromptAnswer(
+        prompt: (context, {required subjects, required library, bool combined = false}) async => WindowAnswer<Map<String, PatchDestination>>(
             {'Ellen Fix': newMod(GbFile(idRow: 6, file: 'ellen6.zip', filesize: 100, downloadUrl: '$url'))}),
       );
     });
@@ -339,7 +340,7 @@ void main() {
         ref,
         jobFor(archive, prepared: patch.prepared, wait: patch.wait),
         prompt: (context, {required subjects, required library, bool combined = false}) async =>
-            PatchPromptAnswer({'My fix': newMod(base)}),
+            WindowAnswer<Map<String, PatchDestination>>({'My fix': newMod(base)}),
       );
     });
 

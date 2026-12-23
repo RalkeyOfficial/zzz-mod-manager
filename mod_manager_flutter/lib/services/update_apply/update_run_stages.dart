@@ -12,7 +12,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
 
 import '../../models/character_info.dart';
-import '../../models/mod_download.dart';
 import '../../utils/state_providers.dart';
 import '../api_service.dart';
 import '../archive_service.dart';
@@ -243,10 +242,6 @@ Future<UpdateStageResult> writeUpdateJob(
         skipWhen: (mod) => busyNow(mod.id),
       );
     }
-    final patchNotRecorded = prepared is PreparedPatch && report.applied.any((applied) => applied.notRecorded);
-    if (prepared is PreparedPatch && report.outcome.changed && !patchNotRecorded && !job.isReinstall) {
-      report = await _withVerdictSettled(container, report, prepared, job.update!.primary.layer);
-    }
     final written = {for (final applied in report.applied) if (applied.result.success && !applied.notRecorded) applied.mod.id};
     // The write counter of each folder this job has written, as its last write of it started; null when another write overlapped it.
     // That write is the last to move it, so a counter past this is a write by something else since.
@@ -299,7 +294,7 @@ Future<UpdateStageResult> writeUpdateJob(
         // A patch layer changes what the folder's verdict says about it; the mod the update is for keeps it as the mark the write removed, so its row reads the same.
         // A mod of this job whose own update was not written keeps its verdict, since that update is still to take.
         final unwrittenOfJob = job.update!.modIn(into.id) != null && !written.contains(into.id);
-        if (onTop || !unwrittenOfJob) report = _withVerdictForgotten(container, report, into.id, keep: onTop);
+        if (onTop || !unwrittenOfJob) report = withVerdictForgotten(container, report, into.id, keep: onTop);
         results[mod.modId] = onTop
             ? UpdateModResult.written(mod, patchedInto: into.id)
             : UpdateModResult.skipped(mod, UpdateSkipReason.patchAddedElsewhere, patchedInto: into.id);
@@ -391,32 +386,8 @@ List<String> _leftOut(List<UpdateTarget> targets) {
     ..sort();
 }
 
-/// [report] with the session verdict of the folder [modId] dropped, as a write of a patch layer leaves it to its caller:
-/// the verdict names the folder's layers, and the write changed them.
-/// With [keep] it is kept in the report as the mark the write removed, as a base write keeps its own.
-UpdateReport _withVerdictForgotten(ProviderContainer container, UpdateReport report, String modId, {bool keep = true}) {
-  final mark = container.read(modUpdateChecksProvider)[modId];
-  forgetUpdateCheck(container, modId);
-  if (!keep || mark == null) return report;
-  return report.copyWith(removedMarks: {...report.removedMarks, modId: mark});
-}
-
-/// [report] once the patch file of [prepared] was written over its own [layer]: the folder's verdict says what is known now, or is dropped when that can't be told.
-Future<UpdateReport> _withVerdictSettled(ProviderContainer container, UpdateReport report, PreparedPatch prepared, DownloadKey layer) async {
-  final modId = prepared.request.mod.id;
-  final forgotten = _withVerdictForgotten(container, report, modId);
-  final mark = forgotten.removedMarks[modId];
-  if (mark == null) return forgotten;
-  final service = await container.read(modManagerServiceProvider.future);
-  final check = await checkAfterWrite(service, modId, mark, layer: layer, file: prepared.request.file);
-  if (check == null) return forgotten;
-  final checks = container.read(modUpdateChecksProvider.notifier);
-  checks.state = {...checks.state, modId: check};
-  return forgotten.copyWith(settledChecks: {...forgotten.settledChecks, modId: check});
-}
-
 /// The mods of [job] its write leaves out, by folder id, each skipped with why:
-/// those skipped one at a time at a question about each ([UpdateRunKept.answers]),
+/// those skipped one at a time at a question about each ([DownloadJob.modResults]),
 /// and those whose update was ignored or written by something else while the job waited ([_settledMeanwhile]).
 /// [primary] is the job's first mod as just read again; without it, it is read here,
 /// and when it is no longer in the library only the skips are known, since its own stage says the rest.
@@ -434,8 +405,8 @@ Future<Map<String, UpdateModResult>> modsLeftOut(ProviderContainer container, Do
 
 /// The mods of [job] skipped one at a time, at a question about each, by folder id.
 Map<String, UpdateModResult> _answeredSkips(DownloadJob job) => {
-      for (final mod in job.update!.mods)
-        if (job.updateKept?.answers[mod.modId] case SkipThisMod(:final reason)) mod.modId: UpdateModResult.skipped(mod, reason),
+      for (final result in job.modResults)
+        if (result.end == UpdateModEnd.skipped) result.mod.modId: result,
     };
 
 /// Which of a job's mods the write takes, and what came of the ones it does not.
@@ -765,11 +736,7 @@ Future<UpdateStageResult> _classify(
       return UpdateStageFailed(UpdateFailure(UpdateFailureKind.other, cause: StateError('unexpected $question')));
     case UpdateUnpackFailed(:final extraction):
       return UpdateStageFailed(extraction.failure == ExtractFailure.insufficientSpace
-          ? UpdateFailure(
-              UpdateFailureKind.noSpace,
-              requiredBytes: extraction.requiredBytes,
-              availableBytes: extraction.availableBytes,
-            )
+          ? UpdateFailure(UpdateFailureKind.noSpace, shortfall: extraction.shortfall)
           : UpdateFailure(UpdateFailureKind.unpackFailed, cause: extraction.failure));
     case UpdateNothingToInstall(:final unpacked):
       await ArchiveService.deleteExtraction(UpdateRunKept(unpacked: unpacked).unpackedFolders);
@@ -784,7 +751,7 @@ Future<UpdateStageResult> _classify(
 
 /// Whether [answer] settles the question [kind] about its mod. A file placed as a patch is not written by the wipe, so a patch nothing records is no loss to it.
 bool _answers(UpdateModAnswer? answer, UpdateQuestionKind kind) => switch (answer) {
-      SkipThisMod() || PlaceAsPatch() => true,
+      PlaceAsPatch() => true,
       UpdateAnyway() => kind == UpdateQuestionKind.unrecordedPatch,
       null => false,
     };
@@ -875,7 +842,7 @@ Future<bool> skipUpdateQuestion(
   final answered = queue.answerUpdate(
     job.seq,
     asking: wait.asking,
-    prepared: kept.withAnswer(mod.modId, SkipThisMod(reason)),
+    prepared: kept.copyWith(noQuestion: true),
     skipping: skip,
   );
   if (answered) logUpdateQuestionSkip(job, wait.question, reason, mod: mod);
@@ -902,11 +869,7 @@ UpdateFailure _refusalOf(UpdateTarget target) => target.preview.layout.problem =
 @visibleForTesting
 UpdateFailure updateFailureOf(UpdateApplyResult result, {required String folderId, String? into}) => switch (result.failure) {
       UpdateApplyFailure.snapshot => switch (result.snapshotNoRoom) {
-          final room? => UpdateFailure(
-              UpdateFailureKind.noSpace,
-              requiredBytes: room.requiredBytes,
-              availableBytes: room.availableBytes,
-            ),
+          final shortfall? => UpdateFailure(UpdateFailureKind.noSpace, shortfall: shortfall),
           null => UpdateFailure(UpdateFailureKind.snapshotFailed, cause: result.error),
         },
       UpdateApplyFailure.rolledBack =>

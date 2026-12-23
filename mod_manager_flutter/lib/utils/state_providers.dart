@@ -20,6 +20,8 @@ import '../services/gamebanana/gamebanana_client.dart';
 import '../services/backup/retention.dart';
 import '../services/backup/snapshot_service.dart';
 import '../services/bulk_update_check.dart';
+import '../services/download/download_queue.dart' show downloadQueueProvider;
+import '../services/download/queue_policy.dart' show layersInRun;
 import '../services/download_names.dart';
 import '../services/installed_mods_index.dart';
 import '../services/loadout_store.dart';
@@ -1388,7 +1390,7 @@ final libraryHasUpdatesProvider = Provider<bool>((ref) {
 
 /// The mods **anywhere in the library** with a newer file that can be installed, each with its verdict: what the
 /// "Update N" button counts and the bulk update dialog lists, less the ones already in an update run
-/// (`modsToUpdateProvider`).
+/// ([modsToUpdateProvider]).
 ///
 /// Not [libraryUpdateCountProvider]: that is the sidebar's number and counts every verdict that shows an update,
 /// including those with no file to name. A button that promised N cards and opened with fewer would be wrong, so this
@@ -1398,6 +1400,23 @@ final updatableModsProvider = Provider<List<(ModInfo, UpdateCheck)>>((ref) {
   if (checks.isEmpty) return const [];
   return installableUpdatesOf(ref.watch(modsProvider), checks);
 });
+
+/// The mods Update N offers: those with a newer file to install ([updatableModsProvider]) whose layer is not already in an update job that has not ended ([layersInRun]), one Cancel all reached included until its stage settles.
+/// A press during a run adds only these (`docs/update-runs.md` §9).
+final modsToUpdateProvider = Provider<List<(ModInfo, UpdateCheck)>>((ref) {
+  final updatable = ref.watch(updatableModsProvider);
+  if (updatable.isEmpty) return const [];
+  // Selected, so a progress tick does not recompute the list.
+  final inRun = ref.watch(downloadQueueProvider.select(layersInRun));
+  if (inRun.isEmpty) return updatable;
+  return [
+    for (final entry in updatable)
+      if (entry.$2.subject case final layer? when !inRun.contains(entry.$1.id, layer)) entry,
+  ];
+});
+
+/// How many mods [modsToUpdateProvider] holds: the N of "Update N".
+final modsToUpdateCountProvider = Provider<int>((ref) => ref.watch(modsToUpdateProvider).length);
 
 /// Whether the list of mods to update is open, so a second press of Update N, on this page or another, opens no second
 /// one. Set by `showUpdateModal`.

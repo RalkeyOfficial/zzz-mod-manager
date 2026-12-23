@@ -13,7 +13,6 @@ import '../../models/character_info.dart';
 import '../../models/origin_enums.dart';
 import '../../services/bulk_assume_current.dart';
 import '../../services/bulk_update_check.dart';
-import '../../services/download/download_queue.dart';
 import '../../services/loadout_store.dart';
 import '../../services/origin_write.dart';
 import '../../utils/byte_format.dart';

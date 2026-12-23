@@ -1276,7 +1276,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           await cleanupTempFolders();
           return;
         }
-        final plan = answer.plan;
+        final plan = answer.given;
         if (plan == null) {
           declinedFolders = true;
           continue;
@@ -1592,8 +1592,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           final lines = importFailureMessage(
             loc,
             failure,
-            requiredBytes: result.requiredBytes,
-            availableBytes: result.availableBytes,
+            shortfall: result.shortfall,
             container: container,
           );
           notify.error(lines.title, body: lines.body, actions: lines.actions);

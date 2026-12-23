@@ -62,8 +62,7 @@ void main() {
       en,
       archivePath: archive,
       reason: ExtractFailure.insufficientSpace,
-      requiredBytes: 2254857830,
-      availableBytes: 734003200,
+      shortfall: (requiredBytes: 2254857830, availableBytes: 734003200),
     );
 
     expect(lines.body, contains('2.1 GB'));
@@ -94,8 +93,7 @@ void main() {
         loc,
         archivePath: archive,
         reason: ExtractFailure.insufficientSpace,
-        requiredBytes: 2254857830,
-        availableBytes: 734003200,
+        shortfall: (requiredBytes: 2254857830, availableBytes: 734003200),
       );
       expect(lines.title, isNot(startsWith('marketplace.')));
       expect(lines.body, isNot(startsWith('marketplace.')));
@@ -124,7 +122,7 @@ void main() {
     final notify = container.read(notificationsProvider.notifier);
     for (final reason in ExtractFailure.values) {
       final lines = extractFailureMessage(en,
-          archivePath: archive, reason: reason, requiredBytes: 2, availableBytes: 1, notify: notify);
+          archivePath: archive, reason: reason, shortfall: (requiredBytes: 2, availableBytes: 1), notify: notify);
       expect(lines.actions.map((a) => a.label), ['Open folder'], reason: '$reason');
     }
     expect(extractFailureMessage(en, archivePath: archive).actions, isEmpty);

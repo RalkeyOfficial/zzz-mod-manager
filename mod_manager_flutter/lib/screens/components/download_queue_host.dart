@@ -1145,7 +1145,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
           ),
         );
         if (!opened) return false;
-        final chosen = picked?.folders;
+        final chosen = picked?.given?.folders;
         return _settle(
           container,
           job,
@@ -1170,7 +1170,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
         if (!mounted) return false;
         final (:opened, :answer) = await _inWindow(job.seq, wait.asking, () => showUpdatePatchModal(context, question));
         if (!opened) return false;
-        final into = answer?.modId;
+        final into = answer?.given;
         return _settle(
           container,
           job,

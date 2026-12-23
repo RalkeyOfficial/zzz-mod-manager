@@ -453,7 +453,7 @@ void main() {
       ]);
       seeded.settleUpdate(
         101,
-        const UpdateStageFailed(UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 10, availableBytes: 2)),
+        const UpdateStageFailed(UpdateFailure(UpdateFailureKind.noSpace, shortfall: (requiredBytes: 10, availableBytes: 2))),
       );
       expect(jobOf(101).state, DownloadJobState.failed);
       for (final seq in [102, 103, 104, 105]) {
@@ -478,7 +478,7 @@ void main() {
         updateJob(102, state: DownloadJobState.downloaded),
         updateJob(103, state: DownloadJobState.updating, step: UpdateStep.unpacking),
       ]);
-      const failure = UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 10, availableBytes: 2);
+      const failure = UpdateFailure(UpdateFailureKind.noSpace, shortfall: (requiredBytes: 10, availableBytes: 2));
       seeded.settleUpdate(101, const UpdateStageFailed(failure));
 
       final halted = capture.withMessage('update run halted');

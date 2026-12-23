@@ -59,7 +59,7 @@ class UpdateReport {
   /// What those add up to: whether the library changed, and which marks were settled.
   final GroupWriteOutcome outcome;
 
-  /// The marks the write removed, by folder id, as they stood. A patch write removes none: the caller drops the folder's verdict.
+  /// The marks the write removed, by folder id, as they stood.
   final Map<String, UpdateCheck> removedMarks;
 
   /// What the session's check says in place of a removed mark ([verdictAfterTaking]), by folder id, for Undo to tell it from a later check's.
@@ -219,7 +219,7 @@ Future<UpdateReport> _writeFolders(
   };
   final settled = <String, UpdateCheck>{};
   for (final MapEntry(key: id, value: mark) in removed.entries) {
-    final check = await checkAfterWrite(prepared.services.mods, id, mark, layer: DownloadKey.base(request.remoteModId), file: request.file);
+    final check = await _checkAfterWrite(prepared.services.mods, id, mark, layer: DownloadKey.base(request.remoteModId), file: request.file);
     if (check != null) settled[id] = check;
   }
   notifier.state = {
@@ -231,7 +231,7 @@ Future<UpdateReport> _writeFolders(
 }
 
 /// What the folder [modId]'s check says now that [file] was written over its [layer], from [mark] and the record on disk, or null to drop it ([verdictAfterTaking]).
-Future<UpdateCheck?> checkAfterWrite(
+Future<UpdateCheck?> _checkAfterWrite(
   ModManagerService mods,
   String modId,
   UpdateCheck mark, {
@@ -366,7 +366,7 @@ Future<UpdateReport> _writePatch(
   final outcome = _withPlacement(const GroupWriteOutcome(settledMarks: <String>{}, changed: false), applied);
   if (!result.success) {
     if (outcome.changed) container.invalidate(libraryProvider);
-    return UpdateReport(applied: applied, outcome: outcome);
+    return _withVerdictSettled(container, services.mods, UpdateReport(applied: applied, outcome: outcome), request);
   }
   final mods = services.mods;
 
@@ -399,7 +399,36 @@ Future<UpdateReport> _writePatch(
   container.invalidate(modBackupsProvider);
   container.invalidate(libraryProvider);
 
-  return UpdateReport(applied: applied, outcome: outcome);
+  return _withVerdictSettled(container, mods, UpdateReport(applied: applied, outcome: outcome), request);
+}
+
+/// [report] with the session verdict of the folder [modId] dropped: the verdict names the folder's layers, and a write of a patch layer changed them.
+/// With [keep] it is kept in the report as the mark the write removed, as a base write keeps its own.
+UpdateReport withVerdictForgotten(ProviderContainer container, UpdateReport report, String modId, {bool keep = true}) {
+  final mark = container.read(modUpdateChecksProvider)[modId];
+  forgetUpdateCheck(container, modId);
+  if (!keep || mark == null) return report;
+  return report.copyWith(removedMarks: {...report.removedMarks, modId: mark});
+}
+
+/// [report] once the patch file of [request] was written over its own layer: the folder's verdict says what is known now, or is dropped when that can't be told.
+/// It stays as it was after a write that changed nothing, one whose record was not saved, and a reinstall.
+Future<UpdateReport> _withVerdictSettled(
+  ProviderContainer container,
+  ModManagerService mods,
+  UpdateReport report,
+  UpdateRequest request,
+) async {
+  if (!report.outcome.changed || request.reinstall || report.applied.single.notRecorded) return report;
+  final modId = request.mod.id;
+  final forgotten = withVerdictForgotten(container, report, modId);
+  final mark = forgotten.removedMarks[modId];
+  if (mark == null) return forgotten;
+  final check = await _checkAfterWrite(mods, modId, mark, layer: request.layer, file: request.file);
+  if (check == null) return forgotten;
+  final checks = container.read(modUpdateChecksProvider.notifier);
+  checks.state = {...checks.state, modId: check};
+  return forgotten.copyWith(settledChecks: {...forgotten.settledChecks, modId: check});
 }
 
 /// Places [source] over [mod]'s [folder] as the layer [layer], or as a new layer on top when it is null

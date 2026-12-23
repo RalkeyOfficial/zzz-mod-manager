@@ -10,6 +10,7 @@ import 'package:mod_manager_flutter/screens/components/question_parts.dart';
 import 'package:mod_manager_flutter/screens/components/character_pick.dart';
 import 'package:mod_manager_flutter/screens/dialogs/folders_modal.dart';
 import 'package:mod_manager_flutter/screens/dialogs/import_selection_dialog.dart';
+import 'package:mod_manager_flutter/screens/dialogs/window_answer.dart';
 import 'package:mod_manager_flutter/services/archive_folder_summary.dart';
 import 'package:path/path.dart' as p;
 
@@ -37,7 +38,7 @@ void main() {
                   folders,
                   defaultCombinedName: 'Grace-HazekerRedux',
                 ))
-                    ?.plan;
+                    ?.given;
                 // Emulate the caller: mutate the ORIGINAL list.
                 folders
                   ..clear()
@@ -69,14 +70,14 @@ void main() {
         path: '/x/Shark Hoodie (Hood down)', files: 40, images: 0, bytes: 139 * 1024 * 1024, firstIni: 'SharkHoodie.ini'),
   };
 
-  Future<List<FolderPick?>> open(
+  Future<List<WindowAnswer<ImportPlan>?>> open(
     WidgetTester tester,
     FoldersContext question,
     List<ImportFolderChoice> choices, {
     Size surfaceSize = const Size(1440, 900),
     Locale locale = const Locale('en'),
   }) async {
-    final answers = <FolderPick?>[];
+    final answers = <WindowAnswer<ImportPlan>?>[];
     await pumpLocalized(
       tester,
       Builder(
@@ -140,8 +141,8 @@ void main() {
       await tester.tap(find.text('Install 2 mods'));
       await tester.pumpAndSettle();
 
-      expect(answers.single!.folders, [hood.path, down.path]);
-      expect(answers.single!.combine, isFalse);
+      expect(answers.single!.given!.folders, [hood.path, down.path]);
+      expect(answers.single!.given!.combine, isFalse);
     });
 
     testWidgets('One mod makes one, under the name given', (tester) async {
@@ -157,8 +158,8 @@ void main() {
       await tester.tap(find.text('Install 1 mod'));
       await tester.pumpAndSettle();
 
-      expect(answers.single!.combine, isTrue);
-      expect(answers.single!.combinedName, 'Shark Hoodie');
+      expect(answers.single!.given!.combine, isTrue);
+      expect(answers.single!.given!.combinedName, 'Shark Hoodie');
     });
 
     testWidgets("One mod under a name a mod can't have is refused, and separate mods don't mind it", (tester) async {
@@ -195,7 +196,7 @@ void main() {
       await tester.tap(find.text('Install 2 mods'));
       await tester.pumpAndSettle();
 
-      expect([for (final mod in answers.single!.mods) (mod.name, mod.character, mod.picked)], [
+      expect([for (final mod in answers.single!.given!.mods) (mod.name, mod.character, mod.picked)], [
         ('Hood up', 'ellen', false),
         ('Shark Hoodie (Hood down)', 'ellen', false),
       ]);
@@ -215,8 +216,8 @@ void main() {
       await tester.tap(find.text('Install 1 mod'));
       await tester.pumpAndSettle();
 
-      expect(answers.single!.combinedName, 'Shark Hoodie');
-      expect(answers.single!.mods.single.name, 'Shark Hoodie');
+      expect(answers.single!.given!.combinedName, 'Shark Hoodie');
+      expect(answers.single!.given!.mods.single.name, 'Shark Hoodie');
     });
 
     testWidgets("an agent with members whose member isn't known yet is named alone", (tester) async {
@@ -249,7 +250,7 @@ void main() {
       await tester.tap(find.text('Install 1 mod'));
       await tester.pumpAndSettle();
 
-      expect((answers.single!.mods.single.character, answers.single!.mods.single.picked), ('miyabi', true));
+      expect((answers.single!.given!.mods.single.character, answers.single!.given!.mods.single.picked), ('miyabi', true));
     });
 
     testWidgets("an empty, refused or repeated name, or one typed that the library has, holds Install back",
@@ -382,8 +383,8 @@ void main() {
 
       await tester.tap(find.text('Update Pastel Burnice'));
       await tester.pumpAndSettle();
-      expect(answers.single!.folders, [noJacket.path]);
-      expect(answers.single!.combine, isFalse);
+      expect(answers.single!.given!.folders, [noJacket.path]);
+      expect(answers.single!.given!.combine, isFalse);
     });
 
     testWidgets('Skip this update is an answer, and closing the window is none', (tester) async {
@@ -416,7 +417,7 @@ void main() {
     });
 
     testWidgets('only one can be picked, beside a folder that is not one', (tester) async {
-      final answers = <FolderPick?>[];
+      final answers = <WindowAnswer<ImportPlan>?>[];
       await pumpLocalized(
         tester,
         Builder(
@@ -445,7 +446,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Install 1 mod'));
       await tester.pumpAndSettle();
-      expect(answers.single!.folders, [nsfw.path, extras.path]);
+      expect(answers.single!.given!.folders, [nsfw.path, extras.path]);
     });
   });
 

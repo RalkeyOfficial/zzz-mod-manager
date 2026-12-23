@@ -100,8 +100,8 @@ void main() {
     final result = await serviceWith(free: 999).importMods([folder]);
 
     expect(result.failure, ImportFailure.notEnoughSpace);
-    expect(result.requiredBytes, 1000);
-    expect(result.availableBytes, 999);
+    expect(result.shortfall?.requiredBytes, 1000);
+    expect(result.shortfall?.availableBytes, 999);
     expect(result.imported, isEmpty);
     expect(modsInLibrary(), isEmpty,
         reason: 'a refusal must not leave half a mod in the library');
@@ -126,7 +126,7 @@ void main() {
 
     final result = await serviceWith(free: 1000).importMods([first, second]);
 
-    expect(result.requiredBytes, 1200);
+    expect(result.shortfall?.requiredBytes, 1200);
     expect(modsInLibrary(), isEmpty);
   });
 
@@ -171,7 +171,7 @@ void main() {
         .importCombinedMod([first, second], 'Ellen Swimsuit Set');
 
     expect(result.failure, ImportFailure.notEnoughSpace);
-    expect(result.requiredBytes, 1200);
+    expect(result.shortfall?.requiredBytes, 1200);
     expect(modsInLibrary(), isEmpty,
         reason: 'the mod folder is created after the check, not before');
   });

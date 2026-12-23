@@ -7,6 +7,7 @@ import '../../services/patch_destination_ranking.dart';
 import '../../services/patch_refusal.dart';
 import '../components/library_mod_picker.dart' show LibraryPickCheck;
 import 'patch_modal.dart';
+import 'window_answer.dart';
 
 /// Which rule found a patch, and so what the prompt may say about it.
 ///
@@ -133,26 +134,14 @@ Future<Map<String, PatchDestination>?> showPatchInstallPrompt(
   required List<ModInfo> library,
   bool combined = false,
 }) async =>
-    (await askPatchInstall(context, subjects: subjects, library: library, combined: combined))?.destinations;
-
-/// What the patch prompt was answered with: the destinations, or Don't install.
-class PatchPromptAnswer {
-  const PatchPromptAnswer(this.destinations);
-
-  const PatchPromptAnswer.declined() : destinations = null;
-
-  /// Per planned mod name; null for Don't install.
-  final Map<String, PatchDestination>? destinations;
-
-  bool get declined => destinations == null;
-}
+    (await askPatchInstall(context, subjects: subjects, library: library, combined: combined))?.given;
 
 /// The patch prompt, telling Don't install apart from a window closed without an answer (null), which leaves a waiting download waiting.
 ///
 /// **Nothing here is answered for the user.** The destinations are ordered by what the patch's own files and its author's requirement point at,
 /// and that is where it stops: nothing is preselected, nothing is hidden, and the confirm button stays disabled until a folder is actually chosen (`docs/patch-destinations.md`).
 /// [source], [characterId] and [patchAuthor] are what the window's header and hints say about the download.
-Future<PatchPromptAnswer?> askPatchInstall(
+Future<WindowAnswer<Map<String, PatchDestination>>?> askPatchInstall(
   BuildContext context, {
   required List<PatchInstallSubject> subjects,
   required List<ModInfo> library,

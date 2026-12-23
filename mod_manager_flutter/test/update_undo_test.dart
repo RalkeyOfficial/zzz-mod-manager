@@ -96,7 +96,7 @@ class _Snapshots extends SnapshotService {
     DateTime? now,
   }) async {
     if (refuseFor.contains(modName) || refuseOnceFor.remove(modName)) {
-      return const SnapshotAttempt.refused(SnapshotNoRoom(requiredBytes: 2, availableBytes: 1));
+      return const SnapshotAttempt.refused((requiredBytes: 2, availableBytes: 1));
     }
     final attempt = await super.take(
       modName: modName,

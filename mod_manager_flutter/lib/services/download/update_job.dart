@@ -5,6 +5,7 @@ library;
 
 import '../../models/gamebanana/gb_file.dart';
 import '../../models/mod_download.dart';
+import '../space_shortfall.dart';
 import '../update_apply/update_applier.dart' show BrokenMod, UpdateWriteStep, WriteStop;
 import 'download_exceptions.dart';
 import 'download_job.dart';
@@ -163,7 +164,7 @@ class UpdateWait {
       UpdateWait(question, modId: modId, passwordFailed: passwordFailed, asking: asking);
 }
 
-/// What the user answered about one mod of an update job (`docs/update-runs.md` §6).
+/// What the user answered about one mod of an update job (`docs/update-runs.md` §6). A Skip is no answer: it is that mod's result ([UpdateModResult.skipped]) while the job goes on.
 /// Kept with the job's unpack, so the next preview of it, the write's included, does not ask again.
 sealed class UpdateModAnswer {
   const UpdateModAnswer();
@@ -180,13 +181,6 @@ final class PlaceAsPatch extends UpdateModAnswer {
   const PlaceAsPatch(this.intoModId);
 
   final String intoModId;
-}
-
-/// Skip, at a question about this mod while the job's other mods go on. [reason] is why, the user's own Skip unless the answer found the mod gone.
-final class SkipThisMod extends UpdateModAnswer {
-  const SkipThisMod([this.reason = UpdateSkipReason.skippedByUser]);
-
-  final UpdateSkipReason reason;
 }
 
 /// Why an update job failed after its bytes landed. A transfer failure is the download's own exception instead.
@@ -240,13 +234,12 @@ enum UpdateFailureKind {
 }
 
 class UpdateFailure {
-  const UpdateFailure(this.kind, {this.requiredBytes, this.availableBytes, this.cause, this.into, this.stop, this.broken});
+  const UpdateFailure(this.kind, {this.shortfall, this.cause, this.into, this.stop, this.broken});
 
   final UpdateFailureKind kind;
 
   /// What the refused step needed and found, for [UpdateFailureKind.noSpace].
-  final int? requiredBytes;
-  final int? availableBytes;
+  final SpaceShortfall? shortfall;
 
   /// What went wrong underneath, for the log and a Copy details.
   final Object? cause;

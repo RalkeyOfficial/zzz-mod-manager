@@ -4,17 +4,16 @@ import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as path;
 
-import '../utils/byte_format.dart';
 import '../utils/directory_copy.dart';
 import '../utils/process_probe.dart';
 import '../utils/seven_zip_listing.dart';
-import 'archive_activity.dart';
 import 'archive_hash.dart';
 import 'folder_contents.dart';
 import 'ini_resources.dart';
 import 'log/logger.dart';
 import 'platform_service_factory.dart';
 import 'shader_fixes/zzmi_layout.dart';
+import 'space_shortfall.dart';
 import 'unpacks_in_flight.dart';
 
 final Logger _log = Logger('archive');
@@ -31,7 +30,7 @@ enum ExtractFailure {
 
   /// The unpacked files will not fit where they have to be written. Also
   /// something the user can fix, and the numbers say by how much — see
-  /// [ArchiveExtractionResult.requiredBytes].
+  /// [ArchiveExtractionResult.shortfall].
   insufficientSpace,
 
   /// The archive is encrypted and no password was given: its listing said so
@@ -77,13 +76,12 @@ class ArchiveExtractionResult {
   /// `services/archive_hash.dart`.
   final String? archiveMd5;
 
-  /// What the unpack needed and what the volume had, in bytes.
+  /// What the unpack needed and what the volume had.
   ///
   /// Set only for [ExtractFailure.insufficientSpace], where they are the whole
   /// message: "not enough space" without a number leaves the user guessing how
   /// much to clear.
-  final int? requiredBytes;
-  final int? availableBytes;
+  final SpaceShortfall? shortfall;
 
   /// Each folder in [extractedFolders] whose `ShaderFixes/` import filled from a
   /// folder of another name, mapped to that folder's name (`docs/shader-fixes.md` §2).
@@ -96,8 +94,7 @@ class ArchiveExtractionResult {
     this.extractedFolders,
     this.extractionRoot,
     this.archiveMd5,
-    this.requiredBytes,
-    this.availableBytes,
+    this.shortfall,
     this.shaderSources = const {},
   });
 
@@ -131,18 +128,15 @@ class ArchiveExtractionResult {
   ///
   /// The message is formatted rather than raw byte counts because one caller —
   /// the drag-in path — shows `error` to the user verbatim.
-  factory ArchiveExtractionResult.noSpace({
-    required int requiredBytes,
-    required int availableBytes,
-  }) =>
-      ArchiveExtractionResult(
-        success: false,
-        error: 'Unpacking needs ${formatBytes(requiredBytes)}, '
-            '${formatBytes(availableBytes)} free',
-        failure: ExtractFailure.insufficientSpace,
-        requiredBytes: requiredBytes,
-        availableBytes: availableBytes,
-      );
+  factory ArchiveExtractionResult.noSpace(SpaceShortfall shortfall) {
+    final params = shortfall.params;
+    return ArchiveExtractionResult(
+      success: false,
+      error: 'Unpacking needs ${params['required']}, ${params['available']} free',
+      failure: ExtractFailure.insufficientSpace,
+      shortfall: shortfall,
+    );
+  }
 }
 
 /// What one listing of an archive said, taken without a password: its unpacked size, and whether it is locked.
@@ -231,10 +225,9 @@ class ArchiveService {
     final started = DateTime.now();
     // The directory this call made, which every failure deletes. A destination the caller passed is the caller's.
     Directory? made;
-    void Function()? endUnpack;
-    // Held for the whole unpack so the storage reclaim can see work the
-    // download queue cannot: a dragged-in archive has no job behind it.
-    ArchiveActivity.begin();
+    // Held for the whole unpack so the storage reclaim can see work the download queue cannot: a dragged-in archive has no job behind it.
+    final inFlight = unpacks ?? UnpacksInFlight.shared;
+    final unpack = inFlight.begin();
     try {
       final tempExtractDir = destinationDir ??
           (made = await Directory.systemTemp.createTemp('zzz_archive_extract_'));
@@ -308,16 +301,15 @@ class ArchiveService {
       // volume out leaves a half-written folder tree to clean up and reports an
       // I/O error that names none of it, and the destination is `/tmp` — on
       // most Linux desktops a tmpfs, so filling it fills memory.
-      final inFlight = unpacks ?? UnpacksInFlight.shared;
       final shortfall = await inFlight.serialised(() async {
-        final refusal = await _spaceShortfall(
+        final short = await _spaceShortfall(
           needed,
           tempExtractDir,
           freeSpace ?? PlatformServiceFactory.getInstance().freeSpaceBytes,
           inFlight,
         );
-        if (refusal == null && needed != null && needed > 0) endUnpack = inFlight.begin(needed, tempExtractDir);
-        return refusal;
+        if (short == null && needed != null && needed > 0) unpack.writes = (bytes: needed, into: tempExtractDir);
+        return short;
       });
       if (shortfall != null) {
         _log.warning('refused for space', fields: {
@@ -327,7 +319,7 @@ class ArchiveService {
           'in_flight': inFlight.count,
           'into': tempExtractDir.path,
         });
-        return refused(shortfall);
+        return refused(ArchiveExtractionResult.noSpace(shortfall));
       }
 
       bool isExtracted = false;
@@ -406,8 +398,7 @@ class ArchiveService {
       if (dir != null) await _deleteQuietly(dir);
       return ArchiveExtractionResult.failure('Extraction failed: $error');
     } finally {
-      endUnpack?.call();
-      ArchiveActivity.end();
+      unpack.end();
     }
   }
 
@@ -581,7 +572,7 @@ class ArchiveService {
     }
   }
 
-  /// A refusal when the unpack provably will not fit, or null to carry on.
+  /// The shortfall when the unpack provably will not fit, or null to carry on.
   ///
   /// **Null covers three different unknowns, and all of them proceed**: the size
   /// could not be read, the free space could not be read, or there is room. A
@@ -590,7 +581,7 @@ class ArchiveService {
   /// user has an archive they cannot install and no way to tell why.
   ///
   /// What the other unpacks in flight still have to write is part of what this one has to fit beside, so the figure named can exceed this archive's size.
-  static Future<ArchiveExtractionResult?> _spaceShortfall(
+  static Future<SpaceShortfall?> _spaceShortfall(
     int? needed,
     Directory destination,
     Future<int?> Function(String path) freeSpace,
@@ -600,13 +591,7 @@ class ArchiveService {
 
     // The others first, so the free space is read after them: what they write meanwhile is then off both figures.
     final required = needed + await unpacks.stillToWrite();
-    final available = await freeSpace(destination.path);
-    if (available == null || required <= available) return null;
-
-    return ArchiveExtractionResult.noSpace(
-      requiredBytes: required,
-      availableBytes: available,
-    );
+    return spaceShortfallOf(required: required, available: await freeSpace(destination.path));
   }
 
   static Future<bool> _extractZip(File archiveFile, Directory destination) async {

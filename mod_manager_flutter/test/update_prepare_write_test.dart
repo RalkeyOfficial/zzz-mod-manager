@@ -573,7 +573,7 @@ void main() {
       expect(events, ['step savingSnapshot', 'step replacingFiles']);
       expect(report.applied.single.result.success, isTrue);
       expect(report.outcome.changed, isTrue);
-      expect(report.removedMarks, isEmpty, reason: 'the caller drops the folder\'s verdict for a patch');
+      expect(report.removedMarks, isEmpty, reason: 'the folder had no verdict to drop');
       expect(temp.read(modName, 'Textures/Patch.dds'), 'v2');
       expect(temp.read(modName, 'Body.dds'), 'v1', reason: 'the base stays where it is');
       expect(temp.originOf(modName)?.downloadOf(DownloadKey.patch(patchId))?.fileId, 3);

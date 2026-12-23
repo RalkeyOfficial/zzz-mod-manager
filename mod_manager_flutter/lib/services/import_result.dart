@@ -1,3 +1,5 @@
+import 'space_shortfall.dart';
+
 /// What an import did, and why it did nothing when it did nothing.
 ///
 /// **A null [failure] with nothing imported means a genuine duplicate** — the
@@ -10,8 +12,7 @@ class ImportResult {
     required this.imported,
     this.autoTags = const {},
     this.failure,
-    this.requiredBytes,
-    this.availableBytes,
+    this.shortfall,
   });
 
   /// Imported nothing, because there was nothing to import.
@@ -19,20 +20,16 @@ class ImportResult {
       : imported = const [],
         autoTags = const {},
         failure = null,
-        requiredBytes = null,
-        availableBytes = null;
+        shortfall = null;
 
   const ImportResult.failed(ImportFailure this.failure)
       : imported = const [],
         autoTags = const {},
-        requiredBytes = null,
-        availableBytes = null;
+        shortfall = null;
 
   /// Refused before copying anything, because the library volume cannot hold it.
-  const ImportResult.noSpace({
-    required int this.requiredBytes,
-    required int this.availableBytes,
-  })  : imported = const [],
+  const ImportResult.noSpace(SpaceShortfall this.shortfall)
+      : imported = const [],
         autoTags = const {},
         failure = ImportFailure.notEnoughSpace;
 
@@ -47,8 +44,7 @@ class ImportResult {
 
   /// What the copy needed and what the volume had, for
   /// [ImportFailure.notEnoughSpace] and nothing else.
-  final int? requiredBytes;
-  final int? availableBytes;
+  final SpaceShortfall? shortfall;
 }
 
 /// Why an import installed nothing, where the answer changes what the user does

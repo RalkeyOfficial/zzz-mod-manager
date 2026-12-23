@@ -52,7 +52,7 @@ class _RefusingSnapshots extends SnapshotService {
     String? versionLabel,
     DateTime? now,
   }) async =>
-      const SnapshotAttempt.refused(SnapshotNoRoom(requiredBytes: 2, availableBytes: 1));
+      const SnapshotAttempt.refused((requiredBytes: 2, availableBytes: 1));
 }
 
 /// A snapshot store whose retention throws, after a write that took its snapshot.
@@ -455,7 +455,7 @@ void main() {
     testWidgets('no room for the snapshot offers the guide, and a snapshot that failed otherwise does not', (tester) async {
       await mount(tester);
       for (final (room, offered) in [
-        (const SnapshotNoRoom(requiredBytes: 2, availableBytes: 1), ['How to fix it']),
+        ((requiredBytes: 2, availableBytes: 1), ['How to fix it']),
         (null, <String>[]),
       ]) {
         final lines = updateFailureMessage(

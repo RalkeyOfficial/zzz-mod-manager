@@ -15,6 +15,7 @@ import 'package:mod_manager_flutter/screens/components/question_parts.dart';
 import 'package:mod_manager_flutter/screens/components/zenith_controls.dart' show DottedGround;
 import 'package:mod_manager_flutter/screens/dialogs/patch_install_prompt.dart';
 import 'package:mod_manager_flutter/screens/dialogs/patch_modal.dart';
+import 'package:mod_manager_flutter/screens/dialogs/window_answer.dart';
 import 'package:mod_manager_flutter/services/bulk_update_check.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_endpoints.dart';
@@ -906,8 +907,8 @@ void main() {
 
 /// What the window returned, read after it has popped.
 class _Answer {
-  PatchPromptAnswer? prompt;
+  WindowAnswer<Map<String, PatchDestination>>? prompt;
   bool returned = false;
 
-  Map<String, PatchDestination>? get value => prompt?.destinations;
+  Map<String, PatchDestination>? get value => prompt?.given;
 }

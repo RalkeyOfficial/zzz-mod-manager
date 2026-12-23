@@ -97,8 +97,6 @@ class BringInOutcome {
     this.failure,
     this.enableRefusal,
     this.error,
-    this.requiredBytes,
-    this.availableBytes,
   });
 
   final BringInCandidate candidate;
@@ -115,10 +113,6 @@ class BringInOutcome {
 
   /// The exception behind a failure or a refusal, when there is one: a `ShaderPlacementRefused` says which files.
   final Object? error;
-
-  /// For [BringInFailure.noSpace].
-  final int? requiredBytes;
-  final int? availableBytes;
 
   /// Whether the folder is in the library now.
   bool get moved =>

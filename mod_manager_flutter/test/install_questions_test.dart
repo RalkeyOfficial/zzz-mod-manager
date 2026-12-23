@@ -15,6 +15,7 @@ import 'package:mod_manager_flutter/screens/dialogs/folders_modal.dart';
 import 'package:mod_manager_flutter/screens/dialogs/import_selection_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/install_archive_flow.dart';
 import 'package:mod_manager_flutter/screens/dialogs/patch_install_prompt.dart';
+import 'package:mod_manager_flutter/screens/dialogs/window_answer.dart';
 import 'package:mod_manager_flutter/services/patch_refusal.dart';
 import 'package:mod_manager_flutter/services/download/download_handle.dart';
 import 'package:mod_manager_flutter/services/download/download_job.dart';
@@ -173,7 +174,7 @@ void main() {
     expect(waits.wait.question, InstallQuestion.patch);
     final waiting = jobFor(archive, prepared: waits.prepared, wait: waits.wait);
 
-    Future<InstallAnswer> answerWith(PatchPromptAnswer? reply) async {
+    Future<InstallAnswer> answerWith(WindowAnswer<Map<String, PatchDestination>>? reply) async {
       late InstallAnswer answer;
       await tester.runAsync(() async {
         answer = await answerInstallQuestion(
@@ -193,11 +194,11 @@ void main() {
     expect(kept, isA<AnswerKept>(), reason: 'a prompt closed without an answer puts the question back');
     expect((kept as AnswerKept).wait.question, InstallQuestion.patch);
 
-    expect(await answerWith(const PatchPromptAnswer.declined()), isA<AnswerDeclined>());
+    expect(await answerWith(const WindowAnswer<Map<String, PatchDestination>>.declined()), isA<AnswerDeclined>());
 
     temp.write('Ellen Maid', 'mod.ini', modIni);
     temp.write('Ellen Maid', 'fix.ini', 'an older fix');
-    final given = await answerWith(const PatchPromptAnswer(
+    final given = await answerWith(const WindowAnswer<Map<String, PatchDestination>>(
         {'Ellen Fix': InstallIntoMod(modId: 'Ellen Maid', modName: 'Ellen Maid', characterId: 'ellen')}));
     expect(given, isA<AnswerGiven>());
     final done = await run(tester, jobFor(archive, prepared: (given as AnswerGiven).prepared));
@@ -226,7 +227,7 @@ void main() {
         ref,
         jobFor(archive, prepared: waits.prepared, wait: waits.wait),
         prompt: (context, {required List<PatchInstallSubject> subjects, required List<ModInfo> library, bool combined = false}) async =>
-            const PatchPromptAnswer({'Ellen Fix': InstallIntoMod(modId: 'Ellen Maid', modName: 'Ellen Maid')}),
+            const WindowAnswer<Map<String, PatchDestination>>({'Ellen Fix': InstallIntoMod(modId: 'Ellen Maid', modName: 'Ellen Maid')}),
       );
     });
     final done = await run(tester, jobFor(archive, prepared: (given as AnswerGiven).prepared));
@@ -263,7 +264,7 @@ void main() {
         ref,
         jobFor(archive, prepared: waits.prepared, wait: waits.wait, mod: fixPage, file: older),
         prompt: (context, {required List<PatchInstallSubject> subjects, required List<ModInfo> library, bool combined = false}) async =>
-            const PatchPromptAnswer({'Ellen Fix': InstallIntoMod(modId: 'Ellen Maid', modName: 'Ellen Maid')}),
+            const WindowAnswer<Map<String, PatchDestination>>({'Ellen Fix': InstallIntoMod(modId: 'Ellen Maid', modName: 'Ellen Maid')}),
       );
     });
     final done = await run(tester, jobFor(archive, prepared: (given as AnswerGiven).prepared, mod: fixPage, file: older));
@@ -386,7 +387,7 @@ void main() {
           jobFor(archive, prepared: waits.prepared, wait: waits.wait),
           prompt: (context, {required List<PatchInstallSubject> subjects, required List<ModInfo> library, bool combined = false}) async {
             asked = subjects.single;
-            return const PatchPromptAnswer({'Ellen Fix': InstallIntoMod(modId: 'Ellen Winter', modName: 'Ellen Winter')});
+            return const WindowAnswer<Map<String, PatchDestination>>({'Ellen Fix': InstallIntoMod(modId: 'Ellen Winter', modName: 'Ellen Winter')});
           },
         );
       });
@@ -543,7 +544,7 @@ void main() {
           jobFor(archive, prepared: asked.prepared, wait: asked.wait),
           prompt: (context, {required List<PatchInstallSubject> subjects, required List<ModInfo> library, bool combined = false}) async {
             expect(subjects.map((s) => s.modName), ['My fix']);
-            return const PatchPromptAnswer({'My fix': InstallIntoMod(modId: 'Ellen Maid', modName: 'Ellen Maid', characterId: 'ellen')});
+            return const WindowAnswer<Map<String, PatchDestination>>({'My fix': InstallIntoMod(modId: 'Ellen Maid', modName: 'Ellen Maid', characterId: 'ellen')});
           },
         );
       });

@@ -34,6 +34,7 @@ import 'shader_fixes/zzmi_layout.dart' show isSkippedByZzmi;
 import 'ini_files_stamp.dart';
 import 'ini_key_editor.dart';
 import 'ini_parser_service.dart';
+import 'space_shortfall.dart';
 import 'writes_in_flight.dart';
 import '../models/gamebanana/gamebanana.dart';
 import '../models/layer_uid.dart';
@@ -1177,7 +1178,7 @@ class ModManagerService {
         toCopy.add(folderPath);
       }
       final shortfall = await _spaceShortfall(toCopy);
-      if (shortfall != null) return shortfall;
+      if (shortfall != null) return ImportResult.noSpace(shortfall);
 
       final importedMods = <String>[];
       final autoTags = <String, String>{};
@@ -1368,13 +1369,11 @@ class ModManagerService {
     final source = candidate.path;
     var target = path.join(library, candidate.libraryName);
     BringInOutcome stayed(BringInFailure failure,
-        {Object? error, int? requiredBytes, int? availableBytes, String? libraryName}) {
+        {Object? error, String? libraryName}) {
       _files.warning('mod not brought in', error: error, fields: {'from': source, 'to': target, 'reason': failure.name});
       return BringInOutcome(candidate, BringInStatus.notMoved,
           failure: failure,
           error: error,
-          requiredBytes: requiredBytes,
-          availableBytes: availableBytes,
           libraryName: libraryName);
     }
 
@@ -1502,16 +1501,12 @@ class ModManagerService {
     BringInCandidate candidate,
     String target,
     BringInOutcome Function(BringInFailure failure,
-            {Object? error, int? requiredBytes, int? availableBytes, String? libraryName})
+            {Object? error, String? libraryName})
         stayed,
   ) async {
     final source = candidate.path;
     if (await _holdsLinks(source)) return stayed(BringInFailure.holdsLinks);
-    final shortfall = await _spaceShortfall([source]);
-    if (shortfall != null) {
-      return stayed(BringInFailure.noSpace,
-          requiredBytes: shortfall.requiredBytes, availableBytes: shortfall.availableBytes);
-    }
+    if (await _spaceShortfall([source]) != null) return stayed(BringInFailure.noSpace);
 
     /// Whether [folder] is gone afterwards.
     Future<bool> remove(String folder) async {
@@ -1583,8 +1578,7 @@ class ModManagerService {
     return false;
   }
 
-  /// A refusal when the library volume cannot hold [folderPaths], or null to
-  /// carry on.
+  /// The shortfall when the library volume cannot hold [folderPaths], or null to carry on.
   ///
   /// **The size is measured rather than estimated**: the files are already on
   /// disk in the temp directory the archive was unpacked into, so this is a
@@ -1594,7 +1588,7 @@ class ModManagerService {
   /// size that could not be read, a free space that could not be read. Refusing
   /// an install that would have fitted leaves the user with a mod they cannot
   /// install and nothing to clear.
-  Future<ImportResult?> _spaceShortfall(List<String> folderPaths) async {
+  Future<SpaceShortfall?> _spaceShortfall(List<String> folderPaths) async {
     if (folderPaths.isEmpty) return null;
 
     var required = 0;
@@ -1605,18 +1599,15 @@ class ModManagerService {
     }
     if (required <= 0) return null;
 
-    final available = await _freeSpace(modsPath!);
-    if (available == null || required <= available) return null;
-
-    _log.warning('refused for space', fields: {
-      'required': required,
-      'available': available,
-      'folders': folderPaths.length,
-    });
-    return ImportResult.noSpace(
-      requiredBytes: required,
-      availableBytes: available,
-    );
+    final shortfall = spaceShortfallOf(required: required, available: await _freeSpace(modsPath!));
+    if (shortfall != null) {
+      _log.warning('refused for space', fields: {
+        'required': shortfall.requiredBytes,
+        'available': shortfall.availableBytes,
+        'folders': folderPaths.length,
+      });
+    }
+    return shortfall;
   }
 
   /// Every byte under [directory], or null if any of it could not be read.
@@ -1719,7 +1710,7 @@ class ModManagerService {
       // Before the folder is created, so a refusal leaves the library exactly
       // as it was.
       final shortfall = await _spaceShortfall(folderPaths);
-      if (shortfall != null) return shortfall;
+      if (shortfall != null) return ImportResult.noSpace(shortfall);
 
       await targetDir.create(recursive: true);
 
@@ -1838,7 +1829,7 @@ class ModManagerService {
       return const PatchOverBaseNameTaken();
     }
     if (await _spaceShortfall([...base.sources.values, ...patchSources.keys]) case final shortfall?) {
-      return PatchOverBaseNoRoom(requiredBytes: shortfall.requiredBytes!, availableBytes: shortfall.availableBytes!);
+      return PatchOverBaseNoRoom(shortfall);
     }
     final baseModId = baseRecord.modId;
     if (baseModId == null) throw ArgumentError.value(baseRecord, 'baseRecord', 'names no mod page');

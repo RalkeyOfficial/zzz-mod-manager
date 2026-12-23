@@ -943,9 +943,8 @@ Future<PatchBaseWrites> writePatchesOverBases(
         case PatchOverBaseMade():
           made.add(name);
           end = UpdateWritten(mods: [name]);
-        case PatchOverBaseNoRoom(:final requiredBytes, :final availableBytes):
-          final message = importFailureMessage(loc, ImportFailure.notEnoughSpace,
-              requiredBytes: requiredBytes, availableBytes: availableBytes, container: container);
+        case PatchOverBaseNoRoom(:final shortfall):
+          final message = importFailureMessage(loc, ImportFailure.notEnoughSpace, shortfall: shortfall, container: container);
           lines.add(message);
           end = UpdateFailed(message.title);
         case PatchOverBaseFailed(:final leftBehind, :final error):

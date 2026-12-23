@@ -12,7 +12,7 @@ import '../../services/download/download_job.dart';
 import '../../services/download/download_progress.dart';
 import '../../services/download/download_queue.dart';
 import '../../services/download/queue_policy.dart';
-import '../../utils/byte_format.dart';
+import '../../services/space_shortfall.dart';
 import '../../utils/notification_actions.dart';
 import '../../utils/notifications.dart';
 import 'progress_modal.dart';
@@ -176,10 +176,7 @@ Future<ForegroundDownload?> downloadFileWithProgress(
       // the user needs is how much short they are.
       notify.error(
         loc.t('marketplace.download_space_title'),
-        body: loc.t('marketplace.download_space_body', params: {
-          'required': formatBytes(e.requiredBytes),
-          'available': formatBytes(e.availableBytes),
-        }),
+        body: loc.t('marketplace.download_space_body', params: e.shortfall.params),
         characterId: characterId,
       );
       onFailed?.call(loc.t('marketplace.download_space_title'));

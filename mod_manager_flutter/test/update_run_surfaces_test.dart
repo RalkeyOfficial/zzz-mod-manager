@@ -103,7 +103,7 @@ void main() {
         (t) async {
       final container = seeded([
         askingJob(1, const UpdateWait(UpdateQuestionKind.folders), prepared: foldersKept),
-        failedJob(2, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb)),
+        failedJob(2, const UpdateFailure(UpdateFailureKind.noSpace, shortfall: (requiredBytes: 2 * mb, availableBytes: mb))),
         downloadingJob(3),
         writingJob(4, UpdateWriteStep.replacingFiles),
         updateJob(5, size: 50 * mb),
@@ -195,7 +195,7 @@ void main() {
       await t.pump();
       final job = container.read(downloadQueueProvider).single;
       expect(job.state, DownloadJobState.downloaded, reason: 'the job goes on with the other mod');
-      expect((job.prepared! as UpdateRunKept).answers['Shrine'], isA<SkipThisMod>());
+      expect(job.resultFor('Shrine')?.skipReason, UpdateSkipReason.skippedByUser);
       expect(job.outcome, isNull);
     });
 
@@ -327,7 +327,7 @@ void main() {
     });
 
     testWidgets('a full disk at the download offers the guide beside Try again', (t) async {
-      await pumpPanel(t, seeded([failedJob(1, const InsufficientSpaceException('', requiredBytes: 2 * mb, availableBytes: mb))]));
+      await pumpPanel(t, seeded([failedJob(1, const InsufficientSpaceException('', (requiredBytes: 2 * mb, availableBytes: mb)))]));
       expect(find.text('How to fix it'), findsOneWidget);
       expect(find.text('Try again'), findsOneWidget);
     });
@@ -340,7 +340,7 @@ void main() {
 
     testWidgets('Clear finished leaves a failed update in Needs your attention', (t) async {
       final container = seeded([
-        failedJob(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb)),
+        failedJob(1, const UpdateFailure(UpdateFailureKind.noSpace, shortfall: (requiredBytes: 2 * mb, availableBytes: mb))),
         writtenJob(2),
       ]);
       await pumpPanel(t, container);
@@ -375,7 +375,7 @@ void main() {
   });
 
   group("the panel's Cancel all, Continue and Try again (docs/update-runs.md §7, §10)", () {
-    const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 2 * mb, availableBytes: mb), bySeq: 9);
+    const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.noSpace, shortfall: (requiredBytes: 2 * mb, availableBytes: mb)), bySeq: 9);
 
     Future<void> pumpPanelOn(WidgetTester t, List<DownloadJob> jobs, SeededQueue queue) async {
       // The app's fonts, so a row's buttons take the width they take in the app.
@@ -759,7 +759,7 @@ void main() {
       await pumpUpdates(
         t,
         [
-          failedJob(1, const UpdateFailure(UpdateFailureKind.noSpace, requiredBytes: 3 * mb, availableBytes: mb)),
+          failedJob(1, const UpdateFailure(UpdateFailureKind.noSpace, shortfall: (requiredBytes: 3 * mb, availableBytes: mb))),
           skippedJob(2),
           failedJob(3, const DownloadStalledException('stalled', stallTimeout: Duration(seconds: 60))),
         ],

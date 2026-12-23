@@ -25,8 +25,7 @@ void main() {
     final lines = importFailureMessage(
       en,
       ImportFailure.notEnoughSpace,
-      requiredBytes: 2254857830,
-      availableBytes: 734003200,
+      shortfall: (requiredBytes: 2254857830, availableBytes: 734003200),
     );
 
     expect(lines.body, contains('2.1 GB'));
@@ -67,7 +66,7 @@ void main() {
     final titles = {
       for (final failure in ImportFailure.values)
         importFailureMessage(en, failure,
-                requiredBytes: 10, availableBytes: 1)
+                shortfall: (requiredBytes: 10, availableBytes: 1))
             .title,
     };
 
@@ -85,8 +84,7 @@ void main() {
           final lines = importFailureMessage(
             loc,
             failure,
-            requiredBytes: withFigures ? 10 : null,
-            availableBytes: withFigures ? 1 : null,
+            shortfall: withFigures ? (requiredBytes: 10, availableBytes: 1) : null,
           );
           expect(lines.title, isNot(startsWith('mods.')), reason: '$failure');
           expect(lines.body, isNot(startsWith('mods.')), reason: '$failure');

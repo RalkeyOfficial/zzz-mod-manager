@@ -226,8 +226,6 @@ void main() {
       final outcome = (await temp.service.bringInMods(await temp.service.listBringInCandidates())).single;
 
       expect(outcome.failure, BringInFailure.noSpace);
-      expect(outcome.requiredBytes, greaterThan(1));
-      expect(outcome.availableBytes, 1);
       expect(Directory(inMods('Ellen Maid')).existsSync(), isTrue);
       expect(temp.mods.listSync(), isEmpty);
     });

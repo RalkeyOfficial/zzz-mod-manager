@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/core/constants.dart';
+import 'package:mod_manager_flutter/services/archive_service.dart';
 import 'package:mod_manager_flutter/services/storage/reclaim_plan.dart';
 import 'package:mod_manager_flutter/services/storage/storage_providers.dart';
 import 'package:mod_manager_flutter/services/storage/storage_roots.dart';
@@ -135,6 +138,40 @@ void main() {
       expect(refusal, ReclaimSkipReason.libraryHasDeadLink);
     }, skip: Platform.isWindows);
   });
+
+  test('an unpack no download is behind keeps every unpacked folder, from its start until it ends', () async {
+    final leftover = Directory(path.join(library.root.path, 'temp', 'zzz_archive_extract_old'))..createSync(recursive: true);
+    Process.runSync('touch', ['-d', '2 days ago', leftover.path]);
+    final container = containerWith();
+    Future<ReclaimSkipReason?> clearTemp() async =>
+        (await container.read(reclaimControllerProvider.notifier).run({ReclaimTarget.tempExtracts}))!
+            .refused
+            .map((result) => result.refusal)
+            .firstOrNull;
+
+    final zip = File(path.join(library.root.path, 'Mod.zip'))
+      ..writeAsBytesSync(ZipEncoder().encode(Archive()..addFile(ArchiveFile('Mod/a.ini', 1, [0])))!);
+    // Held at its space check, before it is known to fit.
+    final asked = Completer<void>();
+    final free = Completer<int?>();
+    final unpack = ArchiveService.extractArchive(
+      archiveFile: zip,
+      destinationDir: Directory(path.join(library.root.path, 'out'))..createSync(),
+      freeSpace: (_) {
+        asked.complete();
+        return free.future;
+      },
+    );
+    await asked.future;
+
+    expect(await clearTemp(), ReclaimSkipReason.installInProgress);
+    expect(leftover.existsSync(), isTrue);
+
+    free.complete(null);
+    expect((await unpack).success, isTrue);
+    expect(await clearTemp(), isNull);
+    expect(leftover.existsSync(), isFalse);
+  }, testOn: 'linux');
 
   group('a readable library', () {
     test('lets the group of a mod it does not hold go, and keeps the one it holds', () async {

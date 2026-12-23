@@ -4,6 +4,7 @@ import 'package:path/path.dart' as path;
 import '../../models/character_info.dart';
 import '../../services/archive_folder_summary.dart';
 import 'folders_modal.dart';
+import 'window_answer.dart';
 
 /// One extracted/dropped top-level folder offered for import.
 class ImportFolderChoice {
@@ -60,18 +61,6 @@ class ImportPlan {
       };
 }
 
-/// What an install's folders question came to: a plan, or Don't install.
-class ImportAnswer {
-  const ImportAnswer(ImportPlan this.plan);
-
-  const ImportAnswer.declined() : plan = null;
-
-  /// Null for Don't install.
-  final ImportPlan? plan;
-
-  bool get declined => plan == null;
-}
-
 /// The single entry point both the mods-screen import (drag/drop + button) and the marketplace auto-install use to decide how a set of extracted/dropped folders becomes mods.
 /// For one folder it installs as-is with no prompt; for several it opens the folders window in its install context, where the user ticks which to install and whether they are one mod or each its own.
 /// Returns null when the window was closed without an answer, and a declined answer for Don't install;
@@ -83,7 +72,7 @@ class ImportAnswer {
 /// Keeping this in one place is deliberate: the multi-folder branch was once
 /// added to the mods screen but forgotten in the marketplace, so both paths now
 /// share this resolver rather than each hand-rolling the choice building.
-Future<ImportAnswer?> resolveImportSelection(
+Future<WindowAnswer<ImportPlan>?> resolveImportSelection(
   BuildContext context,
   List<String> folderPaths, {
   required String defaultCombinedName,
@@ -98,7 +87,7 @@ Future<ImportAnswer?> resolveImportSelection(
     // `folderPaths..clear()..addAll(plan.folders)`, so aliasing the argument
     // would clear the list and then add nothing back, silently dropping the
     // single folder and reporting a false "already exists / error".
-    return ImportAnswer(ImportPlan(
+    return WindowAnswer(ImportPlan(
       folders: List<String>.from(folderPaths),
       combine: false,
       combinedName: '',
@@ -109,7 +98,7 @@ Future<ImportAnswer?> resolveImportSelection(
   final summaries = await summariseFolders(folderPaths);
 
   if (!context.mounted) return null;
-  final pick = await showFoldersModal(
+  return showFoldersModal(
     context,
     question: FoldersInstall(
       archiveName: archiveName,
@@ -121,16 +110,6 @@ Future<ImportAnswer?> resolveImportSelection(
     choices: choices,
     summaries: {for (final summary in summaries) summary.path: summary},
   );
-  if (pick == null) return null;
-  if (pick.declined) return const ImportAnswer.declined();
-  if (pick.folders.isEmpty) return null;
-
-  return ImportAnswer(ImportPlan(
-    folders: pick.folders,
-    combine: pick.combine,
-    combinedName: pick.combinedName,
-    mods: pick.mods,
-  ));
 }
 
 /// [folderPaths] as the folders window offers them, in the order given.
@@ -143,24 +122,13 @@ List<ImportFolderChoice> folderChoicesOf(
         ImportFolderChoice(path: folder, name: path.basename(folder), shaderSource: shaderSources[folder]),
     ];
 
-/// What the folders question of an update came to: the folders ticked, Skip this update ([skipped]), or nothing for a window closed without an answer.
-class UpdateFolderPick {
-  const UpdateFolderPick(List<String> this.folders);
-
-  const UpdateFolderPick.skipped() : folders = null;
-
-  final List<String>? folders;
-
-  bool get skipped => folders == null;
-}
-
 /// Asks which of an update archive's folders are [mod], for an update whose layout the app has no usable record of (the folders window in its update context).
 ///
 /// An update always lands in the one folder it is for, so there is no separate-or-combined choice and nothing to name.
 /// Nothing is ticked: a folder named like the mod's own, or like one its record names, or like the file, says so as a hint, and a guess never ticks.
 /// [modsPath] is the library folder, for what the mod holds now; [archiveName] is the update's file name, and [heldFileDate] the upload date of the file the mod holds.
-/// Null when the window was closed without an answer.
-Future<UpdateFolderPick?> pickUpdateFolders(
+/// Declined is Skip this update, and null a window closed without an answer.
+Future<WindowAnswer<ImportPlan>?> pickUpdateFolders(
   BuildContext context, {
   required ModInfo mod,
   required List<ImportFolderChoice> choices,
@@ -172,7 +140,7 @@ Future<UpdateFolderPick?> pickUpdateFolders(
   final current = modsPath == null ? null : path.join(modsPath, mod.id);
   final summaries = await summariseFolders([?current, for (final choice in choices) choice.path]);
   if (!context.mounted) return null;
-  final pick = await showFoldersModal(
+  return showFoldersModal(
     context,
     question: FoldersUpdate(
       archiveName: archiveName,
@@ -184,8 +152,4 @@ Future<UpdateFolderPick?> pickUpdateFolders(
     choices: choices,
     summaries: {for (final summary in summaries.skip(current == null ? 0 : 1)) summary.path: summary},
   );
-  if (pick == null) return null;
-  if (pick.declined) return const UpdateFolderPick.skipped();
-  if (pick.folders.isEmpty) return null;
-  return UpdateFolderPick(pick.folders);
 }

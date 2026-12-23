@@ -24,6 +24,7 @@ import '../components/library_mod_picker.dart';
 import '../components/question_parts.dart';
 import '../components/zenith_dialog.dart';
 import 'patch_install_prompt.dart';
+import 'window_answer.dart';
 
 /// How many missing names the disclosure lists before "and N more".
 const int _missingShown = 7;
@@ -90,37 +91,25 @@ final class PatchUpdateContext extends PatchModalContext {
   final bool reinstall;
 }
 
-/// What an update's patch window was answered with: the folder the patch goes on top of, or Skip this update.
-/// Closing the window answers nothing, which is null.
-class UpdatePatchAnswer {
-  const UpdatePatchAnswer.into(String this.modId);
-
-  const UpdatePatchAnswer.skipped() : modId = null;
-
-  /// The folder id: the mod the update is for, or a different one.
-  final String? modId;
-
-  bool get skipped => modId == null;
-}
-
-/// Opens the patch window for an install. Null when closed without an answer.
-Future<PatchPromptAnswer?> showInstallPatchModal(BuildContext context, PatchInstallContext question) =>
-    showDialog<PatchPromptAnswer>(
+/// Opens the patch window for an install: a destination per planned mod name, declined for Don't install, and null when closed without an answer.
+Future<WindowAnswer<Map<String, PatchDestination>>?> showInstallPatchModal(BuildContext context, PatchInstallContext question) =>
+    showDialog<WindowAnswer<Map<String, PatchDestination>>>(
       context: context,
       // A patch installed without an answer is a folder that does nothing until the user acts, so a stray tap outside does not close it.
       barrierDismissible: false,
       builder: (_) => PatchModal(question: question),
     );
 
-/// Opens the patch window for an update. Null when closed without an answer, which leaves the question waiting.
-Future<UpdatePatchAnswer?> showUpdatePatchModal(BuildContext context, PatchUpdateContext question) =>
-    showDialog<UpdatePatchAnswer>(
+/// Opens the patch window for an update: the id of the folder the patch goes on top of, the updated mod's or a different one's, and declined for Skip this update.
+/// Null when closed without an answer, which leaves the question waiting.
+Future<WindowAnswer<String>?> showUpdatePatchModal(BuildContext context, PatchUpdateContext question) =>
+    showDialog<WindowAnswer<String>>(
       context: context,
       barrierDismissible: false,
       builder: (_) => PatchModal(question: question),
     );
 
-/// The window itself, for both contexts. It pops a [PatchPromptAnswer] for an install and an [UpdatePatchAnswer] for an update.
+/// The window itself, for both contexts. It pops what [showInstallPatchModal] and [showUpdatePatchModal] return.
 class PatchModal extends StatefulWidget {
   const PatchModal({super.key, required this.question});
 
@@ -229,9 +218,9 @@ class _PatchModalState extends State<PatchModal> {
     switch (question) {
       case PatchUpdateContext(:final mod, :final subject):
         final into = _modeOf(subject) == _Mode.own ? mod : _picks[subject.modName]!.picked!;
-        Navigator.of(context).pop(UpdatePatchAnswer.into(into.id));
+        Navigator.of(context).pop(WindowAnswer(into.id));
       case PatchInstallContext():
-        Navigator.of(context).pop(PatchPromptAnswer({
+        Navigator.of(context).pop(WindowAnswer<Map<String, PatchDestination>>({
           for (final subject in _subjects)
             subject.modName: switch (_modeOf(subject)) {
               _Mode.library => _intoMod(_picks[subject.modName]!.picked!),
@@ -260,8 +249,8 @@ class _PatchModalState extends State<PatchModal> {
   }
 
   void _decline() => Navigator.of(context).pop(switch (_question) {
-        PatchUpdateContext() => const UpdatePatchAnswer.skipped(),
-        PatchInstallContext() => const PatchPromptAnswer.declined(),
+        PatchUpdateContext() => const WindowAnswer<String>.declined(),
+        PatchInstallContext() => const WindowAnswer<Map<String, PatchDestination>>.declined(),
       });
 
   @override

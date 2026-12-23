@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/app_notification.dart';
 import '../../services/import_result.dart';
-import '../../utils/byte_format.dart';
+import '../../services/space_shortfall.dart';
 import '../../utils/notification_actions.dart';
 
 /// What to say when an import installed nothing.
@@ -21,19 +21,13 @@ import '../../utils/notification_actions.dart';
 NotificationLines importFailureMessage(
   AppLocalizations loc,
   ImportFailure failure, {
-  int? requiredBytes,
-  int? availableBytes,
+  SpaceShortfall? shortfall,
   ProviderContainer? container,
 }) {
-  if (failure == ImportFailure.notEnoughSpace &&
-      requiredBytes != null &&
-      availableBytes != null) {
+  if (failure == ImportFailure.notEnoughSpace && shortfall != null) {
     return NotificationLines(
       loc.t('mods.import_failed.no_space_title'),
-      loc.t('mods.import_failed.no_space_body', params: {
-        'required': formatBytes(requiredBytes),
-        'available': formatBytes(availableBytes),
-      }),
+      loc.t('mods.import_failed.no_space_body', params: shortfall.params),
       kind: NotificationKind.error,
     );
   }

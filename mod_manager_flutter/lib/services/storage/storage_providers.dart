@@ -9,11 +9,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/character_info.dart';
 import '../../utils/state_providers.dart';
-import '../archive_activity.dart';
 import '../download/download_job.dart';
 import '../download/download_queue.dart';
 import '../log/logger.dart';
 import '../platform_service_factory.dart';
+import '../unpacks_in_flight.dart';
 import 'reclaim_plan.dart';
 import 'reclaim_service.dart';
 import 'storage_roots.dart';
@@ -103,7 +103,7 @@ class ReclaimController extends AsyncNotifier<ReclaimOutcome?> {
           ref.read(downloadQueueProvider).any((job) => !job.state.isTerminal),
       // A download installing holds its folders past the unpack, while the import copies from them, and an update holds its own while it asks and writes.
       installBusy: () =>
-          ArchiveActivity.isBusy ||
+          UnpacksInFlight.shared.isBusy ||
           ref.read(downloadQueueProvider).any(
               (job) => job.state == DownloadJobState.installing || job.state == DownloadJobState.updating),
       downloadWaiting: () => ref.read(downloadQueueProvider).any((job) => job.state == DownloadJobState.waiting),

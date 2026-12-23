@@ -41,8 +41,8 @@ import 'patch_install_flow.dart';
 import 'patch_install_prompt.dart';
 import 'patch_modal.dart' show PatchSource;
 import 'restore_snapshot_flow.dart' show restoreBrokenAction;
+import 'window_answer.dart';
 
-final Logger _files = Logger('fileops');
 final _log = Logger('install');
 
 /// What an install keeps between its runs in the install slot: what the unpack produced and the answers so far.
@@ -245,14 +245,13 @@ Future<InstallStep> runArchiveInstall(BuildContext context, WidgetRef ref, Downl
         loc,
         archivePath: archiveFile.path,
         reason: extraction.failure ?? ExtractFailure.other,
-        requiredBytes: extraction.requiredBytes,
-        availableBytes: extraction.availableBytes,
+        shortfall: extraction.shortfall,
         notify: container.read(notificationsProvider.notifier),
       );
       return InstallEnds(InstallResult.error(lines.title, lines.body, actions: lines.actions));
     }
     // Unpacked, so the archive is spent: the job holds the folders from here.
-    await _safeDeleteArchive(archiveFile);
+    await ArchiveService.deleteArchive(archiveFile);
 
     final folders = extraction.extractedFolders ?? const <String>[];
     if (folders.isEmpty) {
@@ -327,7 +326,7 @@ Future<InstallAnswer> answerInstallQuestion(
   BuildContext context,
   WidgetRef ref,
   DownloadJob job, {
-  Future<PatchPromptAnswer?> Function(
+  Future<WindowAnswer<Map<String, PatchDestination>>?> Function(
     BuildContext context, {
     required List<PatchInstallSubject> subjects,
     required List<ModInfo> library,
@@ -379,7 +378,7 @@ Future<InstallAnswer> answerInstallQuestion(
           prepared: prepared,
         );
       }
-      final plan = answer.plan;
+      final plan = answer.given;
       if (plan == null) {
         logConfirmation('install.folders', accepted: false, subject: job.subject);
         return const AnswerDeclined();
@@ -428,9 +427,9 @@ Future<InstallAnswer> answerInstallQuestion(
               patchAuthor: job.mod?.submitter?.name,
             );
       if (answer == null) return AnswerKept(patchWait, prepared: prepared);
-      logPatchAnswer(question, answer.destinations);
+      logPatchAnswer(question, answer.given);
       if (answer.declined) return const AnswerDeclined();
-      prepared = prepared.copyWith(destinations: answer.destinations);
+      prepared = prepared.copyWith(destinations: answer.given);
     }
   }
 
@@ -645,8 +644,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
       final lines = importFailureMessage(
         loc,
         failure,
-        requiredBytes: importResult.requiredBytes,
-        availableBytes: importResult.availableBytes,
+        shortfall: importResult.shortfall,
         container: container,
       );
       return InstallEnds(InstallResult.error(lines.title, lines.body, actions: lines.actions));
@@ -828,20 +826,4 @@ String? _variantLabel(GbFile file) {
   // Windows refuses a folder name ending in a dot or a space.
   label = label.replaceAll(RegExp(r'[. ]+$'), '');
   return label.isEmpty ? null : label;
-}
-
-/// Deletes a consumed archive — **the file, never a directory.**
-///
-/// `<appData>/downloads` is shared: it holds every other archive and every
-/// in-flight partial, and with a queue there are routinely several of both.
-/// Removing the parent would take all of them. One rule, no special cases:
-/// remove the file we just consumed and nothing else.
-Future<void> _safeDeleteArchive(File archiveFile) async {
-  try {
-    await archiveFile.delete();
-  } catch (e) {
-    // Left behind, it becomes `mod (2).rar` on the next download — the launch
-    // sweep is what cleans up after this.
-    _files.warning('could not delete a consumed archive', error: e, fields: {'archive': archiveFile.path});
-  }
 }

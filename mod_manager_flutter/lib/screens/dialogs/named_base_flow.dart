@@ -256,7 +256,7 @@ Future<BaseFetch> fetchNamedBase(
         // The name asked for: the file on disk can carry a suffix a name collision added.
         archiveName: file.file ?? download.result.requestedName ?? path.basename(download.file.path),
       );
-      final chosen = picked?.folders;
+      final chosen = picked?.given?.folders;
       logConfirmation('update.layout',
           accepted: chosen != null,
           subject: mod.id,
@@ -285,8 +285,7 @@ Future<BaseFetch> fetchNamedBase(
           loc,
           archivePath: download.file.path,
           reason: extraction.failure ?? ExtractFailure.other,
-          requiredBytes: extraction.requiredBytes,
-          availableBytes: extraction.availableBytes,
+          shortfall: extraction.shortfall,
           notify: notify,
         );
         fail(lines.title, lines.body, actions: lines.actions);

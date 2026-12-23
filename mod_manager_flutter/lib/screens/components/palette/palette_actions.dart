@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
-import '../../../services/download/download_queue.dart' show modsToUpdateCountProvider;
 import '../../../services/origin_status.dart' show modInfoNeedsAttention;
 import '../../../services/palette_search.dart';
 import '../../../utils/marketplace_providers.dart' show showBrowseFor;

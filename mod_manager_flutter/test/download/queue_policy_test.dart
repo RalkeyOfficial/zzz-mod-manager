@@ -828,7 +828,7 @@ void main() {
           const DownloadNetworkException('reset'),
           const DownloadHttpException('slow down', statusCode: 429),
           const DownloadHttpException('refused', statusCode: 403),
-          const InsufficientSpaceException('full', requiredBytes: 2, availableBytes: 1),
+          const InsufficientSpaceException('full', (requiredBytes: 2, availableBytes: 1)),
           const DownloadWriteException('disk'),
         ]) {
           for (final kind in UpdateKind.values) {
@@ -977,7 +977,7 @@ void main() {
     });
 
     test('what halts a run: the disk, never one mod of its own', () {
-      expect(haltsUpdateRun(const InsufficientSpaceException('', requiredBytes: 2, availableBytes: 1)), isTrue);
+      expect(haltsUpdateRun(const InsufficientSpaceException('', (requiredBytes: 2, availableBytes: 1))), isTrue);
       expect(haltsUpdateRun(const DownloadWriteException('')), isTrue);
       for (final kind in UpdateFailureKind.values) {
         final halts = {
@@ -999,7 +999,7 @@ void main() {
     });
 
     test('what the guide on a mod that can\'t be saved answers', () {
-      expect(hasCantSaveGuide(const InsufficientSpaceException('', requiredBytes: 2, availableBytes: 1)), isTrue);
+      expect(hasCantSaveGuide(const InsufficientSpaceException('', (requiredBytes: 2, availableBytes: 1))), isTrue);
       expect(hasCantSaveGuide(const DownloadWriteException('')), isTrue);
       expect(hasCantSaveGuide(const DownloadHttpException('gone', statusCode: 404)), isFalse);
       expect(

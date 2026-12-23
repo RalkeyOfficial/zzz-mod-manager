@@ -6,6 +6,7 @@ import 'package:path/path.dart' as path;
 import '../../utils/path_helper.dart';
 import '../log/logger.dart';
 import '../platform_service_factory.dart';
+import '../space_shortfall.dart';
 import 'download_exceptions.dart';
 import 'download_handle.dart';
 import 'download_paths.dart';
@@ -134,21 +135,17 @@ class DownloadService {
       if (other != run) required += other.remainingBytes;
     }
 
-    final available = await _freeSpace(_paths.directory.path);
-    if (available == null || required <= available) return;
+    final shortfall = spaceShortfallOf(required: required, available: await _freeSpace(_paths.directory.path));
+    if (shortfall == null) return;
 
     _log.warning('refused for space', fields: {
       'file': run._filename,
       'file_id': run.request.fileId,
-      'required': required,
-      'available': available,
+      'required': shortfall.requiredBytes,
+      'available': shortfall.availableBytes,
       'in_flight': _runs.length,
     });
-    throw InsufficientSpaceException(
-      'Not enough free space for the download',
-      requiredBytes: required,
-      availableBytes: available,
-    );
+    throw InsufficientSpaceException('Not enough free space for the download', shortfall);
   }
 
   /// Clears junk left by crashes and abandoned downloads. Runs once, lazily.

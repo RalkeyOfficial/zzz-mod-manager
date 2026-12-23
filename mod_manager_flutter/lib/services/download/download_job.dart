@@ -448,48 +448,48 @@ class DownloadJob {
     List<UpdateModResult>? modResults,
   }) =>
       _rebuild(
-        state: state ?? this.state,
-        progress: progress ?? this.progress,
-        error: error ?? this.error,
-        result: result ?? this.result,
-        resumed: resumed ?? this.resumed,
-        wait: wait ?? this.wait,
-        unpacked: unpacked ?? this.unpacked,
-        prepared: prepared ?? this.prepared,
-        updateStep: updateStep ?? this.updateStep,
-        installStage: installStage ?? this.installStage,
-        outcome: outcome ?? this.outcome,
-        installed: installed ?? this.installed,
-        filedUnder: filedUnder ?? this.filedUnder,
-        headline: headline ?? this.headline,
-        finishedAt: finishedAt ?? this.finishedAt,
-        update: update ?? this.update,
-        waited: waited ?? this.waited,
-        stopOnSettle: stopOnSettle ?? this.stopOnSettle,
-        skipReason: skipReason ?? this.skipReason,
-        report: report ?? this.report,
-        modResults: modResults ?? this.modResults,
+        state: state,
+        progress: progress,
+        error: error,
+        result: result,
+        resumed: resumed,
+        wait: wait == null ? null : (wait,),
+        unpacked: unpacked,
+        prepared: prepared,
+        updateStep: updateStep,
+        installStage: installStage,
+        outcome: outcome,
+        installed: installed,
+        filedUnder: filedUnder,
+        headline: headline,
+        finishedAt: finishedAt,
+        update: update,
+        waited: waited,
+        stopOnSettle: stopOnSettle,
+        skipReason: skipReason,
+        report: report,
+        modResults: modResults,
       );
 
   /// The same job with its question and its password set as given, both of which `copyWith` cannot clear: a job
   /// leaving the wait drops its question, and a password goes once the unpack it was given for has run.
-  DownloadJob withWait(InstallWait? wait, {String? password}) => _rebuild(wait: wait, password: password);
+  DownloadJob withWait(InstallWait? wait, {String? password}) => _rebuild(wait: (wait,), password: (password,));
 
   /// [withWait] for an update job's question.
-  DownloadJob withUpdateWait(UpdateWait? wait, {String? password}) => _rebuild(updateWait: wait, password: password);
+  DownloadJob withUpdateWait(UpdateWait? wait, {String? password}) => _rebuild(updateWait: (wait,), password: (password,));
 
   /// The same job out of its wait, an install's or an update's, holding [password] for the unpack it was given for.
-  DownloadJob withNoQuestion({String? password}) => _rebuild(wait: null, updateWait: null, password: password);
+  DownloadJob withNoQuestion({String? password}) => _rebuild(wait: (null,), updateWait: (null,), password: (password,));
 
   /// The same job filed under [characterId] and [characterMember].
   DownloadJob withFiling(String? characterId, String? characterMember) =>
-      _rebuild(characterId: characterId, characterMember: characterMember);
+      _rebuild(characterId: (characterId,), characterMember: (characterMember,));
 
   /// The same job held back by [halt], or let go when it is null.
-  DownloadJob withHalt(UpdateHalt? halt) => _rebuild(halt: halt);
+  DownloadJob withHalt(UpdateHalt? halt) => _rebuild(halt: (halt,));
 
   /// The same job with its write's step as given, or none.
-  DownloadJob withWriting(UpdateWriting? writing) => _rebuild(writing: writing);
+  DownloadJob withWriting(UpdateWriting? writing) => _rebuild(writing: (writing,));
 
   /// The same job, asked for again by a new press: what happens once the bytes land is the new press's, everything
   /// about the transfer stays.
@@ -504,9 +504,9 @@ class DownloadJob {
       _rebuild(
         intent: intent,
         subject: subject,
-        mod: mod,
-        characterId: characterId,
-        characterMember: characterMember,
+        mod: (mod,),
+        characterId: (characterId,),
+        characterMember: (characterMember,),
         turnOn: turnOn,
       );
 
@@ -535,23 +535,23 @@ class DownloadJob {
         stalled: stalled,
       );
 
-  /// Every field as it is, but for those given. [_keep] marks one not given, so a nullable one can be set to null.
+  /// Every field as it is, but for those given. One that can be set to null is given in a record of one, so `(null,)` clears it.
   DownloadJob _rebuild({
     DownloadIntent? intent,
     String? subject,
-    Object? mod = _keep,
-    Object? characterId = _keep,
-    Object? characterMember = _keep,
+    (GbMod?,)? mod,
+    (String?,)? characterId,
+    (String?,)? characterMember,
     bool? turnOn,
     DownloadJobState? state,
     DownloadProgress? progress,
     Object? error,
     DownloadResult? result,
     bool? resumed,
-    Object? wait = _keep,
+    (InstallWait?,)? wait,
     List<String>? unpacked,
     Object? prepared,
-    Object? password = _keep,
+    (String?,)? password,
     UpdateStep? updateStep,
     InstallStage? installStage,
     JobOutcome? outcome,
@@ -560,14 +560,14 @@ class DownloadJob {
     String? headline,
     DateTime? finishedAt,
     UpdateTask? update,
-    Object? updateWait = _keep,
+    (UpdateWait?,)? updateWait,
     bool? waited,
     bool? stopOnSettle,
     UpdateSkipReason? skipReason,
-    Object? halt = _keep,
+    (UpdateHalt?,)? halt,
     Object? report,
     List<UpdateModResult>? modResults,
-    Object? writing = _keep,
+    (UpdateWriting?,)? writing,
   }) =>
       DownloadJob(
         seq: seq,
@@ -575,19 +575,19 @@ class DownloadJob {
         intent: intent ?? this.intent,
         subject: subject ?? this.subject,
         file: file,
-        mod: identical(mod, _keep) ? this.mod : mod as GbMod?,
-        characterId: identical(characterId, _keep) ? this.characterId : characterId as String?,
-        characterMember: identical(characterMember, _keep) ? this.characterMember : characterMember as String?,
+        mod: mod == null ? this.mod : mod.$1,
+        characterId: characterId == null ? this.characterId : characterId.$1,
+        characterMember: characterMember == null ? this.characterMember : characterMember.$1,
         turnOn: turnOn ?? this.turnOn,
         state: state ?? this.state,
         progress: progress ?? this.progress,
         error: error ?? this.error,
         result: result ?? this.result,
         resumed: resumed ?? this.resumed,
-        wait: identical(wait, _keep) ? this.wait : wait as InstallWait?,
+        wait: wait == null ? this.wait : wait.$1,
         unpacked: unpacked ?? this.unpacked,
         prepared: prepared ?? this.prepared,
-        password: identical(password, _keep) ? this.password : password as String?,
+        password: password == null ? this.password : password.$1,
         updateStep: updateStep ?? this.updateStep,
         installStage: installStage ?? this.installStage,
         outcome: outcome ?? this.outcome,
@@ -596,17 +596,15 @@ class DownloadJob {
         headline: headline ?? this.headline,
         finishedAt: finishedAt ?? this.finishedAt,
         update: update ?? this.update,
-        updateWait: identical(updateWait, _keep) ? this.updateWait : updateWait as UpdateWait?,
+        updateWait: updateWait == null ? this.updateWait : updateWait.$1,
         waited: waited ?? this.waited,
         deferred: deferred,
         stalled: stalled,
         stopOnSettle: stopOnSettle ?? this.stopOnSettle,
         skipReason: skipReason ?? this.skipReason,
-        halt: identical(halt, _keep) ? this.halt : halt as UpdateHalt?,
+        halt: halt == null ? this.halt : halt.$1,
         report: report ?? this.report,
         modResults: modResults ?? this.modResults,
-        writing: identical(writing, _keep) ? this.writing : writing as UpdateWriting?,
+        writing: writing == null ? this.writing : writing.$1,
       );
 }
-
-const Object _keep = Object();
