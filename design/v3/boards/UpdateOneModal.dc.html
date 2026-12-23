@@ -89,7 +89,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
             <span class="mono" style="font-size: 12px">SharkHoodie_v2.zip</span>
             <span class="variant">Hood up</span>
           </span>
-          <span style="font-size: 12px; color: #A9ADB5; white-space: nowrap">uploaded 12 Aug 2026</span>
+          <span style="font-size: 12px; color: #A9ADB5; white-space: nowrap">uploaded 2026-08-12</span>
           <span class="mono" style="font-size: 11px; color: #80858F; width: 52px; text-align: right">140 MB</span>
         </div>
       </div>
@@ -114,7 +114,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
       </div>
 
       <div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; border: 1px solid #23262B; background: #0F1012">
-        <span class="lbl">Latest update post · 1 Oct 2026</span>
+        <span class="lbl">Latest update post · 2026-10-01</span>
         <p style="color: #C9CCD2">Hood down version is up as a separate file! Also fixed the tail flickering in rain on both.</p>
         <a href="BrowseMod.dc.html" style="font-size: 12px">Open the mod page to compare screenshots</a>
       </div>
@@ -138,7 +138,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
     <div style="display: flex; gap: 8px">
       <sc-if value="{{open}}" hint-placeholder-val="{{true}}">
         <a class="btn" href="Main.dc.html">Later</a>
-        <sc-if value="{{picked}}" hint-placeholder-val="{{false}}"><a class="btn btn-pri" href="Downloads.dc.html">Update</a></sc-if>
+        <sc-if value="{{picked}}" hint-placeholder-val="{{false}}"><a class="btn btn-pri" href="UpdateRunToasts.dc.html">Update</a></sc-if>
         <sc-if value="{{notPicked}}" hint-placeholder-val="{{true}}"><button class="btn btn-pri" disabled>Update</button></sc-if>
       </sc-if>
       <sc-if value="{{ignored}}" hint-placeholder-val="{{false}}"><a class="btn btn-pri" href="Main.dc.html">Done</a></sc-if>
@@ -155,8 +155,8 @@ class Component extends DCLogic {
   }
   renderVals() {
     const data = [
-      ['SharkHoodie_v2.1.7z', 'Hood up', '1 Oct 2026', '142 MB'],
-      ['SharkHoodie_HoodDown.7z', 'Hood down', '1 Oct 2026', '139 MB']
+      ['SharkHoodie_v2.1.7z', 'Hood up', '2026-10-01', '142 MB'],
+      ['SharkHoodie_HoodDown.7z', 'Hood down', '2026-10-01', '139 MB']
     ];
     const pick = this.state.pick;
     const files = data.map(([name, variant, date, size], i) => ({

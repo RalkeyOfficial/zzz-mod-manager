@@ -125,7 +125,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
     <span style="font-size: 12px; color: #A9ADB5; max-width: 380px">Each update keeps the file you have now as a snapshot, then replaces the folder's contents.</span>
     <div style="display: flex; gap: 8px">
       <a class="btn" href="AllMods.dc.html">Later</a>
-      <sc-if value="{{canGo}}" hint-placeholder-val="{{true}}"><a class="btn btn-pri" href="Downloads.dc.html">{{goLbl}}</a></sc-if>
+      <sc-if value="{{canGo}}" hint-placeholder-val="{{true}}"><a class="btn btn-pri" href="UpdateRunToasts.dc.html">{{goLbl}}</a></sc-if>
       <sc-if value="{{cantGo}}" hint-placeholder-val="{{false}}"><button class="btn btn-pri" disabled>Update</button></sc-if>
     </div>
   </div>
@@ -142,24 +142,24 @@ class Component extends DCLogic {
     const data = [
       {
         name: 'Shark Hoodie Recolor', char: 'Ellen Joe · off', thumb: 't-elec',
-        have: ['SharkHoodie_v2.zip', 'Hood up', 'uploaded 12 Aug 2026'],
+        have: ['SharkHoodie_v2.zip', 'Hood up', 'uploaded 2026-08-12'],
         files: [
-          ['SharkHoodie_v2.1.7z', 'Hood up', '1 Oct 2026', '142 MB'],
-          ['SharkHoodie_HoodDown.7z', 'Hood down', '1 Oct 2026', '139 MB']
+          ['SharkHoodie_v2.1.7z', 'Hood up', '2026-10-01', '142 MB'],
+          ['SharkHoodie_HoodDown.7z', 'Hood down', '2026-10-01', '139 MB']
         ]
       },
       {
         name: 'Crimson Kimono', char: 'Hoshimi Miyabi · active', thumb: 't-fire',
-        have: ['CrimsonKimono.zip', 'Main', 'uploaded 21 Aug 2026'],
+        have: ['CrimsonKimono.zip', 'Main', 'uploaded 2026-08-21'],
         files: [
-          ['CrimsonKimono_fixed.zip', 'fixed hair clipping!!', '9 Oct 2026', '233 MB']
+          ['CrimsonKimono_fixed.zip', 'fixed hair clipping!!', '2026-10-09', '233 MB']
         ]
       },
       {
         name: 'Pastel Burnice', char: 'Burnice White · active', thumb: 't-fire',
-        have: ['PastelBurnice.zip', '', 'uploaded 15 Jul 2026'],
+        have: ['PastelBurnice.zip', '', 'uploaded 2026-07-15'],
         files: [
-          ['PastelBurnice_NoJacket.zip', 'No jacket version, for people who asked in the comments. Use this instead of the main file, not together with it!', '30 Sep 2026', '118 MB']
+          ['PastelBurnice_NoJacket.zip', 'No jacket version, for people who asked in the comments. Use this instead of the main file, not together with it!', '2026-09-30', '118 MB']
         ]
       }
     ];

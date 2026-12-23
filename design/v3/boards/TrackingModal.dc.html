@@ -234,10 +234,10 @@ class Component extends DCLogic {
     });
     // The first two were installed through the app, so their files are known; the others are added here, so they were copied in by hand.
     const pool = [
-      ['Wet Look', 'WetLook_BeachDay.zip', '1 Oct 2026', 'hydro', false],
-      ['Sunhat Recolor', 'Sunhat_Pastel.7z', '9 Oct 2026', 'sugarcube', false],
-      ['Tan Lines', 'TanLines_Ellen.zip', '20 Oct 2026', 'hydro', true],
-      ['Freckles', 'Freckles_Ellen.zip', '2 Nov 2026', 'mirelle', true]
+      ['Wet Look', 'WetLook_BeachDay.zip', '2026-10-01', 'hydro', false],
+      ['Sunhat Recolor', 'Sunhat_Pastel.7z', '2026-10-09', 'sugarcube', false],
+      ['Tan Lines', 'TanLines_Ellen.zip', '2026-10-20', 'hydro', true],
+      ['Freckles', 'Freckles_Ellen.zip', '2026-11-02', 'mirelle', true]
     ];
     const pp = this.state.patches;
     const dragging = !!this.props.patchDrag && pp.length > 1;
@@ -261,7 +261,7 @@ class Component extends DCLogic {
     const changed = !later || !dkOn || p.length > 0 || !!this.state.moved;
     const ready = (dkOn || p.length > 0) && changed;
     let status;
-    if (dkOn) status = later ? 'Updates uploaded after 14 Nov 2026 are found with the rest of your library.' : 'Updates uploaded after today are found with the rest of your library.';
+    if (dkOn) status = later ? 'Updates uploaded after 2026-11-14 are found with the rest of your library.' : 'Updates uploaded after today are found with the rest of your library.';
     else if (p.length) status = 'Tracked mods are checked for updates with the rest of your library.';
     else status = 'Pick a file, or say you don’t know which.';
     return {
@@ -278,7 +278,7 @@ class Component extends DCLogic {
       chooseDk: () => set({ dk: true, picked: [] }),
       undoDk: () => set({ dk: false }),
       calM: day[0], calD: day[1], calY: day[2],
-      cardTitle: later ? 'You have it since 14 Nov 2026' : 'You have it as of today',
+      cardTitle: later ? 'You have it since 2026-11-14' : 'You have it as of today',
       cardBody: later
         ? 'No file is recorded, only this date. Anything uploaded after it shows up as an update.'
         : 'Anything uploaded to this page after today shows up as an update. What’s there now counts as what you have.',

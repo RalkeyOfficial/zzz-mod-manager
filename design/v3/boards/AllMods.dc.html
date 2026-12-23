@@ -219,32 +219,32 @@ class Component extends DCLogic {
     const marked = false;
     // tracking: ok = file known, which = page known but not the file, dated = marked as current, none = no page
     const everything = [
-      ['Winter Maid Uniform', 'frostbyte', 'Ellen Joe', 'ice', 'on', 'ok', false, '186 MB', '12 Sep 2026', '28 Sep 2026', true],
-      ['Shark Hoodie Recolor', 'tidewalker', 'Ellen Joe', 'elec', 'off', 'ok', true, '142 MB', '30 Aug 2026', '12 Aug 2026', false],
-      ['Crimson Kimono', 'yukimura', 'Hoshimi Miyabi', 'fire', 'on', 'ok', true, '233 MB', '21 Aug 2026', '21 Aug 2026', true],
-      ['Lab Coat', 'pallet', 'Jane Doe', 'phys', 'on', 'which', false, '97 MB', '18 Aug 2026', '', false],
-      ['Battle Maid', 'ironleaf', 'Sunbringer', 'fire', 'on', 'ok', false, '96 MB', '14 Aug 2026', '10 Aug 2026', false, 'Eldreda'],
-      ['Gala Night', 'lacequeen', 'Sunbringer', 'ether', 'off', 'ok', false, '210 MB', '9 Aug 2026', '2 Aug 2026', true, 'all three'],
-      ['Neon Rider Jacket', 'Imported from disk', 'Billy Kid', 'phys', 'miss', 'none', false, '—', '2 Aug 2026', '', false],
-      ['Clean HUD', 'quietframe', 'UI', 'misc', 'on', 'ok', false, '4 MB', '28 Jul 2026', '11 Jun 2026', true],
-      ['Pastel Burnice', 'sugarcube', 'Burnice White', 'fire', 'on', 'ok', true, '121 MB', '15 Jul 2026', '15 Jul 2026', false],
-      ['Office Attire', 'kaori.ini', 'Tsukishiro Yanagi', 'elec', 'on', 'which', false, '158 MB', '9 Jul 2026', '', true],
-      ['Bangboo Party Hats', 'bangboo_club', 'Unknown', 'misc', 'on', 'dated', false, '12 MB', '1 Jul 2026', '', false],
-      ['Classic Long Skirt', 'maple.ini', 'Ellen Joe', 'phys', 'off', 'ok', false, '88 MB', '20 Jun 2026', '1 Apr 2026', false],
-      ['Beach Day', 'Imported from disk', 'Ellen Joe', 'fire', 'off', 'none', false, '64 MB', '3 Jun 2026', '', false],
-      ['Track Suit Glow Patch', 'velo', 'Anby Demara', 'elec', 'on', 'base', false, '6 MB', '28 May 2026', '9 Mar 2026', false]
+      ['Winter Maid Uniform', 'frostbyte', 'Ellen Joe', 'ice', 'on', 'ok', false, '186 MB', '2026-09-12', '2026-09-28', true],
+      ['Shark Hoodie Recolor', 'tidewalker', 'Ellen Joe', 'elec', 'off', 'ok', true, '142 MB', '2026-08-30', '2026-08-12', false],
+      ['Crimson Kimono', 'yukimura', 'Hoshimi Miyabi', 'fire', 'on', 'ok', true, '233 MB', '2026-08-21', '2026-08-21', true],
+      ['Lab Coat', 'pallet', 'Jane Doe', 'phys', 'on', 'which', false, '97 MB', '2026-08-18', '', false],
+      ['Battle Maid', 'ironleaf', 'Sunbringer', 'fire', 'on', 'ok', false, '96 MB', '2026-08-14', '2026-08-10', false, 'Eldreda'],
+      ['Gala Night', 'lacequeen', 'Sunbringer', 'ether', 'off', 'ok', false, '210 MB', '2026-08-09', '2026-08-02', true, 'all three'],
+      ['Neon Rider Jacket', 'Imported from disk', 'Billy Kid', 'phys', 'miss', 'none', false, '—', '2026-08-02', '', false],
+      ['Clean HUD', 'quietframe', 'UI', 'misc', 'on', 'ok', false, '4 MB', '2026-07-28', '2026-06-11', true],
+      ['Pastel Burnice', 'sugarcube', 'Burnice White', 'fire', 'on', 'ok', true, '121 MB', '2026-07-15', '2026-07-15', false],
+      ['Office Attire', 'kaori.ini', 'Tsukishiro Yanagi', 'elec', 'on', 'which', false, '158 MB', '2026-07-09', '', true],
+      ['Bangboo Party Hats', 'bangboo_club', 'Unknown', 'misc', 'on', 'dated', false, '12 MB', '2026-07-01', '', false],
+      ['Classic Long Skirt', 'maple.ini', 'Ellen Joe', 'phys', 'off', 'ok', false, '88 MB', '2026-06-20', '2026-04-01', false],
+      ['Beach Day', 'Imported from disk', 'Ellen Joe', 'fire', 'off', 'none', false, '64 MB', '2026-06-03', '', false],
+      ['Track Suit Glow Patch', 'velo', 'Anby Demara', 'elec', 'on', 'base', false, '6 MB', '2026-05-28', '2026-03-09', false]
     ];
     const needing = [
-      ['Lab Coat', 'pallet', 'Jane Doe', 'phys', 'on', 'which', false, '97 MB', '18 Aug 2026', '', false],
-      ['Neon Rider Jacket', 'Imported from disk', 'Billy Kid', 'phys', 'miss', 'none', false, '—', '2 Aug 2026', '', false],
-      ['Office Attire', 'kaori.ini', 'Tsukishiro Yanagi', 'elec', 'on', 'which', false, '158 MB', '9 Jul 2026', '', true],
-      ['Beach Day', 'Imported from disk', 'Ellen Joe', 'fire', 'off', 'none', false, '64 MB', '3 Jun 2026', '', false],
-      ['Track Suit Glow Patch', 'velo', 'Anby Demara', 'elec', 'on', 'base', false, '6 MB', '28 May 2026', '9 Mar 2026', false],
-      ['Sailor Uniform', 'maple.ini', 'Nicole Demara', 'ether', 'off', 'which', false, '74 MB', '14 Apr 2026', '', false],
-      ['Street Casual', 'rook', 'Billy Kid', 'phys', 'on', 'which', false, '102 MB', '2 Mar 2026', '', false],
-      ['Long Hair Edit', 'inkwell', 'Zhu Yuan', 'ether', 'off', 'which', false, '31 MB', '11 Feb 2026', '', false],
-      ['Gothic Dress', 'nocturne', 'Vivian Banshee', 'ether', 'on', 'which', false, '140 MB', '30 Jan 2026', '', false],
-      ['Old Bangboo Skins', 'Imported from disk', 'Unknown', 'misc', 'off', 'none', false, '22 MB', '12 Dec 2025', '', false]
+      ['Lab Coat', 'pallet', 'Jane Doe', 'phys', 'on', 'which', false, '97 MB', '2026-08-18', '', false],
+      ['Neon Rider Jacket', 'Imported from disk', 'Billy Kid', 'phys', 'miss', 'none', false, '—', '2026-08-02', '', false],
+      ['Office Attire', 'kaori.ini', 'Tsukishiro Yanagi', 'elec', 'on', 'which', false, '158 MB', '2026-07-09', '', true],
+      ['Beach Day', 'Imported from disk', 'Ellen Joe', 'fire', 'off', 'none', false, '64 MB', '2026-06-03', '', false],
+      ['Track Suit Glow Patch', 'velo', 'Anby Demara', 'elec', 'on', 'base', false, '6 MB', '2026-05-28', '2026-03-09', false],
+      ['Sailor Uniform', 'maple.ini', 'Nicole Demara', 'ether', 'off', 'which', false, '74 MB', '2026-04-14', '', false],
+      ['Street Casual', 'rook', 'Billy Kid', 'phys', 'on', 'which', false, '102 MB', '2026-03-02', '', false],
+      ['Long Hair Edit', 'inkwell', 'Zhu Yuan', 'ether', 'off', 'which', false, '31 MB', '2026-02-11', '', false],
+      ['Gothic Dress', 'nocturne', 'Vivian Banshee', 'ether', 'on', 'which', false, '140 MB', '2026-01-30', '', false],
+      ['Old Bangboo Skins', 'Imported from disk', 'Unknown', 'misc', 'off', 'none', false, '22 MB', '2025-12-12', '', false]
     ];
     const data = !attention ? everything : (marked ? needing.filter((d) => d[5] === 'none') : needing);
     const statusMap = {

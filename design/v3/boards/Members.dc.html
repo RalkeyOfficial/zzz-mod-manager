@@ -380,7 +380,7 @@ a.sw{display:inline-block}
                     </div>
                     <div style="padding: 12px 14px 10px; display: flex; flex-direction: column; gap: 2px">
                       <h3 style="font-size: 14px; font-weight: 600">{{m.name}}</h3>
-                      <span style="color: #80858F; font-size: 12px">{{m.author}} · <span class="mono">{{m.verLbl}}</span></span>
+                      <span style="color: #80858F; font-size: 12px">{{m.author}} · <span class="mono" style="white-space: nowrap">{{m.verLbl}}</span></span>
                     </div>
                     <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-top: 1px solid #1E2024">
                       <div style="display: flex; align-items: center; gap: 10px">
@@ -482,15 +482,15 @@ class Component extends DCLogic {
 
     // who: 'all' changes all three; 'el', 'li' and 'dr' change one of them.
     const SMALL = [
-      { id: 'gala', name: 'Gala Night', author: 'lacequeen', ver: '2 Aug', t: 'ether', ini: 'GN', who: 'all' },
-      { id: 'summer', name: 'Summer Trio', author: 'velo', ver: '19 Jul', t: 'phys', ini: 'ST', who: 'all' },
-      { id: 'knight', name: 'Knight Armor Recolor', author: 'ironleaf', ver: '30 Jul', t: 'elec', ini: 'KA', who: 'all' },
-      { id: 'battle', name: 'Battle Maid', author: 'ironleaf', ver: '10 Aug', t: 'fire', ini: 'BM', who: 'el' },
-      { id: 'hair', name: 'Long Hair Edit', author: 'inkwell', ver: '2 Jun', t: 'ice', ini: 'LH', who: 'el' },
+      { id: 'gala', name: 'Gala Night', author: 'lacequeen', ver: '2026-08-02', t: 'ether', ini: 'GN', who: 'all' },
+      { id: 'summer', name: 'Summer Trio', author: 'velo', ver: '2026-07-19', t: 'phys', ini: 'ST', who: 'all' },
+      { id: 'knight', name: 'Knight Armor Recolor', author: 'ironleaf', ver: '2026-07-30', t: 'elec', ini: 'KA', who: 'all' },
+      { id: 'battle', name: 'Battle Maid', author: 'ironleaf', ver: '2026-08-10', t: 'fire', ini: 'BM', who: 'el' },
+      { id: 'hair', name: 'Long Hair Edit', author: 'inkwell', ver: '2026-06-02', t: 'ice', ini: 'LH', who: 'el' },
       { id: 'ribbon', name: 'Red Ribbon', author: 'Imported from disk', ver: null, t: 'fire', ini: 'RR', who: 'el', local: true },
-      { id: 'coat', name: 'Formal Coat', author: 'tailcoat', ver: '14 Jul', t: 'phys', ini: 'FC', who: 'li' },
-      { id: 'hoodie', name: 'Dracie Hoodie', author: 'nyxie', ver: '8 Aug', t: 'ether', ini: 'DH', who: 'dr' },
-      { id: 'tails', name: 'Twin Tails', author: 'nyxie', ver: '21 Jun', t: 'elec', ini: 'TT', who: 'dr' }
+      { id: 'coat', name: 'Formal Coat', author: 'tailcoat', ver: '2026-07-14', t: 'phys', ini: 'FC', who: 'li' },
+      { id: 'hoodie', name: 'Dracie Hoodie', author: 'nyxie', ver: '2026-08-08', t: 'ether', ini: 'DH', who: 'dr' },
+      { id: 'tails', name: 'Twin Tails', author: 'nyxie', ver: '2026-06-21', t: 'elec', ini: 'TT', who: 'dr' }
     ];
     // The large library: 10 mods for all three, 40 for Eldreda, 15 for Lindverne and 12 for Dracaene.
     const MORE = {
@@ -506,7 +506,7 @@ class Component extends DCLogic {
         'Denim Shorts', 'Puffer Jacket']
     };
     const AUTHORS = ['lacequeen', 'velo', 'ironleaf', 'inkwell', 'tailcoat', 'nyxie', 'mirrorbyte', 'solstice', 'pebble', 'rookmods'];
-    const DATES = ['12 Aug', '4 Aug', '28 Jul', '21 Jul', '15 Jul', '9 Jul', '30 Jun', '22 Jun', '14 Jun', '3 Jun', '25 May', '16 May'];
+    const DATES = ['2026-08-12', '2026-08-04', '2026-07-28', '2026-07-21', '2026-07-15', '2026-07-09', '2026-06-30', '2026-06-22', '2026-06-14', '2026-06-03', '2026-05-25', '2026-05-16'];
     const TEX = ['fire', 'ice', 'elec', 'ether', 'phys'];
     const initials = (n) => n.split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase();
     const extra = [];

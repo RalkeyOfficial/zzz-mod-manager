@@ -283,9 +283,9 @@ class Component extends DCLogic {
     const marked = this.state.marked ?? preset === 'After marking';
     const hidden = this.state.hidden ?? preset === 'Section hidden';
     const ready = [
-      ['Shark Hoodie Recolor', 'Ellen Joe', 'tidewalker', 'elec', 'SharkHoodie_v2.0.zip', '12 Aug 2026', 'SharkHoodie_v2.1.zip', '3 Oct 2026', '“hood up”'],
-      ['Crimson Kimono', 'Hoshimi Miyabi', 'yukimura', 'fire', 'CrimsonKimono_3.2.7z', '21 Aug 2026', 'CrimsonKimono_3.3.7z', '30 Sep 2026', ''],
-      ['Pastel Burnice', 'Burnice White', 'sugarcube', 'fire', 'PastelBurnice.zip', '15 Jul 2026', 'PastelBurnice_fix2.zip', '11 Oct 2026', '“no glow”']
+      ['Shark Hoodie Recolor', 'Ellen Joe', 'tidewalker', 'elec', 'SharkHoodie_v2.0.zip', '2026-08-12', 'SharkHoodie_v2.1.zip', '2026-10-03', '“hood up”'],
+      ['Crimson Kimono', 'Hoshimi Miyabi', 'yukimura', 'fire', 'CrimsonKimono_3.2.7z', '2026-08-21', 'CrimsonKimono_3.3.7z', '2026-09-30', ''],
+      ['Pastel Burnice', 'Burnice White', 'sugarcube', 'fire', 'PastelBurnice.zip', '2026-07-15', 'PastelBurnice_fix2.zip', '2026-10-11', '“no glow”']
     ].map(([name, char, author, t, oldFile, oldDate, newFile, newDate, variant]) => ({
       name, char, author, oldFile, oldDate, newFile, newDate,
       variant: variant ? ' · ' + variant : '',

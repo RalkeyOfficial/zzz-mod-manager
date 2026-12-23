@@ -327,7 +327,7 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: #80858F"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.5l2 2h7.5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path></svg>
           <span style="flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0">
             <span class="mono" style="font-size: 12px">PastelBurnice/</span>
-            <span style="font-size: 12px; color: #80858F">PastelBurnice.ini and 38 files · from the 15 Jul file</span>
+            <span style="font-size: 12px; color: #80858F">PastelBurnice.ini and 38 files · from the 2026-07-15 file</span>
           </span>
           <span class="mono" style="font-size: 11px; color: #80858F; width: 56px; text-align: right">114 MB</span>
         </div>
@@ -376,9 +376,9 @@ class Component extends DCLogic {
   componentWillUnmount() { clearInterval(this.timer); }
   mods() {
     const all = [
-      { name: 'Shark Hoodie Recolor', char: 'Ellen Joe', on: false, pic: '../../../mod_manager_flutter/assets/characters/ellen.png', file: 'SharkHoodie_v2.1.7z', variant: 'Hood up', mb: 142, had: '12 Aug', ask: null },
-      { name: 'Crimson Kimono', char: 'Hoshimi Miyabi', on: true, pic: '../../../mod_manager_flutter/assets/characters/miyabi.png', file: 'CrimsonKimono_fixed.zip', variant: 'fixed hair clipping!!', mb: 233, had: '21 Aug', ask: 'patch' },
-      { name: 'Pastel Burnice', char: 'Burnice White', on: true, pic: '../../../mod_manager_flutter/assets/characters/burnice.png', file: 'PastelBurnice_NoJacket.zip', variant: 'No jacket version, for people who asked in the comments', mb: 118, had: '15 Jul', ask: 'folders' }
+      { name: 'Shark Hoodie Recolor', char: 'Ellen Joe', on: false, pic: '../../../mod_manager_flutter/assets/characters/ellen.png', file: 'SharkHoodie_v2.1.7z', variant: 'Hood up', mb: 142, had: '2026-08-12', ask: null },
+      { name: 'Crimson Kimono', char: 'Hoshimi Miyabi', on: true, pic: '../../../mod_manager_flutter/assets/characters/miyabi.png', file: 'CrimsonKimono_fixed.zip', variant: 'fixed hair clipping!!', mb: 233, had: '2026-08-21', ask: 'patch' },
+      { name: 'Pastel Burnice', char: 'Burnice White', on: true, pic: '../../../mod_manager_flutter/assets/characters/burnice.png', file: 'PastelBurnice_NoJacket.zip', variant: 'No jacket version, for people who asked in the comments', mb: 118, had: '2026-07-15', ask: 'folders' }
     ];
     return (this.props.mods ?? '3 mods') === '1 mod' ? all.slice(0, 1) : all;
   }
