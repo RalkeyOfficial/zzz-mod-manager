@@ -42,6 +42,6 @@ Fable should only be used for difficult, high quality thinking/research.
 
 ## Dev sandbox
 
-Development builds (`flutter run`) run in a sandbox of their own: `~/.local/share/zenith-dev` on Linux, `%APPDATA%\zenith-dev` on Windows. Set it up with `tools/dev-setup.sh` or `tools/dev-setup.ps1`.
+Development builds (`flutter run` without `--release`) run in a sandbox of their own: `~/.local/share/zenith-dev` on Linux, `%APPDATA%\zenith-dev` on Windows. Set it up with `tools/dev-setup.sh` or `tools/dev-setup.ps1`.
 The development library and XXMI live there. When a bug needs a particular mod, ask the user to install it in the development build.
 The user's real app data, library and XXMI are off limits; `.claude/settings.json` denies the known folders. Details in [`docs/dev-sandbox.md`](docs/dev-sandbox.md).

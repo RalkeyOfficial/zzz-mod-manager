@@ -118,9 +118,6 @@ Each is reviewable on its own and ends with tests green, docs and changelog upda
 The numbers name the phases; they are not the order of work. A session told to continue with the plan picks what should be worked on now, weighing what the release needs, what a phase depends on, the risk, and the review follow-ups in the area it is about to change, and says in a line which it picked and why before it starts.
 
 - **Review follow-ups**, by area: what the reviews of phase 8, phase 8b, the Patch order slice, phase 9, phase 12 and the dev sandbox found and left, each checked against the code (the dev sandbox's on 2026-12-20, the rest on 2026-12-19). They have no phase number: they are taken up beside a phase that changes the same area, or on their own when asked for. A possible bug is listed only when it is likely to happen or does heavy damage.
-   - **Dev sandbox:**
-     - Two texts still point at real data: the doc comment of `test/patch_destination_corpus_test.dart` names `~/XXMI Launcher/…` and the release `config.json`, and the root `CLAUDE.md`'s Dev sandbox section says "(`flutter run`)" without "without `--release`".
-     - `tools/dev-setup.ps1` has not been run on Windows yet.
    - **Duplicates and refactors:**
      - The sandbox refusal (`OutsideDevSandbox`) and the overlap refusal (`LibraryOverlapsLinksFolder`) each have their own near-identical catch branch in `first_run_setup.dart`, `first_run_screen.dart` and `folders_section.dart`. A shared refusal type with a body key and its params would leave one branch per place. `ConfigService._firstRunReopened` holds the same value as the `first_run` setting and could go.
      - The named base repeats the run's question and failure handling (the password loop, the folders question, the unpack, the empty and write failure cards, the cleanup, and `_openInBrowse` beside the host's open-mod-page); it could move onto a job.

@@ -21,8 +21,8 @@ import 'package:mod_manager_flutter/services/ini_resources.dart';
 /// `config.json`, whose `mod_character_tags` supplies the character signal.
 ///
 /// ```
-/// ZZZ_LIBRARY=~/XXMI\ Launcher/ZZMI/_Mods \
-/// ZZZ_CHARACTER_TAGS=~/.local/share/zzz-mod-manager/config.json \
+/// ZZZ_LIBRARY=~/.local/share/zenith-dev/library \
+/// ZZZ_CHARACTER_TAGS=~/.local/share/zenith-dev/app-data/config.json \
 ///   flutter test test/patch_destination_corpus_test.dart
 /// ```
 ///
