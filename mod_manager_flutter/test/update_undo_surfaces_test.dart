@@ -46,7 +46,7 @@ const _storedReasons = [
 ];
 
 /// What the finished rows of an update run say and offer (`docs/update-runs.md` §5, §8, §10): Undo while the rule offers it,
-/// the plain row when it does not, "Couldn't undo" with its reason, the undone row, the snapshot date, the files removed,
+/// the plain row when it does not, "Couldn't undo" with its reason, the undone row, the snapshot date, no count of the files removed,
 /// the hotkey list, the folders left out, and a line for each mod of a shared archive on the Downloads panel.
 void main() {
   final aug = DateTime.utc(2026, 8, 12);
@@ -73,14 +73,14 @@ void main() {
         writesStarted: 1,
       );
 
-  /// What the write did to [folder]: [dropped] files removed and the Swap key moved from F7 to F8.
-  AppliedUpdate applied(String folder, {int dropped = 2}) => AppliedUpdate(
+  /// What the write did to [folder]: two files removed and the Swap key moved from F7 to F8.
+  AppliedUpdate applied(String folder) => AppliedUpdate(
         mod: mod(folder),
         result: UpdateApplyResult(
           snapshot: null,
           filesWritten: 3,
           reactivated: false,
-          droppedFiles: [for (var i = 0; i < dropped; i++) 'old$i.dds'],
+          droppedFiles: const ['old0.dds', 'old1.dds'],
           keybindChanges: const [
             KeybindChange(section: 'KeySwap', displayName: 'Swap', before: 'F7', after: 'F8', kind: KeybindChangeKind.rebound),
           ],
@@ -105,7 +105,7 @@ void main() {
 
   /// mod1's job, whose file went into mod2's folder as a patch that changed a key there; [takenOut] when Undo takes it out.
   DownloadJob elsewhere({bool takenOut = false, UpdateModResult? result}) {
-    final placement = applied('mod2', dropped: 0);
+    final placement = applied('mod2');
     final undo = record('mod2');
     return updateJob(1, state: DownloadJobState.done).copyWith(
       outcome: JobOutcome.skipped,
@@ -129,7 +129,7 @@ void main() {
   /// A job of mod1 and mod3, both answered "add it to mod2": mod1's file went in, and mod3 was skipped, as mod2 was already changed by it.
   DownloadJob oneFolderTwice() {
     final mods = [baseOf('mod1', 1), baseOf('mod3', 1)];
-    final placement = applied('mod2', dropped: 0);
+    final placement = applied('mod2');
     return updateJob(1, state: DownloadJobState.done, mods: mods).copyWith(
       outcome: JobOutcome.skipped,
       skipReason: UpdateSkipReason.patchAddedElsewhere,
@@ -151,7 +151,7 @@ void main() {
   /// so Ellen's own was skipped; with [partWay], Miyabi's stopped part-way.
   DownloadJob ownFolderTaken({bool partWay = false}) {
     final mods = [baseOf('Miyabi', 1), baseOf('Ellen', 2)];
-    final placement = applied('Ellen', dropped: 0);
+    final placement = applied('Ellen');
     const failure = UpdateFailure(UpdateFailureKind.writtenPartway);
     return updateJob(1, state: partWay ? DownloadJobState.failed : DownloadJobState.done, mods: mods, error: partWay ? failure : null)
         .copyWith(
@@ -216,13 +216,13 @@ void main() {
           matching: finder,
         );
 
-    testWidgets('Updated · Undo, the snapshot date, the files removed, the hotkeys changed and the folders left out', (t) async {
+    testWidgets('Updated · Undo, the snapshot date, the hotkeys changed and the folders left out, never the files removed', (t) async {
       await pumpUpdates(t, seeded([written()], library: ['mod1'], offered: {'mod1'}), const {});
 
       expect(inRow('mod1', find.text('Updated ·')), findsOneWidget);
       expect(inRow('mod1', find.text('Undo')), findsOneWidget);
       expect(inRow('mod1', find.text('the 2026-08-12 file is a snapshot')), findsOneWidget);
-      expect(inRow('mod1', find.text('2 old files removed')), findsOneWidget);
+      expect(inRow('mod1', find.textContaining('old files')), findsNothing);
       expect(inRow('mod1', find.text('1 hotkey changed')), findsOneWidget);
       expect(inRow('mod1', find.text('not installed from the file: Previews')), findsOneWidget);
       expect(inRow('mod1', find.text('Update')), findsNothing, reason: 'the write took the update');
@@ -258,7 +258,6 @@ void main() {
         expect(inRow('mod1', find.text(words)), findsOneWidget);
         expect(inRow('mod1', find.text('Undo')), findsNothing);
         expect(inRow('mod1', find.text('the 2026-08-12 file is a snapshot')), findsOneWidget);
-        expect(inRow('mod1', find.text('2 old files removed')), findsOneWidget);
         expect(inRow('mod1', find.text('1 hotkey changed')), findsOneWidget);
       });
     }
@@ -279,7 +278,7 @@ void main() {
       expect(inRow('mod1', find.text('Undo')), findsNothing);
       expect(inRow('mod1', find.text('Update')), findsOneWidget);
       expect(inRow('mod1', find.text('Ignore')), findsOneWidget);
-      expect(inRow('mod1', find.text('2 old files removed')), findsNothing, reason: 'what Undo took back is not said');
+      expect(inRow('mod1', find.text('1 hotkey changed')), findsNothing, reason: 'what Undo took back is not said');
     });
 
     testWidgets('a patch put into another mod offers its Undo on the row of the mod it was for', (t) async {
@@ -288,7 +287,7 @@ void main() {
         skipReason: UpdateSkipReason.patchAddedElsewhere,
         modResults: [UpdateModResult.skipped(baseOf('mod1', 1), UpdateSkipReason.patchAddedElsewhere, patchedInto: 'mod2')],
         report: UpdateReport(
-          applied: [applied('mod2', dropped: 0)],
+          applied: [applied('mod2')],
           outcome: const GroupWriteOutcome(settledMarks: {}, changed: true),
           undo: {'mod1': record('mod2')},
         ),
@@ -383,7 +382,7 @@ void main() {
       await pumpUpdates(t, seeded([patched], library: ['mod1'], offered: {'mod1'}), const {});
       expect(inRow('mod1', find.text('Patch added ·')), findsOneWidget);
       expect(inRow('mod1', find.textContaining('is a snapshot')), findsNothing);
-      expect(inRow('mod1', find.text('2 old files removed')), findsOneWidget);
+      expect(inRow('mod1', find.text('1 hotkey changed')), findsOneWidget);
     });
   });
 
@@ -408,7 +407,7 @@ void main() {
       expect(find.textContaining('Updated · the 2026-08-12 file is a snapshot'), findsOneWidget);
       expect(find.widgetWithText(OutlinedButton, 'Undo'), findsOneWidget);
       expect(find.text('Show'), findsNothing);
-      expect(find.text('2 old files removed'), findsOneWidget);
+      expect(find.textContaining('old files'), findsNothing);
       expect(find.text('1 hotkey changed'), findsOneWidget);
       expect(find.text('not installed from the file: Previews'), findsOneWidget);
     });
@@ -423,7 +422,7 @@ void main() {
       final undone = written(result: UpdateModResult.written(baseOf('mod1', 1)).withUndo(undone: true));
       await pumpPanel(t, seeded([undone.copyWith(outcome: JobOutcome.undone)], library: ['mod1']));
       expect(find.textContaining('Undone · back on the 2026-08-12 file'), findsOneWidget);
-      expect(find.text('2 old files removed'), findsNothing);
+      expect(find.text('1 hotkey changed'), findsNothing);
     });
 
     for (final (problem, words) in _storedReasons) {
@@ -432,7 +431,6 @@ void main() {
         await pumpPanel(t, seeded([refused], library: ['mod1']));
         expect(find.textContaining("Couldn't undo · $words"), findsOneWidget);
         expect(find.text('the 2026-08-12 file is a snapshot'), findsOneWidget);
-        expect(find.text('2 old files removed'), findsOneWidget);
         expect(find.text('1 hotkey changed'), findsOneWidget);
       });
     }
@@ -495,7 +493,7 @@ void main() {
       );
       await pumpPanel(t, seeded([job], library: ['Ellen', 'Nicole']));
       expect(find.text('not installed from the file: Previews'), findsOneWidget);
-      expect(find.text('2 old files removed'), findsNWidgets(2), reason: "each mod's own detail stays on its line");
+      expect(find.text('1 hotkey changed'), findsNWidgets(2), reason: "each mod's own detail stays on its line");
     });
 
     testWidgets('a job of several mods has a line for each, with its own skip reason and its own Undo, and no Undo for all',

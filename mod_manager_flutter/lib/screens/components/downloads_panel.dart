@@ -968,8 +968,8 @@ class _UpdateWorking extends StatelessWidget {
   }
 }
 
-/// An update run's Finished row (`docs/update-runs.md` §5, §8): what came of its mod, "Updated · the 12 Aug file is a snapshot",
-/// with the files removed, the hotkeys changed and the folders left out under it, and Undo at the right while the rule offers it.
+/// An update run's Finished row (`docs/update-runs.md` §5, §8): what came of its mod, "Updated · the 2026-08-12 file is a snapshot",
+/// with the hotkeys changed and the folders left out under it, and Undo at the right while the rule offers it.
 /// A job of several mods says the same for each of them on a line of its own, each with its own Undo, and no Undo for them all.
 class _UpdateFinished extends StatelessWidget {
   const _UpdateFinished({

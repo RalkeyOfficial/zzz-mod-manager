@@ -2397,8 +2397,6 @@
       "mod_lead": "{mod}: ",
       "snapshot": "the {date} file is a snapshot",
       "snapshot_undated": "the old file is a snapshot",
-      "dropped_single": "{count} old file removed",
-      "dropped_plural": "{count} old files removed",
       "hotkeys_single": "{count} hotkey changed",
       "hotkeys_plural": "{count} hotkeys changed",
       "hotkeys_key": "Hotkey",

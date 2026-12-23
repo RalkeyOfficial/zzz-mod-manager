@@ -1,5 +1,5 @@
-/// What a finished update says about one mod beyond its outcome (`docs/update-runs.md` §5): the files the write removed,
-/// the hotkeys it changed with a small list of before and after, and the archive's folders it left out.
+/// What a finished update says about one mod beyond its outcome (`docs/update-runs.md` §5): the hotkeys it changed with a
+/// small list of before and after, and the archive's folders it left out.
 /// The Updates page's row and the Downloads panel's Finished line draw the same lines from the same job.
 library;
 
@@ -19,7 +19,6 @@ class UpdateFinishedFacts {
   const UpdateFinishedFacts({
     this.heldFileDate,
     this.folderId,
-    this.dropped = 0,
     this.hotkeys = const <KeybindChange>[],
     this.leftOut = const <String>[],
   });
@@ -29,9 +28,6 @@ class UpdateFinishedFacts {
 
   /// The folder the write changed: the mod's own, or the one its file went into as a patch. Null when it wrote none.
   final String? folderId;
-
-  /// How many files that were in that folder are not there now.
-  final int dropped;
 
   /// The keys the write moved or removed in that folder.
   final List<KeybindChange> hotkeys;
@@ -50,7 +46,6 @@ class UpdateFinishedFacts {
     return UpdateFinishedFacts(
       heldFileDate: held,
       folderId: write.mod.id,
-      dropped: write.result.droppedFiles.length,
       hotkeys: write.result.keybindChanges,
       leftOut: report.leftOut,
     );
@@ -59,11 +54,11 @@ class UpdateFinishedFacts {
   /// The same facts without [leftOut], for a line among the job's others that says it once for them all.
   UpdateFinishedFacts get ownOnly =>
       UpdateFinishedFacts(
-          heldFileDate: heldFileDate, folderId: folderId, dropped: dropped, hotkeys: hotkeys);
+          heldFileDate: heldFileDate, folderId: folderId, hotkeys: hotkeys);
 }
 
-/// "14 old files removed · 2 hotkeys changed · not installed from the file: Previews", in that order and only what is true,
-/// led by [lead] when given. "2 hotkeys changed" opens the list of before and after for [modName], the mod of the folder they changed in.
+/// "2 hotkeys changed · not installed from the file: Previews", in that order and only what is true, led by [lead] when
+/// given. "2 hotkeys changed" opens the list of before and after for [modName], the mod of the folder they changed in.
 class UpdateFinishedDetail extends StatelessWidget {
   const UpdateFinishedDetail({
     super.key,
@@ -88,8 +83,6 @@ class UpdateFinishedDetail extends StatelessWidget {
     final hotkeys = facts.hotkeys.length;
     final parts = <Widget>[
       if (lead case final lead?) Text(lead, style: style),
-      if (facts.dropped > 0)
-        Text(loc.plural('downloads.update.dropped', facts.dropped, params: {'count': '${facts.dropped}'}), style: style),
       if (hotkeys > 0)
         ZenithLink(
           loc.plural('downloads.update.hotkeys', hotkeys, params: {'count': '$hotkeys'}),

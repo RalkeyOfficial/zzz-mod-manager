@@ -120,8 +120,6 @@ The numbers name the phases; they are not the order of work. A session told to c
 - **Review follow-ups**, by area: what the reviews of phase 8, phase 8b, the Patch order slice, phase 9, phase 12 and the dev sandbox found and left, each checked against the code (the dev sandbox's on 2026-12-20, the rest on 2026-12-19). They have no phase number: they are taken up beside a phase that changes the same area, or on their own when asked for. A possible bug is listed only when it is likely to happen or does heavy damage.
    - **Update writes, checks and Undo:**
      - Product calls left as built: a job already queued for a mod writes the picked file after a check finds the mod current; a restore that brings back a newer file or a file with no record leaves the session verdict alone, so the picked file is written over it and the restored version stays in History; a mod whose verdict stops offering the update by something other than the run leaves the Updates page's list, its job still on the panel.
-   - **The run's questions and surfaces:**
-     - The status cell (at most 320 px) squeezes the file columns on narrow rows, and Ukrainian lengths in it at narrow widths are unchecked.
    - **Phase 8's dialogs:**
      - Windows trash: the call passes a null window handle with confirmation prompts on, and paths over 260 characters aren't handled.
    - **Space, snapshots, settings and closing:**
