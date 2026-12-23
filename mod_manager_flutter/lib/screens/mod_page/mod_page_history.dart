@@ -389,7 +389,10 @@ class _IgnoredRow extends ConsumerWidget {
     final loc = context.loc;
     final palette = ZenithPalette.of(context);
     final text = Theme.of(context).textTheme;
-    final check = _checkOf(ref.watch(modUpdateChecksProvider.select((checks) => checks[mod.id])));
+    final folder = ref.watch(modUpdateChecksProvider.select((checks) => checks[mod.id]));
+    // By layer: this download's page can also be another layer's.
+    final key = mod.origin?.keyOf(download);
+    final check = key == null ? null : layerVerdict(folder, key);
     final files = check != null && check.dismissed ? check.newerFiles : const <GbFile>[];
     final until = formatResolveDate(download.updatesDismissedUntil!);
     final stacked = (mod.origin?.downloads.length ?? 0) > 1;
@@ -440,16 +443,6 @@ class _IgnoredRow extends ConsumerWidget {
         ),
       ),
     );
-  }
-
-  /// This download's own verdict out of the folder's, by layer: its page can also be another layer's.
-  UpdateCheck? _checkOf(UpdateCheck? folder) {
-    final key = mod.origin?.keyOf(download);
-    if (folder == null || key == null) return null;
-    for (final layer in folder.layers) {
-      if (layer.key == key) return layer.check;
-    }
-    return folder.subject == key ? folder : null;
   }
 }
 

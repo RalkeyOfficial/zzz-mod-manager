@@ -14,6 +14,7 @@ import '../shell/keycap.dart';
 import '../shell/status_bar.dart';
 import 'character_avatar.dart';
 import 'character_tile.dart';
+import 'progress_track.dart';
 
 /// Where notifications are drawn: a stack of cards in the bottom-right corner, above the status bar, newest at the
 /// bottom.
@@ -996,7 +997,10 @@ class _ProgressBar extends StatelessWidget {
     return ColoredBox(
       color: palette.line,
       child: progress == null
-          ? _Sweep(color: palette.accent)
+          ? ProgressSweep(
+              key: const ValueKey('notification-sweep'),
+              color: palette.accent.withValues(alpha: 0.7),
+            )
           : AnimatedFractionallySizedBox(
               key: const ValueKey('notification-progress'),
               duration: still ? Duration.zero : const Duration(milliseconds: 200),
@@ -1004,64 +1008,6 @@ class _ProgressBar extends StatelessWidget {
               widthFactor: progress,
               child: ColoredBox(color: palette.accent),
             ),
-    );
-  }
-}
-
-/// A segment 35% of the bar's width crossing it every 1.4s, standing still under reduced motion.
-class _Sweep extends StatefulWidget {
-  const _Sweep({required this.color});
-
-  final Color color;
-
-  @override
-  State<_Sweep> createState() => _SweepState();
-}
-
-class _SweepState extends State<_Sweep> with SingleTickerProviderStateMixin {
-  late final AnimationController _run =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _run.stop();
-    } else if (!_run.isAnimating) {
-      _run.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _run.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final still = MediaQuery.disableAnimationsOf(context);
-    return LayoutBuilder(
-      builder: (context, constraints) => AnimatedBuilder(
-        animation: _run,
-        builder: (context, _) {
-          final width = constraints.maxWidth;
-          final left = still ? 0.30 : -0.35 + 1.35 * _run.value;
-          return Stack(
-            key: const ValueKey('notification-sweep'),
-            clipBehavior: Clip.hardEdge,
-            children: [
-              Positioned(
-                left: left * width,
-                top: 0,
-                bottom: 0,
-                width: 0.35 * width,
-                child: ColoredBox(color: widget.color.withValues(alpha: 0.7)),
-              ),
-            ],
-          );
-        },
-      ),
     );
   }
 }

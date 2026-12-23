@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/core/button_feedback.dart';
 import 'package:mod_manager_flutter/core/button_working.dart';
 import 'package:mod_manager_flutter/core/palette.dart';
 import 'package:mod_manager_flutter/models/character_info.dart';
+import 'package:mod_manager_flutter/models/gamebanana/gb_file.dart';
 import 'package:mod_manager_flutter/models/installed_file.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
@@ -19,6 +21,7 @@ import 'package:mod_manager_flutter/screens/components/zenith_controls.dart';
 import 'package:mod_manager_flutter/screens/mod_page/mod_page.dart';
 import 'package:mod_manager_flutter/services/backup/snapshot_service.dart';
 import 'package:mod_manager_flutter/services/gamebanana/gamebanana_client.dart';
+import 'package:mod_manager_flutter/services/update_check.dart';
 import 'package:mod_manager_flutter/utils/state_providers.dart';
 
 import 'support/fake_http_transport.dart';
@@ -324,6 +327,27 @@ void main() {
     expect(takenOut.single.fileId, 1492636);
     await tester.tap(find.text('Stop ignoring'));
     expect(unignored.single.fileId, 1492636, reason: 'the patch layer, not the base of the same page');
+  });
+
+  testWidgets("an ignored update lists the files of its own layer, not the other layer's of the same page", (tester) async {
+    final until = DateTime(2026, 9, 30);
+    final origin = tracked(updatesDismissedUntil: until, patches: [patchFixture(modId: modId, fileId: 1492636, updatesDismissedUntil: until)]);
+    DownloadCheck ignoring(int layer, String file) => DownloadCheck(
+      download: origin.downloads[layer],
+      key: origin.keyAt(layer),
+      check: UpdateCheck(outcome: UpdateOutcome.updateAvailable, dismissed: true, newerFiles: [GbFile(idRow: 1, file: file)]),
+    );
+    await open(tester, modWith(origin));
+    final checks = ProviderScope.containerOf(tester.element(find.byType(LibraryModPage))).read(modUpdateChecksProvider.notifier);
+
+    checks.state = {'RabbitFX': foldDownloads([ignoring(0, 'base_new.zip'), ignoring(1, 'patch_new.zip')])};
+    await tester.pump();
+    expect(find.text('base_new.zip'), findsOneWidget);
+    expect(find.text('patch_new.zip'), findsOneWidget);
+
+    checks.state = {'RabbitFX': foldDownloads([ignoring(0, 'base_new.zip')])};
+    await tester.pump();
+    expect(find.text('base_new.zip'), findsOneWidget, reason: "the patch's row has nothing of its own to list");
   });
 
   testWidgets('the install date reads the same however it was worked out', (tester) async {

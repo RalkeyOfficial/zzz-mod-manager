@@ -917,7 +917,7 @@ class _RunStatus extends ConsumerWidget {
         ref.watch(downloadQueueProvider.select((jobs) => offersTryAgain(job, jobs)));
     final facts = phase == null ? UpdateFinishedFacts.of(job, mod.id) : null;
 
-    Widget? bar;
+    final bar = updateRowBar(job, phase);
     Widget? link;
     Widget? detail;
     String? reason;
@@ -959,10 +959,6 @@ class _RunStatus extends ConsumerWidget {
           onTap: () => unawaited(ref.read(downloadQuestionsProvider).answer(job.seq)),
           style: text.bodySmall?.copyWith(fontWeight: FontWeight.w600, color: palette.accent),
         );
-      case UpdateConnecting() || UpdateDownloading():
-        bar = ProgressTrack(value: job.progress?.fraction ?? 0, height: 4);
-      case UpdateInstalling():
-        bar = const ProgressTrack(value: null, height: 4);
       case UpdateStopped(:final halt):
         reason = updateHeldReason(loc, halt);
       case null when result?.undone ?? false:
@@ -1016,7 +1012,7 @@ class _RunStatus extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           spacing: 8,
           children: [
-            if (bar != null) SizedBox(width: 90, child: bar),
+            if (bar != null) SizedBox(width: 90, child: ProgressTrack(value: bar.share, height: 4)),
             Flexible(
               child: Text(
                 link == null ? label : '$label ·',

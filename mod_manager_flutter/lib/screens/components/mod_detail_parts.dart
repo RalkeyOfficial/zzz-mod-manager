@@ -607,14 +607,10 @@ class LayerRow extends StatelessWidget {
 
 /// The base mod's verdict from this session's check, not the folder's: in a folder with a patch on top, the folder's
 /// verdict can be the patch's.
-UpdateCheck? baseUpdateCheck(ModInfo mod, UpdateCheck? check) {
-  if (check == null) return null;
-  if (check.layers.isNotEmpty) return check.baseLayer?.check;
-  // By layer: the base's page can also be a patch on it, whose verdict this is not.
-  final origin = mod.origin;
-  if (origin == null || origin.downloads.isEmpty) return null;
-  return check.subject == origin.keyAt(0) ? check : null;
-}
+UpdateCheck? baseUpdateCheck(ModInfo mod, UpdateCheck? check) => switch (mod.origin?.base?.modId) {
+      final id? => layerVerdict(check, DownloadKey.base(id)),
+      null => null,
+    };
 
 /// File, variant, upload date, tracking, when it was added, and its size.
 class ModFacts extends ConsumerWidget {

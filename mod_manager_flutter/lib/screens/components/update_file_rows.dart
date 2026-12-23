@@ -95,9 +95,9 @@ class FileRadioRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final loc = context.loc;
     final palette = ZenithPalette.of(context);
-    final text = Theme.of(context).textTheme;
     final type = ZenithType.of(context);
     final date = file.dateAdded;
+    final uploaded = date == null ? null : loc.t('mods.update.uploaded', params: {'date': formatResolveDate(date)});
     final size = file.filesize;
     return Semantics(
       inMutuallyExclusiveGroup: true,
@@ -110,7 +110,7 @@ class FileRadioRow extends StatelessWidget {
         fileDisplayName(file),
         ?chip?.label,
         ?fileDisplayDetail(file),
-        if (date != null) loc.t('mods.update.uploaded', params: {'date': formatResolveDate(date)}),
+        ?uploaded,
         if (size != null) formatBytes(size),
       ].join(', '),
       child: Material(
@@ -120,59 +120,93 @@ class FileRadioRow extends StatelessWidget {
           onTap: onTap,
           child: Padding(
             padding: EdgeInsets.fromLTRB(14, verticalPadding, 14, verticalPadding),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final narrow = constraints.maxWidth < _narrowRow;
-                final uploaded = date == null
-                    ? null
-                    : loc.t('mods.update.uploaded', params: {'date': formatResolveDate(date)});
-                return Row(
-                  spacing: 12,
-                  children: [
-                    ChoiceRadio(selected: selected, enabled: onTap != null),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 2,
-                        children: [
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 2,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text(fileDisplayName(file), style: type.mono.copyWith(color: palette.text)),
-                              ?chip,
-                            ],
-                          ),
-                          VariantLine(fileDisplayDetail(file) ?? ''),
-                          if (narrow && (uploaded != null || size != null))
-                            Text(
-                              [?uploaded, if (size != null) formatBytes(size)].join(' · '),
-                              style: text.bodySmall?.copyWith(color: palette.text2),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (!narrow) ...[
-                      if (uploaded != null) Text(uploaded, style: text.bodySmall?.copyWith(color: palette.text2)),
-                      SizedBox(
-                        width: 52,
-                        child: size == null
-                            ? null
-                            : Text(
-                                formatBytes(size),
-                                textAlign: TextAlign.end,
-                                style: type.monoSmall.copyWith(color: palette.text3),
-                              ),
-                      ),
-                    ],
-                  ],
-                );
-              },
+            child: _FileFacts(
+              leading: ChoiceRadio(selected: selected, enabled: onTap != null),
+              name: Wrap(
+                spacing: 8,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(fileDisplayName(file), style: type.mono.copyWith(color: palette.text)),
+                  ?chip,
+                ],
+              ),
+              variant: fileDisplayDetail(file) ?? '',
+              uploaded: uploaded,
+              size: size,
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A file's [name] with the author's words under it, and when it was uploaded and its [size] at the right.
+/// Below [_narrowRow] the date and size are a line under the words instead.
+class _FileFacts extends StatelessWidget {
+  const _FileFacts({
+    this.leading,
+    required this.name,
+    required this.variant,
+    required this.uploaded,
+    required this.size,
+    this.note,
+  });
+
+  final Widget? leading;
+  final Widget name;
+
+  /// A null one draws no line, and an empty one says there is none.
+  final String? variant;
+  final String? uploaded;
+  final int? size;
+
+  /// A line under the rest.
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = ZenithPalette.of(context);
+    final grey = Theme.of(context).textTheme.bodySmall?.copyWith(color: palette.text2);
+    final uploaded = this.uploaded;
+    final size = this.size == null ? null : formatBytes(this.size!);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final narrow = constraints.maxWidth < _narrowRow;
+        return Row(
+          spacing: 12,
+          children: [
+            ?leading,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 2,
+                children: [
+                  name,
+                  if (variant case final variant?) VariantLine(variant),
+                  if (narrow && (uploaded != null || size != null)) Text([?uploaded, ?size].join(' · '), style: grey),
+                  if (note case final note?) UpdateHint(note),
+                ],
+              ),
+            ),
+            if (!narrow) ...[
+              if (uploaded != null) Text(uploaded, style: grey),
+              // Kept without a size, so the dates of a list line up.
+              SizedBox(
+                width: 52,
+                child: size == null
+                    ? null
+                    : Text(
+                        size,
+                        textAlign: TextAlign.end,
+                        style: ZenithType.of(context).monoSmall.copyWith(color: palette.text3),
+                      ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -375,8 +409,6 @@ class YouHaveBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = ZenithPalette.of(context);
-    final text = Theme.of(context).textTheme;
-    final type = ZenithType.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
@@ -384,49 +416,17 @@ class YouHaveBox extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: palette.outline),
       ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final narrow = constraints.maxWidth < _narrowRow;
-          return Row(
-            spacing: 12,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 2,
-                  children: [
-                    Text(
-                      name,
-                      style: plainName
-                          ? text.bodyMedium?.copyWith(color: palette.text)
-                          : type.mono.copyWith(color: palette.text),
-                    ),
-                    if (variant case final variant?) VariantLine(variant),
-                    if (narrow && (uploaded != null || size != null))
-                      Text(
-                        [?uploaded, if (size != null) formatBytes(size!)].join(' · '),
-                        style: text.bodySmall?.copyWith(color: palette.text2),
-                      ),
-                    if (note case final note?) UpdateHint(note),
-                  ],
-                ),
-              ),
-              if (!narrow) ...[
-                if (uploaded case final uploaded?) Text(uploaded, style: text.bodySmall?.copyWith(color: palette.text2)),
-                SizedBox(
-                  width: 52,
-                  child: size == null
-                      ? null
-                      : Text(
-                          formatBytes(size!),
-                          textAlign: TextAlign.end,
-                          style: type.monoSmall.copyWith(color: palette.text3),
-                        ),
-                ),
-              ],
-            ],
-          );
-        },
+      child: _FileFacts(
+        name: Text(
+          name,
+          style: plainName
+              ? Theme.of(context).textTheme.bodyMedium?.copyWith(color: palette.text)
+              : ZenithType.of(context).mono.copyWith(color: palette.text),
+        ),
+        variant: variant,
+        uploaded: uploaded,
+        size: size,
+        note: note,
       ),
     );
   }

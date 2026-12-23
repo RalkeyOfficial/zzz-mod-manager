@@ -600,7 +600,7 @@ class _DownloadRow extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 6,
                   children: [
-                    _UpdateHeading(job: job, name: name, file: file, trailing: loc.t('downloads.update.waiting')),
+                    _RowHeading(job: job, name: name, file: file, trailing: _TrailingWord(loc.t('downloads.update.waiting'))),
                     Text(queuedPlaceText(loc, place, _sizeOf(job)), style: lineStyle),
                   ],
                 ),
@@ -668,10 +668,7 @@ class _DownloadRow extends ConsumerWidget {
         final (bar, dimmed) = _barOf(job);
         final fraction = job.progress?.fraction;
         final trailing = switch (job.state) {
-          DownloadJobState.updating => Text(
-              loc.t('downloads.updating'),
-              style: text.labelSmall?.copyWith(fontWeight: FontWeight.w400, letterSpacing: 0, color: palette.text2),
-            ),
+          DownloadJobState.updating => _TrailingWord(loc.t('downloads.updating')),
           DownloadJobState.running || DownloadJobState.paused when fraction != null => Text(
               '${(fraction * 100).round()}%',
               style: ZenithType.of(context).monoSmall.copyWith(color: palette.text2),
@@ -686,17 +683,7 @@ class _DownloadRow extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 6,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 1,
-                    children: [
-                      Row(
-                        spacing: 8,
-                        children: [Expanded(child: name), ?trailing],
-                      ),
-                      file,
-                    ],
-                  ),
+                  _RowHeading(job: job, name: name, file: file, trailing: trailing),
                   _Bar(value: bar, dimmed: dimmed),
                   Text(_progressLine(loc, job, actions), maxLines: 2, overflow: TextOverflow.ellipsis, style: lineStyle),
                 ],
@@ -811,7 +798,7 @@ class _Tile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = ZenithPalette.of(context);
-    if (job.state == DownloadJobState.waiting || (job.isUpdate && job.state == DownloadJobState.failed)) {
+    if (jobNeedsAttention(job)) {
       final icon = switch (job) {
         DownloadJob(state: DownloadJobState.failed) => Icons.error_outline_rounded,
         DownloadJob(isUpdate: true) => _updateQuestionIcon(job.updateWait?.question),
@@ -869,44 +856,48 @@ String _updateAnswerKey(UpdateQuestionKind? question) => switch (question) {
       _ => 'downloads.answer_password',
     };
 
-/// An update row's head: its name with what it is doing at the right, the file, and for a shared archive how many
-/// mods it updates.
-class _UpdateHeading extends StatelessWidget {
-  const _UpdateHeading({required this.job, required this.name, required this.file, required this.trailing});
+/// The head of a row at work or in line: its name with what it is doing at the right, the file, and for an update's shared archive how many mods it updates.
+class _RowHeading extends StatelessWidget {
+  const _RowHeading({required this.job, required this.name, required this.file, required this.trailing});
 
   final DownloadJob job;
   final Widget name;
   final Widget file;
-  final String trailing;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    final palette = ZenithPalette.of(context);
-    final text = Theme.of(context).textTheme;
     final mods = job.update?.mods.length ?? 1;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 1,
       children: [
-        Row(
-          spacing: 8,
-          children: [
-            Expanded(child: name),
-            Text(
-              trailing,
-              style: text.labelSmall?.copyWith(fontWeight: FontWeight.w400, letterSpacing: 0, color: palette.text2),
-            ),
-          ],
-        ),
+        Row(spacing: 8, children: [Expanded(child: name), ?trailing]),
         file,
         if (mods > 1)
           Text(
             context.loc.plural('downloads.update.shared', mods, params: {'count': '$mods'}),
-            style: text.bodySmall?.copyWith(color: palette.text3),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: ZenithPalette.of(context).text3),
           ),
       ],
     );
   }
+}
+
+/// What a row is doing, at the right of its name.
+class _TrailingWord extends StatelessWidget {
+  const _TrailingWord(this.word);
+
+  final String word;
+
+  @override
+  Widget build(BuildContext context) => Text(
+        word,
+        style: Theme.of(context)
+            .textTheme
+            .labelSmall
+            ?.copyWith(fontWeight: FontWeight.w400, letterSpacing: 0, color: ZenithPalette.of(context).text2),
+      );
 }
 
 /// An update row at work: downloading with its bar and real rate, unpacking with no bar, since no step of it reports
@@ -929,18 +920,15 @@ class _UpdateWorking extends StatelessWidget {
 
     final String trailing;
     final String line;
-    Widget? bar;
-    switch (updatePhaseOf(job)) {
-      case final phase && (UpdateConnecting() || UpdateDownloading()):
+    final phase = updatePhaseOf(job);
+    switch (phase) {
+      case UpdateConnecting() || UpdateDownloading():
         final fraction = job.progress?.fraction;
         trailing = fraction == null ? '' : '${(fraction * 100).round()}%';
-        bar = _Bar(value: fraction ?? 0);
-        line = phase is UpdateConnecting ? loc.t('downloads.connecting') : _updateTransferLine(loc, job);
+        line = phase is UpdateConnecting ? loc.t('downloads.connecting') : _transferParts(loc, job).join(' · ');
       case UpdateInstalling(:final step):
         // Cancel all lets a write in flight end as it ends, so its row says it goes on.
         trailing = loc.t(job.stopOnSettle ? 'downloads.update.installing_will_finish' : 'downloads.update.installing');
-        // The installing bar is the accent drawn towards the text colour, so it reads apart from a download's.
-        bar = _Bar(value: null, color: Color.lerp(palette.text, palette.accent, 0.55));
         line = switch (step) {
           final step? => heldFileDate == null
               ? loc.t('downloads.update.kept_step_undated', params: {'step': updateStepText(loc, step)})
@@ -957,8 +945,10 @@ class _UpdateWorking extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
       children: [
-        _UpdateHeading(job: job, name: name, file: file, trailing: trailing),
-        ?bar,
+        _RowHeading(job: job, name: name, file: file, trailing: _TrailingWord(trailing)),
+        // The installing bar is the accent drawn towards the text colour, so it reads apart from a download's.
+        if (updateRowBar(job, phase) case (:final share)?)
+          _Bar(value: share, sweepColor: Color.lerp(palette.text, palette.accent, 0.55)),
         Text(line, maxLines: 2, overflow: TextOverflow.ellipsis, style: lineStyle),
       ],
     );
@@ -1204,23 +1194,23 @@ class _UpdateUndoButton extends ConsumerWidget {
   }
 }
 
-/// "79 of 233 MB · 4.1 MB/s", for a transfer past its "Connecting..." ([updateIsConnecting]).
-String _updateTransferLine(AppLocalizations loc, DownloadJob job) => [
+/// "79 of 233 MB" and "4.1 MB/s", each once it is known, for a transfer past its "Connecting...".
+List<String> _transferParts(AppLocalizations loc, DownloadJob job) => [
       ?_transferred(loc, job),
       if (job.progress?.bytesPerSecond case final rate?)
         loc.t('marketplace.download_rate', params: {'rate': formatBytes(rate.round())}),
-    ].join(' · ');
+    ];
 
 /// The 6px bar under a panel row's name ([ProgressTrack]).
 class _Bar extends StatelessWidget {
-  const _Bar({required this.value, this.dimmed = false, this.color});
+  const _Bar({required this.value, this.dimmed = false, this.sweepColor});
 
   final double? value;
   final bool dimmed;
-  final Color? color;
+  final Color? sweepColor;
 
   @override
-  Widget build(BuildContext context) => ProgressTrack(value: value, height: 6, dimmed: dimmed, sweepColor: color);
+  Widget build(BuildContext context) => ProgressTrack(value: value, height: 6, dimmed: dimmed, sweepColor: sweepColor);
 }
 
 /// The question a waiting row says.
@@ -1262,12 +1252,10 @@ String _progressLine(AppLocalizations loc, DownloadJob job, _RowCallbacks action
     case DownloadJobState.running:
       final progress = job.progress;
       if (progress == null || progress.state == DownloadState.connecting) return loc.t('downloads.connecting');
-      final rate = progress.bytesPerSecond;
       // An agent only: a category or Unknown says nothing about who a mod is for.
       final agent = characterById(job.characterId ?? '') == null ? null : actions.characterNameOf(job, loc);
       return [
-        ?_transferred(loc, job),
-        if (rate != null) loc.t('marketplace.download_rate', params: {'rate': formatBytes(rate.round())}),
+        ..._transferParts(loc, job),
         if (agent != null) loc.t('downloads.for_character', params: {'character': agent}),
       ].join(' · ');
     case DownloadJobState.paused:

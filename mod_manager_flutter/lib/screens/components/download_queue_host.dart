@@ -942,12 +942,11 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     );
   }
 
-  /// A download's share, an empty bar for a job in line or held by the halt, and a sweep for the unpack and the write,
-  /// which report no share.
+  /// A card always has its bar: the row's ([updateRowBar]), an empty one for a job in line or held by the halt,
+  /// and a sweep for the unpack, which a row draws none for.
   static double? _updateCardProgress(DownloadJob job, UpdatePhase phase) => switch (phase) {
-        UpdateConnecting() || UpdateDownloading() => job.progress?.fraction ?? 0,
         UpdateInLine() || UpdateStopped() => 0,
-        _ => null,
+        _ => updateRowBar(job, phase)?.share,
       };
 
   /// `Installing Victorian Ballgown`, or `Downloading …` for a download that

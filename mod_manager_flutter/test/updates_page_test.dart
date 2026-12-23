@@ -613,6 +613,8 @@ void main() {
       ]);
       final origin = originFixture(modId: 1, patches: [patchFixture(modId: 2)]);
       expect(baseUpdateCheck(mod('a', origin), folder)?.outcome, UpdateOutcome.upToDate);
+      expect(baseUpdateCheck(mod('a', origin), null), isNull);
+      expect(baseUpdateCheck(mod('a', null), const UpdateCheck(outcome: UpdateOutcome.untracked)), isNull);
     });
 
     testWidgets('Undo names a mod whose folder is gone since the marking, and lets it go', (tester) async {

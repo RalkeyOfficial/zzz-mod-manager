@@ -355,6 +355,7 @@ void main() {
       expect(deck(container), hasLength(2));
       expect(deck(container).first.title, 'Updating mod 2', reason: 'the smaller file is unpacked first');
       expect(deck(container).first.body, 'Unpacking');
+      expect(deck(container).first.progress, isNull, reason: 'the card sweeps where the rows draw no bar');
       expect(find.text('1 more updating'), findsOneWidget);
 
       stages.ready(2);

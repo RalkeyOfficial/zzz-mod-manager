@@ -240,6 +240,19 @@ void main() {
       expect(find.text('Connecting...'), findsOneWidget);
     });
 
+    testWidgets('the bar is the share while downloading and a sweep while installing, with none while unpacking', (t) async {
+      for (final (job, bars) in [
+        (downloadingJob(1), [79 / 233]),
+        (updateJob(1, state: DownloadJobState.running), [0.0]),
+        (updateJob(1, state: DownloadJobState.updating, step: UpdateStep.unpacking), <double?>[]),
+        (writingJob(1, UpdateWriteStep.replacingFiles), [null]),
+      ]) {
+        await pumpPanel(t, seeded([job]));
+        expect([for (final bar in t.widgetList<ProgressTrack>(find.byType(ProgressTrack))) bar.value], bars);
+        await t.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('a halted run says what stopped it on the rows it holds, landed and unpacked ones included', (t) async {
       const halt = UpdateHalt(cause: UpdateFailure(UpdateFailureKind.snapshotFailed), bySeq: 9, modName: 'Ellen');
       await pumpPanel(
@@ -683,6 +696,7 @@ void main() {
       expect(inRow('mod3', find.text('Installing · linking it in')), findsOneWidget);
       expect(t.widget<ProgressTrack>(inRow('mod3', find.byType(ProgressTrack))).value, isNull, reason: 'a sweep');
       expect(inRow('mod4', find.text('Checking what is in the file')), findsOneWidget);
+      expect(inRow('mod4', find.byType(ProgressTrack)), findsNothing, reason: 'an unpack reports no progress');
       expect(inRow('mod5', find.text('Answer')), findsOneWidget, reason: 'every question has its window');
       expect(inRow('mod5', find.text('Skip update')), findsNothing);
       expect(inRow('mod6', find.text('Waiting to update')), findsOneWidget);

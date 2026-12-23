@@ -73,6 +73,14 @@ void main() {
     });
   });
 
+  test('a ShaderFixes folder is recognised whatever its capitals, and only by its whole name', () {
+    for (final name in ['ShaderFixes', 'shaderfixes', 'SHADERFIXES', 'shaderFixes']) {
+      expect(isShaderFixesFolder(p.join('mod', name)), isTrue, reason: name);
+    }
+    expect(isShaderFixesFolder(p.join('ShaderFixes', 'textures')), isFalse);
+    expect(isShaderFixesFolder('ShaderFixes old'), isFalse);
+  });
+
   group('shaderFolderIn', () {
     test('gives the same folder as findShaderFolder on the links folder', () async {
       final zzmi = dir('ZZMI');

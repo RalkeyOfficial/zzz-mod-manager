@@ -79,6 +79,14 @@ UpdatePhase? updatePhaseOf(DownloadJob job, [String? modId]) => switch (job.stat
       _ => const UpdateChecking(),
     };
 
+/// The bar a row draws for [job] in [phase]: the share arrived while it downloads, or a null share, drawn as a sweep, while it installs.
+/// Null for no bar: no other phase reports how far along it is.
+({double? share})? updateRowBar(DownloadJob job, UpdatePhase? phase) => switch (phase) {
+      UpdateConnecting() || UpdateDownloading() => (share: job.progress?.fraction ?? 0),
+      UpdateInstalling() => (share: null),
+      _ => null,
+    };
+
 /// Whether [job]'s transfer reads "Connecting...": until it is connected and the rate has a figure, which takes about
 /// a second.
 bool updateIsConnecting(DownloadJob job) {

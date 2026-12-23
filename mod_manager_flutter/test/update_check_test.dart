@@ -1121,6 +1121,32 @@ void main() {
     });
   });
 
+  group("one layer's verdict", () {
+    const base = DownloadKey.base(1);
+    const patch = DownloadKey.patch(1);
+
+    test('is its own, though its page is also the other layer\'s, and null for a layer the check did not judge', () {
+      final folder = foldDownloads([
+        DownloadCheck(download: const ModDownload(modId: 1), key: base, check: const UpdateCheck(outcome: UpdateOutcome.upToDate)),
+        DownloadCheck(
+          download: const ModDownload(role: DownloadRole.patch, modId: 1),
+          key: patch,
+          check: const UpdateCheck(outcome: UpdateOutcome.updateAvailable),
+        ),
+      ]);
+      expect(folder.subject, patch, reason: "the folder's verdict is the patch's");
+      expect(layerVerdict(folder, base)!.outcome, UpdateOutcome.upToDate);
+      expect(layerVerdict(folder, patch)!.outcome, UpdateOutcome.updateAvailable);
+      expect(layerVerdict(folder, const DownloadKey.base(9)), isNull);
+      expect(layerVerdict(null, base), isNull);
+    });
+
+    test("is the folder's when nothing was asked about its layers", () {
+      const off = UpdateCheck(outcome: UpdateOutcome.trackingOff);
+      expect(layerVerdict(off, base), same(off));
+    });
+  });
+
   group('dismissing an update', () {
     test('taken back on a folder of one download, its layer is no longer ignored either', () {
       final ignored = checkForUpdate(
