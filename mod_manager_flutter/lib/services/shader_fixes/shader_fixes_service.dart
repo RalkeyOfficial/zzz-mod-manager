@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../../utils/path_helper.dart';
+import '../../utils/replace_file.dart';
 import '../../utils/directory_copy.dart';
 import '../../utils/serial_queue.dart';
 import '../archive_hash.dart';
@@ -596,14 +597,10 @@ class ShaderFixesService {
     }
   }
 
-  /// Written to a temporary file and renamed over, so a crash mid-write leaves
-  /// the previous record rather than half of one.
   Future<void> _writeRecord(ShaderFixesRecord record) async {
     final file = File(recordPath);
     await file.parent.create(recursive: true);
-    final temp = File('${file.path}.tmp');
-    await temp.writeAsString(const JsonEncoder.withIndent('  ').convert(record.toJson()));
-    await temp.rename(file.path);
+    await writeFileReplacing(file, const JsonEncoder.withIndent('  ').convert(record.toJson()));
   }
 }
 

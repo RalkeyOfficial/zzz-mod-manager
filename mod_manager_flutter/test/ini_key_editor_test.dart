@@ -390,7 +390,7 @@ void main() {
     test('a write that cannot land leaves the original whole', () async {
       final file = ini('mod.ini', utf8.encode('[KeyA]\nkey = 1\n'));
       // Something is where the temporary file goes.
-      Directory(p.join(dir.path, '.mod.ini.zenith.tmp')).createSync();
+      Directory(p.join(dir.path, 'mod.ini.tmp')).createSync();
 
       final result = await IniKeyFiles.write(file.path, 'mod.ini', [const SetKey('KeyA', 0, '2')]);
 

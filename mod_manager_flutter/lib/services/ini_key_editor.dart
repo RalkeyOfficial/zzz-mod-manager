@@ -1,8 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
-
+import '../utils/replace_file.dart';
 import 'key_combo.dart';
 import 'log/logger.dart';
 
@@ -430,17 +429,10 @@ class IniKeyFiles {
     final result = IniKeyEditor.apply(text, edits);
     if (result.text == text) return IniFileWrite(relative, IniWriteStatus.unchanged, missing: result.missing);
 
-    final temp = File(p.join(p.dirname(path), '.${p.basename(path)}.zenith.tmp'));
     try {
-      await temp.writeAsBytes([if (bom) ..._bom, ...utf8.encode(result.text)], flush: true);
-      await temp.rename(path);
+      await writeBytesReplacing(File(path), [if (bom) ..._bom, ...utf8.encode(result.text)]);
     } on FileSystemException catch (e) {
       _files.error('key edit failed, the file could not be written', error: e, fields: {'file': relative});
-      try {
-        if (await temp.exists()) await temp.delete();
-      } on FileSystemException {
-        // Left behind is a hidden file the game does not load.
-      }
       return IniFileWrite(relative, IniWriteStatus.failed);
     }
     _files.info('keys written', fields: {'file': relative, 'edits': edits.length - result.missing.length});

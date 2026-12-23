@@ -118,12 +118,6 @@ Each is reviewable on its own and ends with tests green, docs and changelog upda
 The numbers name the phases; they are not the order of work. A session told to continue with the plan picks what should be worked on now, weighing what the release needs, what a phase depends on, the risk, and the review follow-ups in the area it is about to change, and says in a line which it picked and why before it starts.
 
 - **Review follow-ups**, by area: what the reviews of phase 8, phase 8b, the Patch order slice, phase 9, phase 12 and the dev sandbox found and left, each checked against the code (the dev sandbox's on 2026-12-20, the rest on 2026-12-19). They have no phase number: they are taken up beside a phase that changes the same area, or on their own when asked for. A possible bug is listed only when it is likely to happen or does heavy damage.
-   - **Update writes, checks and Undo:**
-     - Product calls left as built: a job already queued for a mod writes the picked file after a check finds the mod current; a restore that brings back a newer file or a file with no record leaves the session verdict alone, so the picked file is written over it and the restored version stays in History; a mod whose verdict stops offering the update by something other than the run leaves the Updates page's list, its job still on the panel.
-   - **Phase 8's dialogs:**
-     - Windows trash: the call passes a null window handle with confirmation prompts on, and paths over 260 characters aren't handled.
-   - **Space, snapshots, settings and closing:**
-     - `ini_key_editor.dart` and `shader_fixes_service.dart` keep their own copies of the write-then-rename in `utils/replace_file.dart`.
    - **Reads and recomputation:**
      - `_previewSiblings` (`update_prepare.dart`) reads the whole library through `ApiService.getMods()`, every sidecar, at the unpack and again at the write of every one-mod job for a mod in a sibling group, inside the install chain, outside `libraryProvider`'s one-walk rule that the run's own stages follow. Only a read of the members' records can show a member that landed since the last scan (`update-runs.md` §14).
      - `updatableModsProvider` works out the write route of every mod with an update on each library or check change, and `modsToUpdateProvider` recomputes on it with each verdict; a bulk run triggers many.
