@@ -284,6 +284,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows with Developer Mode on, a mod in a library on a mapped network drive is linked to the network share rather than the drive letter, so the game started through the launcher finds it.
 - Dropping or pasting several archives or folders at once no longer asks "Select what to install" as if they were parts of one mod: each archive that holds several mods is asked about on its own, Don't install leaves out only that archive, and items that hold one mod go straight to the review.
 - A dropped or pasted mod whose one folder holds several variants in subfolders, each with its own `.ini`, asks which of them to install instead of installing them all as one mod.
+- The window no longer freezes for a moment at startup while the in-game keys of a large library are read.
 
 ## [2.2.2] - 2026-07-19
 

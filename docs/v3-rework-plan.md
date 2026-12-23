@@ -119,9 +119,7 @@ The numbers name the phases; they are not the order of work. A session told to c
 
 - **Review follow-ups**, by area: what the reviews of phase 8, phase 8b, the Patch order slice, phase 9, phase 12 and the dev sandbox found and left, each checked against the code (the dev sandbox's on 2026-12-20, the rest on 2026-12-19). They have no phase number: they are taken up beside a phase that changes the same area, or on their own when asked for. A possible bug is listed only when it is likely to happen or does heavy damage.
    - **Reads and recomputation:**
-     - `_previewSiblings` (`update_prepare.dart`) reads the whole library through `ApiService.getMods()`, every sidecar, at the unpack and again at the write of every one-mod job for a mod in a sibling group, inside the install chain, outside `libraryProvider`'s one-walk rule that the run's own stages follow. Only a read of the members' records can show a member that landed since the last scan (`update-runs.md` §14).
-     - `updatableModsProvider` works out the write route of every mod with an update on each library or check change, and `modsToUpdateProvider` recomputes on it with each verdict; a bulk run triggers many.
-     - `modSnapshotListProvider` watches `modBackupsProvider`, so every snapshot taken or deleted anywhere reads the manifests again for each finished update row that offers Undo.
+     - `modSnapshotListProvider` watches `modBackupsProvider`, so every snapshot taken or deleted anywhere reads the manifests again for each finished update row that offers Undo: the ones near the screen on the Updates page, and every one in the open Downloads panel.
    - **Dev sandbox:**
      - Two texts still point at real data: the doc comment of `test/patch_destination_corpus_test.dart` names `~/XXMI Launcher/…` and the release `config.json`, and the root `CLAUDE.md`'s Dev sandbox section says "(`flutter run`)" without "without `--release`".
      - `tools/dev-setup.ps1` has not been run on Windows yet.

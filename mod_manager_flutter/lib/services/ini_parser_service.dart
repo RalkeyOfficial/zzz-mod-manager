@@ -47,11 +47,12 @@ class IniParserService {
       final seen = <String, int>{};
       String? currentSection;
       var currentOccurrence = 0;
+      var inKeySection = false;
       final currentKeys = <String, String>{};
 
       void finishSection() {
         final section = currentSection;
-        if (section != null && currentKeys.isNotEmpty && _isKeybindSection(section)) {
+        if (section != null && currentKeys.isNotEmpty) {
           keybinds.add(KeybindInfo(
             section: section,
             keys: Map.from(currentKeys),
@@ -77,12 +78,16 @@ class IniParserService {
           finishSection();
           currentSection = section;
           currentOccurrence = seen.update(section.toLowerCase(), (n) => n + 1, ifAbsent: () => 0);
+          inKeySection = _isKeybindSection(section);
           continue;
         }
 
+        // Most of an `.ini` is texture and buffer overrides, whose values are never read.
+        if (!inKeySection) continue;
+
         // Перевіряємо чи це пара ключ=значення
         final keyValueMatch = _keyValueRegex.firstMatch(line);
-        if (keyValueMatch != null && currentSection != null) {
+        if (keyValueMatch != null) {
           final key = keyValueMatch.group(1)?.trim() ?? '';
           final value = IniLine.splitComment(keyValueMatch.group(2) ?? '').value;
 

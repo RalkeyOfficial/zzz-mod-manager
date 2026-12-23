@@ -95,7 +95,7 @@ markdown would otherwise flatten `<br>`×6 to the same break as `<br>`×2.
 - **`ConfigService`** — persistence. **Dual storage**: writes through both
   `SharedPreferences` and a JSON `config.json`. See
   [`configuration.md`](configuration.md).
-- **`IniParserService`** — lists the `.ini` files ZZMI loads from a mod folder and parses them into keybinds; `IniFilesStamp` is what tells a scan whether a mod's keys must be parsed again ([`library-screen.md`](library-screen.md) §12).
+- **`IniParserService`** — lists the `.ini` files ZZMI loads from a mod folder and parses them into keybinds; `IniFilesStamp` is what tells a scan whether a mod's keys must be parsed again ([`library-screen.md`](library-screen.md) §12), and `readKeybinds` runs both over many folders on a worker isolate (§3).
 - **`ArchiveService`** — extracts `.zip` in-process (`archive` package) and
   `.rar`/`.7z` by shelling out to 7-Zip: the copy bundled with the app first (below), then a system one.
   The system lookup is `where 7z` and the Program Files `7-Zip\7z.exe` on Windows, and `7z`, `7za`, `7zr` on PATH, in that order, on Linux.
@@ -162,7 +162,19 @@ Three rules follow, and breaking any of them produces a wrong answer rather than
 - **A question asked mid-install reads the disk**, not the provider — the archive is being unpacked, so nothing has invalidated anything yet.
   That is the rule `test/modal_freshness_test.dart` pins, and the two readers of it are the patch destination prompt and the sibling preview.
 
-A scan, the in-game keys check included, is **7 ms warm, 14 ms cold** over a mirror of a real 23-mod library, and over made-up libraries **26 ms warm, 54 ms cold** for 100 mods and **88 ms warm, 167 ms cold** for 300 mods of 100 files each, and building the index over it is **under 1 ms**, so a refresh is not something to design around, the one on every return to the window included.
+A refresh is not something to design around, the one on every return to the window included.
+Over made-up libraries of 100 files a mod, in a debug-mode test, a scan takes:
+
+| Mods | First scan | Later scans | Longest hold on the UI isolate |
+|---|---|---|---|
+| 100 | 70 ms | 30 ms | 5 ms |
+| 300 | 220 ms | 92 ms | 15 ms |
+| 1000 | 700 ms | 310 ms | 50 ms |
+
+Building the index over it is **under 1 ms**.
+
+**The in-game keys are read on a worker isolate** (`readKeybinds`), every folder's in one go: the listing of each mod's files, their stamps, and the parse of the `.ini` files that changed.
+A first scan parses every `.ini` of the library, and on the UI isolate that holds the window for about 0.4 seconds at 1000 mods.
 
 **An unchanged rescan publishes nothing.** `rescan()` compares what it read with what it holds (`listEquals` over `ModInfo`'s value equality) and keeps the old list when they match, so a rescan that found nothing changed doesn't rebuild the grid.
 `library-screen.md` §4 is what that guard costs when a field escapes it.

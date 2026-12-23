@@ -120,10 +120,8 @@ final gameBananaClientProvider = Provider<GameBananaClient>((ref) {
 ///
 /// So the scan lives here. Anything that needs the library reads this: cached
 /// while it is good, awaited when it is cold, and refreshed by whoever changes
-/// the folder. One scan, the in-game keys check included, is **7 ms warm, 14 ms
-/// cold** over a mirror of a real 23-mod library and **26 ms warm, 54 ms cold**
-/// over a made-up one of 100 mods, so a refresh is not something to design
-/// around.
+/// the folder. A scan is cheap enough that a refresh is not something to design
+/// around (measured in `docs/app-architecture.md` §3).
 ///
 /// The Library's character list is derived from this ([libraryGroupCountsProvider],
 /// [currentCharacterSkinsProvider]), so it follows a change made on any page.

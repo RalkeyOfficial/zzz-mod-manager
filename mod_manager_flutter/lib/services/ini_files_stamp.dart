@@ -52,11 +52,12 @@ class IniFilesStamp {
   }
 
   /// Folders already warned about this session. A stamp is taken on every
-  /// return to the window, and a folder that can't be read stays so.
-  static final Set<String> _warned = {};
+  /// return to the window, and a folder that can't be read stays so. Each
+  /// isolate has its own set, so `readKeybinds` carries it to its worker and back.
+  static final Set<String> warnedFolders = {};
 
   static void _warnUnreadable(String folder, FileSystemException error) {
-    if (!_warned.add(folder)) return;
+    if (!warnedFolders.add(folder)) return;
     _log.warning('could not read the .ini files of a folder', error: error, fields: {'folder': folder});
   }
 

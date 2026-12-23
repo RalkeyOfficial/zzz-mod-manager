@@ -211,9 +211,9 @@ probed.** Three window/input helpers were probed for years for a mod-reload
 feature that no longer exists, and each put a `missing` warning in every log on
 a machine that never needed it — a line that reads like a cause and is not one.
 
-## 8. The download isolate
+## 8. Worker isolates
 
-The worker shares no memory with the main isolate: it cannot reach `Log.router`,
+The download worker shares no memory with the main isolate: it cannot reach `Log.router`,
 and it must not open the file itself — a second writer would interleave halfway
 through lines. Its diagnostics travel as data over the tagged wire protocol it
 already has (`_kLog`), and are logged on arrival.
@@ -223,6 +223,8 @@ event-loop congestion the isolate exists to escape, so stamping on arrival would
 misattribute a stall to when it was noticed rather than when it happened. Worker
 lines can therefore interleave out of order, which is another reason every line
 leads with a full sortable timestamp.
+
+The worker that reads the in-game keys (`readKeybinds`) follows the same rule: it returns its records with its answer, and they are logged then, with the time they were made.
 
 ## 9. Settings
 

@@ -88,30 +88,30 @@ class UpdatesPage extends ConsumerWidget {
           ? Center(child: Padding(padding: const EdgeInsets.all(28), child: loadError))
           : !scanned
           ? const Center(child: CircularProgressIndicator())
-          : SingleChildScrollView(
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1120),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(32, 24, 32, 40),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 28,
-                      children: [
-                        const _Header(),
-                        if (coverage.total > 0) _Coverage(coverage: coverage),
-                        _NewerFiles(mods: mods, onOpenPage: onOpenPage, onShowUpdate: onShowUpdate, writer: originWriter),
-                        if (cantCheck > 0 || marking != null)
-                          _CantCheck(coverage: coverage, count: cantCheck, writer: originWriter),
-                      ],
-                    ),
-                  ),
+          : CustomScrollView(
+              // Each section is a sliver of the scroll view itself. Inside a SliverMainAxisGroup a section below the
+              // window is placed at its bottom edge, and Tab jumps there past the rows in between.
+              slivers: [
+                _section(const SliverToBoxAdapter(child: _Header()), top: 24),
+                if (coverage.total > 0) _section(SliverToBoxAdapter(child: _Coverage(coverage: coverage))),
+                _section(
+                  _NewerFiles(mods: mods, onOpenPage: onOpenPage, onShowUpdate: onShowUpdate, writer: originWriter),
                 ),
-              ),
+                if (cantCheck > 0 || marking != null)
+                  _section(
+                    SliverToBoxAdapter(child: _CantCheck(coverage: coverage, count: cantCheck, writer: originWriter)),
+                  ),
+                const SliverToBoxAdapter(child: SizedBox(height: 40)),
+              ],
             ),
     );
   }
+
+  /// One of the page's sections, [top] below the one above it, in the page's width.
+  static Widget _section(Widget sliver, {double top = 28}) => SliverConstrainedCrossAxis(
+        maxExtent: 1120,
+        sliver: SliverPadding(padding: EdgeInsets.fromLTRB(32, top, 32, 0), sliver: sliver),
+      );
 }
 
 /// The title, when the library was last checked, and the whole-library check.
@@ -571,6 +571,8 @@ class _LegendItem extends StatelessWidget {
 /// Every mod with an update to show: the file the user has, and the newer one. A mod in an update run keeps its row
 /// until the run's finished rows are cleared, a written one with the verdict its write removed, so the row does not
 /// leave the moment it reads Updated (`docs/update-runs.md` §9).
+///
+/// A sliver, so only the rows near the screen are built: a large library can have hundreds.
 class _NewerFiles extends ConsumerWidget {
   const _NewerFiles({required this.mods, required this.onOpenPage, required this.onShowUpdate, required this.writer});
 
@@ -611,51 +613,61 @@ class _NewerFiles extends ConsumerWidget {
       border: Border.all(color: palette.outline),
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 12,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          spacing: 10,
-          children: [
-            Text(loc.t('library.updates.newer_files'), style: text.titleMedium?.copyWith(color: palette.text)),
-            if (rows.isNotEmpty)
-              Text('${rows.length}', style: ZenithType.of(context).mono.copyWith(color: palette.badgeUpdate.foreground)),
-            const Spacer(),
-            if ([for (final job in run) if (!job.isReinstall) job] case final updates when updates.isNotEmpty)
-              _RunLine(run: updates),
-          ],
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              spacing: 10,
+              children: [
+                Text(loc.t('library.updates.newer_files'), style: text.titleMedium?.copyWith(color: palette.text)),
+                if (rows.isNotEmpty)
+                  Text(
+                    '${rows.length}',
+                    style: ZenithType.of(context).mono.copyWith(color: palette.badgeUpdate.foreground),
+                  ),
+                const Spacer(),
+                if ([for (final job in run) if (!job.isReinstall) job] case final updates when updates.isNotEmpty)
+                  _RunLine(run: updates),
+              ],
+            ),
+          ),
         ),
         if (rows.isEmpty)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-            decoration: frame,
-            child: Text(
-              loc.t(checks.isEmpty && checkedAt == null ? 'library.updates.none_yet' : 'library.updates.none_found'),
-              style: text.bodyMedium?.copyWith(color: palette.text2),
+          SliverToBoxAdapter(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+              decoration: frame,
+              child: Text(
+                loc.t(checks.isEmpty && checkedAt == null ? 'library.updates.none_yet' : 'library.updates.none_found'),
+                style: text.bodyMedium?.copyWith(color: palette.text2),
+              ),
             ),
           )
         else
-          DecoratedBox(
+          DecoratedSliver(
             decoration: frame,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(13),
-              child: Column(
-                children: [
-                  for (final (i, (mod, check)) in rows.indexed)
-                    _NewerFileRow(
-                      key: ValueKey(mod.id),
-                      mod: mod,
-                      check: check,
-                      last: i == rows.length - 1,
-                      onOpenPage: onOpenPage,
-                      onShowUpdate: onShowUpdate,
-                      writer: writer,
-                    ),
-                ],
-              ),
+            sliver: SliverList.builder(
+              itemCount: rows.length,
+              findChildIndexCallback: (key) {
+                final index = rows.indexWhere((row) => ValueKey(row.$1.id) == key);
+                return index < 0 ? null : index;
+              },
+              itemBuilder: (context, i) {
+                final (mod, check) = rows[i];
+                return _NewerFileRow(
+                  key: ValueKey(mod.id),
+                  mod: mod,
+                  check: check,
+                  last: i == rows.length - 1,
+                  onOpenPage: onOpenPage,
+                  onShowUpdate: onShowUpdate,
+                  writer: writer,
+                );
+              },
             ),
           ),
       ],

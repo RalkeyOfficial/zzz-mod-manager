@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mod_manager_flutter/core/button_working.dart';
@@ -175,6 +176,53 @@ void main() {
       await tester.tap(find.text('Swimsuit'));
       expect(opened, ['Swimsuit']);
     });
+
+    testWidgets('a long list builds only the rows near the screen, and scrolls to the rest and the section under it',
+        (tester) async {
+      final names = [for (var i = 0; i < 200; i++) 'Mod ${'$i'.padLeft(3, '0')}'];
+      await pumpPage(
+        tester,
+        [for (final name in names) mod(name, tracked(OriginConfidence.exact)), mod('Untracked')],
+        checks: {for (final name in names) name: check},
+      );
+
+      expect(find.text('200'), findsOneWidget, reason: 'the heading counts every row, built or not');
+      final built = find.text('Update', skipOffstage: false);
+      expect(built.evaluate().length, inInclusiveRange(5, 40));
+
+      final last = names.last;
+      await tester.scrollUntilVisible(find.text(last), 700, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(last));
+      expect(opened, [last]);
+
+      await tester.scrollUntilVisible(find.text("Can't be checked"), 500, scrollable: find.byType(Scrollable).first);
+      expect(find.text("Can't be checked"), findsOneWidget);
+      expect(built.evaluate().length, inInclusiveRange(1, 40));
+    });
+
+    for (final forward in [LogicalKeyboardKey.tab, LogicalKeyboardKey.arrowDown]) {
+      testWidgets('${forward.keyLabel} reaches every row of a long list above the section under it', (tester) async {
+        final names = [for (var i = 0; i < 40; i++) 'Mod ${'$i'.padLeft(3, '0')}'];
+        await pumpPage(
+          tester,
+          [for (final name in names) mod(name, tracked(OriginConfidence.exact)), mod('Untracked')],
+          checks: {for (final name in names) name: check},
+        );
+
+        final reached = <String>{};
+        for (var press = 0; press < 250; press++) {
+          await tester.sendKeyEvent(forward);
+          await tester.pumpAndSettle();
+          FocusManager.instance.primaryFocus?.context?.visitAncestorElements((element) {
+            final key = element.widget.key;
+            if (key is ValueKey<String> && names.contains(key.value)) reached.add(key.value);
+            return true;
+          });
+        }
+        expect(reached, containsAll(names));
+      });
+    }
 
     testWidgets('a mod marked as current says so where its file would be', (tester) async {
       final dated = UpdateCheck(

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mod_manager_flutter/models/character_info.dart';
 import 'package:mod_manager_flutter/models/keybind_info.dart';
 import 'package:mod_manager_flutter/services/ini_files_stamp.dart';
 import 'package:mod_manager_flutter/services/ini_key_editor.dart';
@@ -146,6 +147,64 @@ void main() {
     );
   });
 
+  group('a whole library is read off the UI isolate', () {
+    ModInfo mod(String name) => ModInfo(id: name, name: name, characterId: 'ellen', isActive: false);
+
+    test('with no mod folder listed and no .ini opened on it', () async {
+      writeAged('Ellen', 'mod.ini', ini('VK_1'), const Duration(hours: 1));
+      writeAged('Nicole', 'parts/a.ini', ini('VK_2'), const Duration(hours: 1));
+      final here = _TouchedPaths(library.mods.path);
+
+      for (var scan = 0; scan < 2; scan++) {
+        final mods = await IOOverrides.runWithIOOverrides(
+          () => library.service.enrichModsWithKeybinds([mod('Ellen'), mod('Nicole')]),
+          here,
+        );
+        expect([for (final m in mods) m.keybinds!.single.keyValue], ['VK_1', 'VK_2']);
+      }
+
+      expect(here.paths, isEmpty);
+    });
+
+    test('keys dropped while a read runs are parsed again by the next one', () async {
+      writeAged('Ellen', 'mod.ini', ini('VK_1'), const Duration(hours: 1));
+
+      final running = library.service.enrichModsWithKeybinds([mod('Ellen')]);
+      library.service.invalidateKeybinds('Ellen');
+      final first = (await running).single.keybinds;
+      final second = await library.service.getModKeybinds('Ellen');
+
+      expect(identical(first, second), isFalse, reason: 'the first read may be from before the write that dropped them');
+      expect(identical(second, await library.service.getModKeybinds('Ellen')), isTrue);
+    });
+
+    test('what it could not read is logged: a folder once a session, a file each time it is parsed', () async {
+      writeAged('Ellen', 'mod.ini', ini('VK_1'), const Duration(hours: 1));
+      writeAged('Nicole', 'mod.ini', ini('VK_2'), const Duration(hours: 1));
+      final folder = library.modFolder('Ellen').path;
+      final file = iniFile('Nicole', 'mod.ini').path;
+      await Process.run('chmod', ['000', folder, file]);
+      addTearDown(() => Process.run('chmod', ['755', folder, file]));
+      try {
+        File(file).readAsStringSync();
+        markTestSkipped('chmod does not stop reads for this user');
+        return;
+      } on FileSystemException {
+        // Unreadable, as the test needs.
+      }
+      final capture = LogCapture.install();
+
+      final mods = [mod('Ellen'), mod('Nicole')];
+      await library.service.enrichModsWithKeybinds(mods);
+      await library.service.enrichModsWithKeybinds(mods);
+
+      final folders = capture.withMessage('could not read the .ini files of a folder');
+      expect(folders.single.fields['folder'], folder);
+      expect(folders.single.error, isA<FileSystemException>());
+      expect(capture.withMessage('could not parse an .ini').first.fields['file'], file);
+    });
+  });
+
   group('only the files ZZMI loads', () {
     setUp(() {
       library.write('Ellen', 'mod.ini', '[KeySwap]\nkey = VK_1\n');
@@ -271,4 +330,29 @@ void main() {
       expect(await keysOf('Ellen'), ['VK_F5']);
     });
   });
+}
+
+/// The files and folders inside [root] that code in the current isolate made a [File] or [Directory] for. A zone's
+/// overrides do not reach another isolate.
+final class _TouchedPaths extends IOOverrides {
+  _TouchedPaths(this.root);
+
+  final String root;
+  final paths = <String>[];
+
+  void _note(String path) {
+    if (p.isWithin(root, path)) paths.add(path);
+  }
+
+  @override
+  File createFile(String path) {
+    _note(path);
+    return super.createFile(path);
+  }
+
+  @override
+  Directory createDirectory(String path) {
+    _note(path);
+    return super.createDirectory(path);
+  }
 }

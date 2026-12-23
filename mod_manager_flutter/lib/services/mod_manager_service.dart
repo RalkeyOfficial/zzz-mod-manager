@@ -3,6 +3,7 @@ import 'package:path/path.dart' as path;
 import '../models/character_info.dart';
 import '../models/installed_file.dart';
 import '../models/mod_origin.dart';
+import 'keybind_reader.dart';
 import 'layer_store.dart';
 import '../models/mod_origin_seed.dart';
 import '../models/keybind_info.dart';
@@ -184,7 +185,6 @@ Future<bool> isSameFolder(String a, String b, {PlatformService? platform}) async
 class ModManagerService {
   final ConfigService _configService;
   final PlatformService _platformService;
-  final IniParserService _iniParser;
   final ModMetadataRepository _metadata;
 
   /// Builds origin blocks at ingest. Pure and injectable so the group/mode
@@ -199,6 +199,11 @@ class ModManagerService {
   /// an `.ini` changed by anything (an editor, an update, a Restore) is parsed
   /// again on the next scan while an unchanged library costs a stat per file.
   final Map<String, _CachedKeybinds> _keybindCache = {};
+
+  /// For each key read under way, the folders whose keys were dropped since it
+  /// started. What it read of them may predate the write that dropped them, so
+  /// it is not kept.
+  final List<Set<String>> _droppedInReads = [];
 
   /// Only for `deleteMod`: a mod's saved versions go when the mod does.
   final SnapshotService _snapshots;
@@ -243,7 +248,6 @@ class ModManagerService {
             freeSpace ?? PlatformServiceFactory.getInstance().freeSpaceBytes,
         _moveToTrash = moveToTrash ?? (platform ?? PlatformServiceFactory.getInstance()).moveToTrash,
         _platformService = platform ?? PlatformServiceFactory.getInstance(),
-        _iniParser = IniParserService(),
         // modsPath is read through a closure, not captured by value: the user
         // can repoint the library in Settings at any time.
         _metadata = ModMetadataRepository(
@@ -2012,37 +2016,44 @@ class ModManagerService {
   }
 
   /// The keybinds of the mod whose folder in the library is [modId].
-  ///
-  /// Parsed again unless the cached entry's stamp equals the folder's and is
-  /// settled. A folder that cannot be read keeps its cached keys.
-  ///
-  /// The folder is listed once: the parse reads the files the stamp found.
   Future<List<KeybindInfo>?> getModKeybinds(String modId) async {
     try {
-      if (modsPath == null) return null;
-      final modPath = path.join(modsPath!, modId);
-      final cached = _keybindCache[modPath];
-
-      final before = await IniFilesStamp.take(modPath);
-      if (before == null) return cached?.keys ?? <KeybindInfo>[];
-      if (cached != null && cached.settled && cached.stamp.matches(before)) {
-        return cached.keys;
-      }
-
-      final keybinds = await _iniParser.parseIniFiles(before.paths, modFolder: modPath);
-
-      // Stored only when nothing changed during the parse, so keys read
-      // before a write are never kept under the stamp of what was written.
-      // An `.ini` added meanwhile is not in either stamp, and the next scan's
-      // listing finds it.
-      final after = await before.restat();
-      if (after != null && before.matches(after)) {
-        _keybindCache[modPath] = (stamp: before, keys: keybinds, settled: before.settled);
-      }
-      return keybinds;
+      return modsPath == null ? null : (await _keybindsOf([modId])).single;
     } catch (e) {
       return null;
     }
+  }
+
+  /// The keybinds of each mod folder of [modIds], in their order, read off the UI isolate by [readKeybinds].
+  ///
+  /// Parsed again unless the cached entry's stamp equals the folder's and is
+  /// settled. A folder that cannot be read keeps its cached keys.
+  Future<List<List<KeybindInfo>>> _keybindsOf(List<String> modIds) async {
+    final folders = [for (final id in modIds) path.join(modsPath!, id)];
+    final cached = [for (final folder in folders) _keybindCache[folder]];
+    final dropped = <String>{};
+    _droppedInReads.add(dropped);
+    try {
+      final reads = await readKeybinds([
+        for (final (i, folder) in folders.indexed)
+          (folder: folder, known: (cached[i]?.settled ?? false) ? cached[i]!.stamp : null),
+      ]);
+      return [
+        for (final (i, read) in reads.indexed)
+          if (read.keys case final keys?)
+            _keepKeybinds(folders[i], keys, dropped.contains(folders[i]) ? null : read.stamp)
+          else
+            cached[i]?.keys ?? <KeybindInfo>[],
+      ];
+    } finally {
+      _droppedInReads.remove(dropped);
+    }
+  }
+
+  /// [keys], kept for the next read when there is a [stamp] to keep them under.
+  List<KeybindInfo> _keepKeybinds(String folder, List<KeybindInfo> keys, IniFilesStamp? stamp) {
+    if (stamp != null) _keybindCache[folder] = (stamp: stamp, keys: keys, settled: stamp.settled);
+    return keys;
   }
 
   /// What each `.ini` ZZMI loads from the mod folder `modId` holds of the app's own key comments, by its path inside
@@ -2094,7 +2105,12 @@ class ModManagerService {
   /// Drops a single mod's cached keybinds (call after editing its .ini).
   void invalidateKeybinds(String modId) {
     final library = modsPath;
-    if (library != null) _keybindCache.remove(path.join(library, modId));
+    if (library == null) return;
+    final folder = path.join(library, modId);
+    _keybindCache.remove(folder);
+    for (final dropped in _droppedInReads) {
+      dropped.add(folder);
+    }
   }
 
   /// Adds each mod's parsed keybinds to it, over the flat library list.
@@ -2109,15 +2125,12 @@ class ModManagerService {
   /// card *shows*, and a library that renders without them beats no library.
   Future<List<ModInfo>> enrichModsWithKeybinds(List<ModInfo> mods) async {
     try {
-      // Parse concurrently rather than awaiting each in turn, which is what
-      // keeps the enrich step off the critical path of a scan.
-      final parsed = await Future.wait(mods.map((mod) => getModKeybinds(mod.id)));
+      if (modsPath == null) return mods;
+      final parsed = await _keybindsOf([for (final mod in mods) mod.id]);
 
       return [
-        for (var i = 0; i < mods.length; i++)
-          parsed[i] != null && parsed[i]!.isNotEmpty
-              ? mods[i].copyWith(keybinds: parsed[i])
-              : mods[i],
+        for (final (i, mod) in mods.indexed)
+          parsed[i].isEmpty ? mod : mod.copyWith(keybinds: parsed[i]),
       ];
     } catch (e) {
       return mods;

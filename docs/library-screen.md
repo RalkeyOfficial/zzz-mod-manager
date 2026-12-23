@@ -291,7 +291,7 @@ File, Variant and Uploaded also need a file on record, confirmed or accepted in 
   The files are read in order of their path inside the mod folder, and Edit info writes into the file a key's section was read from, so it never edits a file the game ignores ([`key-editing.md`](key-editing.md)).
 - **The keys follow the files, whatever changes them.** A mod's keys are kept with a stamp of those files: each one's path, size, modification time and status-change time.
   Every scan takes the stamp again and parses the files only when it differs, so an edit in another program, an update, a Restore or a patch taken out shows its keys on the next scan.
-  Stamps are compared for equality, never for which is newer, since a Restore or an archive extraction puts back old modification times. Keys parsed while a file changed under them are not kept.
+  Stamps are compared for equality, never for which is newer, since a Restore or an archive extraction puts back old modification times. Keys parsed while a file changed under them are not kept, nor are keys the app dropped (below) while they were being read.
   A file modified within 2 seconds of the read leaves the mod to be parsed again on the next scan: FAT and exFAT keep modification times to 2 seconds, so a same-size edit such as `VK_1` to `VK_2` inside that window can leave the stamp as it was.
   A folder that cannot be read, as on an unmounted drive, keeps the keys it had. Keys are kept per library folder, so a mod of the same name in another library shows its own.
   The app's own rewrites of a folder (an update, a Reinstall, a patch installed or taken out, a Restore, a reorder of its patches that moved files) also drop the mod's keys outright, whether or not the write succeeded, so the next scan parses them again. The stamp alone could miss these: a Restore puts back old modification times, and NTFS file-system tunnelling can give a file written in place of another the old one's times. Those calls are not redundant with the stamp.
@@ -599,6 +599,7 @@ The write goes through `whileWritingMod`. Ignore is disabled while the mod's fol
 
 With nothing flagged, the list is one line: before any check this session it says to check, and after one "No newer files since the last check."
 Below 760px a row's two files go under its name and buttons.
+Only the rows near the screen are built, since a large library can have hundreds: a row keeps no state of its own, and what its buttons start goes on when it scrolls away.
 
 **A mod in an update run** ([`update-runs.md`](update-runs.md) §2, §5) shows a status cell in place of Ignore and Update, read from its job (`updateJobOfModProvider`), with no copy of the run's state:
 - **Waiting to update**, grey, or **Waiting to reinstall** for a reinstall; **Downloading** with a 90px bar of the share arrived, or "Connecting..." until the transfer has a rate; **Checking what is in the file** while it is landed, unpacked or previewed, with no bar, since neither step reports how far along it is; **Installing** with a sweep, and the part of the write that is true once it starts: "saving the old file as a snapshot", "replacing the files", and "linking it in" only for a mod that was on.
