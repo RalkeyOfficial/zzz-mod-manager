@@ -157,7 +157,7 @@ Future<UpdateStageResult> prepareUpdateJob(ProviderContainer container, Download
       password: job.password,
       onUnpacked: (unpacked) => made = unpacked,
     );
-    if (made != null && archive != null) await deleteConsumedArchive(archive);
+    if (made != null && archive != null) await ArchiveService.deleteArchive(archive);
     return await _classify(result, kept, writes: writes, primary: request.mod.id);
   } catch (_) {
     await ArchiveService.deleteExtraction(UpdateRunKept(unpacked: made).unpackedFolders);

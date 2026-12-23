@@ -130,11 +130,9 @@ void main() {
       final folders = await extractFolders(zip);
 
       expect(folders.length, 2);
-      // containsIniFile distinguishes the real mod from the aux folder — this is
-      // what the selection dialog uses to pre-check.
       final byName = {for (final f in folders) path.basename(f): f};
-      expect(await ArchiveService.containsIniFile(byName['TheMod']!), isTrue);
-      expect(await ArchiveService.containsIniFile(byName['previews']!), isFalse);
+      expect(_hasFileNamed(byName['TheMod']!, 'mod.ini'), isTrue);
+      expect(_names(byName['previews']!), ['shot.png']);
     });
 
     test('D: flat archive of loose files (no folders) => one wrapped mod',

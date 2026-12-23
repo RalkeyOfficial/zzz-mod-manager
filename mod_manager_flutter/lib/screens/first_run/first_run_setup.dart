@@ -62,8 +62,7 @@ class FirstRunWriters {
     useUmu: ApiService.setWineUseUmu,
   );
 
-  /// Throws [LibraryOverlapsLinksFolder] when the library can't be used with the ZZMI folder, and [OutsideDevSandbox]
-  /// when a development build is given a folder outside its sandbox.
+  /// Throws a [FolderRefused] when the library can't be used with the ZZMI folder, or a development build is given a folder outside its sandbox.
   final Future<void> Function(String library, String zzmi) checkLibrary;
 
   /// Makes the library folder when it doesn't exist.
@@ -83,8 +82,7 @@ Future<void> _makeFolder(String folder) => Directory(folder).create(recursive: t
 
 /// The part of the setup a write failed in, which the error names.
 enum FirstRunWritePart {
-  /// Checking the library folder (a refusal is [LibraryOverlapsLinksFolder] or [OutsideDevSandbox], not this), or
-  /// making it.
+  /// Checking the library folder (a refusal is a [FolderRefused], not this), or making it.
   library,
 
   /// The ZZMI folder and the library.
@@ -112,8 +110,7 @@ class FirstRunWriteFailed implements Exception {
 /// paths come first: a save that fails before them leaves first run to start again. Every launching setting is
 /// written each time, its default included, so the settings end as the step was left.
 ///
-/// Throws [LibraryOverlapsLinksFolder] or [OutsideDevSandbox] when the library or the ZZMI folder is refused, and
-/// [FirstRunWriteFailed] for any other failure.
+/// Throws a [FolderRefused] when the library or the ZZMI folder is refused, and [FirstRunWriteFailed] for any other failure.
 Future<void> writeFirstRunSetup(FirstRunSetup setup, FirstRunWriters writers) async {
   await _write(FirstRunWritePart.library, () async {
     await writers.checkLibrary(setup.libraryPath, setup.zzmiPath);
@@ -136,9 +133,7 @@ Future<void> writeFirstRunSetup(FirstRunSetup setup, FirstRunWriters writers) as
 Future<void> _write(FirstRunWritePart part, Future<void> Function() write) async {
   try {
     await write();
-  } on LibraryOverlapsLinksFolder {
-    rethrow;
-  } on OutsideDevSandbox {
+  } on FolderRefused {
     rethrow;
   } catch (error) {
     throw FirstRunWriteFailed(part, error);

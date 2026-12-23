@@ -136,10 +136,7 @@ class _DownloadsPanelState extends ConsumerState<DownloadsPanel> {
     final mods = ref.watch(modsProvider);
     final now = widget.clock();
 
-    // A failed update waits for the user too: nothing else says it did not happen (`docs/update-runs.md` §5).
-    bool needsAttention(DownloadJob j) =>
-        j.state == DownloadJobState.waiting || (j.isUpdate && j.state == DownloadJobState.failed);
-    final attention = [for (final j in jobs) if (needsAttention(j)) j];
+    final attention = [for (final j in jobs) if (jobNeedsAttention(j)) j];
     final updating = updatesInOrderOfWork(jobs);
     // A resumed download waiting for a slot stays with In progress, where its Resume was pressed.
     final inProgress = [
@@ -151,7 +148,7 @@ class _DownloadsPanelState extends ConsumerState<DownloadsPanel> {
           j,
     ];
     final waiting = [for (final j in jobs) if (!j.isUpdate && j.state == DownloadJobState.queued && !j.resumed) j];
-    final finished = [for (final j in jobs) if (j.isTerminal && !needsAttention(j)) j]..sort(_newestFirst);
+    final finished = [for (final j in jobs) if (clearedByClearFinished(j)) j]..sort(_newestFirst);
     final controls = updateRunControls(jobs);
 
     final groups = <(String, Color?, List<DownloadJob>)>[

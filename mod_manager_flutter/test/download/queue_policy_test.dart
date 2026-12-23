@@ -614,6 +614,27 @@ void main() {
         expect(updateQueuedPlace(jobs.last, jobs, lookaheadCount: 5), isA<DownloadsNext>());
       });
 
+      test('a job held by the lookahead waits for answers while every job ahead asks, and for an install once one moves', () {
+        final asking = [for (var i = 0; i < 3; i++) update(10, state: DownloadJobState.waiting)];
+        final next = update(10);
+        expect(updateQueuedPlace(next, [...asking, next]), isA<WaitsForAnswers>());
+        final moving = [asking[0], asking[1], asking[2].copyWith(state: DownloadJobState.running), next];
+        expect(updateQueuedPlace(next, moving), isA<WaitsForInstall>());
+      });
+
+      test('a job held by an earlier job of its folder waits for that job, whatever its place in line', () {
+        final base = updateJob(++nextSeq, state: DownloadJobState.waiting, mods: [baseOf('Ellen', 1)]);
+        final smaller = update(1);
+        final patch = updateJob(++nextSeq, mods: [patchOf('Ellen', 2)]);
+        final jobs = [base, smaller, patch];
+        expect(updateHolds(jobs)[patch.seq], UpdateHold.folder);
+        expect(updateQueuedPlace(patch, jobs), isA<WaitsForAnswers>());
+        expect(
+          updateQueuedPlace(patch, [base.copyWith(state: DownloadJobState.running), smaller, patch]),
+          isA<WaitsForInstall>(),
+        );
+      });
+
       test('the admissions are the jobs the walk holds nothing back, and the line behind a refusal waits too', () {
         final jobs = [update(400, state: DownloadJobState.running), update(500), update(700), update(10, deferred: true)];
         final holds = updateHolds(jobs);

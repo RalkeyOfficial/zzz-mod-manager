@@ -118,10 +118,7 @@ Map<int, UpdateHold> updateHolds(
   int lookaheadBytes = kUpdateLookaheadBytes,
 }) {
   var running = jobs.where((j) => j.isUpdate && j.state.holdsConnection).length;
-  final ahead = [
-    for (final job in jobs)
-      if (isAheadOfInstall(job) && !isHeldByPipeline(job, jobs)) job,
-  ];
+  final ahead = _aheadOfInstall(jobs);
   var aheadCount = ahead.length;
   var aheadBytes = ahead.fold(0, (sum, job) => sum + listedSize(job));
   var stopped = false;
@@ -170,6 +167,12 @@ bool isAheadOfInstall(DownloadJob job) =>
         true,
       _ => false,
     };
+
+/// The jobs that take a place in the lookahead: ahead of the install, and not held by their folder's pipeline ([isHeldByPipeline]).
+List<DownloadJob> _aheadOfInstall(List<DownloadJob> jobs) => [
+      for (final job in jobs)
+        if (isAheadOfInstall(job) && !isHeldByPipeline(job, jobs)) job,
+    ];
 
 /// L: whether one more job of [size] may start downloading with [aheadCount] jobs of [aheadBytes] ahead of the install.
 /// Both caps must hold, the job being admitted counted in the bytes,
@@ -535,18 +538,19 @@ ModUpdateState? updateJobOfMod(List<DownloadJob> jobs, String modId) {
   return ended == null ? null : ModUpdateState(ended, ended.resultFor(modId));
 }
 
-/// Whether Clear finished takes [job] off the list: an ended job, except a failed update, which waits in Needs your
-/// attention until Remove from the list.
-bool clearedByClearFinished(DownloadJob job) =>
-    job.isTerminal && !(job.isUpdate && job.state == DownloadJobState.failed);
+/// Whether [job] is in the panel's Needs your attention: it waits on a question, or it is a failed update, which nothing else says did not happen (`docs/update-runs.md` §5).
+bool jobNeedsAttention(DownloadJob job) =>
+    job.state == DownloadJobState.waiting || (job.isUpdate && job.state == DownloadJobState.failed);
+
+/// Whether Clear finished takes [job] off the list: an ended job that does not need attention, the panel's Finished group.
+/// A failed update stays until Remove from the list.
+bool clearedByClearFinished(DownloadJob job) => job.isTerminal && !jobNeedsAttention(job);
 
 /// Whether a job of the run that has not ended already holds [mod]'s layer: a second press for it adds nothing.
 ///
 /// A job Cancel all reached while its stage ran ([DownloadJob.stopOnSettle]) keeps its layers until that stage settles,
 /// an unpack as well as a write, so its mod is not offered again while the job is still on its row.
-bool layerInRun(List<DownloadJob> jobs, UpdateMod mod) => jobs.any(
-      (job) => isLiveUpdate(job) && job.update!.mods.any(mod.sameLayerAs),
-    );
+bool layerInRun(List<DownloadJob> jobs, UpdateMod mod) => layersInRun(jobs).contains(mod.modId, mod.layer);
 
 /// Whether a job of the run that has not ended writes the folder [modId], whichever of its layers: Make this a patch
 /// refuses such a folder, since the job would find its layer moved under a patch, or its folder gone.
@@ -676,10 +680,7 @@ UpdateQueuedPlace updateQueuedPlace(
   holds ??= updateHolds(jobs, concurrency: concurrency, lookaheadCount: lookaheadCount, lookaheadBytes: lookaheadBytes);
   final hold = holds[job.seq];
   UpdateQueuedPlace held() {
-    final ahead = [
-      for (final other in jobs)
-        if (isAheadOfInstall(other) && !isHeldByPipeline(other, jobs)) other,
-    ];
+    final ahead = _aheadOfInstall(jobs);
     return ahead.isNotEmpty && ahead.every((j) => j.state == DownloadJobState.waiting)
         ? const WaitsForAnswers()
         : const WaitsForInstall();

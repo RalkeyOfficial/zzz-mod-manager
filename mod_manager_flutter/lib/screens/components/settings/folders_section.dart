@@ -167,16 +167,8 @@ class FoldersSection extends ConsumerWidget {
           body: loc.t('settings.relink_failed_body', params: {'names': notRelinked.join(', ')}),
         );
       }
-    } on LibraryOverlapsLinksFolder catch (refusal) {
-      notify.error(
-        loc.t('settings.library_is_links_folder_title'),
-        body: loc.t(refusal.bodyKey, params: {'folder': refusal.folder}),
-      );
-    } on OutsideDevSandbox catch (refusal) {
-      notify.error(
-        loc.t('settings.outside_dev_sandbox_title'),
-        body: loc.t('settings.outside_dev_sandbox_body', params: {'folder': refusal.folder, 'root': refusal.root}),
-      );
+    } on FolderRefused catch (refusal) {
+      notify.error(loc.t(refusal.titleKey), body: loc.t(refusal.bodyKey, params: refusal.bodyParams));
     } catch (e) {
       final title = loc.t('settings.errors.generic_title');
       notify.error(title, body: '$e', actions: [copyDetailsAction(loc, notify, title: title, body: '$e')]);

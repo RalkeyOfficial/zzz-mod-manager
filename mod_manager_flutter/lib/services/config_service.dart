@@ -711,7 +711,6 @@ class ConfigService implements ModCharacterTagStore {
 
   Future<bool> setFirstRunComplete() async {
     try {
-      _firstRunReopened = false;
       await _prefs.setBool(_keyFirstRun, false);
       await _saveToFile();
       return true;
@@ -719,10 +718,6 @@ class ConfigService implements ModCharacterTagStore {
       return false;
     }
   }
-
-  /// Whether the first-run setup was reopened, by [dropPathsWhere] or by a `config.json` saying so. Saves write
-  /// `first_run` as this, so the setup stays open until [setFirstRunComplete].
-  bool _firstRunReopened = false;
 
   /// Clears the library and ZZMI folder when either is set and refused, and reopens the first-run setup, since an
   /// unset path alone doesn't lead there. True when it cleared them. [refused] judges the library, and the ZZMI folder
@@ -748,7 +743,6 @@ class ConfigService implements ModCharacterTagStore {
     await _prefs.remove(_keyZzmiPath);
     await _prefs.remove(_keySaveModsPath);
     _linksRoot = null;
-    _firstRunReopened = true;
     await _prefs.setBool(_keyFirstRun, true);
     await _saveToFile();
     return true;
@@ -867,7 +861,6 @@ class ConfigService implements ModCharacterTagStore {
       }
       if (config.containsKey('first_run')) {
         await _prefs.setBool(_keyFirstRun, config['first_run']);
-        _firstRunReopened = config['first_run'] == true;
       }
 
       return true;
@@ -932,7 +925,8 @@ class ConfigService implements ModCharacterTagStore {
         'remind_f10': remindF10,
         'file_logging': fileLogging,
         'mod_character_tags': modCharacterTags,
-        'first_run': _firstRunReopened,
+        // Any save marks the setup done, unless it was reopened ([dropPathsWhere]). So a setting never written is false here, where [isFirstRun] reads it as true.
+        'first_run': _prefs.getBool(_keyFirstRun) ?? false,
       };
 
       final jsonString = const JsonEncoder.withIndent('  ').convert(config);
@@ -946,7 +940,6 @@ class ConfigService implements ModCharacterTagStore {
 
   Future<bool> clear() async {
     try {
-      _firstRunReopened = false;
       await _prefs.clear();
       if (_configFile != null && await _configFile!.exists()) {
         await _configFile!.delete();

@@ -107,9 +107,7 @@ class ShaderFixesService {
     final dir = Directory(modDir);
     if (!await dir.exists()) return null;
     await for (final entity in dir.list(followLinks: false)) {
-      if (entity is Directory && p.basename(entity.path).toLowerCase() == 'shaderfixes') {
-        return entity;
-      }
+      if (entity is Directory && isShaderFixesFolder(entity.path)) return entity;
     }
     return null;
   }

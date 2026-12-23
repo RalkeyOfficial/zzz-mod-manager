@@ -80,6 +80,9 @@ String linksFolderIn(String zzmiRoot) {
   }
 }
 
+/// Whether [folder] is named `ShaderFixes`, in any letter case: the folder of a mod or an archive that holds its shader files (`docs/shader-fixes.md` §2).
+bool isShaderFixesFolder(String folder) => p.basename(folder).toLowerCase() == 'shaderfixes';
+
 /// Whether ZZMI skips a file or folder named [name], and all below it: its `d3dx.ini` sets
 /// `exclude_recursive = DISABLED*`, matched in any letter case.
 bool isSkippedByZzmi(String name) => name.toLowerCase().startsWith('disabled');

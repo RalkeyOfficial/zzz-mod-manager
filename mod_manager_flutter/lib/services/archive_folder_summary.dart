@@ -11,8 +11,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/constants.dart';
 import 'patch_detection.dart' show isGameAsset;
-
-const Set<String> _imageExtensions = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'};
+import 'shader_fixes/zzmi_layout.dart' show isShaderFixesFolder;
 
 /// One folder, summarised.
 class FolderSummary {
@@ -76,10 +75,10 @@ FolderSummary summariseFolderSync(String folder) {
       } catch (_) {}
       final extension = p.extension(relative).toLowerCase();
       if (extension == '.ini') inis.add(relative);
-      if (_imageExtensions.contains(extension)) images++;
+      if (AppConstants.imageExtensions.contains(extension)) images++;
       final name = p.basename(relative).toLowerCase();
       if (isGameAsset(name)) assetNames.add(name);
-      if (parts.first.toLowerCase() == 'shaderfixes') shaderFiles++;
+      if (isShaderFixesFolder(parts.first)) shaderFiles++;
     }
   } catch (_) {
     return FolderSummary(path: folder, files: 0, images: 0, bytes: 0);

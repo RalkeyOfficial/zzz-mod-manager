@@ -274,6 +274,24 @@ void main() {
       expect(archive.existsSync(), isTrue);
     });
 
+    test('an archive that cannot be deleted is logged, and the cancel still goes through', () async {
+      final log = LogCapture.install();
+      transport.enqueue(urlFor(1), body: body);
+      enqueue(1);
+      await waitUntil(() => jobOf(1).state == DownloadJobState.downloaded, 'the bytes to land');
+      final archive = jobOf(1).archive!;
+      Process.runSync('chmod', ['555', archive.parent.path]);
+      addTearDown(() => Process.runSync('chmod', ['755', archive.parent.path]));
+
+      await queue().cancel(1);
+
+      expect(gone(1), isTrue);
+      expect(archive.existsSync(), isTrue);
+      final record = log.withMessage('could not delete a consumed archive').single;
+      expect(record.level, LogLevel.warning);
+      expect(record.fields['archive'], archive.path);
+    }, skip: Platform.isWindows ? 'chmod has no Windows counterpart' : false);
+
     test('cancelling after the bytes landed takes the archive with it',
         () async {
       // Nothing else will ever come for it — the install that would have

@@ -385,13 +385,13 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
       // Either may have landed its last byte first, and that archive goes too.
       if (job.state == DownloadJobState.running) await handle.cancel(deletePartial: true);
       final landed = await handle.done.then<File?>((result) => result.file, onError: (Object _) => null);
-      await _deleteFile(landed);
+      await ArchiveService.deleteArchive(landed);
     }
     // A job sent to the end of the line by a stall still has the partial the stall left.
     if (job.state == DownloadJobState.paused || job.resumed || (job.deferred && job.state == DownloadJobState.queued)) {
       await _service.discardPartial(job.request);
     }
-    await _deleteFile(job.archive);
+    await ArchiveService.deleteArchive(job.archive);
     await ArchiveService.deleteExtraction(job.unpacked);
   }
 
@@ -596,7 +596,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
   void _end(DownloadJob job, {required bool keepArchive}) {
     _stageSince.remove(job.seq);
     unawaited(ArchiveService.deleteExtraction(job.unpacked));
-    if (!keepArchive) unawaited(_deleteFile(job.archive));
+    if (!keepArchive) unawaited(ArchiveService.deleteArchive(job.archive));
   }
 
   /// What came of each of [job]'s mods, in the job's order: a mod skipped at its question while the job went on keeps that skip however the job ends,
@@ -863,7 +863,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
       _drop(seq);
     }
     _pump();
-    await _deleteFile(job.archive);
+    await ArchiveService.deleteArchive(job.archive);
     await ArchiveService.deleteExtraction(job.unpacked);
     return true;
   }
@@ -1043,16 +1043,6 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
   void _releaseConnection(int seq) {
     _subscriptions.remove(seq)?.cancel();
     _handles.remove(seq);
-  }
-
-  /// Deletes an archive a job's bytes landed as, when there is one. The file, never the shared directory.
-  static Future<void> _deleteFile(File? archive) async {
-    if (archive == null) return;
-    try {
-      if (await archive.exists()) await archive.delete();
-    } catch (_) {
-      // The launch sweep in `DownloadPaths` collects it later.
-    }
   }
 
   Completer<DownloadResult> _completerFor(int seq) =>

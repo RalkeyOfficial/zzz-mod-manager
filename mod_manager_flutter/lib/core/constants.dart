@@ -140,6 +140,9 @@ class AppConstants {
     'icon.png',
   ];
 
+  /// The extensions of the files taken as pictures, lower-cased with their dot.
+  static const Set<String> imageExtensions = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'};
+
   // Paths (note: assetsCharactersPath is relative to Flutter assets bundle)
   static const String assetsCharactersPath = 'assets/characters/';
   static const String assetsIconPath = 'assets/icon.png';

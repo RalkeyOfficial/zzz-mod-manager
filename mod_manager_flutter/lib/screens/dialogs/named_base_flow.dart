@@ -70,8 +70,8 @@ final class FetchedBase extends BaseFetch {
     if (_ended) return;
     _ended = true;
     _queue.endUpdate(download.seq, end);
-    await deleteExtraction(extractRoot);
-    await deleteConsumedArchive(archive);
+    await ArchiveService.deleteExtraction([?extractRoot?.path]);
+    await ArchiveService.deleteArchive(archive);
   }
 }
 
@@ -237,7 +237,7 @@ Future<BaseFetch> fetchNamedBase(
     );
     if (prepared == null) {
       // Declined at the password, or never asked: the archive has nothing left to be used for.
-      await deleteConsumedArchive(download.file);
+      await ArchiveService.deleteArchive(download.file);
       return unasked ? windowGone() : const BaseFetchDeclined();
     }
 
@@ -316,8 +316,8 @@ Future<BaseFetch> fetchNamedBase(
       queue.endUpdate(download.seq, end);
       // After the modal's own close, so the windows it closes are the ones left over the pages.
       if (openModPage) _openInBrowse(navigator, container, remoteModId);
-      await deleteExtraction(extractRoot);
-      if (archiveConsumed) await deleteConsumedArchive(download.file);
+      await ArchiveService.deleteExtraction([?extractRoot?.path]);
+      if (archiveConsumed) await ArchiveService.deleteArchive(download.file);
     }
   }
 }

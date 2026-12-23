@@ -1735,15 +1735,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         _files.debug('deleting consumed archives',
             fields: {'archives': successfullyExtractedArchives.length});
         for (final archivePath in successfullyExtractedArchives) {
-          try {
-            final archiveFile = File(archivePath);
-            if (await archiveFile.exists()) {
-              await archiveFile.delete();
-            }
-          } catch (e) {
-            _files.warning('could not delete a consumed archive',
-                error: e, fields: {'archive': archivePath});
-          }
+          await ArchiveService.deleteArchive(File(archivePath));
         }
       }
 

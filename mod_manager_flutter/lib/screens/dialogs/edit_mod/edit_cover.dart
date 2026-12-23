@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../core/constants.dart';
 import '../../../core/palette.dart';
 import '../../../core/type_scale.dart';
 import '../../../l10n/app_localizations.dart';
@@ -20,13 +21,10 @@ import '../../components/resolve/resolve_fragments.dart' show formatResolveDate;
 import '../../components/zenith_controls.dart';
 import '../../shell/keycap.dart' show placeholderSentence;
 
-/// The file extensions a dropped file may have to be taken as a picture.
-const Set<String> _imageExtensions = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'};
-
 /// The image files among [paths], for a drop.
 List<EditImage> droppedImages(Iterable<String> paths) => [
   for (final path in paths)
-    if (_imageExtensions.contains(p.extension(path).toLowerCase())) EditImage.picked(path),
+    if (AppConstants.imageExtensions.contains(p.extension(path).toLowerCase())) EditImage.picked(path),
 ];
 
 /// The Cover part of Edit info: the cover at 4:3, a grid of every picture with the cover outlined, and a cell that

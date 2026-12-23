@@ -22,14 +22,29 @@ import 'platform_service_factory.dart';
 import 'shader_fixes/shader_fixes_service.dart';
 import 'shader_fixes/zzmi_layout.dart';
 
+/// A library or ZZMI [folder] that is refused, with the words of the error that says so.
+sealed class FolderRefused implements Exception {
+  const FolderRefused(this.folder);
+  final String folder;
+
+  String get titleKey;
+  String get bodyKey;
+
+  /// What [bodyKey] has to fill.
+  Map<String, String> get bodyParams => {'folder': folder};
+}
+
 /// A save refused because the Mod library [folder] would overlap ZZMI's Mods folder, where the links go, as
 /// [overlap] says.
-class LibraryOverlapsLinksFolder implements Exception {
-  const LibraryOverlapsLinksFolder(this.folder, this.overlap);
-  final String folder;
+class LibraryOverlapsLinksFolder extends FolderRefused {
+  const LibraryOverlapsLinksFolder(super.folder, this.overlap);
   final LibraryOverlap overlap;
 
-  /// The body of the error that refuses it, worded for [overlap], with `{folder}` to fill.
+  @override
+  String get titleKey => 'settings.library_is_links_folder_title';
+
+  /// Worded for [overlap].
+  @override
   String get bodyKey => switch (overlap) {
         LibraryOverlap.same => 'settings.library_is_links_folder_body',
         LibraryOverlap.leadsTo => 'settings.library_leads_to_links_folder',
@@ -42,10 +57,18 @@ class LibraryOverlapsLinksFolder implements Exception {
 }
 
 /// A library or ZZMI [folder] refused because a development build only uses folders inside its sandbox [root].
-class OutsideDevSandbox implements Exception {
-  const OutsideDevSandbox(this.folder, this.root);
-  final String folder;
+class OutsideDevSandbox extends FolderRefused {
+  const OutsideDevSandbox(super.folder, this.root);
   final String root;
+
+  @override
+  String get titleKey => 'settings.outside_dev_sandbox_title';
+
+  @override
+  String get bodyKey => 'settings.outside_dev_sandbox_body';
+
+  @override
+  Map<String, String> get bodyParams => {...super.bodyParams, 'root': root};
 
   @override
   String toString() => 'a development build only uses folders inside $root: $folder';

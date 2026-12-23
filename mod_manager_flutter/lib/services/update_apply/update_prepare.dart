@@ -7,7 +7,7 @@
 /// Nothing here writes to a mod folder: the unpack goes to a temp directory, the previews only read, and a question leaves the mod as it was.
 /// `update_write.dart` is the half that writes.
 ///
-/// A caller owns what an unpack leaves behind ([UpdateUnpacked]) and ends it with [deleteExtraction] and [deleteConsumedArchive] on every path, as a named base does (`FetchedBase.end`).
+/// A caller owns what an unpack leaves behind ([UpdateUnpacked]) and ends it with [ArchiveService.deleteExtraction] and [ArchiveService.deleteArchive] on every path, as a named base does (`FetchedBase.end`).
 library;
 
 import 'dart:io';
@@ -37,7 +37,6 @@ import 'update_layout.dart';
 import 'update_target.dart';
 
 final Logger _log = Logger('update');
-final Logger _fileopsLog = Logger('fileops');
 
 /// What one update is about: the mod, the file written over it, and how that write is shaped.
 class UpdateRequest {
@@ -486,25 +485,4 @@ Future<UpdateSiblings> _previewSiblings({
       ...plan.refused,
     ],
   );
-}
-
-/// Deletes the directory an unpack made, and only one an unpack made.
-Future<void> deleteExtraction(Directory? root) async {
-  if (root == null) return;
-  try {
-    if (!root.path.contains('zzz_archive_extract_')) return;
-    if (await root.exists()) await root.delete(recursive: true);
-  } catch (e) {
-    _fileopsLog.debug('temp cleanup failed', fields: {'path': root.path, 'reason': '$e'});
-  }
-}
-
-/// Deletes the file just consumed and nothing else, never its directory: archives share `<appData>/downloads`, so a parent delete would take every other archive and in-flight partial with it.
-/// A declined update deletes it too, so backing out costs a full re-download; the alternative is keeping every declined archive, which reach 1.24 GB, in a folder the user does not manage.
-Future<void> deleteConsumedArchive(File archive) async {
-  try {
-    if (await archive.exists()) await archive.delete();
-  } catch (e) {
-    _fileopsLog.warning('could not delete a consumed archive', error: e, fields: {'archive': archive.path});
-  }
 }

@@ -487,7 +487,7 @@ class OutsideSandboxText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Text(
-      context.loc.t('settings.outside_dev_sandbox_body', params: {'folder': refusal.folder, 'root': refusal.root}),
+      context.loc.t(refusal.bodyKey, params: refusal.bodyParams),
       style: Theme.of(context).textTheme.bodySmall?.copyWith(color: ZenithPalette.of(context).redText),
     );
   }

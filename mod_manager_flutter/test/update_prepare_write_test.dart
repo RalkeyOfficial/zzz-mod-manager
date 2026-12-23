@@ -10,6 +10,7 @@ import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
+import 'package:mod_manager_flutter/services/archive_service.dart';
 import 'package:mod_manager_flutter/services/update_apply/sibling_group.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_target.dart';
@@ -118,7 +119,7 @@ void main() {
           unpacks.add(made);
           calls.add('unpacked');
           // Whatever the unpack made is deleted when the test ends.
-          addTearDown(() => deleteExtraction(made.root));
+          addTearDown(() => ArchiveService.deleteExtraction([?made.root?.path]));
         },
         onPreviewing: () => calls.add('previewing'),
       );
@@ -429,7 +430,7 @@ void main() {
           reinstall: true,
         ),
         archive: zip('same.zip', {'Ellen/Ellen.ini': ini, 'Ellen/Body.dds': 'v1 again'}),
-        onUnpacked: (made) => addTearDown(() => deleteExtraction(made.root)),
+        onUnpacked: (made) => addTearDown(() => ArchiveService.deleteExtraction([?made.root?.path])),
       );
       final report = await write(prepared as PreparedFolders);
 
@@ -480,7 +481,7 @@ void main() {
           patchFiles: const ['A.dds', 'B.dds'],
         ),
         archive: zip('update.zip', {'Ellen/Ellen.ini': ini, 'Ellen/Textures/A.dds': 'base a'}),
-        onUnpacked: (made) => addTearDown(() => deleteExtraction(made.root)),
+        onUnpacked: (made) => addTearDown(() => ArchiveService.deleteExtraction([?made.root?.path])),
       );
       await write(prepared as PreparedFolders);
 
@@ -507,7 +508,7 @@ void main() {
             reinstall: true,
           ),
           archive: zip('same.zip', {'Ellen/Ellen.ini': ini, 'Ellen/Body.dds': 'v1 again'}),
-          onUnpacked: (made) => addTearDown(() => deleteExtraction(made.root)),
+          onUnpacked: (made) => addTearDown(() => ArchiveService.deleteExtraction([?made.root?.path])),
         );
         await write(prepared as PreparedFolders);
       }

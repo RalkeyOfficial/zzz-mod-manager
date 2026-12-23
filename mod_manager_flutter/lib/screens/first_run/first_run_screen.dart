@@ -147,21 +147,11 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
       if (!mounted) return;
       setState(() => _writing = false);
       _go(FirstRunStep.bringIn);
-    } on LibraryOverlapsLinksFolder catch (refusal) {
+    } on FolderRefused catch (refusal) {
       if (!mounted) return;
       setState(() {
         _writing = false;
-        _writeError = loc.t(refusal.bodyKey, params: {'folder': refusal.folder});
-        _writeErrorFor = chosen;
-      });
-    } on OutsideDevSandbox catch (refusal) {
-      if (!mounted) return;
-      setState(() {
-        _writing = false;
-        _writeError = loc.t(
-          'settings.outside_dev_sandbox_body',
-          params: {'folder': refusal.folder, 'root': refusal.root},
-        );
+        _writeError = loc.t(refusal.bodyKey, params: refusal.bodyParams);
         _writeErrorFor = chosen;
       });
     } catch (error, stack) {

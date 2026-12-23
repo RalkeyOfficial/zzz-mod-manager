@@ -21,6 +21,7 @@ import 'package:mod_manager_flutter/screens/components/character_pick.dart';
 import 'package:mod_manager_flutter/screens/components/member_choice.dart';
 import 'package:mod_manager_flutter/screens/components/tags_field.dart';
 import 'package:mod_manager_flutter/screens/components/zenith_dialog.dart';
+import 'package:mod_manager_flutter/screens/dialogs/edit_mod/edit_cover.dart' show droppedImages;
 import 'package:mod_manager_flutter/screens/dialogs/edit_mod/edit_mod_dialog.dart';
 import 'package:mod_manager_flutter/screens/dialogs/member_clash_modal.dart';
 import 'package:mod_manager_flutter/screens/shell/keycap.dart';
@@ -1072,6 +1073,11 @@ void main() {
   });
 
   group('Cover', () {
+    test('a drop takes the pictures and leaves other files, whatever the case of the extension', () {
+      final dropped = droppedImages(['/a/1.png', '/a/2.JPG', '/a/3.jpeg', '/a/4.webp', '/a/5.gif', '/a/6.bmp', '/a/mod.ini', '/a/png']);
+      expect([for (final image in dropped) image.pickedPath], ['/a/1.png', '/a/2.JPG', '/a/3.jpeg', '/a/4.webp', '/a/5.gif', '/a/6.bmp']);
+    });
+
     late Directory pictures;
 
     setUp(() {

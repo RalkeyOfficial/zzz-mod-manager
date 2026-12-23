@@ -10,6 +10,7 @@ import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_ingest.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
+import 'package:mod_manager_flutter/services/archive_service.dart';
 import 'package:mod_manager_flutter/services/mod_rollback.dart';
 import 'package:mod_manager_flutter/services/origin_write.dart';
 import 'package:mod_manager_flutter/services/update_apply/update_applier.dart';
@@ -97,7 +98,7 @@ void main() {
     final prepared = await prepareUpdate(container, request, archive: archive ?? baseArchive());
     expect(prepared, isA<PreparedFolders>());
     final ready = prepared as PreparedFolders;
-    addTearDown(() => deleteExtraction(ready.unpacked.root));
+    addTearDown(() => ArchiveService.deleteExtraction([?ready.unpacked.root?.path]));
     return writeUpdate(container, ready, targets: [ready.primary], baseUnder: baseUnder);
   }
 
@@ -328,7 +329,7 @@ void main() {
           patchFiles: const ['Patch.ini', 'Body.dds'],
         );
         final ready = await prepareUpdate(container, request, archive: zip('${c.name}.zip', c.base)) as PreparedFolders;
-        addTearDown(() => deleteExtraction(ready.unpacked.root));
+        addTearDown(() => ArchiveService.deleteExtraction([?ready.unpacked.root?.path]));
 
         expect(placementOverBase(ready.primary.preview, request.patchFiles).needsChoice, c.refused);
         final report = await writeUpdate(container, ready, targets: [ready.primary], baseUnder: under());

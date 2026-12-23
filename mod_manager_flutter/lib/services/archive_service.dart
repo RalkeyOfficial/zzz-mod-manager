@@ -175,26 +175,6 @@ class ArchiveService {
     return extension == '.zip' || extension == '.rar' || extension == '.7z';
   }
 
-  /// Whether [folderPath] contains a `.ini` file at any depth — the strongest
-  /// signal that a folder is an actual mod rather than auxiliary content (a
-  /// `previews`/images folder). Stops at the first match. Best-effort: any
-  /// error is treated as "no .ini".
-  static Future<bool> containsIniFile(String folderPath) async {
-    try {
-      final dir = Directory(folderPath);
-      if (!await dir.exists()) return false;
-      await for (final entity in dir.list(recursive: true, followLinks: false)) {
-        if (entity is File &&
-            path.extension(entity.path).toLowerCase() == '.ini') {
-          return true;
-        }
-      }
-      return false;
-    } catch (_) {
-      return false;
-    }
-  }
-
   /// Extracts [archiveFile] and reports the top-level folders to import.
   ///
   /// Also fingerprints the archive — see [ArchiveExtractionResult.archiveMd5].
@@ -589,6 +569,18 @@ class ArchiveService {
     }
   }
 
+  /// Deletes [archive], done with or called off, when there is one: the file and never its directory, since `<appData>/downloads` holds every other archive and the partials of running downloads.
+  /// An archive called off goes too, so changing one's mind costs a full download again: kept, they would pile up, at up to 1.24 GB each, in a folder the user does not manage.
+  /// One in the downloads folder that cannot be deleted is left for the launch sweep in `DownloadPaths`.
+  static Future<void> deleteArchive(File? archive) async {
+    if (archive == null) return;
+    try {
+      if (await archive.exists()) await archive.delete();
+    } catch (error) {
+      _files.warning('could not delete a consumed archive', error: error, fields: {'archive': archive.path});
+    }
+  }
+
   /// A refusal when the unpack provably will not fit, or null to carry on.
   ///
   /// **Null covers three different unknowns, and all of them proceed**: the size
@@ -888,9 +880,9 @@ class ArchiveService {
     }
 
     final baseName = path.basenameWithoutExtension(nameHint ?? archiveFile.path);
-    final hasShaderFixes = dirEntries.any((d) => _isZzmiFolder(d, 'shaderfixes'));
+    final hasShaderFixes = dirEntries.any((d) => isShaderFixesFolder(d.path));
     final renamedShaders = hasShaderFixes ? null : await _rootShaderFolder(extractDir, dirEntries);
-    if (hasShaderFixes || renamedShaders != null || dirEntries.any((d) => _isZzmiFolder(d, 'mods'))) {
+    if (hasShaderFixes || renamedShaders != null || dirEntries.any(_isModsFolder)) {
       return _prepareZzmiRootLayout(
         extractDir,
         dirEntries,
@@ -908,8 +900,7 @@ class ArchiveService {
     return directories;
   }
 
-  static bool _isZzmiFolder(Directory dir, String name) =>
-      path.basename(dir.path).toLowerCase() == name;
+  static bool _isModsFolder(Directory dir) => path.basename(dir.path).toLowerCase() == 'mods';
 
   /// An archive laid out like ZZMI's own folder, to be merged into it by hand:
   /// `Mods/` holding the mod and `ShaderFixes/` beside it (`docs/shader-fixes.md` §2).
@@ -932,7 +923,7 @@ class ArchiveService {
     Directory? renamedShaders,
     required Map<String, String> placedShaders,
   }) async {
-    final shaderDir = dirEntries.where((d) => _isZzmiFolder(d, 'shaderfixes')).lastOrNull;
+    final shaderDir = dirEntries.where((d) => isShaderFixesFolder(d.path)).lastOrNull;
     final source = shaderDir ?? renamedShaders;
     final placedAs = shaderDir != null ? 'ShaderFixes' : path.basename(source?.path ?? '');
     // Out of the root before any mod is named after the archive, so the shader
@@ -944,10 +935,10 @@ class ArchiveService {
     for (final dir in dirEntries) {
       if (source != null && path.equals(dir.path, source.path)) {
         continue;
-      } else if (_isZzmiFolder(dir, 'shaderfixes')) {
+      } else if (isShaderFixesFolder(dir.path)) {
         // A second spelling of `ShaderFixes/` on a case-sensitive disk is left out, as one set is used.
         continue;
-      } else if (_isZzmiFolder(dir, 'mods')) {
+      } else if (_isModsFolder(dir)) {
         final inside = dir.listSync();
         final iniAtTop = inside.whereType<File>().any(
           (f) => path.extension(f.path).toLowerCase() == '.ini',
@@ -973,7 +964,7 @@ class ArchiveService {
     for (final candidate in candidates) {
       final dir = Directory(candidate);
       if (_looksLikeShaderFolder(dir)) continue;
-      if (dir.listSync().whereType<Directory>().any((d) => _isZzmiFolder(d, 'shaderfixes'))) continue;
+      if (dir.listSync().whereType<Directory>().any((d) => isShaderFixesFolder(d.path))) continue;
       if (await _shaderFolderIn(candidate) != null) continue;
       free.add(candidate);
     }
@@ -1009,10 +1000,8 @@ class ArchiveService {
 
   /// Whether [dir]'s name marks it as a possible shader folder under another name:
   /// it contains "shader" and is not `ShaderFixes`, which is handled as itself.
-  static bool _hasShaderName(Directory dir) {
-    final name = path.basename(dir.path).toLowerCase();
-    return name.contains('shader') && name != 'shaderfixes';
-  }
+  static bool _hasShaderName(Directory dir) =>
+      path.basename(dir.path).toLowerCase().contains('shader') && !isShaderFixesFolder(dir.path);
 
   /// Whether [dir] is a shader folder under another name before any `.ini`
   /// reference is weighed: the name, a shader replacement file directly inside,
@@ -1040,7 +1029,7 @@ class ArchiveService {
   /// `ShaderFixes/`: the first by name, and none when [mod] already has a `ShaderFixes/`.
   static Future<Directory?> _shaderFolderIn(String mod) async {
     final children = Directory(mod).listSync(followLinks: false).whereType<Directory>().toList();
-    if (children.any((d) => _isZzmiFolder(d, 'shaderfixes'))) return null;
+    if (children.any((d) => isShaderFixesFolder(d.path))) return null;
     final named = children.where(_hasShaderName).toList()
       ..sort((a, b) => path.basename(a.path).compareTo(path.basename(b.path)));
     if (named.isEmpty) return null;

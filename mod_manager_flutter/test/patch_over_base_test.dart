@@ -9,6 +9,7 @@ import 'package:mod_manager_flutter/models/installed_file.dart';
 import 'package:mod_manager_flutter/models/mod_download.dart';
 import 'package:mod_manager_flutter/models/mod_origin.dart';
 import 'package:mod_manager_flutter/models/origin_enums.dart';
+import 'package:mod_manager_flutter/services/archive_service.dart';
 import 'package:mod_manager_flutter/services/mod_rollback.dart';
 import 'package:mod_manager_flutter/services/origin_write.dart';
 import 'package:mod_manager_flutter/services/patch_over_base.dart';
@@ -84,7 +85,7 @@ void main() {
     final prepared = await prepareUpdate(container, request, archive: zip('base.zip', files));
     expect(prepared, isA<PreparedFolders>());
     final ready = prepared as PreparedFolders;
-    addTearDown(() => deleteExtraction(ready.unpacked.root));
+    addTearDown(() => ArchiveService.deleteExtraction([?ready.unpacked.root?.path]));
     return ready.primary.preview;
   }
 

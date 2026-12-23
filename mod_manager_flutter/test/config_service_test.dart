@@ -676,6 +676,24 @@ void main() {
       expect((await readFile())['first_run'], isFalse);
     });
 
+    test('a reopened first-run setup stays open through a save after a restart', () async {
+      await (await withPaths()).dropPathsWhere((path) async => true);
+
+      SharedPreferences.setMockInitialValues({});
+      final next = await build();
+      await next.loadFromFile();
+      await next.setLanguage('uk');
+      expect((await readFile())['first_run'], isTrue);
+    });
+
+    test('a save before the first-run setup was ever done writes it as done', () async {
+      final service = await build();
+      expect(service.isFirstRun, isTrue);
+
+      await service.setLanguage('uk');
+      expect((await readFile())['first_run'], isFalse);
+    });
+
     test('a refused legacy links folder is cleared too', () async {
       await configFile().writeAsString(jsonEncode({
         'mods_path': '/sandbox/library',
