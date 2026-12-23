@@ -119,19 +119,13 @@ The numbers name the phases; they are not the order of work. A session told to c
 
 - **Review follow-ups**, by area: what the reviews of phase 8, phase 8b, the Patch order slice, phase 9, phase 12 and the dev sandbox found and left, each checked against the code (the dev sandbox's on 2026-12-20, the rest on 2026-12-19). They have no phase number: they are taken up beside a phase that changes the same area, or on their own when asked for. A possible bug is listed only when it is likely to happen or does heavy damage.
    - **Update writes, checks and Undo:**
-     - A patch that holds two versions of one file inside a single folder (`Patch/a/body.dds`, `Patch/b/body.dds`) and goes into a mod with one `body.dds` has both mapped onto it, so one silently overwrites the other (`resolvePatchPlacement` in `patch_placement.dart`, whose doc says that never happens). Versions in folders of their own are pick-one in the folders window (`patchVersionsOf`); inside one folder, nothing asks.
      - Product calls left as built: a job already queued for a mod writes the picked file after a check finds the mod current; a restore that brings back a newer file or a file with no record leaves the session verdict alone, so the picked file is written over it and the restored version stays in History; a mod whose verdict stops offering the update by something other than the run leaves the Updates page's list, its job still on the panel.
    - **The run's questions and surfaces:**
-     - The card's Answer on an install's already-installed question opens the Downloads panel and never reaches a later question that has a window; it should pick the oldest question that has one.
-     - Deck cards are tied to positions and `removeLast` dismisses the last one (`download_queue_host.dart`), so after Hide a visible card can be dismissed while hidden cards keep live jobs.
-     - The finished row does not say "left off: another was turned on" (`update-runs.md` §5): the write's result does not say whether the mod was on before it, so the applier has to report that first.
      - The status cell (at most 320 px) squeezes the file columns on narrow rows, and Ukrainian lengths in it at narrow widths are unchecked.
      - Against the boards: the install folders window has no name and character rows for each new mod; window dates and sizes read "2026-07-15" and "3.0 MB" where the board has "15 Jul" and "3 MB".
    - **Phase 8's dialogs:**
      - Windows trash: the call passes a null window handle with confirmation prompts on, and paths over 260 characters aren't handled.
-     - The title bar's window buttons (`_WindowButton` in `title_bar.dart`) exclude their semantics' tap action, so a screen reader's activate on minimise, maximise or close does nothing.
    - **Space, snapshots, settings and closing:**
-     - The Update N space warning reads only the app-data volume (archives and snapshots), not a library on another volume, and reads it once when the list opens.
      - `ini_key_editor.dart` and `shader_fixes_service.dart` keep their own copies of the write-then-rename in `utils/replace_file.dart`.
    - **Reads and recomputation:**
      - `_previewSiblings` (`update_prepare.dart`) reads the whole library through `ApiService.getMods()`, every sidecar, at the unpack and again at the write of every one-mod job for a mod in a sibling group, inside the install chain, outside `libraryProvider`'s one-walk rule that the run's own stages follow. Only a read of the members' records can show a member that landed since the last scan (`update-runs.md` §14).
@@ -164,7 +158,6 @@ The numbers name the phases; they are not the order of work. A session told to c
      - The header test cannot tell `buildModeName` from a release-or-debug test, since tests always run in debug; passing the mode into `logStartupHeader` would let it.
      - Shared helpers: `test/storage/storage_screen_test.dart` has its own `_SeededQueue`, `download_queue_test.dart` keeps its own `closeAll` beside the rig's `controlled`, `_browse` in `update_run_host_test.dart` repeats the Browse-job builders of `download_queue_host_test.dart`, the `seeded(...)` helpers of the panel, host and surfaces tests and the surfaces test's job builders belong in `test/support/`, and six more test files keep private `DownloadQueue` subclasses beside `SeededQueue` and `RecordingQueue`: `archive_password_test.dart`, `download_hold_test.dart`, `gb_mod_card_test.dart`, `install_archive_flow_character_test.dart`, `marketplace_screen_test.dart` and `downloads_panel_test.dart`.
    - **Agents with members (phase 12):**
-     - While an import runs, the Library's drop card still reads "Release to add it", but the page ignores the drop (`mods_screen.dart`).
      - Small windows, for one later pass over the minimum size: at 800×500 Sunbringer's pinned member tile row takes about 350 of the page's 428px, and below a page about 200px wide (a window under about 700px) the hero's portrait row, the member tiles and the hero button overflow. The window's minimum size is part of that pass.
 11. **Rename to Zenith:** the application id in its three places, the window title, and the app-data folder moved with a migration. This goes with the v3 release.
 

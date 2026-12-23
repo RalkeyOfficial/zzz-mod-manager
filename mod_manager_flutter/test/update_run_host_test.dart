@@ -697,6 +697,22 @@ void main() {
       expect(deck(container), hasLength(2));
     });
 
+    testWidgets("a card the user hides stays its job's, whichever job ends next", (t) async {
+      final container = seeded([landed(1, 10), landed(2, 20), landed(3, 30)]);
+      await host(t, container);
+      final center = container.read(notificationsProvider.notifier);
+      center.close(deck(container).singleWhere((n) => n.title == 'Updating mod 2').id);
+      await t.pump();
+
+      stages.ready(1);
+      await frames(t);
+      stages.wrote(1);
+      await frames(t);
+
+      expect([for (final n in deck(container)) n.title], ['Updating mod 3']);
+      await t.pump(const Duration(seconds: 6));
+    });
+
     testWidgets('a tick of a download the deck does not show leaves its cards as they are', (t) async {
       final container = seeded([landed(1, 10), _browse(2, state: DownloadJobState.running)]);
       await host(t, container);

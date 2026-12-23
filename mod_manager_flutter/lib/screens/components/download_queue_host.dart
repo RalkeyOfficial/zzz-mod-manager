@@ -47,7 +47,7 @@ final Logger _log = Logger('install');
 final Logger _updateLog = Logger('update');
 
 /// What an update deck's Working card says.
-typedef _UpdateCardSaid = ({String title, String body, String? characterId, double? progress});
+typedef _UpdateCardSaid = ({int seq, String title, String body, String? characterId, double? progress});
 
 /// Turns a mod on, as `ApiService.enableMod`: the dry run, then the mods in [switchOff], then the mod. False when a
 /// link could not be made or removed. A test substitutes its own so no link is made.
@@ -359,6 +359,9 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// What each of [_updateCards] was last told, so a card is rewritten only when what it says changed.
   final List<_UpdateCardSaid> _updateCardsSaid = [];
 
+  /// The update jobs whose card the user hid. They are dealt no card while they stay at work.
+  final Set<int> _hiddenUpdates = {};
+
   /// Each update job's state when the queue was last read, so its result is told once, as it ends.
   /// Null until the first read, which tells nothing about the jobs already ended.
   Map<int, DownloadJobState>? _updateStates;
@@ -661,7 +664,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
 
   /// Keeps an update run's cards in step with its jobs (`docs/update-runs.md` §5).
   ///
-  /// **One deck of Working cards**, one card per job at work, the front card the job furthest along
+  /// **One deck of Working cards**, one card per job at work whose card the user has not hidden, the front card the job furthest along
   /// ([updatesInOrderOfWork]) and "2 more updating" under it. The cards are not each tied to a job: the oldest takes
   /// the furthest-along job's words, so the front stays the furthest along whatever order the jobs started in.
   ///
@@ -722,8 +725,19 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
       _halt = halt;
     }
 
-    final working = updatesInOrderOfWork(jobs);
-    _deckReinstalls = onlyReinstalls(working);
+    // A card the user hid takes its job with it: the cards are matched to jobs by place, and places move.
+    for (var i = _updateCards.length - 1; i >= 0; i--) {
+      if (_updateCards[i].isVisible) continue;
+      _hiddenUpdates.add(_updateCardsSaid.removeAt(i).seq);
+      _updateCards.removeAt(i).dismiss();
+    }
+    final atWork = updatesInOrderOfWork(jobs);
+    _deckReinstalls = onlyReinstalls(atWork);
+    _hiddenUpdates.retainAll({for (final job in atWork) job.seq});
+    final working = [
+      for (final job in atWork)
+        if (!_hiddenUpdates.contains(job.seq)) job,
+    ];
     while (_updateCards.length > working.length) {
       _updateCards.removeLast().dismiss();
       _updateCardsSaid.removeLast();
@@ -739,6 +753,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     for (final (i, job) in working.indexed) {
       final phase = updatePhaseOf(job) ?? const UpdateChecking();
       final said = (
+        seq: job.seq,
         title: updateCardTitle(loc, job),
         body: updateCardBody(loc, job, phase),
         characterId: job.characterId,

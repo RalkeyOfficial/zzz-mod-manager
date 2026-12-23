@@ -142,6 +142,19 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets("a screen reader's activate presses the window buttons", (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpBar(tester);
+
+    for (final (label, method) in [('Minimize', 'minimize'), ('Maximize', 'maximize'), ('Close', 'close')]) {
+      calls.clear();
+      tester.semantics.tap(find.semantics.byLabel(label));
+      await tester.pump();
+      expect(calls, contains(method), reason: label);
+    }
+    semantics.dispose();
+  });
+
   testWidgets('first run and the loading spinner draw no field', (tester) async {
     await pumpBar(tester, search: false);
     expect(field(), findsNothing);

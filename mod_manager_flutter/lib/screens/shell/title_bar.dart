@@ -212,6 +212,8 @@ class _WindowButtonState extends State<_WindowButton> {
       button: true,
       label: widget.label,
       excludeSemantics: true,
+      // The detector's own tap is excluded with the rest of the subtree.
+      onTap: widget.onPressed,
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
