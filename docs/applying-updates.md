@@ -1,18 +1,11 @@
 # Applying an update
 
-Reference for how the app **writes a newer download over an installed mod**, what it
-refuses to do, and how a bad update is undone.
+Reference for how the app **writes a newer download over an installed mod**, what it refuses to do, and how a bad update is undone.
 
-**This documents what the code does today.** Where behaviour is planned but not
-implemented, it says so.
+**This documents what the code does today.** Where behaviour is planned but not implemented, it says so.
 
-> Scope: the mechanism that touches a live install — the wipe and rewrite, patch detection,
-> putting a recorded patch back, replaying the recorded install layout, the pre-update
-> snapshot and its retention, and rollback. Deciding *whether* a mod has a newer
-> version is [`update-checks.md`](update-checks.md); this doc starts once that
-> question is answered and the user has pressed Update. What a **fresh install**
-> copies from a mod page is [`metadata-autofill.md`](metadata-autofill.md), and the
-> `origin` block this path rewrites is [`origin-tracking.md`](origin-tracking.md).
+> Scope: the mechanism that touches a live install — the wipe and rewrite, patch detection, putting a recorded patch back, replaying the recorded install layout, the pre-update snapshot and its retention, and rollback.
+> Deciding *whether* a mod has a newer version is [`update-checks.md`](update-checks.md); this doc starts once that question is answered and the user has pressed Update. What a **fresh install** copies from a mod page is [`metadata-autofill.md`](metadata-autofill.md), and the `origin` block this path rewrites is [`origin-tracking.md`](origin-tracking.md).
 
 Related: [`../CLAUDE.md`](../CLAUDE.md) for the service/layer architecture.
 
@@ -24,39 +17,24 @@ Related: [`../CLAUDE.md`](../CLAUDE.md) for the service/layer architecture.
 What is left afterwards is the new version and nothing of the old one, and nothing decides which old files were whose.
 The folder itself is never moved or replaced.
 
-A mod folder is often **mixed**: it holds files from two downloads, because a *patch
-mod* was applied into it. Patches replace rather than add — a patch `.ini` carries
-the **same filename** as the mod's own and takes its place, and a patch asset
-likewise overwrites one of the mod's files. So a mixed folder looks completely
-ordinary from the outside: one `.ini`, every referenced file present, nothing extra.
-What tells the two apart is the record the patch keeps of the files it wrote, and that record is the one thing the wipe hands back:
-an update to the base puts the patch's files back from the snapshot onto the new layout ([§6](#base-first-then-patch--for-both-halves-of-a-mixed-folder)).
+A mod folder is often **mixed**: it holds files from two downloads, because a *patch mod* was applied into it. Patches replace rather than add — a patch `.ini` carries the **same filename** as the mod's own and takes its place, and a patch asset likewise overwrites one of the mod's files.
+So a mixed folder looks completely ordinary from the outside: one `.ini`, every referenced file present, nothing extra.
+What tells the two apart is the record the patch keeps of the files it wrote, and that record is the one thing the wipe hands back: an update to the base puts the patch's files back from the snapshot onto the new layout ([§6](#base-first-then-patch--for-both-halves-of-a-mixed-folder)).
 A patch nothing recorded goes with the old version, and the update stops to ask before it is written ([§3](#3-a-mod-with-no-file-record)).
 
 Three properties fall out of rewriting in place, each of which a design that swapped the folder for a new one would need machinery for:
 
-- **The active link survives by construction.** Moving the folder would dangle
-  `saveModsPath/<name>`, silently switching the mod off.
-  Nothing moves, so nothing dangles, and no deactivate → move → reactivate dance is
-  needed for link integrity.
-- **The folder name never changes.** The new archive's root folder is frequently
-  named differently (`Ellen` → `Ellen v2`), and `config.json` keys `active_mods`,
-  `favorite_mods` and `mod_character_tags` by folder name. The write never names
-  anything, so this is satisfied without a rule.
-- **A half-finished extraction never touches the install.** The wipe runs only once
-  the archive has been unpacked and checked, so a broken download costs nothing.
+- **The active link survives by construction.** Moving the folder would dangle `saveModsPath/<name>`, silently switching the mod off. Nothing moves, so nothing dangles, and no deactivate → move → reactivate dance is needed for link integrity.
+- **The folder name never changes.** The new archive's root folder is frequently named differently (`Ellen` → `Ellen v2`), and `config.json` keys `active_mods`, `favorite_mods` and `mod_character_tags` by folder name. The write never names anything, so this is satisfied without a rule.
+- **A half-finished extraction never touches the install.** The wipe runs only once the archive has been unpacked and checked, so a broken download costs nothing.
 
-The mod **is** still deactivated for the duration, but for **open file handles
-only** — the game's loader holds them on Windows and the delete and the copy would
-fail against them. It is put back exactly as it was afterwards, active or not.
+The mod **is** still deactivated for the duration, but for **open file handles only** — the game's loader holds them on Windows and the delete and the copy would fail against them. It is put back exactly as it was afterwards, active or not.
 
 **Unless the user turned it off meanwhile.** Under One at a time, turning on another of the character's mods turns this one off at once, write or no write ([`library-screen.md`](library-screen.md) §10): turning off is only the link and the shader files coming out, and nothing about the write needs them. The mod is then marked (`turnOffDuringWrite`, beside `whileWritingMod`), and the write's turn back on, on success or failure, leaves it off and places no shader files (`ModManagerActivationPort`'s `leaveOff`). The mark ends with the write. The result then says nothing about turning it back on, so no notice claims a failure. This holds for every write that turns a mod off and back on: an update or Reinstall, a patch installed into it or taken out, a restore, and a reorder of its patches.
 
 A folder the user drops onto a mod they already have is written the same way, with the record afterwards kept apart from a downloaded file's ([`importing-mods.md`](importing-mods.md) §5).
 
-`UpdateApplier._wipe` is the delete: every entry at the folder's root except
-`.zzz-mod-manager/`, recursively. `utils/directory_copy.dart` is the copy into the
-emptied folder.
+`UpdateApplier._wipe` is the delete: every entry at the folder's root except `.zzz-mod-manager/`, recursively. `utils/directory_copy.dart` is the copy into the emptied folder.
 
 **The writes outlive the window that started them.** `prepareUpdate` and `writeUpdate` take no `BuildContext`: they read providers and invalidate through the app's container, never through a window's `ref`, which throws once that window is closed, and a `ref` read after the write would turn a landed write into a failure.
 Every update is a job of an update run, one mod's Update and Reinstall included ([`update-runs.md`](update-runs.md) §9): its two stages (`prepareUpdateJob`, `writeUpdateJob`, §11 there) have no window at all, and `DownloadQueueHost` drives them through the app's container.
@@ -70,11 +48,8 @@ So nothing is decided: the folder is emptied and the archive's contents are what
 A file the user merged in by hand, a texture they swapped, a `.ini` they edited — all of it goes with the old version, and the snapshot ([§5](#5-snapshots)) is where it is.
 That is a trade made on purpose: a mod broken by a leftover is the app's fault, and a hand edit lost to an update the user pressed is theirs to take back from the saved copy.
 
-**The one thing that comes back is a recorded patch.** `ingest.patch_files` and the
-patch layer's own `files` say which paths were the other download's; they are read
-back from the snapshot after the base lands and placed onto its layout
-([§6](#base-first-then-patch--for-both-halves-of-a-mixed-folder)). A recorded file
-that was already gone is named, not restored: the user deleting it was an edit.
+**The one thing that comes back is a recorded patch.** `ingest.patch_files` and the patch layer's own `files` say which paths were the other download's; they are read back from the snapshot after the base lands and placed onto its layout ([§6](#base-first-then-patch--for-both-halves-of-a-mixed-folder)).
+A recorded file that was already gone is named, not restored: the user deleting it was an edit.
 
 **A patch's own update is the exception, because it sits over a base that stays.** `UpdateApplier.applyPatchInto` cannot wipe — taking the base with it is the destruction the layer exists to avoid — so it writes file by file and then takes out what the last patch version recorded and the new one does not place (`services/update_apply/dropped_files.dart`, a set difference against the record, never an inference).
 Each file goes where the patch's version belongs: on disk where the patch is the topmost layer recording that path, and into the patch's own store where a layer above records it too, so updating a lower patch never writes over the patch on top of it ([§5](#every-layers-own-version-is-kept-in-the-folder)).
@@ -90,89 +65,49 @@ A path left in place for the first or the last reason stays in the patch's recor
 
 One caveat worth knowing rather than discovering:
 
-- Shaders are picked up by **filename convention**, from the single directory
-  `override_directory` names in `d3dx.ini`, never from a mod folder. A mod's own
-  `ShaderFixes/` is copied there while the mod is on ([`shader-fixes.md`](shader-fixes.md)),
-  and the update switches the mod off before writing and on after, so the copies
-  follow the new version. Here it is an ordinary folder, and the wipe takes it like anything else.
+- Shaders are picked up by **filename convention**, from the single directory `override_directory` names in `d3dx.ini`, never from a mod folder. A mod's own `ShaderFixes/` is copied there while the mod is on ([`shader-fixes.md`](shader-fixes.md)), and the update switches the mod off before writing and on after, so the copies follow the new version. Here it is an ordinary folder, and the wipe takes it like anything else.
 
 ### Comparison paths are normalised; filesystem paths are not
 
-Every path in `FolderContents` is lower-cased, because 3DMigoto is case-insensitive
-and the comparison has to be. **That spelling is correct for comparing and wrong for
-everything else.** `FolderContents.actualPaths` maps each normalised path back to the
-name on disk, and anything that touches `File` or reaches a user goes through it.
+Every path in `FolderContents` is lower-cased, because 3DMigoto is case-insensitive and the comparison has to be. **That spelling is correct for comparing and wrong for everything else.** `FolderContents.actualPaths` maps each normalised path back to the name on disk, and anything that touches `File` or reaches a user goes through it.
 
-This is not a hypothetical. Mod authors ship `Ellen.ini`, `Miyabi.ini`,
-`MasterNico.ini`; all-lower-case is the rare spelling. A delete through the
-normalised path opens nothing on Linux — `exists()` answers false, nothing is
-removed, no error is raised — and a report naming `ellen.ini` names a file the user
-does not have. The patch layer's removal and every list of files shown or logged go
-through the real spelling, and `update_applier_test.dart` pins the mixed-case case
-because a suite of lower-case fixtures cannot see the difference.
+This is not a hypothetical. Mod authors ship `Ellen.ini`, `Miyabi.ini`, `MasterNico.ini`; all-lower-case is the rare spelling. A delete through the normalised path opens nothing on Linux — `exists()` answers false, nothing is removed, no error is raised — and a report naming `ellen.ini` names a file the user does not have.
+The patch layer's removal and every list of files shown or logged go through the real spelling, and `update_applier_test.dart` pins the mixed-case case because a suite of lower-case fixtures cannot see the difference.
 
 ### Excluded from the copy: `.zzz-mod-manager/`
 
-The sidecar holds the description, the user's imported gallery, the tags and the
-`origin` block that decides which mod page this mod is checked against. A download
-can legitimately contain a `.zzz-mod-manager/` of its own the moment anybody shares a
-folder they managed with this app, so an unfiltered copy would swap the user's
-metadata for a stranger's.
+The sidecar holds the description, the user's imported gallery, the tags and the `origin` block that decides which mod page this mod is checked against. A download can legitimately contain a `.zzz-mod-manager/` of its own the moment anybody shares a folder they managed with this app, so an unfiltered copy would swap the user's metadata for a stranger's.
 
-Note the *install* path handles the same hazard differently and deliberately: it
-keeps a stranger's description and images on purpose and replaces only their origin
-block. This path **excludes rather than merges**, because there is nothing here we
-want from the archive.
+Note the *install* path handles the same hazard differently and deliberately: it keeps a stranger's description and images on purpose and replaces only their origin block. This path **excludes rather than merges**, because there is nothing here we want from the archive.
 
 ---
 
 ## 2. Patch detection
 
-**A patch replaces rather than adds**, and it comes in two shapes that need two
-rules. Both live in `services/patch_detection.dart`, both are pure, and
-`services/patch_scan.dart` is the thin I/O wrapper the install paths use.
+**A patch replaces rather than adds**, and it comes in two shapes that need two rules. Both live in `services/patch_detection.dart`, both are pure, and `services/patch_scan.dart` is the thin I/O wrapper the install paths use.
 
 | Shape | What it ships | The test |
 |---|---|---|
 | **`.ini` patch** | A replacement `.ini`, no assets | It has an `.ini`, that `.ini` references resources that are absent, and **not one referenced resource is present** |
 | **Asset patch** | Bare assets, **no `.ini` at all** | It has no `.ini`, and some one mod folder in the library already holds **every** file it ships |
 
-**Neither rule can answer for the other's shape**, and that is structural rather
-than a tuning problem. `assessPatchShape` is defined over what the `.ini` files
-reference; an asset patch has no `.ini`, so there are no references, nothing to
-compare, and no threshold that would help. `assessAssetPatch` is defined over what
-the download carries; a download carrying an `.ini` is the first rule's question,
-and two rules answering for one folder is how they come to disagree about it. So
-each declines the other's input outright.
+**Neither rule can answer for the other's shape**, and that is structural rather than a tuning problem. `assessPatchShape` is defined over what the `.ini` files reference; an asset patch has no `.ini`, so there are no references, nothing to compare, and no threshold that would help.
+`assessAssetPatch` is defined over what the download carries; a download carrying an `.ini` is the first rule's question, and two rules answering for one folder is how they come to disagree about it. So each declines the other's input outright.
 
-The two rules share their shape, which is the thing to preserve if either is ever
-revisited: **no threshold, and a fact about the download itself rather than a
-proportion of one or a comparison with something else.** "Brought none of what it
-references" and "brought content nothing here can load" are the same sentence about
-different evidence.
+The two rules share their shape, which is the thing to preserve if either is ever revisited: **no threshold, and a fact about the download itself rather than a proportion of one or a comparison with something else.** "Brought none of what it references" and "brought content nothing here can load" are the same sentence about different evidence.
 
 `services/ini_resources.dart` collects what the `.ini` files ask for.
 
 ### Why it is not "references a file it does not ship"
 
-That was the first rule, and it is empirically wrong for this game. Measured over
-**29 real ZZZ archives** it produced **one true positive and six false ones** — and it
-did not flag the one archive in the corpus with "Patch" in its name.
+That was the first rule, and it is empirically wrong for this game. Measured over **29 real ZZZ archives** it produced **one true positive and six false ones** — and it did not flag the one archive in the corpus with "Patch" in its name.
 
-The reason is the dominant idiom. A ZZZ character is several components (body, hair,
-wings, jets…) and the extraction tools emit an `.ini` covering **all** of them. An
-author replacing only the wings ships that component's buffers and textures and
-nothing else, while the `.ini` still declares *and references* every other component.
-The unshipped references simply never load and the game's own data stays in place.
+The reason is the dominant idiom. A ZZZ character is several components (body, hair, wings, jets…) and the extraction tools emit an `.ini` covering **all** of them.
+An author replacing only the wings ships that component's buffers and textures and nothing else, while the `.ini` still declares *and references* every other component. The unshipped references simply never load and the game's own data stays in place.
 
-> `Remielle combat wings replaced` (GameBanana 701954) is a complete, working,
-> standalone mod. Its `.ini` references **36** files. The archive contains **8**.
+> `Remielle combat wings replaced` (GameBanana 701954) is a complete, working, standalone mod. Its `.ini` references **36** files. The archive contains **8**.
 
-"Partial mod" is therefore the normal case, and the old rule could not tell it from a
-patch. **Nor can a ratio**: the six false positives sat at 0%, 2%, 18%, 22%, 32% and
-92% of their references present — the entire range — so there is no cutoff to put
-between the populations. Recorded because "require most of it to be missing" is the
-obvious next idea, and it was measured and rejected.
+"Partial mod" is therefore the normal case, and the old rule could not tell it from a patch. **Nor can a ratio**: the six false positives sat at 0%, 2%, 18%, 22%, 32% and 92% of their references present — the entire range — so there is no cutoff to put between the populations. Recorded because "require most of it to be missing" is the obvious next idea, and it was measured and rejected.
 
 What separates them cleanly is whether the download brought anything at all:
 
@@ -184,22 +119,14 @@ What separates them cleanly is whether the download brought anything at all:
 | `UI Functions Default Theme` | 193 | 3 | partial mod |
 | `Belle's Blank Case and Patch` | 16 | 16 | complete mod |
 
-Includes are excluded from "present": one `.ini` including another is a patch's own
-internal structure, not content. Without that, the five-file `Nicole` archive counts
-its own include and stops looking like a patch.
+Includes are excluded from "present": one `.ini` including another is a patch's own internal structure, not content. Without that, the five-file `Nicole` archive counts its own include and stops looking like a patch.
 
-Two of those `.ini` files are checked in — `test/fixtures/ini/miyabi_student.ini` is
-the one that produced the original false positive — and
-`test/patch_detection_corpus_test.dart` re-runs the real rule over a directory of
-**extracted archives** when `ZZZ_PATCH_CORPUS` points at one. The archives themselves
-are hundreds of megabytes and are not in the repo, so that test skips by default; it
-exists so the table above can be re-derived rather than trusted.
+Two of those `.ini` files are checked in — `test/fixtures/ini/miyabi_student.ini` is the one that produced the original false positive — and `test/patch_detection_corpus_test.dart` re-runs the real rule over a directory of **extracted archives** when `ZZZ_PATCH_CORPUS` points at one.
+The archives themselves are hundreds of megabytes and are not in the repo, so that test skips by default; it exists so the table above can be re-derived rather than trusted.
 
 ### A declaration is not a requirement
 
-The rule that matters most, and the one that was wrong first time. A `[Resource…]`
-section carrying a `filename` **defines** a resource; the loader only opens that file
-when something else **references** the section:
+The rule that matters most, and the one that was wrong first time. A `[Resource…]` section carrying a `filename` **defines** a resource; the loader only opens that file when something else **references** the section:
 
 ```ini
 Resource\ZZMI\Diffuse = ref ResourceMiyabiBodyADiffuse   ; the reference
@@ -208,29 +135,15 @@ Resource\ZZMI\Diffuse = ref ResourceMiyabiBodyADiffuse   ; the reference
 filename = MiyabiBodyADiffuse.dds
 ```
 
-A definition nobody references is **inert** — the file is never opened, so its absence
-costs nothing. That is not an edge case: authors start from a full character template
-and delete only the override sections they don't need, leaving the resource
-definitions behind.
+A definition nobody references is **inert** — the file is never opened, so its absence costs nothing. That is not an edge case: authors start from a full character template and delete only the override sections they don't need, leaving the resource definitions behind.
 
-Measured on a real, working mod — `Miyabi Transfer Student`, GameBanana 700727, the
-v1.2 archive: **31 sections declare a `filename`, 29 are referenced and ship their
-file, and the 2 that are never referenced are the only two absent.** Counting
-declarations instead of references reported that mod — freshly downloaded, complete,
-running fine — as a patch. Its `.ini` is checked in at
-`test/fixtures/ini/miyabi_student.ini` so the case cannot regress.
+Measured on a real, working mod — `Miyabi Transfer Student`, GameBanana 700727, the v1.2 archive: **31 sections declare a `filename`, 29 are referenced and ship their file, and the 2 that are never referenced are the only two absent.**
+Counting declarations instead of references reported that mod — freshly downloaded, complete, running fine — as a patch. Its `.ini` is checked in at `test/fixtures/ini/miyabi_student.ini` so the case cannot regress.
 
-So **only a referenced section's `filename` becomes a required file.** The patch test
-survives intact, and for the right reason: a patch `.ini` is the working `.ini` for
-the mod it patches, so the sections it declares are exactly the ones it references —
-that is the mechanism by which it patches.
+So **only a referenced section's `filename` becomes a required file.** The patch test survives intact, and for the right reason: a patch `.ini` is the working `.ini` for the mod it patches, so the sections it declares are exactly the ones it references — that is the mechanism by which it patches.
 
-Reference matching takes **every token of every other line's value** rather than a
-list of recognised syntaxes (`ref X`, `ps-t0 = X`, `this = X` are all references, and
-there are more). A stray word that happens to match a section name is harmless; a
-syntax left off a list would silently drop a resource that really is required. Tokens
-are compared on their **last `\`-separated segment**, because a namespaced reference
-reads `ref \author\mod\ResourceBody` while the declaration is still `[ResourceBody]`.
+Reference matching takes **every token of every other line's value** rather than a list of recognised syntaxes (`ref X`, `ps-t0 = X`, `this = X` are all references, and there are more).
+A stray word that happens to match a section name is harmless; a syntax left off a list would silently drop a resource that really is required. Tokens are compared on their **last `\`-separated segment**, because a namespaced reference reads `ref \author\mod\ResourceBody` while the declaration is still `[ResourceBody]`.
 
 ### What is not a reference at all
 
@@ -243,23 +156,14 @@ reads `ref \author\mod\ResourceBody` while the declaration is still `[ResourceBo
 
 Two more rules that keep ordinary mods out of the false-positive bucket:
 
-- **The folder's `.ini` files are read collectively, never one at a time.** A mod that
-  declares resources in one file and overrides in another is ordinary, and asking each
-  file whether it ships what *it* references reports that mod as broken. The
-  referenced-name set is gathered across the whole folder for the same reason.
-- **Paths and section names are compared case-insensitively on every platform.**
-  3DMigoto is a Windows loader, so authors write `Body.dds` against `body.dds` freely;
-  a case-sensitive comparison on Linux would report those as missing files.
+- **The folder's `.ini` files are read collectively, never one at a time.** A mod that declares resources in one file and overrides in another is ordinary, and asking each file whether it ships what *it* references reports that mod as broken. The referenced-name set is gathered across the whole folder for the same reason.
+- **Paths and section names are compared case-insensitively on every platform.** 3DMigoto is a Windows loader, so authors write `Body.dds` against `body.dds` freely; a case-sensitive comparison on Linux would report those as missing files.
 
-`include` and `include_recursive` are references too — of a file and of a directory
-respectively — and they skip the reference filter, because an include **is** its own
-reference. `namespace = …` does not affect a *path*: it renames sections, and a
-`filename` is always relative to the `.ini` that wrote it.
+`include` and `include_recursive` are references too — of a file and of a directory respectively — and they skip the reference filter, because an include **is** its own reference. `namespace = …` does not affect a *path*: it renames sections, and a `filename` is always relative to the `.ini` that wrote it.
 
 ### What the reference filter is still for
 
-It no longer carries the patch verdict — "brought no content" does that — but it is
-not redundant:
+It no longer carries the patch verdict — "brought no content" does that — but it is not redundant:
 
 - It keeps `PatchAssessment.missing` honest, which is the count the warning quotes.
 - **A patch's own update depends on it** ([§1](#what-goes-what-comes-back-and-the-patch-layers-own-update)):
@@ -267,79 +171,35 @@ not redundant:
 
 ### The asset patch: an asset with no `.ini` is waiting for someone else's
 
-A patch that replaces one texture ships that texture and nothing else. Measured on
-a real pair: one is a 6.7 MB `.rar` containing **exactly one `.dds`**, and the mod
-it patches ships 17 files including a `.dds` of that name, whose `.ini` references
-it. Drop the first into the second's folder and one texture is replaced, every
-reference still resolves, and the folder is indistinguishable from an ordinary
-mod — [§1](#1-the-mechanism-is-wipe-and-write)'s mixed folder, arrived at without a
-single `.ini` being involved.
+A patch that replaces one texture ships that texture and nothing else. Measured on a real pair: one is a 6.7 MB `.rar` containing **exactly one `.dds`**, and the mod it patches ships 17 files including a `.dds` of that name, whose `.ini` references it.
+Drop the first into the second's folder and one texture is replaced, every reference still resolves, and the folder is indistinguishable from an ordinary mod — [§1](#1-the-mechanism-is-wipe-and-write)'s mixed folder, arrived at without a single `.ini` being involved.
 
-The rule is **intrinsic to the download**: nothing in the game reaches a `.dds`,
-`.buf`, `.ib` or `.vb` except through an `.ini`, so assets arriving without one are
-assets meant to land beside a mod that has one. `assessAssetPatch` takes the file
-set and `hasIni`, and nothing else.
+The rule is **intrinsic to the download**: nothing in the game reaches a `.dds`, `.buf`, `.ib` or `.vb` except through an `.ini`, so assets arriving without one are assets meant to land beside a mod that has one. `assessAssetPatch` takes the file set and `hasIni`, and nothing else.
 
-**Images are deliberately not assets** for this purpose. A `.png` or `.jpg` in a
-mod folder is overwhelmingly a screenshot, so counting them would make a `previews`
-folder installed as its own mod read as a patch — the one case the "may be
-incomplete" warning is genuinely for. A real patch shipping a screenshot beside its
-texture is still a patch, because something in it still needs an `.ini`.
+**Images are deliberately not assets** for this purpose. A `.png` or `.jpg` in a mod folder is overwhelmingly a screenshot, so counting them would make a `previews` folder installed as its own mod read as a patch — the one case the "may be incomplete" warning is genuinely for.
+A real patch shipping a screenshot beside its texture is still a patch, because something in it still needs an `.ini`.
 
 #### The rejected alternative, and why it lost
 
-The first version compared against the library instead: *a download that brings
-nothing you don't already have is replacing rather than adding*, naming the folder
-that held every file. It reads well and it is wrong in a way that matters.
+The first version compared against the library instead: *a download that brings nothing you don't already have is replacing rather than adding*, naming the folder that held every file. It reads well and it is wrong in a way that matters.
 
-- **It depends on install order.** Downloading a patch before the mod it patches is
-  an ordinary way round — you find the patch, then go and get what it patches. With
-  nothing to compare against, the patch was reported as *"the mod may be
-  incomplete"*, which points at the wrong fix.
+- **It depends on install order.** Downloading a patch before the mod it patches is an ordinary way round — you find the patch, then go and get what it patches. With nothing to compare against, the patch was reported as *"the mod may be incomplete"*, which points at the wrong fix.
 - **It is a filename collision away from a wrong answer**, in both directions.
-- **It costs a full library walk per install**, at 0.51 ms per mod, for an answer
-  the intrinsic rule gets from the folder already in hand.
-- **It could only ever suggest a folder.** What gets recorded is a **mod page**,
-  and no folder name yields one; the user names it either way
-  ([`origin-tracking.md` §10](origin-tracking.md#the-install-asks-too-at-the-moment-it-finds-a-patch)).
+- **It costs a full library walk per install**, at 0.51 ms per mod, for an answer the intrinsic rule gets from the folder already in hand.
+- **It could only ever suggest a folder.** What gets recorded is a **mod page**, and no folder name yields one; the user names it either way ([`origin-tracking.md` §10](origin-tracking.md#the-install-asks-too-at-the-moment-it-finds-a-patch)).
 
-The residue is the reverse mistake: a folder that really is a broken download of
-assets, reported as a patch. That is the milder direction — the user is told the
-download cannot work on its own and asked what it belongs to, which is true either
-way, and they can decline to answer and move on.
+The residue is the reverse mistake: a folder that really is a broken download of assets, reported as a patch. That is the milder direction — the user is told the download cannot work on its own and asked what it belongs to, which is true either way, and they can decline to answer and move on.
 
 ### Two uses, one implementation
 
-- **At install.** An asset patch is reported *instead of* the "may be incomplete"
-  warning rather than beside it — the two are answers to the same question about one
-  folder, and giving both would say two different things about it.
+- **At install.** An asset patch is reported *instead of* the "may be incomplete" warning rather than beside it — the two are answers to the same question about one folder, and giving both would say two different things about it.
 
-  **Both ingest paths ask before their copy and record what they find**, through
-  one scan (`scanPlannedMods`) and one pair of phases
-  (`screens/dialogs/patch_install_flow.dart`) — so they cannot conclude different
-  things about one folder, nor do different things with one answer. The scan has
-  to be scoped by the import picker, since patch-shape is a property of a
-  resulting mod and not of a folder.
+  **Both ingest paths ask before their copy and record what they find**, through one scan (`scanPlannedMods`) and one pair of phases (`screens/dialogs/patch_install_flow.dart`) — so they cannot conclude different things about one folder, nor do different things with one answer. The scan has to be scoped by the import picker, since patch-shape is a property of a resulting mod and not of a folder.
 
-  The **only** difference between the two is what the patch's own identity is: a
-  Marketplace download has a mod page and file, and a hand-dragged folder has
-  neither. That decides whether the layer added on top of the mod carries a
-  `mod_id` — the layer itself is recorded either way — and nothing else
-  ([`origin-tracking.md` §10](origin-tracking.md#the-install-asks-too-at-the-moment-it-finds-a-patch)).
-- **Before an update.** If the *incoming* download has dangling references, it is
-  shaped like a patch, and the update stops to ask where it goes as a patch layer,
-  placed and never written by the wipe ([`update-runs.md`](update-runs.md) §6). This
-  works on the existing library with no recorded data and no extra request, because
-  the new archive is already in hand.
-  Only the `.ini` rule is used here: an update replaces a folder that already
-  works, so "it brought assets and no `.ini`" says nothing — the `.ini` it needs is
-  the one already on disk.
+  The **only** difference between the two is what the patch's own identity is: a Marketplace download has a mod page and file, and a hand-dragged folder has neither. That decides whether the layer added on top of the mod carries a `mod_id` — the layer itself is recorded either way — and nothing else ([`origin-tracking.md` §10](origin-tracking.md#the-install-asks-too-at-the-moment-it-finds-a-patch)).
+- **Before an update.** If the *incoming* download has dangling references, it is shaped like a patch, and the update stops to ask where it goes as a patch layer, placed and never written by the wipe ([`update-runs.md`](update-runs.md) §6). This works on the existing library with no recorded data and no extra request, because the new archive is already in hand. Only the `.ini` rule is used here: an update replaces a folder that already works, so "it brought assets and no `.ini`" says nothing — the `.ini` it needs is the one already on disk.
 
-**The limit bounds the whole feature and is stated rather than papered over:**
-neither rule can see a mixed folder whose *tracked* download is the base mod with a
-patch applied on top. Nothing is missing and nothing is unfamiliar, so nothing looks
-wrong. That direction is accepted loss, and it is the milder one — the base mod's
-own update usually contains the same fix.
+**The limit bounds the whole feature and is stated rather than papered over:** neither rule can see a mixed folder whose *tracked* download is the base mod with a patch applied on top. Nothing is missing and nothing is unfamiliar, so nothing looks wrong. That direction is accepted loss, and it is the milder one — the base mod's own update usually contains the same fix.
 
 ---
 
@@ -358,15 +218,10 @@ because the snapshot has the edits and nothing has the fix.
 
 ## 4. Replaying the install layout
 
-One archive does not map to one mod folder. The install asks "which of these folders,
-and separately or combined?" and records the answer in `origin.ingest`. **An update
-never re-asks a question it has the answer to.** Asking again turns a one-click action into a quiz whose right
-answer the app already knows, and a user who answers differently the second time
-silently restructures their own mod.
+One archive does not map to one mod folder. The install asks "which of these folders, and separately or combined?" and records the answer in `origin.ingest`.
+**An update never re-asks a question it has the answer to.** Asking again turns a one-click action into a quiz whose right answer the app already knows, and a user who answers differently the second time silently restructures their own mod.
 
-`services/update_apply/update_layout.dart` is the pure replay. It has exactly two
-outcomes: a set of mappings, or a **stop**. There is no third where it picks
-something plausible.
+`services/update_apply/update_layout.dart` is the pure replay. It has exactly two outcomes: a set of mappings, or a **stop**. There is no third where it picks something plausible.
 
 | Recorded | Archive | Result |
 |---|---|---|
@@ -388,28 +243,17 @@ because an archive that installed several mods holds a `.ini` in each, and ticki
 The group planner is handed the picked layout too, so a folder the pick claims and a sibling claims is refused for both, as any other collision is.
 An empty extraction never reaches a preview: it is reported as a notification first.
 
-**The unrecorded case is the common one, not the exception.** `ingest` is written by
-this build and by nothing else, and the offline backfill deliberately recovers
-identity and not layout — so on a pre-existing library it is absent everywhere. One top-level folder is taken as the mod without asking;
-anything else is asked once.
+**The unrecorded case is the common one, not the exception.** `ingest` is written by this build and by nothing else, and the offline backfill deliberately recovers identity and not layout — so on a pre-existing library it is absent everywhere. One top-level folder is taken as the mod without asking; anything else is asked once.
 
-A **renamed upstream folder is expected, not a mismatch**, and is absorbed for a
-single folder. It cannot be absorbed for a combined install: with three subfolders
-and three differently-named incoming ones there is no way to tell which became which,
-and guessing writes a mod's textures over its buffers. A combined install also keeps
-its **recorded** subfolder names rather than the archive's, because the subfolder is
-what the mod's own `.ini` paths were written against.
+A **renamed upstream folder is expected, not a mismatch**, and is absorbed for a single folder. It cannot be absorbed for a combined install: with three subfolders and three differently-named incoming ones there is no way to tell which became which, and guessing writes a mod's textures over its buffers.
+A combined install also keeps its **recorded** subfolder names rather than the archive's, because the subfolder is what the mod's own `.ini` paths were written against.
 
-Folders in the archive that are not part of this mod — a `previews/` folder, or a
-sibling mod that lives in its own library folder — are named on the finished row
-("not installed from the file: Previews") rather than dropped silently.
+Folders in the archive that are not part of this mod — a `previews/` folder, or a sibling mod that lives in its own library folder — are named on the finished row ("not installed from the file: Previews") rather than dropped silently.
 
 ### One archive, several mods, one download
 
-An archive that installed as several mods produces several folders, each with its own
-origin block, its own update check and its own layout to replay.
-Picking several of them in the Update N list downloads once and writes each picked member in turn, as one job for the file ([`update-runs.md`](update-runs.md) §1, §9);
-a member not picked is not written and keeps its update mark. `sibling_group.dart` is the decision and it is pure.
+An archive that installed as several mods produces several folders, each with its own origin block, its own update check and its own layout to replay.
+Picking several of them in the Update N list downloads once and writes each picked member in turn, as one job for the file ([`update-runs.md`](update-runs.md) §1, §9); a member not picked is not written and keeps its update mark. `sibling_group.dart` is the decision and it is pure.
 
 **Two identifiers, and neither is a folder name.**
 
@@ -418,18 +262,11 @@ a member not picked is not written and keeps its update mark. `sibling_group.dar
 | Which mods came from one archive? | `ingest.sibling_group` | Not `mod_id` + `file_id`: two mods from one *page* installed separately carry the same pair, and the offline backfill produces exactly that by accident — [`origin-tracking.md` §3](origin-tracking.md#3-the-offline-backfill) |
 | Which folder of the archive is which mod? | `ingest.folders` | Not the mod's own folder name, which the user renames. The sidecar survives a rename; that is what the field is for — see `ModIngest.folders` |
 
-**"Sibling" means two unrelated things in this feature's neighbourhood**, and they
-meet here. A *sibling variant* is a co-released file on one mod page, used to
-suppress a verdict ([`update-checks.md` §3](update-checks.md#3-how-the-comparison-actually-works)); a *sibling group* is
-a set of mods from one archive, used to fan a write out. The hazard the refusals
-below guard against is precisely one being written into the other.
+**"Sibling" means two unrelated things in this feature's neighbourhood**, and they meet here. A *sibling variant* is a co-released file on one mod page, used to suppress a verdict ([`update-checks.md` §3](update-checks.md#3-how-the-comparison-actually-works)); a *sibling group* is a set of mods from one archive, used to fan a write out.
+The hazard the refusals below guard against is precisely one being written into the other.
 
-**A record may drive a write where a guess may not.** Every other multi-mod inference
-here informs and never drives. A sibling group is not an inference: the app watched
-one archive become these folders and wrote it down, which is the same grounds on which
-the write it authorises is `exact`. The consequence is that a **backfilled library has
-no groups and never will** — nothing on disk records that two folders came from one
-archive — so this only ever fires for an archive installed through the app.
+**A record may drive a write where a guess may not.** Every other multi-mod inference here informs and never drives. A sibling group is not an inference: the app watched one archive become these folders and wrote it down, which is the same grounds on which the write it authorises is `exact`.
+The consequence is that a **backfilled library has no groups and never will** — nothing on disk records that two folders came from one archive — so this only ever fires for an archive installed through the app.
 
 Four refusals, each a failed row with its reason rather than silently dropping a member:
 
@@ -442,72 +279,40 @@ Four refusals, each a failed row with its reason rather than silently dropping a
 
 A run writes exactly the members the user picked, and a picked member already on the picked file is skipped as already updated ([`update-runs.md`](update-runs.md) §9).
 
-**The collision guard is what grouping buys beyond bandwidth.** On its own each member
-matches its recorded folder, writes, and is silently wrong — one folder's contents
-landing in two mods. Every claimant is refused, **the primary included**: guessing
-which of two mods a folder became is what `layoutChanged` already refuses to do, and
-being the mod the user pressed the button on is not evidence. It also catches the
-commoner shape, since the single-folder rename absorption above is right for a lone
-mod and wrong for a group — an archive that collapsed three folders into one would
-otherwise have every member absorb the same one.
+**The collision guard is what grouping buys beyond bandwidth.** On its own each member matches its recorded folder, writes, and is silently wrong — one folder's contents landing in two mods.
+Every claimant is refused, **the primary included**: guessing which of two mods a folder became is what `layoutChanged` already refuses to do, and being the mod the user pressed the button on is not evidence.
+It also catches the commoner shape, since the single-folder rename absorption above is right for a lone mod and wrong for a group — an archive that collapsed three folders into one would otherwise have every member absorb the same one.
 So the group is read whenever the mod the update is for has one, a press of that mod alone included: only the picked mods are written, and the group is there to refuse a pick that another member contests. The guard reads the members' records alone, so only the picked members are previewed, and a press of one mod previews no other member's folder.
 A repair and a companion's write do not look for the group.
 
-**With nothing left writable, each mod's row says what stopped it.** A group can refuse
-every one of its members while each member's own layout is fine, so "blocked" is
-*nothing is writable*, never *the layout is unreadable*.
+**With nothing left writable, each mod's row says what stopped it.** A group can refuse every one of its members while each member's own layout is fine, so "blocked" is *nothing is writable*, never *the layout is unreadable*.
 
 **A folder of the archive no written mod took is named on the finished row, whichever member recorded it**, a refused member's included, since nothing wrote it ([`update-runs.md`](update-runs.md) §5).
 
-**The write is per folder and not all-or-nothing.** Each member is deactivated,
-snapshotted, written and reactivated on its own, so one failing leaves the others
-correctly updated — and stopping would waste the download this exists to share. The
-finished job has a line per mod with that folder's own files and keybind changes
-([`update-runs.md`](update-runs.md) §5), because which folder a fact belongs to is part
-of the fact.
+**The write is per folder and not all-or-nothing.** Each member is deactivated, snapshotted, written and reactivated on its own, so one failing leaves the others correctly updated — and stopping would waste the download this exists to share.
+The finished job has a line per mod with that folder's own files and keybind changes ([`update-runs.md`](update-runs.md) §5), because which folder a fact belongs to is part of the fact.
 
-**The snapshot, overwrite and keybind facts are said once**, in the footer of the list the
-press was made from, rather than per member. The counts differ per folder and stay on
-their own rows.
+**The snapshot, overwrite and keybind facts are said once**, in the footer of the list the press was made from, rather than per member. The counts differ per folder and stay on their own rows.
 
-**Retention runs between folders, not once at the end.** Three members of a large
-archive add three whole-folder snapshots against the 5 GB budget in
-[§5](#retention) and an archive's tail is 1.24 GB, so a single prune afterwards could
-land the store over budget and then report the overage. Each folder's own new snapshot
-is the tier retention never prunes, so pruning as it goes cannot delete what it just
-took.
+**Retention runs between folders, not once at the end.** Three members of a large archive add three whole-folder snapshots against the 5 GB budget in [§5](#retention) and an archive's tail is 1.24 GB, so a single prune afterwards could land the store over budget and then report the overage.
+Each folder's own new snapshot is the tier retention never prunes, so pruning as it goes cannot delete what it just took.
 
-**Afterwards, only the folders that took the write lose their update mark.** Neither
-"every folder attempted" nor "every folder but the one the dialog was opened on": a
-folder the user unticked still has its update to take, and one whose write failed
-needs its mark more than before.
+**Afterwards, only the folders that took the write lose their update mark.** Neither "every folder attempted" nor "every folder but the one the dialog was opened on": a folder the user unticked still has its update to take, and one whose write failed needs its mark more than before.
 
 ### After a successful update
 
-`ModOrigin.updatedTo` rewrites the block.
-It rewrites the layer that was written and no other, found by its key, its page and its place (`withDownloadUpdatedTo`, `DownloadKey`): a page can be the folder's base and a patch on it at once, so a mod id alone would stamp both ([`origin-tracking.md`](origin-tracking.md#two-layers-of-one-page)).
+`ModOrigin.updatedTo` rewrites the block. It rewrites the layer that was written and no other, found by its key, its page and its place (`withDownloadUpdatedTo`, `DownloadKey`): a page can be the folder's base and a patch on it at once, so a mod id alone would stamp both ([`origin-tracking.md`](origin-tracking.md#two-layers-of-one-page)).
 Both confidences reach `exact` on the same grounds a marketplace install does — the user picked this row of this mod's file list and we wrote exactly that file id — and `provenance` becomes `downloaded` even for a folder originally imported by hand, because the bytes in it now came from an archive this app fetched.
 Two fields are **cleared**, and each would otherwise be a lie about the folder as it stands:
 
 - `baseline_remote_date` — a date-based guess sitting beside an exact file id.
-- `updates_dismissed_until` — the user waved an update away and has now taken it;
-  keeping it would silence the *next* release too. **Unless the file taken sits
-  below others the dialog listed.** Those were seen and passed over, which is
-  exactly what a dismissal records, so the write lands one at the newest date
-  listed — the same value the Ignore button writes — and the next check stays
-  quiet about them instead of reporting the update the user just declined.
-  `dismissalAfterTaking` (`update_check.dart`) is the one place the rule lives,
-  and it clears whenever nothing can be shown to have been passed over: the
-  pick is the newest listed, the list is empty (a repair), or a date is missing.
+- `updates_dismissed_until` — the user waved an update away and has now taken it; keeping it would silence the *next* release too. **Unless the file taken sits below others the dialog listed.** Those were seen and passed over, which is exactly what a dismissal records, so the write lands one at the newest date listed — the same value the Ignore button writes — and the next check stays quiet about them instead of reporting the update the user just declined. `dismissalAfterTaking` (`update_check.dart`) is the one place the rule lives, and it clears whenever nothing can be shown to have been passed over: the pick is the newest listed, the list is empty (a repair), or a date is missing.
 
 `file_name` and `file_uploaded_at` are replaced with the new file's, so "You have" can name it after its author deletes it from the page ([`metadata-schema.md`](metadata-schema.md#the-origin-block)).
 
-`tracking` survives untouched: it is the user's own statement about whether this mod
-should be watched at all.
+`tracking` survives untouched: it is the user's own statement about whether this mod should be watched at all.
 
-`ingest` is refreshed from what actually happened, which is a real gain for the
-pre-`ingest` library — a mod that had no layout on record now has one, so its *next*
-update replays instead of stopping to ask.
+`ingest` is refreshed from what actually happened, which is a real gain for the pre-`ingest` library — a mod that had no layout on record now has one, so its *next* update replays instead of stopping to ask.
 
 ---
 
@@ -515,17 +320,10 @@ update replays instead of stopping to ask.
 
 ### Every apply snapshots, unconditionally
 
-The update path deliberately accepts losses it cannot distinguish from intended
-changes: a rebound keybind reverted by a shipped `.ini`, any hand edit, and — where
-nothing records which files came from a patch — that patch overwritten by the mod it
-patches. Each of those is defensible **only** while the recourse exists, so the
-snapshot is not a setting and not an opt-in. **If it cannot be taken, nothing is
-written** — proceeding would trade a recoverable failure for an unrecoverable one.
+The update path deliberately accepts losses it cannot distinguish from intended changes: a rebound keybind reverted by a shipped `.ini`, any hand edit, and — where nothing records which files came from a patch — that patch overwritten by the mod it patches.
+Each of those is defensible **only** while the recourse exists, so the snapshot is not a setting and not an opt-in. **If it cannot be taken, nothing is written** — proceeding would trade a recoverable failure for an unrecoverable one.
 
-The patch case is now the exception rather than the rule: with
-`ingest.patch_files` on record the patch is placed back over the new version
-([§6](#base-first-then-patch--for-both-halves-of-a-mixed-folder)), and the
-snapshot is what that read-back comes *from* rather than what pays for a loss.
+The patch case is now the exception rather than the rule: with `ingest.patch_files` on record the patch is placed back over the new version ([§6](#base-first-then-patch--for-both-halves-of-a-mixed-folder)), and the snapshot is what that read-back comes *from* rather than what pays for a loss.
 
 It is also what a write that breaks is put back from: the folder is emptied in place, with no aside-folder to fall back on.
 
@@ -613,10 +411,7 @@ When putting back fails too, or the app stops mid-way, the journal stays and the
 
 ### Snapshots live outside `modsPath`
 
-A snapshot placed *inside* the mod folder is reachable through the active symlink, so
-the loader walks into it and reads the old version's `.ini` alongside the new one —
-the exact duplicate-hotkey failure removing old files exists to prevent. It is a *verbatim* copy,
-so unlike the store above there is no renaming that could make it safe.
+A snapshot placed *inside* the mod folder is reachable through the active symlink, so the loader walks into it and reads the old version's `.ini` alongside the new one — the exact duplicate-hotkey failure removing old files exists to prevent. It is a *verbatim* copy, so unlike the store above there is no renaming that could make it safe.
 
 ```
 <appData>/backups/
@@ -626,17 +421,11 @@ so unlike the store above there is no renaming that could make it safe.
       files/            ← the mod folder, verbatim, sidecar included
 ```
 
-**Keyed by the mod's `uid`** ([`metadata-schema.md`](metadata-schema.md)), and that
-is the whole design rather than a detail. A group named after the folder is stranded
-by any rename the app does not itself perform — a rename in a file manager runs no
-hook, so every rollback point becomes unreachable from the History tab
-*and* exempt from the budget below, which protects each group's newest entry forever.
-Keyed by the uid in the folder's own sidecar, a rename is a non-event however it
-happens, and there is no migration hook to write.
+**Keyed by the mod's `uid`** ([`metadata-schema.md`](metadata-schema.md)), and that is the whole design rather than a detail.
+A group named after the folder is stranded by any rename the app does not itself perform — a rename in a file manager runs no hook, so every rollback point becomes unreachable from the History tab *and* exempt from the budget below, which protects each group's newest entry forever.
+Keyed by the uid in the folder's own sidecar, a rename is a non-event however it happens, and there is no migration hook to write.
 
-It is also what makes reclaiming the space possible at all: a group whose uid no
-folder claims is **unambiguously** a deleted mod, where a group whose *name* nothing
-matches might be a mod the user renamed and still wants.
+It is also what makes reclaiming the space possible at all: a group whose uid no folder claims is **unambiguously** a deleted mod, where a group whose *name* nothing matches might be a mod the user renamed and still wants.
 
 Two consequences worth stating:
 
@@ -645,24 +434,14 @@ Two consequences worth stating:
 - **A restore cannot cost a mod its identity.** A snapshot is a complete copy, sidecar included, and a restore overwrites with the same semantics — so a restored sidecar carries whatever uid it held when taken.
   Because `ensure` always runs before `take`, every snapshot in this store was taken *after* its folder had a uid, and rolling one back restores that same identity rather than none. That ordering is load-bearing: reversed, the first rollback would strand every saved version of the mod at the moment of recovery.
 
-The cost is a directory nobody can read by eye. Each manifest carries the name the
-mod had when its snapshot was taken, which is what a screen shows; the path is for
-the machine.
+The cost is a directory nobody can read by eye. Each manifest carries the name the mod had when its snapshot was taken, which is what a screen shows; the path is for the machine.
 
 The manifest sits **beside** `files/` rather than inside it, so a restore copies `files/` back wholesale without carrying bookkeeping into the mod.
 The sidecar **is** included: a rollback that restored the files but kept the new origin block would leave the app checking for updates against a file the folder no longer holds.
 A corrupt manifest never hides the snapshot — the files are still restorable, and a rollback the user cannot reach is the failure this exists to prevent. A missing one does, since it marks a copy that never finished or a delete that stopped part-way (above).
 
-`manifest.json` is its own small format and is **not** the mod sidecar; nothing in
-[`metadata-schema.md`](metadata-schema.md) describes it. Fields: `mod` (**the name
-at the time**, for display — the group's directory is the authority on which mod this
-is, so a manifest that cannot be read costs a display string rather than the
-snapshot), `mod_uid`, `taken_at`,
-`size_bytes`, `file_count`, `reason` (`before_update` | `before_restore` |
-`before_patch_removal` — its own value rather than `before_update`, since a
-rollback list calling it an update would send a user looking for a version change
-that never happened), and optionally `version` / `version_label` as they stood
-before the update.
+`manifest.json` is its own small format and is **not** the mod sidecar; nothing in [`metadata-schema.md`](metadata-schema.md) describes it.
+Fields: `mod` (**the name at the time**, for display — the group's directory is the authority on which mod this is, so a manifest that cannot be read costs a display string rather than the snapshot), `mod_uid`, `taken_at`, `size_bytes`, `file_count`, `reason` (`before_update` | `before_restore` | `before_patch_removal` — its own value rather than `before_update`, since a rollback list calling it an update would send a user looking for a version change that never happened), and optionally `version` / `version_label` as they stood before the update.
 
 ### Retention
 
@@ -675,8 +454,7 @@ The budget is **size-aware rather than count-based**: the median mod archive is 
 
 Deletion walks three tiers in order and stops as soon as the budget is met:
 
-Grouping is **per uid**, not per folder name — so a mod renamed between two updates
-is one mod here rather than two, each keeping a tier-0 entry of its own forever.
+Grouping is **per uid**, not per folder name — so a mod renamed between two updates is one mod here rather than two, each keeping a tier-0 entry of its own forever.
 
 | Tier | What | When it is pruned |
 |---|---|---|
@@ -686,10 +464,7 @@ is one mod here rather than two, each keeping a tier-0 entry of its own forever.
 
 A lower count takes effect the next time a snapshot is taken, since that is when pruning runs; changing the number deletes nothing by itself.
 
-If the budget is still exceeded after tier 2, the plan **reports the overage**
-(`RetentionPlan.overBudgetBytes`) rather than reaching into tier 0. A user with one
-1.2 GB mod is over any sane budget by keeping a single snapshot of it, and the honest
-answer is to say so, not to leave them with no rollback.
+If the budget is still exceeded after tier 2, the plan **reports the overage** (`RetentionPlan.overBudgetBytes`) rather than reaching into tier 0. A user with one 1.2 GB mod is over any sane budget by keeping a single snapshot of it, and the honest answer is to say so, not to leave them with no rollback.
 
 Pruning runs after every write that took a snapshot: a base update, a patch placement, a patch removal and a restore. Nothing else triggers it, and a write into several folders prunes between them ([§4](#one-archive-several-mods-one-download)).
 
@@ -699,65 +474,33 @@ The count is configurable and the budget is not. There is no separate age number
 
 ### Rollback
 
-Reachable from the History tab of the mod's page, which lists each snapshot with a Restore
-([`library-screen.md`](library-screen.md) §15), through `restoreSnapshotFlow`. If restoring meant
-finding `<appData>/backups/` in a file manager, "recoverable from the snapshot" would
-not be a real answer to a user who has just lost a mesh fix.
+Reachable from the History tab of the mod's page, which lists each snapshot with a Restore ([`library-screen.md`](library-screen.md) §15), through `restoreSnapshotFlow`. If restoring meant finding `<appData>/backups/` in a file manager, "recoverable from the snapshot" would not be a real answer to a user who has just lost a mesh fix.
 
 A restore **snapshots first**, so it is itself undoable, then copies the snapshot back and removes the files the newer version added,
 so nothing of it is left loading. That removal has none of §1's exceptions: a file added by hand since the snapshot goes too,
 and the backups dialog says so. The sidecar comes back with the copy, unlike on an update, so the record matches the restored files.
 
-**The rollback list is refreshed whenever a snapshot was taken, not only when the
-update succeeded** — and the failure path is the one that matters. A copy that broke
-halfway leaves the folder half-old and half-new, and the error message sends the user
-to the History tab. The tab is drawn from `modBackupsProvider`'s cached set, so for a mod
-being updated for the first time it would have had nothing to list at the single moment the rollback is needed.
-`writeUpdate` invalidates *before* the success check, so there is one call rather than one per branch.
+**The rollback list is refreshed whenever a snapshot was taken, not only when the update succeeded** — and the failure path is the one that matters. A copy that broke halfway leaves the folder half-old and half-new, and the error message sends the user to the History tab.
+The tab is drawn from `modBackupsProvider`'s cached set, so for a mod being updated for the first time it would have had nothing to list at the single moment the rollback is needed. `writeUpdate` invalidates *before* the success check, so there is one call rather than one per branch.
 
 ### What survives of "preserve the user's `.ini` edits"
 
-Re-applying a user's keybind edits across an update was considered and **rejected**.
-The reasoning, recorded so it is not re-proposed:
+Re-applying a user's keybind edits across an update was considered and **rejected**. The reasoning, recorded so it is not re-proposed:
 
-- **There is no pristine baseline to diff against.** After install, `<mod>/*.ini` is
-  the author's file *and* every later change to it, with nothing marking which is
-  which. A merge therefore compares old-with-edits against new-shipped and reports
-  every **author** change to a keybind section as a user conflict.
-- **Recording per-`.ini` hashes at ingest does not fix that.** A hash divergence
-  cannot tell a hand-edited keybind from a patch applied into the folder from a
-  hand-merge of two mods — so the report's headline would be a guess about *why* the
-  file changed, which is the one thing it existed to stop being.
-- **The write side is where every hazard lives.** Putting a key back means knowing
-  whether the `.ini` still exists or was renamed, whether the keybind still carries
-  the same identifier, whether its other settings still make the old key correct, and
-  whether it now collides with one the new version added. Four guesses, and a wrong
-  one writes a broken `.ini` into the folder — strictly worse than a key the user
-  retypes in thirty seconds.
+- **There is no pristine baseline to diff against.** After install, `<mod>/*.ini` is the author's file *and* every later change to it, with nothing marking which is which. A merge therefore compares old-with-edits against new-shipped and reports every **author** change to a keybind section as a user conflict.
+- **Recording per-`.ini` hashes at ingest does not fix that.** A hash divergence cannot tell a hand-edited keybind from a patch applied into the folder from a hand-merge of two mods — so the report's headline would be a guess about *why* the file changed, which is the one thing it existed to stop being.
+- **The write side is where every hazard lives.** Putting a key back means knowing whether the `.ini` still exists or was renamed, whether the keybind still carries the same identifier, whether its other settings still make the old key correct, and whether it now collides with one the new version added. Four guesses, and a wrong one writes a broken `.ini` into the folder — strictly worse than a key the user retypes in thirty seconds.
 
-What survives is **read-only**: the finished row names the keys this update moved.
-`IniParserService.parseCharacterDirectory` already turns a folder into keybinds, so it
-is two existing calls — the snapshot and the folder afterwards — with no matching, no
-conflict logic and no write path. A reset keybind is otherwise self-announcing in the
-worst way: the user finds out by pressing the old key in-game and having nothing
-happen.
+What survives is **read-only**: the finished row names the keys this update moved. `IniParserService.parseCharacterDirectory` already turns a folder into keybinds, so it is two existing calls — the snapshot and the folder afterwards — with no matching, no conflict logic and no write path.
+A reset keybind is otherwise self-announcing in the worst way: the user finds out by pressing the old key in-game and having nothing happen.
 
 Key changes made in Edit info are not carried over either. The `;zenith:` marker comments they leave in the `.ini` ([`key-editing.md`](key-editing.md)) are replaced with the file, so after an update the author's keys are back and the finished row's list of changed hotkeys is how the user learns what moved.
 
-**A diff, not an inventory** (`services/update_apply/keybind_changes.dart`). The first
-version listed every keybind the mod had before the update, which is unreadable — a
-column of `Skin — F7` with no context asks the reader to remember what it used to be
-and compare by hand — and it could never be empty, so it appeared after every update
-whether anything had moved or not, which trains people to skip it. Reporting only what
-*differs* makes the section self-explanatory and makes it vanish in the common case.
+**A diff, not an inventory** (`services/update_apply/keybind_changes.dart`). The first version listed every keybind the mod had before the update, which is unreadable — a column of `Skin — F7` with no context asks the reader to remember what it used to be and compare by hand — and it could never be empty, so it appeared after every update whether anything had moved or not, which trains people to skip it.
+Reporting only what *differs* makes the section self-explanatory and makes it vanish in the common case.
 
-Matched by section name, case-insensitively, because that is the only stable
-identifier an `.ini` gives a keybind — the key itself is exactly what changed.
-Comparison is on the **display** form and as an unordered token set, so `VK_F7` → `F7`
-and `ctrl F7` → `F7 ctrl` are not reported: those are the author's editor, not a
-change the user could act on. Keys the new version *added* are not reported either —
-they are not something the user lost, and they would land under a heading that says
-they were.
+Matched by section name, case-insensitively, because that is the only stable identifier an `.ini` gives a keybind — the key itself is exactly what changed.
+Comparison is on the **display** form and as an unordered token set, so `VK_F7` → `F7` and `ctrl F7` → `F7 ctrl` are not reported: those are the author's editor, not a change the user could act on. Keys the new version *added* are not reported either — they are not something the user lost, and they would land under a heading that says they were.
 
 ---
 
@@ -767,16 +510,13 @@ Every update is a job of an update run ([§7](#updating-several-mods), [`update-
 Each step exists to make the next one refusable:
 
 1. **Download** to `<appData>/downloads`. Nothing local has changed.
-2. **Extract to temp** and check it produced folders. A failed extraction keeps the
-   archive and says where it is.
-3. **Preview** — layout and patch shape. Every question that can only be asked before the wipe.
-   A question that stops the preparation (the archive's password, which of the archive's folders is this mod) comes back as a value and the preparation is called again with the answer.
+2. **Extract to temp** and check it produced folders. A failed extraction keeps the archive and says where it is.
+3. **Preview** — layout and patch shape. Every question that can only be asked before the wipe. A question that stops the preparation (the archive's password, which of the archive's folders is this mod) comes back as a value and the preparation is called again with the answer.
    The rest (a patch-shaped download, a patch nothing records) are found together once the preview exists, and so are the folders the write leaves out, which are no question: the finished row names them.
 4. **The consent, and the questions.** The press is the consent to the standard facts, which are stated beside the button that makes it: the snapshot, the folder's contents replaced, and the hand edits and rebound keys that go with them, in the footer of the Update N list, in a line above the buttons of the one-mod update window, and in the Reinstall card. A patch layer's Update in that window has a line of its own, since it places the patch's new version and empties nothing. A question only the user can answer stops the job before anything is written ([`update-runs.md`](update-runs.md) §3, §6).
 5. **Check that the record can be saved, then deactivate → snapshot → wipe → copy → put the patch back → reactivate.**
    The new files without their record are worse than no update: the mod reads as the old version, is offered the same update again, and a patch can't be taken out right. So a sidecar that is held open, may not be changed or has no room (`ModMetadataService.checkWritable`) stops the write before the mod is turned off (`UpdateApplyFailure.recordBlocked`, `diskFull`), a patch's placement included. The app can't clear any of these itself, so the message links to [`cant-save-a-mod.md`](cant-save-a-mod.md).
-6. **Record** the new origin block, prune snapshots, rescan.
-   The check above can't rule out a save that fails here. The write then fails as "the files are in, but Zenith couldn't save that", the mod keeps its update mark, and its old files are in History. The way on is to restore those first and update again: a write over a record that names the old files can take a moved patch file for one the user deleted, or keep the patch's own file as the mod's original. Nothing is put back on its own, since that would write to the disk that just refused a write.
+6. **Record** the new origin block, prune snapshots, rescan. The check above can't rule out a save that fails here. The write then fails as "the files are in, but Zenith couldn't save that", the mod keeps its update mark, and its old files are in History. The way on is to restore those first and update again: a write over a record that names the old files can take a moved patch file for one the user deleted, or keep the patch's own file as the mod's original. Nothing is put back on its own, since that would write to the disk that just refused a write.
 
 A job keeps this order as its three parts: steps 1 to 3 are its download and its unpack lane (`prepareUpdateJob`), step 4 is the press and any question, and steps 5 and 6 are its write (`writeUpdateJob`), which previews the folder again first.
 A run never writes a patch-shaped download, and never clears a folder holding a patch nothing records without asking: the preview stops the job as a question, for the mod it is for from its own preview and for every other picked mod of the same archive from that mod's own preview.
@@ -800,23 +540,17 @@ Make this a patch's base reaches it only for a base whose archive is itself shap
 
 ### The same order, for a repair
 
-**"Reinstall this version…" is an update at the file id already recorded.**
-`screens/dialogs/reinstall_flow.dart` fetches the mod page, finds that one file and puts it in the download queue as a job of the kind `reinstall`, a run of one ([`update-runs.md`](update-runs.md) §9),
-so a repair inherits the snapshot, the wipe and the patch put back without any of them existing twice. Only the wording differs, and it has to: "Updated" on a repair's row reads as if something newer was installed,
-so the job says "Reinstalling", "Waiting to reinstall", "Couldn't reinstall", "Skip reinstall" and "Reinstalled" wherever an update's says the update's word, its questions included.
+**"Reinstall this version…" is an update at the file id already recorded.** `screens/dialogs/reinstall_flow.dart` fetches the mod page, finds that one file and puts it in the download queue as a job of the kind `reinstall`, a run of one ([`update-runs.md`](update-runs.md) §9), so a repair inherits the snapshot, the wipe and the patch put back without any of them existing twice.
+Only the wording differs, and it has to: "Updated" on a repair's row reads as if something newer was installed, so the job says "Reinstalling", "Waiting to reinstall", "Couldn't reinstall", "Skip reinstall" and "Reinstalled" wherever an update's says the update's word, its questions included.
 
-**It asks first, in its own card, and nothing after it asks again.**
-`ReinstallDialog` opens once the page is fetched, so it can name the file: its name, the author's words for it, when it was uploaded and its size, then the three steps: the folder is saved as a snapshot; the file is downloaded and unpacked, then the folder is cleared and the author's files are written into it; a recorded patch is put back on top, and anything else the user changed, rebound keys included, stays in the snapshot only, while the mod stays on or off as it is.
-Cancel there writes nothing and starts no download.
-Pressing Reinstall is the consent for those standard facts, and the job stops only for what the card could not say: the archive's password, which of its folders is the mod, a download shaped like a patch, or a patch in the folder nothing records ([`update-runs.md`](update-runs.md) §6).
+**It asks first, in its own card, and nothing after it asks again.** `ReinstallDialog` opens once the page is fetched, so it can name the file: its name, the author's words for it, when it was uploaded and its size, then the three steps: the folder is saved as a snapshot; the file is downloaded and unpacked, then the folder is cleared and the author's files are written into it; a recorded patch is put back on top, and anything else the user changed, rebound keys included, stays in the snapshot only, while the mod stays on or off as it is.
+Cancel there writes nothing and starts no download. Pressing Reinstall is the consent for those standard facts, and the job stops only for what the card could not say: the archive's password, which of its folders is the mod, a download shaped like a patch, or a patch in the folder nothing records ([`update-runs.md`](update-runs.md) §6).
 A repair records no dismissal of its own: it writes the file the layer already names, so it passes nothing over, and the newer files were never shown beside the card.
 Its job carries no published list, so a patch it places on top records none either, and its base write keeps the dismissal the layer holds (`keepDismissal`), so an Ignore the user wrote stays.
 Rejected: carrying the check's published list, which would record a dismissal through `dismissalAfterTaking` for every newer file of a mod reinstalled while an update is pending; and writing the base's dismissal from that empty list, which clears an Ignore the user wrote.
 A repair that waited in the run is skipped when the layer's record names another file than at the press, a restore or an update landed meanwhile, since writing the pressed file would undo it.
 
-It needs its own surface because the update dialog appears when there is a *finding*,
-and a repair is wanted precisely when there is none — a mod broken by a game patch, a
-file deleted by accident, an edit that went wrong.
+It needs its own surface because the update dialog appears when there is a *finding*, and a repair is wanted precisely when there is none — a mod broken by a game patch, a file deleted by accident, an edit that went wrong.
 
 **It is offered for a file on record on a tracked mod** (`canReinstall`, over `OriginConfidence.namesFile`), in the right-click menu and on the History tab of the mod's page alike.
 A file worked out in the tracking screen counts: the Library names it as the user's file everywhere, and a Reinstall button missing beside "In use" with nothing saying why reads as a fault. A wrong file is undone from the snapshot the write takes first, with the finished row's Undo or from History.
@@ -825,46 +559,22 @@ A date with no file ("Dated only") names nothing to download, and a mod marked L
 
 Two things it is not:
 
-- **Not a merge.** The folder is emptied like any update empties it, so a second
-  mod merged in by hand, or a texture the user swapped, goes to the snapshot and
-  what the folder holds afterwards is the author's files plus a recorded patch.
-  That is what "put it back the way it came" means, and it is why the entry exists.
-- **Not a fallback to the newest file.** GameBanana deletes file ids, so a mod
-  re-uploaded since the install has nothing to repair from — and the flow says so
-  rather than substituting the current release, which would be an update wearing a
-  repair's label. `fileWithId` accepts an **archived** file for the same reason
-  `selectDefaultFile` refuses one: the version on disk becomes archived the moment
-  the author publishes anything, so refusing archived files would make a repair
-  impossible on exactly the mods most likely to need one.
+- **Not a merge.** The folder is emptied like any update empties it, so a second mod merged in by hand, or a texture the user swapped, goes to the snapshot and what the folder holds afterwards is the author's files plus a recorded patch. That is what "put it back the way it came" means, and it is why the entry exists.
+- **Not a fallback to the newest file.** GameBanana deletes file ids, so a mod re-uploaded since the install has nothing to repair from — and the flow says so rather than substituting the current release, which would be an update wearing a repair's label. `fileWithId` accepts an **archived** file for the same reason `selectDefaultFile` refuses one: the version on disk becomes archived the moment the author publishes anything, so refusing archived files would make a repair impossible on exactly the mods most likely to need one.
 
-The entry is offered only where `origin.downloads.first` records a `file_id`. A mod
-known only by its page has no version to put back, and asking which file to install
-would be that same update in disguise.
+The entry is offered only where `origin.downloads.first` records a `file_id`. A mod known only by its page has no version to put back, and asking which file to install would be that same update in disguise.
 
 ### The same order, for a patch installed into a mod
 
-`UpdateApplier.applyPatchInto` is the second caller of that order, and it is here
-rather than in the install path because it carries the update's risk rather than an
-install's: it writes over a folder the user is already using, and the snapshot is the
-only way back. Deactivate, snapshot, place, reactivate — with **no snapshot meaning
-no write**, the same trade §5 refuses to make.
+`UpdateApplier.applyPatchInto` is the second caller of that order, and it is here rather than in the install path because it carries the update's risk rather than an install's: it writes over a folder the user is already using, and the snapshot is the only way back. Deactivate, snapshot, place, reactivate — with **no snapshot meaning no write**, the same trade §5 refuses to make.
 
-What differs is only the copy. An update replaces whole folders by
-[§4](#4-replaying-the-install-layout)'s layout; a patch replaces **individual files,
-each where the target already keeps that name** (`patch_placement.dart`), because
-the two downloads are by different authors and nothing makes their layouts agree.
+What differs is only the copy. An update replaces whole folders by [§4](#4-replaying-the-install-layout)'s layout; a patch replaces **individual files, each where the target already keeps that name** (`patch_placement.dart`), because the two downloads are by different authors and nothing makes their layouts agree.
 
 Three consequences of the file-by-file copy:
 
-- **The extraction wrapper cannot end up nested inside the target.** What is copied
-  is the *contents* of the source folder, never the folder — so a folder invented for
-  a rootless archive cannot become a subfolder holding a second live `.ini` whose
-  `filename` paths resolve beside itself.
-- **Nothing is removed on a fresh install**: there is no previous version of the patch to take away.
-  An update to the patch removes what its last version recorded and the new one does not ship, as [§1](#what-goes-what-comes-back-and-the-patch-layers-own-update) describes.
-- **Our own sidecar is skipped**, as on the update path. An archive can arrive
-  carrying one, and copying it over would replace the target's description, gallery
-  and origin block.
+- **The extraction wrapper cannot end up nested inside the target.** What is copied is the *contents* of the source folder, never the folder — so a folder invented for a rootless archive cannot become a subfolder holding a second live `.ini` whose `filename` paths resolve beside itself.
+- **Nothing is removed on a fresh install**: there is no previous version of the patch to take away. An update to the patch removes what its last version recorded and the new one does not ship, as [§1](#what-goes-what-comes-back-and-the-patch-layers-own-update) describes.
+- **Our own sidecar is skipped**, as on the update path. An archive can arrive carrying one, and copying it over would replace the target's description, gallery and origin block.
 
 Where the placement cannot be settled without a guess, nothing is installed and the patch question is asked again with the reason ([`origin-tracking.md` §10](origin-tracking.md#installing-a-patch-into-a-mod-that-already-works)).
 
@@ -873,10 +583,7 @@ A write that failed keeps it, since no layer was recorded.
 
 ### Base first, then patch — for both halves of a mixed folder
 
-**Layout belongs to the base.** It decides where files live, and the patch is
-placed onto it. That one sentence decides every write into a folder that holds two
-downloads, and it does not care which of them is the folder's own recorded
-identity:
+**Layout belongs to the base.** It decides where files live, and the patch is placed onto it. That one sentence decides every write into a folder that holds two downloads, and it does not care which of them is the folder's own recorded identity:
 
 ```
    the BASE  updated → written by §4's layout, then the patch back on top
@@ -887,12 +594,8 @@ identity:
 
 **A patch file that can't be copied back over a new base fails the update**, which is rolled back whole. A mod with half its patch is neither the old version nor the new one. A patch file the user had deleted is no failure.
 
-`update_write_route.dart` is that decision, alone and pure, and it is read from the
-layer's **index** — `indexOf` and two cases. A role held *relative* to whichever
-download a sidecar called primary is the rejected alternative: the two install
-orders put the same download in different records, so the same folder needed five
-branches and answered differently depending on which half arrived first. The stack
-has no such ambiguity.
+`update_write_route.dart` is that decision, alone and pure, and it is read from the layer's **index** — `indexOf` and two cases.
+A role held *relative* to whichever download a sidecar called primary is the rejected alternative: the two install orders put the same download in different records, so the same folder needed five branches and answered differently depending on which half arrived first. The stack has no such ambiguity.
 
 **Skipping the re-placement fails silently, which is why it is not optional:**
 
@@ -905,20 +608,11 @@ has no such ambiguity.
       Textures/Body.dds  ← the base, and this is what ellen.ini loads
 ```
 
-Nothing is missing, nothing errors, the folder looks complete, and the patch does
-nothing. The same shape is why an update to the *patch* half must not replay the
-folder's layout: the archive's root-level file would land at the root, beside the
-one it should have replaced.
+Nothing is missing, nothing errors, the folder looks complete, and the patch does nothing. The same shape is why an update to the *patch* half must not replay the folder's layout: the archive's root-level file would land at the root, beside the one it should have replaced.
 
-**The snapshot is the aside.** `applyBaseThenPatch` notes which recorded patch files
-the folder holds and how they are spelled, wipes the folder and writes the base as
-any download is written, then copies those files back from the snapshot onto the new
-layout. Nothing is copied to a second temporary place, because the snapshot §5 takes
-unconditionally is already a full copy.
+**The snapshot is the aside.** `applyBaseThenPatch` notes which recorded patch files the folder holds and how they are spelled, wipes the folder and writes the base as any download is written, then copies those files back from the snapshot onto the new layout. Nothing is copied to a second temporary place, because the snapshot §5 takes unconditionally is already a full copy.
 
-The placement is resolved **before anything is deleted** — against what the copy is
-about to lay down, which is all the folder will hold by then — so a target that cannot
-be settled stops the operation while the patch is still in place.
+The placement is resolved **before anything is deleted** — against what the copy is about to lay down, which is all the folder will hold by then — so a target that cannot be settled stops the operation while the patch is still in place.
 That check is one function (`placementOverBase`), which `_write` calls and a caller can call on a preview before it asks for a write, so the check before a press and the write's own check cannot disagree.
 
 **A base written under a folder whose record names none takes a uid given before the write.** A base can go under a folder whose record holds only the folder's own download, or no record at all. The record is written after the files, so the write is told the new base's uid (`writeUpdate`'s `baseUnder`, with the base's record template): where the base has a file at a path the folder's files go back over, the base's file is kept in that uid's store, every layer the folder already records counts as a patch above it, and no store is emptied, since none is the new base's yet and the bottom layer's belongs to what becomes the patch. `_recordOrigin` then inserts the base under the stack with that uid (`withPatchShape`) at `exact` with the files written, sets `patch_shaped`, gives the folder's own layer the files put back, and drops the folder's `sibling_group`, which named the archive of the download that is no longer at the bottom. A folder with no record gains a layer for its own download above the base, with a uid of its own. Keyed by the bottom layer at the write instead, as the update of a folder that already has its base is, the base's files would be kept under the patch's own uid, and taking the patch out would give back nothing.
@@ -930,46 +624,19 @@ A patch file goes over the base's file of the same name whatever the case of eit
 
 ### Which files are the patch's
 
-The **per-download file registry** ([`metadata-schema.md`](metadata-schema.md)) is
-the record all of that depends on, and it is written by every path that lays files
-into a folder — an ordinary install included, not only a patch. Each layer of
-`origin.downloads` carries its own list, and the flat `ingest.patch_files` is the
-derived union of every layer above the bottom.
+The **per-download file registry** ([`metadata-schema.md`](metadata-schema.md)) is the record all of that depends on, and it is written by every path that lays files into a folder — an ordinary install included, not only a patch. Each layer of `origin.downloads` carries its own list, and the flat `ingest.patch_files` is the derived union of every layer above the bottom.
 
-**Every entry says whether it went over something**, and that is what makes the
-record act on rather than merely read. `added` is the download's alone; `replaced`
-has a predecessor. Nothing else can distinguish them afterwards.
+**Every entry says whether it went over something**, and that is what makes the record act on rather than merely read. `added` is the download's alone; `replaced` has a predecessor. Nothing else can distinguish them afterwards.
 
-- **It cannot be derived later.** A mixed folder is byte-for-byte
-  indistinguishable from an ordinary one — the same reason `patch_shaped` has to be
-  captured at install.
-- **Recorded rather than re-downloaded**, because a patch's mod page can be
-  private, trashed or withheld by the time the base updates, and a rebuild that
-  needs a page which no longer exists is a rebuild in name only. It also makes the
-  rebuild offline and free. This supersedes keeping the patch's archive on disk,
-  which would need a retention rule in a shared, pruned `downloads/`.
-- **On-disk spelling.** These paths open files, and a lower-cased one deletes
-  nothing on Linux and leaves a second copy behind.
-- **It records what the app wrote**, so a path that is gone is reported and
-  skipped, never restored: the user deleting one of those files is an edit rather
-  than damage.
-- **Each patch takes only the files that came from its own record.** A folder with two patches puts back the union of
-  both, and `applyBaseThenPatch` answers each file by the recorded path it came from (`UpdateApplyResult.placedFrom`),
-  since the new layout often moves it. A patch records the files placed from its own paths, so one whose files were
-  all missing records none. A folder with a single patch gives it every file placed, which also gives a record that
-  predates the per-layer registries its first.
+- **It cannot be derived later.** A mixed folder is byte-for-byte indistinguishable from an ordinary one — the same reason `patch_shaped` has to be captured at install.
+- **Recorded rather than re-downloaded**, because a patch's mod page can be private, trashed or withheld by the time the base updates, and a rebuild that needs a page which no longer exists is a rebuild in name only. It also makes the rebuild offline and free. This supersedes keeping the patch's archive on disk, which would need a retention rule in a shared, pruned `downloads/`.
+- **On-disk spelling.** These paths open files, and a lower-cased one deletes nothing on Linux and leaves a second copy behind.
+- **It records what the app wrote**, so a path that is gone is reported and skipped, never restored: the user deleting one of those files is an edit rather than damage.
+- **Each patch takes only the files that came from its own record.** A folder with two patches puts back the union of both, and `applyBaseThenPatch` answers each file by the recorded path it came from (`UpdateApplyResult.placedFrom`), since the new layout often moves it. A patch records the files placed from its own paths, so one whose files were all missing records none. A folder with a single patch gives it every file placed, which also gives a record that predates the per-layer registries its first.
 - **Each layer's copies survive the base update.** Only the base's store is emptied, since the old base's files are in the snapshot and nothing refers to them; the new base's file at every path a patch records goes into the base's store, and the topmost patch's file comes back from the snapshot onto disk. A patch's own version of a file does not depend on the base, so every patch store is kept, and where the new layout moves a path its entries are renamed to follow. Each path's role is set against the new base: `replaced` where it wrote a file there, `added` where it didn't. A path whose topmost patch's file was gone from the folder leaves every patch's record, and the copies other patches held of it go with it. So does a path whose patch file could not be copied back: the new base's file goes back on disk from the base's store, and the path is logged as not put back; the update still reads as done.
-- **It is re-written after every write that moves the patch**, which
-  `applyBaseThenPatch` does by design. `ingestAfterUpdate` carries it — and
-  `patch_shaped` — across an ordinary update for the same reason: rebuilt from
-  scratch there, an update would quietly turn a folder the app knows is two
-  downloads into one it thinks is one.
+- **It is re-written after every write that moves the patch**, which `applyBaseThenPatch` does by design. `ingestAfterUpdate` carries it — and `patch_shaped` — across an ordinary update for the same reason: rebuilt from scratch there, an update would quietly turn a folder the app knows is two downloads into one it thinks is one.
 
-A folder with **no** record — merged by hand, or installed before the record
-existed — still gets its base update, after a question saying plainly that the
-patch cannot be put back. Offered rather than refused because the update is what
-the user wants and the snapshot makes it reversible; said rather than silent
-because the loss is invisible otherwise.
+A folder with **no** record — merged by hand, or installed before the record existed — still gets its base update, after a question saying plainly that the patch cannot be put back. Offered rather than refused because the update is what the user wants and the snapshot makes it reversible; said rather than silent because the loss is invisible otherwise.
 
 ### Taking a patch back out
 
@@ -1051,36 +718,18 @@ A verdict names the folder's layers, so kept it would go on naming the patch tha
 
 **An update is applied only by a run the user started, from a press that names the mods and the files they picked.** Automatic updating, with no press, is refused. This is a rule about the feature, not a gap in it, and it is recorded here so it is not re-proposed as an obvious convenience.
 
-The reason is the subject of this whole document: **an update overwrites a live
-install, and ZZZ modding has no standard.** Everything §1 to §3 describes is the
-app doing its careful best with folders that are frequently two downloads deep,
-`.ini` files written against a case-insensitive loader by hand, and archives
-whose layout the author changed between releases. When that goes wrong the
-recovery is a person looking at a mod folder and working out what happened —
-and that person has to have **asked for this update of this mod**, not discover days later that a mod they have since edited was silently replaced.
+The reason is the subject of this whole document: **an update overwrites a live install, and ZZZ modding has no standard.** Everything §1 to §3 describes is the app doing its careful best with folders that are frequently two downloads deep, `.ini` files written against a case-insensitive loader by hand, and archives whose layout the author changed between releases.
+When that goes wrong the recovery is a person looking at a mod folder and working out what happened — and that person has to have **asked for this update of this mod**, not discover days later that a mod they have since edited was silently replaced.
 
 A run goes on in the background once pressed, and that does not make it automatic in this sense ([`update-runs.md`](update-runs.md) §3): the user pressed a button that names how many mods, picked a file for each and read the footer that says what an update does; every case that can hurt a folder in a way the snapshot does not announce still stops and asks; and the run's rows say what happened to each mod.
 
 Two things follow, and the second is the one that is easy to get wrong:
 
-- **Confidence is not the mitigation.** `exact` on both axes is a strong
-  statement about *which file this is*. It says nothing about what the folder
-  holds, which is where every hazard in this document lives. A byte-perfect
-  identification of the right successor still overwrites a hand-merged second
-  mod.
-- **Nor is the snapshot.** §5 makes it unconditional, so recovery exists — but
-  none of the accepted losses announce themselves, which is exactly why the age
-  floor beats the count cap. A recovery nobody knows to reach for is not a
-  substitute for the user having seen the change happen.
-- **Nor is the folder the unit.** One `exact` verdict fans out to **N
-  folders** ([§4](#one-archive-several-mods-one-download)), and one banked
-  archive hash can mark a whole sibling group `exact` at once — so an automatic
-  write would rewrite every member of an archive from a single decision nobody
-  made. A run writes only the mods the user picked, and a member nobody picked stays marked.
+- **Confidence is not the mitigation.** `exact` on both axes is a strong statement about *which file this is*. It says nothing about what the folder holds, which is where every hazard in this document lives. A byte-perfect identification of the right successor still overwrites a hand-merged second mod.
+- **Nor is the snapshot.** §5 makes it unconditional, so recovery exists — but none of the accepted losses announce themselves, which is exactly why the age floor beats the count cap. A recovery nobody knows to reach for is not a substitute for the user having seen the change happen.
+- **Nor is the folder the unit.** One `exact` verdict fans out to **N folders** ([§4](#one-archive-several-mods-one-download)), and one banked archive hash can mark a whole sibling group `exact` at once — so an automatic write would rewrite every member of an archive from a single decision nobody made. A run writes only the mods the user picked, and a member nobody picked stays marked.
 
-**Checking is a different act and is automatable**, because it reads a mod page
-and draws a badge: nothing it does is hard to undo. That half is opt-in and
-shipped — [`update-checks.md` §5.1](update-checks.md#51-checking-at-startup).
+**Checking is a different act and is automatable**, because it reads a mod page and draws a badge: nothing it does is hard to undo. That half is opt-in and shipped — [`update-checks.md` §5.1](update-checks.md#51-checking-at-startup).
 
 Consequently no code gates on "`exact` on both axes": nothing writes without a press, so nothing needs the gate.
 The rule is stated in prose in [`origin-tracking.md` §1](origin-tracking.md#1-two-axes-confidence-and-provenance),
@@ -1089,8 +738,7 @@ and what the code does draw on is the weaker `OriginConfidence.isConfirmed` line
 ### Updating several mods
 
 **Update N** sits beside Check all for updates on All mods and on the Updates page, and opens one list of every mod that has a newer file to install and is not already in an update run.
-It is not "Update all": the user names the file for each mod.
-Pressing the list's Update starts the picks as a run in the background ([`update-runs.md`](update-runs.md)) and closes the list: no window opens for any mod, nothing is confirmed, waited on or reported in a window, and the app stays usable while the Updates page's rows, the Downloads panel, the sidebar badge and the cards show the run.
+It is not "Update all": the user names the file for each mod. Pressing the list's Update starts the picks as a run in the background ([`update-runs.md`](update-runs.md)) and closes the list: no window opens for any mod, nothing is confirmed, waited on or reported in a window, and the app stays usable while the Updates page's rows, the Downloads panel, the sidebar badge and the cards show the run.
 **The press is the consent**, as Reinstall's card is for a repair: the list's footer says that each update keeps the file the user has now as a snapshot and then replaces the folder's contents, and that changes made by hand and keys the user rebound are replaced by the author's.
 Under it, in amber, the footer warns when a snapshot of each picked folder and the picked files that can wait at once are more than the app's data folder has free, "These updates may not fit: 2.1 GB needed, 1.4 GB free."; it disables nothing, since the real checks are at the download, the unpack and the snapshot ([`update-runs.md`](update-runs.md) §10).
 Only one list is open at a time. A run never disables Update N: it counts the mods not already in the run, and a press while a run goes adds those.
@@ -1120,41 +768,11 @@ Keybinds rebound inside a folder are reverted by each update's shipped `.ini` an
 
 Stated because each one bounds what this feature currently promises.
 
-- **A group only exists for an archive installed through the app.** `sibling_group` is
-  written at install and the offline backfill cannot reconstruct it, so a library that
-  predates the origin block gets no grouped updates, ever
-  ([§4](#one-archive-several-mods-one-download)).
-- **A repair does not group, so it still pays one download per folder.** `reinstall`
-  suppresses the group outright, on the grounds that the user asked about one folder —
-  which leaves three broken members of one archive costing three transfers of it, the
-  exact cost [§4](#one-archive-several-mods-one-download) exists to remove. It is the
-  one place the original problem survives. Repairing several folders is also a
-  different question from updating them, since nothing is newer and the only reason to
-  do it in bulk is that they broke together.
-- **A patch nothing recorded is lost to the next base update.** The wipe takes it
-  and only a record can put it back. Every mixed folder assembled by hand before the
-  app recorded patch files is in that state, the update stops to ask about it, and the
-  snapshot holds the files — but the app cannot rebuild the folder from them.
-- **A mixed folder is only watched in full once the user says what else is in it.**
-  The origin block's own fields describe one download, and in the common ordering
-  they name the *patch* — so a check against them alone never looks at the base mod.
-  Applying an update is **not** the broken part; the wipe and the patch put back do the right thing there.
-  Two things close it, and the second needs a person:
-  `ingest.patch_shaped` is recorded at install, which is enough to refuse the clean
-  verdict ([`UpdateOutcome.tracksPatchOnly`]) but not to watch the other mod; naming
-  that mod **inserts it as the bottom layer**, and the check then folds both pages
-  into one verdict ([`origin-tracking.md`](origin-tracking.md#10-a-folder-that-holds-two-downloads)).
-  **The flag is recorded rather than derived because the folder is legible only at
-  install**: once the base mod's files are dragged in around the patch, every
-  reference resolves — and for an asset patch the two downloads have merged into
-  one set of files — so no later scan can tell it apart
-  ([§1](#1-the-mechanism-is-wipe-and-write)). That is also why **nothing can offer to fix
-  a folder that is already mixed** — the app has no way to know it should ask, and the
-  resolve dialog is the only route in.
-- **`ModManagerService._copyDirectory` is a second copy of the same walk** as
-  `utils/directory_copy.dart`, with one behavioural difference: it follows links,
-  where the shared one does not. Unifying them changes the *import* path's behaviour,
-  so it was left alone rather than fixed as a drive-by.
+- **A group only exists for an archive installed through the app.** `sibling_group` is written at install and the offline backfill cannot reconstruct it, so a library that predates the origin block gets no grouped updates, ever ([§4](#one-archive-several-mods-one-download)).
+- **A repair does not group, so it still pays one download per folder.** `reinstall` suppresses the group outright, on the grounds that the user asked about one folder — which leaves three broken members of one archive costing three transfers of it, the exact cost [§4](#one-archive-several-mods-one-download) exists to remove. It is the one place the original problem survives. Repairing several folders is also a different question from updating them, since nothing is newer and the only reason to do it in bulk is that they broke together.
+- **A patch nothing recorded is lost to the next base update.** The wipe takes it and only a record can put it back. Every mixed folder assembled by hand before the app recorded patch files is in that state, the update stops to ask about it, and the snapshot holds the files — but the app cannot rebuild the folder from them.
+- **A mixed folder is only watched in full once the user says what else is in it.** The origin block's own fields describe one download, and in the common ordering they name the *patch* — so a check against them alone never looks at the base mod. Applying an update is **not** the broken part; the wipe and the patch put back do the right thing there. Two things close it, and the second needs a person: `ingest.patch_shaped` is recorded at install, which is enough to refuse the clean verdict ([`UpdateOutcome.tracksPatchOnly`]) but not to watch the other mod; naming that mod **inserts it as the bottom layer**, and the check then folds both pages into one verdict ([`origin-tracking.md`](origin-tracking.md#10-a-folder-that-holds-two-downloads)). **The flag is recorded rather than derived because the folder is legible only at install**: once the base mod's files are dragged in around the patch, every reference resolves — and for an asset patch the two downloads have merged into one set of files — so no later scan can tell it apart ([§1](#1-the-mechanism-is-wipe-and-write)). That is also why **nothing can offer to fix a folder that is already mixed** — the app has no way to know it should ask, and the resolve dialog is the only route in.
+- **`ModManagerService._copyDirectory` is a second copy of the same walk** as `utils/directory_copy.dart`, with one behavioural difference: it follows links, where the shared one does not. Unifying them changes the *import* path's behaviour, so it was left alone rather than fixed as a drive-by.
 - **Skipping an update at its question costs a full re-download.** A Skip that ends the job deletes its archive and its unpack ([`update-runs.md`](update-runs.md) §7), and so does declining a named base.
   That is deliberate: the alternative is keeping every declined archive in a folder the user does not manage, and archives reach 1.24 GB. It is a real cost on a slow connection.
 - **Not verified on Windows.** That includes the deactivation for open file handles in [§1](#1-the-mechanism-is-wipe-and-write):

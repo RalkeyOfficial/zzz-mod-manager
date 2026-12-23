@@ -48,9 +48,7 @@ const int kInstallChainConcurrency = 1;
 /// Two pools. Every job but an update's is in the first, oldest first, with two rules, and the second is the subtle one:
 ///
 /// - a queued job starts while fewer than [concurrency] jobs of the pool hold a connection;
-/// - a [DownloadJob.bypassesCap] job starts regardless. It still *counts*
-///   towards the cap once running, so admitting one closes the door behind it
-///   rather than raising the ceiling permanently.
+/// - a [DownloadJob.bypassesCap] job starts regardless. It still *counts* towards the cap once running, so admitting one closes the door behind it rather than raising the ceiling permanently.
 ///
 /// A resumed job goes first of the queued ones: it was running when the user paused it.
 ///
@@ -62,9 +60,8 @@ List<DownloadJob> admissions(
   var running = jobs.where((j) => j.state.holdsConnection && !j.isUpdate).length;
   final starting = <DownloadJob>[];
 
-  // `jobs` is already in enqueue order (the queue only ever appends), so this
-  // is first-in-first-out without a sort. Sorting by `seq` here would hide a
-  // future caller that reorders the list.
+  // `jobs` is already in enqueue order (the queue only ever appends), so this is first-in-first-out without a sort.
+  // Sorting by `seq` here would hide a future caller that reorders the list.
   for (final job in [...jobs.where((j) => j.resumed), ...jobs.where((j) => !j.resumed)]) {
     if (job.state != DownloadJobState.queued || job.isUpdate) continue;
     if (job.bypassesCap) {
@@ -315,12 +312,9 @@ bool joinsUpdateJob(DownloadJob existing, {UpdateKind kind = UpdateKind.update})
         existing.state == DownloadJobState.running ||
         existing.state == DownloadJobState.downloaded);
 
-/// The job already covering [fileId], if any — so pressing Download twice does
-/// not fetch the same archive twice.
+/// The job already covering [fileId], if any — so pressing Download twice does not fetch the same archive twice.
 ///
-/// Terminal jobs are ignored on purpose: a finished or failed row is history,
-/// and refusing to re-download something that failed is the opposite of what the
-/// user pressing it again is asking for.
+/// Terminal jobs are ignored on purpose: a finished or failed row is history, and refusing to re-download something that failed is the opposite of what the user pressing it again is asking for.
 ///
 /// An update job Cancel all reached while its stage ran ([DownloadJob.stopOnSettle]) still covers its file until that stage settles:
 /// its unpack reads the archive, and settling deletes the archive by its name, which is the name a new transfer of the file lands as.
@@ -338,8 +332,7 @@ DownloadJob? activeJobForFile(List<DownloadJob> jobs, int fileId) {
 /// installing runs `7z` and writes into the mods folder through a service held as a singleton, and two of those interleaving would race on both.
 /// An update's write is on the same chain, and nothing starts once [closing].
 ///
-/// **A job that has waited goes ahead of jobs that have not.** Its user has just
-/// answered its question, and is at the screen for what follows.
+/// **A job that has waited goes ahead of jobs that have not.** Its user has just answered its question, and is at the screen for what follows.
 DownloadJob? nextAwaitingHost(List<DownloadJob> jobs, {bool closing = false}) {
   if (closing || _installChainBusy(jobs) >= kInstallChainConcurrency) return null;
   DownloadJob? first;
@@ -352,8 +345,7 @@ DownloadJob? nextAwaitingHost(List<DownloadJob> jobs, {bool closing = false}) {
   return first;
 }
 
-/// A control on a panel row. Which ones a row offers falls out of the state, which is why [rowActions] is a function
-/// rather than a per-state widget branch.
+/// A control on a panel row. Which ones a row offers falls out of the state, which is why [rowActions] is a function rather than a per-state widget branch.
 enum DownloadRowAction {
   /// Stop a background transfer and keep its partial.
   pause,
@@ -361,8 +353,7 @@ enum DownloadRowAction {
   /// Put a paused transfer back in line.
   resume,
 
-  /// Stop it. Deletes the partial, or the archive once the bytes have landed — an explicit stop that quietly left
-  /// half a gigabyte behind would be the surprising half.
+  /// Stop it. Deletes the partial, or the archive once the bytes have landed — an explicit stop that quietly left half a gigabyte behind would be the surprising half.
   cancel,
 
   /// Take a job that has not started off the queue.
@@ -453,8 +444,8 @@ bool _fileGone(Object? error) => error is DownloadHttpException && error.isGone;
 /// the failure card and [DownloadQueue.retry] read (`docs/update-runs.md` §7).
 ///
 /// - **A failed transfer only** ([failedInTransfer]): past it, fetching the bytes again changes nothing.
-/// - **Not for a file GameBanana no longer has** ([DownloadHttpException.isGone]): the answer would be the same. A rate
-///   limit still offers it, and its reason says to wait first.
+/// - **Not for a file GameBanana no longer has** ([DownloadHttpException.isGone]): the answer would be the same.
+///   A rate limit still offers it, and its reason says to wait first.
 /// - **Not while another job fetches the same file**, since two transfers of one file share a `.part`:
 ///   the failed row stays by design, and pressing Download or Update again is what a user does with it.
 /// - **Not for an update while another update job of one of its folders has not ended**, whatever their order,
@@ -552,13 +543,12 @@ bool clearedByClearFinished(DownloadJob job) => job.isTerminal && !jobNeedsAtten
 /// an unpack as well as a write, so its mod is not offered again while the job is still on its row.
 bool layerInRun(List<DownloadJob> jobs, UpdateMod mod) => layersInRun(jobs).contains(mod.modId, mod.layer);
 
-/// Whether a job of the run that has not ended writes the folder [modId], whichever of its layers: Make this a patch
-/// refuses such a folder, since the job would find its layer moved under a patch, or its folder gone.
+/// Whether a job of the run that has not ended writes the folder [modId], whichever of its layers:
+/// Make this a patch refuses such a folder, since the job would find its layer moved under a patch, or its folder gone.
 bool folderInRun(List<DownloadJob> jobs, String modId) =>
     jobs.any((job) => isLiveUpdate(job) && job.update!.folders.contains(modId));
 
-/// Every layer [layerInRun] holds, as one value that compares equal while the layers do, so a provider selecting it
-/// is not told about a progress tick.
+/// Every layer [layerInRun] holds, as one value that compares equal while the layers do, so a provider selecting it is not told about a progress tick.
 LayersInRun layersInRun(List<DownloadJob> jobs) => LayersInRun({
       for (final job in jobs)
         if (isLiveUpdate(job))
@@ -581,9 +571,9 @@ class LayersInRun {
   int get hashCode => Object.hashAllUnordered(_layers);
 }
 
-/// How far along an update job is, lower first: what the Updating group of the panel and the deck's front card go by
-/// (`docs/update-runs.md` §4.6). Writing, then unpacked and waiting for the write, then unpacking, then landed, then
-/// downloading, then waiting. A job the halt holds at a gate (landed, unpacked or in line) is with the waiting, last.
+/// How far along an update job is, lower first: what the Updating group of the panel and the deck's front card go by (`docs/update-runs.md` §4.6).
+/// Writing, then unpacked and waiting for the write, then unpacking, then landed, then downloading, then waiting.
+/// A job the halt holds at a gate (landed, unpacked or in line) is with the waiting, last.
 int _workRank(DownloadJob job) => switch (job.state) {
       _ when job.halt != null && _heldAtGate(job) => 5,
       DownloadJobState.updating => switch (job.updateStep) {
@@ -605,9 +595,8 @@ bool _heldAtGate(DownloadJob job) => switch (job.state) {
     };
 
 /// The update jobs still at work without the user ([isLiveUpdate], not waiting on a question), in the order of work:
-/// the furthest along first, a download by how much has arrived, and the queued ones in the order they start, then the
-/// ones a halt holds. Ties go by the order they were asked for.
-/// A job Cancel all reached is listed until it settles, since its stage is still running; a question is in Needs your attention instead.
+/// the furthest along first, a download by how much has arrived, and the queued ones in the order they start, then the ones a halt holds.
+/// Ties go by the order they were asked for. A job Cancel all reached is listed until it settles, since its stage is still running; a question is in Needs your attention instead.
 List<DownloadJob> updatesInOrderOfWork(List<DownloadJob> jobs) {
   final line = {for (final (i, job) in updateLine(jobs).indexed) job.seq: i};
   final working = [
@@ -653,8 +642,7 @@ final class WaitsForInstall extends UpdateQueuedPlace {
   const WaitsForInstall();
 }
 
-/// First in line and held by the lookahead, with every job ahead of it waiting on a question: nothing frees a place
-/// until the user answers.
+/// First in line and held by the lookahead, with every job ahead of it waiting on a question: nothing frees a place until the user answers.
 final class WaitsForAnswers extends UpdateQueuedPlace {
   const WaitsForAnswers();
 }
@@ -694,8 +682,8 @@ UpdateQueuedPlace updateQueuedPlace(
   return hold == UpdateHold.lookahead ? held() : const DownloadsNext();
 }
 
-/// The downloads in progress or waiting for a slot, paused included: the sidebar's plain count. A queued job has not
-/// started, but it is certainly not finished. A waiting job is counted by [waitingJobCount] instead.
+/// The downloads in progress or waiting for a slot, paused included: the sidebar's plain count.
+/// A queued job has not started, but it is certainly not finished. A waiting job is counted by [waitingJobCount] instead.
 int activeJobCount(List<DownloadJob> jobs) =>
     jobs.where((j) => j.state.isActive && j.state != DownloadJobState.waiting).length;
 
@@ -709,9 +697,7 @@ int failedJobCount(List<DownloadJob> jobs) =>
 
 /// Everything still in flight, as one figure.
 ///
-/// One aggregation, two readers — the sidebar button's ring and the Working
-/// progress notification — so the button and the card can never disagree about
-/// how far along the queue is.
+/// One aggregation, two readers — the sidebar button's ring and the Working progress notification — so the button and the card can never disagree about how far along the queue is.
 class QueueProgress {
   const QueueProgress({
     required this.active,
@@ -741,26 +727,20 @@ class QueueProgress {
 
   final int received;
 
-  /// Null when **any** active job's size is unknown — a partial total would
-  /// make the fraction jump the moment the missing size landed.
+  /// Null when **any** active job's size is unknown — a partial total would make the fraction jump the moment the missing size landed.
   final int? total;
 
-  /// Summed across the transfers in flight, so it is the throughput the user is
-  /// actually getting rather than one connection's share of it.
+  /// Summed across the transfers in flight, so it is the throughput the user is actually getting rather than one connection's share of it.
   final double? bytesPerSecond;
 
   final Duration? eta;
 
   bool get isEmpty => active.isEmpty;
 
-  /// The one job this is about, when there is only one. Null for a queue of
-  /// several, which is what keeps a count-bearing message from claiming one
-  /// arbitrary mod's portrait.
+  /// The one job this is about, when there is only one. Null for a queue of several, which is what keeps a count-bearing message from claiming one arbitrary mod's portrait.
   DownloadJob? get only => active.length == 1 ? active.single : null;
 
-  /// Completion in 0..1, or null when it cannot honestly be given — in which
-  /// case the UI shows an indeterminate indicator rather than inventing a
-  /// number.
+  /// Completion in 0..1, or null when it cannot honestly be given — in which case the UI shows an indeterminate indicator rather than inventing a number.
   double? get fraction {
     final size = total;
     if (size == null || size <= 0) return null;
@@ -770,9 +750,8 @@ class QueueProgress {
 
 /// Sums the queue.
 ///
-/// **Weighed by bytes, never averaged over jobs** — a 1.2 GB archive and a 4 MB
-/// one are not half the work each. A job whose bytes have landed counts as
-/// whole: what is left of it is an unpack, which reports no progress of its own.
+/// **Weighed by bytes, never averaged over jobs** — a 1.2 GB archive and a 4 MB one are not half the work each.
+/// A job whose bytes have landed counts as whole: what is left of it is an unpack, which reports no progress of its own.
 ///
 /// A paused job and one waiting for the user are left out, as nothing of either is moving.
 QueueProgress aggregateProgress(List<DownloadJob> jobs) {
@@ -820,8 +799,7 @@ QueueProgress aggregateProgress(List<DownloadJob> jobs) {
   }
 
   final knownTotal = sizeKnown && total > 0 ? total : null;
-  // Derived here rather than taken from any one job: a per-job ETA describes
-  // that transfer, and the queue finishes when the *last* byte lands.
+  // Derived here rather than taken from any one job: a per-job ETA describes that transfer, and the queue finishes when the *last* byte lands.
   final eta = (knownTotal != null && rateKnown && rate > 0)
       ? Duration(
           seconds: ((knownTotal - received) / rate).clamp(0, 86400 * 7).round())

@@ -49,8 +49,8 @@ final Logger _updateLog = Logger('update');
 /// What an update deck's Working card says.
 typedef _UpdateCardSaid = ({int seq, String title, String body, String? characterId, double? progress});
 
-/// Turns a mod on, as `ApiService.enableMod`: the dry run, then the mods in [switchOff], then the mod. False when a
-/// link could not be made or removed. A test substitutes its own so no link is made.
+/// Turns a mod on, as `ApiService.enableMod`: the dry run, then the mods in [switchOff], then the mod.
+/// False when a link could not be made or removed. A test substitutes its own so no link is made.
 typedef ModEnabler = Future<bool> Function(
   String modId, {
   Iterable<String> switchOff,
@@ -63,16 +63,13 @@ const String kDownloadsDeck = 'downloads';
 /// The deck an update run's Working cards are dealt into, a slot of its own beside the downloads' (`docs/update-runs.md` §5).
 const String kUpdatesDeck = 'updates';
 
-/// Turns each of [modIds], new mods an install or an import just created, on: in turn, as the library's switch does,
-/// so a character's One at a time applies to them as to any enable, and after a running bulk action of the All mods
-/// table has ended. Answers in [failed] the mods that could not be turned on, which stay installed and off; an enable
-/// refused for its shader files or a network folder says why instead, as the Library does.
+/// Turns each of [modIds], new mods an install or an import just created, on:
+/// in turn, as the library's switch does, so a character's One at a time applies to them as to any enable, and after a running bulk action of the All mods table has ended.
+/// Answers in [failed] the mods that could not be turned on, which stay installed and off; an enable refused for its shader files or a network folder says why instead, as the Library does.
 ///
-/// A mod that would turn off a mod covering other members of an agent than it does asks first, as the switch does,
-/// when [ask] is set and [context] is still mounted ([askMemberClash]); Cancel leaves it off, and a write begun on it
-/// while the popup was open sends it back to wait for that write if it still runs, then ask again on the library as
-/// it is then. Otherwise it is left off and named in [asksFirst], switching nothing (`docs/agent-members.md` §6.2).
-/// Never throws: the install is done whatever this comes to.
+/// A mod that would turn off a mod covering other members of an agent than it does asks first, as the switch does, when [ask] is set and [context] is still mounted ([askMemberClash]);
+/// Cancel leaves it off, and a write begun on it while the popup was open sends it back to wait for that write if it still runs, then ask again on the library as it is then.
+/// Otherwise it is left off and named in [asksFirst], switching nothing (`docs/agent-members.md` §6.2). Never throws: the install is done whatever this comes to.
 Future<({List<String> failed, List<String> asksFirst})> turnOnNewMods(
   BuildContext context,
   List<String> modIds, {
@@ -243,9 +240,8 @@ Future<String?> _updateModsPath() async {
 
 /// The way from a panel row to the questions [DownloadQueueHost] asks.
 ///
-/// The host asks from its own context, which is below the `Navigator` and outlives the panel; the panel is a route
-/// of its own and cannot reach that context, so the host lends the two calls here while it is mounted. Without a
-/// host both do nothing.
+/// The host asks from its own context, which is below the `Navigator` and outlives the panel;
+/// the panel is a route of its own and cannot reach that context, so the host lends the two calls here while it is mounted. Without a host both do nothing.
 final downloadQuestionsProvider = Provider<DownloadQuestions>((ref) => DownloadQuestions());
 
 class DownloadQuestions {
@@ -275,20 +271,14 @@ class DownloadQuestions {
 /// saying what is happening — needs localized strings and can raise a dialog,
 /// and a `Notifier` has neither. This is the half that has both.
 ///
-/// **Where it is mounted is the whole design.** It wraps the tab switcher rather
-/// than living inside a tab, because the tabs are keyed `AnimatedSwitcher`
-/// children with no keep-alive and are therefore *disposed* when the user moves
-/// between them — so an install owned by a tab dies on the first tab switch,
-/// silently, with the archive already downloaded.
+/// **Where it is mounted is the whole design.** It wraps the tab switcher rather than living inside a tab,
+/// because the tabs are keyed `AnimatedSwitcher` children with no keep-alive and are therefore *disposed* when the user moves between them —
+/// so an install owned by a tab dies on the first tab switch, silently, with the archive already downloaded.
 ///
-/// It must also sit **below** the `Navigator`: `showDialog` needs one as an
-/// ancestor, so unlike `NotificationHost` this cannot go in
-/// `MaterialApp.builder`.
+/// It must also sit **below** the `Navigator`: `showDialog` needs one as an ancestor, so unlike `NotificationHost` this cannot go in `MaterialApp.builder`.
 ///
-/// **One install at a time**, and an install never opens a window by itself.
-/// Where it needs the user it stops, the job waits in the panel and frees the
-/// slot, and the question is asked only when the user presses the row's button
-/// ([DownloadQuestions]), from this host's context.
+/// **One install at a time**, and an install never opens a window by itself. Where it needs the user it stops, the job waits in the panel and frees the slot,
+/// and the question is asked only when the user presses the row's button ([DownloadQuestions]), from this host's context.
 class DownloadQueueHost extends ConsumerStatefulWidget {
   const DownloadQueueHost({
     super.key,
@@ -327,9 +317,7 @@ class DownloadQueueHost extends ConsumerStatefulWidget {
 
 class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// Whether a drain loop is already running. The guard, not a queue of its own:
-  /// the loop re-reads the list every turn, so anything that arrives while it is
-  /// working is picked up by the next iteration rather than needing to be
-  /// remembered.
+  /// the loop re-reads the list every turn, so anything that arrives while it is working is picked up by the next iteration rather than needing to be remembered.
   bool _draining = false;
 
   /// Whether the update unpack lane's loop is running, the same guard as [_draining].
@@ -341,8 +329,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// The update questions a press is answering, by the job's `seq` and the question's number (`UpdateWait.asking`).
   final Set<(int, int)> _inHand = {};
 
-  /// Each download's Working card, by the job's `seq`, from the moment it is
-  /// raised until its result takes the card over or the job leaves the queue.
+  /// Each download's Working card, by the job's `seq`, from the moment it is raised until its result takes the card over or the job leaves the queue.
   /// A card the user hid stays here, so its result still arrives.
   final Map<int, NotificationHandle> _cards = {};
 
@@ -390,11 +377,9 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
       .._updateAnyway = _updateAnyway
       .._openModPage = _openModPage
       .._countInHand = (() => _inHand.length);
-    // Reconcile with whatever the queue already holds, rather than waiting for
-    // the next change. Nothing is in flight on a cold start, but a hot reload
-    // rebuilds this host under a live queue, and reacting only to changes would
-    // leave a running download with no card and an already-downloaded job with
-    // nothing to install it.
+    // Reconcile with whatever the queue already holds, rather than waiting for the next change.
+    // Nothing is in flight on a cold start, but a hot reload rebuilds this host under a live queue,
+    // and reacting only to changes would leave a running download with no card and an already-downloaded job with nothing to install it.
     //
     // **After the frame, not during it.** Both calls below write to providers,
     // and Riverpod refuses that while the widget tree is building.
@@ -421,9 +406,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
 
   @override
   Widget build(BuildContext context) {
-    // Every list change, not just an arrival: a transfer finishing, a retry, a
-    // cancel and every progress tick all change what there is to do and what
-    // there is to say.
+    // Every list change, not just an arrival: a transfer finishing, a retry, a cancel and every progress tick all change what there is to do and what there is to say.
     ref.listen<List<DownloadJob>>(downloadQueueProvider, (_, jobs) {
       _syncCards(jobs);
       unawaited(_drain());
@@ -442,24 +425,17 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
 
   // ── Saying what is happening ───────────────────────────────────────────────
 
-  /// Keeps one Working card per download in step with the queue, its bar the
-  /// download's own share and a sweep while its size is unknown.
+  /// Keeps one Working card per download in step with the queue, its bar the download's own share and a sweep while its size is unknown.
   ///
-  /// **One card per download, dealt into one deck.** Every card joins the
-  /// [kDownloadsDeck] deck, which the stack draws as one slot: the front card in
-  /// full, "2 more downloading" under it, and the others' edges above it. So a
-  /// five-mod queue never takes every visible slot and folds an error under
-  /// "+N more", and one download looks the same as several.
+  /// **One card per download, dealt into one deck.** Every card joins the [kDownloadsDeck] deck, which the stack draws as one slot:
+  /// the front card in full, "2 more downloading" under it, and the others' edges above it.
+  /// So a five-mod queue never takes every visible slot and folds an error under "+N more", and one download looks the same as several.
   ///
-  /// A card is raised when its download becomes active and updated from then
-  /// on, so hiding it holds: a card re-raised on the next progress tick would
-  /// ignore the user. A hidden card still takes its result, which comes back as
-  /// a card. Each download's result takes its own card over the moment it
-  /// lands, without waiting for the rest of the queue.
+  /// A card is raised when its download becomes active and updated from then on, so hiding it holds: a card re-raised on the next progress tick would ignore the user.
+  /// A hidden card still takes its result, which comes back as a card. Each download's result takes its own card over the moment it lands, without waiting for the rest of the queue.
   ///
-  /// A paused download has no card, since its spinner and bar would claim work that is not happening, and Resume
-  /// raises it again as a download becoming active. A waiting download is on the Needs you card instead, and a named
-  /// base's card goes once its bytes are handed over, since its fetch and write report it (`fetchNamedBase`, `writeFetchedBase`).
+  /// A paused download has no card, since its spinner and bar would claim work that is not happening, and Resume raises it again as a download becoming active.
+  /// A waiting download is on the Needs you card instead, and a named base's card goes once its bytes are handed over, since its fetch and write report it (`fetchNamedBase`, `writeFetchedBase`).
   /// An update run's jobs have a deck of their own ([_syncUpdates]).
   void _syncCards(List<DownloadJob> jobs) {
     _rereadGoneFiles(jobs);
@@ -476,8 +452,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
             job.state != DownloadJobState.updating)
           job.seq: job,
     };
-    // Gone without a result: cancelled, cleared, paused, or handed to the flow
-    // that owns it, which reports it itself.
+    // Gone without a result: cancelled, cleared, paused, or handed to the flow that owns it, which reports it itself.
     for (final seq in [..._cards.keys]) {
       if (!active.containsKey(seq)) _cards.remove(seq)!.dismiss();
     }
@@ -514,10 +489,9 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
 
   /// Keeps the one Needs you card in step with the waiting downloads (`notifications.md` §4).
   ///
-  /// A download starting to wait is news: its Working card turns into the Needs you card, which leaves the deck and
-  /// moves to the newest place, and the card that said it before goes. A hidden Working card comes back this way,
-  /// since hiding the progress never hides what comes of it, and so does a Needs you card the user closed. A download
-  /// leaving the wait only changes the card's text, and the card goes once nothing waits.
+  /// A download starting to wait is news: its Working card turns into the Needs you card, which leaves the deck and moves to the newest place, and the card that said it before goes.
+  /// A hidden Working card comes back this way, since hiding the progress never hides what comes of it, and so does a Needs you card the user closed.
+  /// A download leaving the wait only changes the card's text, and the card goes once nothing waits.
   ///
   /// Its Answer opens the window of the question that has waited longest and leaves the card up, since a window closed without an answer leaves the question waiting.
   /// Open Downloads stays beside it.
@@ -603,13 +577,10 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     }
   }
 
-  /// A transfer that failed gets a card of its own, since the panel row is
-  /// otherwise the only place it is said. The download's card becomes it, and
-  /// leaves the deck as its own card.
+  /// A transfer that failed gets a card of its own, since the panel row is otherwise the only place it is said.
+  /// The download's card becomes it, and leaves the deck as its own card.
   ///
-  /// Install failures are reported where the install ran, a named base's
-  /// download by `fetchNamedBase`, and one that failed as it was
-  /// queued, which never had a card, by the button that queued it.
+  /// Install failures are reported where the install ran, a named base's download by `fetchNamedBase`, and one that failed as it was queued, which never had a card, by the button that queued it.
   void _reportFailedTransfers(List<DownloadJob> jobs) {
     for (final job in jobs) {
       if (!failedInTransfer(job) || !_cards.containsKey(job.seq)) continue;
@@ -633,8 +604,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     }
   }
 
-  /// [job]'s card, handed over to its result. The host lets go of it, so the
-  /// job leaving the queue does not dismiss the result.
+  /// [job]'s card, handed over to its result. The host lets go of it, so the job leaving the queue does not dismiss the result.
   NotificationHandle? _takeCardFor(DownloadJob job) => _cards.remove(job.seq);
 
   /// A failure card's Try again for [job], where [offersTryAgain] offers it against [jobs].
@@ -651,8 +621,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   /// Whether [_syncUpdates] is due, once the change that called for it has finished.
   bool _updateSyncDue = false;
 
-  /// Runs [_syncUpdates] after the queue's change in hand has finished: settling a job ends it and then attaches what
-  /// came of its mods in two steps, and its result is told from both.
+  /// Runs [_syncUpdates] after the queue's change in hand has finished: settling a job ends it and then attaches what came of its mods in two steps, and its result is told from both.
   void _scheduleUpdateSync() {
     if (_updateSyncDue) return;
     _updateSyncDue = true;
@@ -664,17 +633,14 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
 
   /// Keeps an update run's cards in step with its jobs (`docs/update-runs.md` §5).
   ///
-  /// **One deck of Working cards**, one card per job at work whose card the user has not hidden, the front card the job furthest along
-  /// ([updatesInOrderOfWork]) and "2 more updating" under it. The cards are not each tied to a job: the oldest takes
-  /// the furthest-along job's words, so the front stays the furthest along whatever order the jobs started in.
+  /// **One deck of Working cards**, one card per job at work whose card the user has not hidden, the front card the job furthest along ([updatesInOrderOfWork]) and "2 more updating" under it.
+  /// The cards are not each tied to a job: the oldest takes the furthest-along job's words, so the front stays the furthest along whatever order the jobs started in.
   ///
   /// A job that ends tells its result once: the mods it updated are counted on one Done card, "3 mods updated", whose Show opens the Downloads panel,
   /// the mods whose file went on top as a patch on another, "Patch added to 2 mods", and each mod that failed has an Error card of its own.
   /// A skip says nothing, since the user pressed it or the row says why.
-  /// A failure card goes once its job is no longer failed, one with Try again once the rule no longer offers it, and one
-  /// about a broken mod once that mod is whole again;
-  /// the job's row still shows the failure.
-  /// A halt is one Error card in place of the failure that caused it, which stays until it is closed or the halt ends;
+  /// A failure card goes once its job is no longer failed, one with Try again once the rule no longer offers it, and one about a broken mod once that mod is whole again;
+  /// the job's row still shows the failure. A halt is one Error card in place of the failure that caused it, which stays until it is closed or the halt ends;
   /// when the halt ends and the user has not closed the card, its own Continue aside, the failure it stood in for takes its place.
   /// A question is on the Needs you card ([_syncNeedsYou]).
   void _syncUpdates(List<DownloadJob> jobs) {
@@ -848,8 +814,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
         ? [for (final mod in job.update!.mods) (mod.modId, job.error)]
         : failed;
     for (final (modId, failure) in failures) {
-      // The halt's card stands in for the one mod whose failure caused it; the job's other mods have their own, the
-      // same failure included when it covered the whole job.
+      // The halt's card stands in for the one mod whose failure caused it; the job's other mods have their own, the same failure included when it covered the whole job.
       if (halt != null && halt.bySeq == job.seq && halt.modId == modId && identical(failure, halt.cause)) continue;
       _raiseFailure(job, jobs, modId, failure, loc, notify, container, name: nameOf(modId), mod: library[modId]);
     }
@@ -949,9 +914,8 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
         _ => updateRowBar(job, phase)?.share,
       };
 
-  /// `Installing Victorian Ballgown`, or `Downloading …` for a download that
-  /// installs nothing here: one kept as an archive, or a named base
-  /// `writeFetchedBase` writes. The mod stays in the title while the line under it moves on.
+  /// `Installing Victorian Ballgown`, or `Downloading …` for a download that installs nothing here: one kept as an archive, or a named base `writeFetchedBase` writes.
+  /// The mod stays in the title while the line under it moves on.
   static String _loneTitle(AppLocalizations loc, DownloadJob job) =>
       loc.t(
         job.intent == DownloadIntent.install
@@ -960,9 +924,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
         params: {'mod': job.subject},
       );
 
-  /// Where the one download is: `Waiting for a free slot`,
-  /// `Downloading · 64.0 MB of 214.0 MB`, then `Unpacking`. The bar shows
-  /// the share.
+  /// Where the one download is: `Waiting for a free slot`, `Downloading · 64.0 MB of 214.0 MB`, then `Unpacking`. The bar shows the share.
   static String _loneBody(AppLocalizations loc, DownloadJob job) {
     switch (job.state) {
       case DownloadJobState.queued:
@@ -1375,24 +1337,20 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
   }
 
   Future<void> _handle(DownloadJob job) async {
-    // Taken while mounted, as [_drain] only calls this then: the install's end settles the job through them even if
-    // the host is gone by the time it comes.
+    // Taken while mounted, as [_drain] only calls this then: the install's end settles the job through them even if the host is gone by the time it comes.
     final container = ProviderScope.containerOf(context, listen: false);
     final loc = context.loc;
     final queue = ref.read(downloadQueueProvider.notifier);
     final archive = job.archive;
     if (archive == null) {
-      // Only reachable through a bug: nothing reaches `downloaded` without a
-      // result. Failing loudly in the panel beats leaving a row that never
-      // moves again.
+      // Only reachable through a bug: nothing reaches `downloaded` without a result. Failing loudly in the panel beats leaving a row that never moves again.
       queue.markFailed(job.seq, StateError('downloaded job with no archive'));
       return;
     }
 
     if (job.intent == DownloadIntent.keepArchive) {
-      // A file the user cannot see arriving in a folder they would have to go
-      // and look at — the case the notification rules keep a *success* message
-      // for. The body is the path because the path is the whole point.
+      // A file the user cannot see arriving in a folder they would have to go and look at — the case the notification rules keep a *success* message for.
+      // The body is the path because the path is the whole point.
       final title = loc.t('marketplace.download_saved_title');
       final actions = [openFolderAction(loc, context.notify, archive.parent.path)];
       final card = _takeCardFor(job);
@@ -1462,10 +1420,9 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     }
   }
 
-  /// Settles [job] from what its install came to, through [container] and [loc] rather than this host's `ref` and
-  /// `context`: the queue outlives the host, and a job left `installing` would hold the install slot and the
-  /// Storage reclaim's gate for good. Only what needs the host is skipped once it is gone, Turn on after installing
-  /// and the result's card, which leaves new mods installed and off; the job's Working card is dismissed instead.
+  /// Settles [job] from what its install came to, through [container] and [loc] rather than this host's `ref` and `context`:
+  /// the queue outlives the host, and a job left `installing` would hold the install slot and the Storage reclaim's gate for good.
+  /// Only what needs the host is skipped once it is gone, Turn on after installing and the result's card, which leaves new mods installed and off; the job's Working card is dismissed instead.
   Future<void> _report(
     DownloadJob job,
     InstallResult installed, {
@@ -1489,11 +1446,8 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
       _takeCardFor(job)?.dismiss();
     }
 
-    // The library just changed, and both the Library's grid and the
-    // marketplace's "in library" badges are drawn from it. Invalidate rather
-    // than patch: the mod folder's final name is decided by the import (dedup,
-    // the combined-name dialog), so re-reading is the only way to be right
-    // about it.
+    // The library just changed, and both the Library's grid and the marketplace's "in library" badges are drawn from it.
+    // Invalidate rather than patch: the mod folder's final name is decided by the import (dedup, the combined-name dialog), so re-reading is the only way to be right about it.
     container.invalidate(libraryProvider);
 
     if (result.mods.isNotEmpty) {
@@ -1512,21 +1466,19 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
         ),
       );
     } else if (result.failure != null) {
-      // An install that put nothing in: every folder already existed (a note),
-      // or the archive held no mod folder (a warning). Nothing to retry and
-      // nothing failed.
+      // An install that put nothing in: every folder already existed (a note), or the archive held no mod folder (a warning). Nothing to retry and nothing failed.
       queue.markDone(job.seq, outcome: JobOutcome.nothingInstalled, headline: result.failure!.title);
     } else {
       queue.markGone(job.seq);
     }
   }
 
-  /// Turns each new mod of [result] on, for an install whose page had Turn on after installing set: in turn, as the
-  /// library's switch does, so a character's One at a time applies to them as to any enable, and after a running
-  /// bulk action of the All mods table has ended. A mod that can't be turned on stays installed and off, and the
-  /// result carries a warning naming it; an enable refused for its shader files or a network folder says why instead,
-  /// as the Library does. A mod whose turning on would ask first stays off, with a note beside the result whose Turn
-  /// on asks (`docs/agent-members.md` §6.2). Never throws: the install is done whatever this comes to.
+  /// Turns each new mod of [result] on, for an install whose page had Turn on after installing set:
+  /// in turn, as the library's switch does, so a character's One at a time applies to them as to any enable, and after a running bulk action of the All mods table has ended.
+  /// A mod that can't be turned on stays installed and off, and the result carries a warning naming it;
+  /// an enable refused for its shader files or a network folder says why instead, as the Library does.
+  /// A mod whose turning on would ask first stays off, with a note beside the result whose Turn on asks (`docs/agent-members.md` §6.2).
+  /// Never throws: the install is done whatever this comes to.
   Future<InstallResult> _turnOn(InstallResult result) async {
     final loc = context.loc;
     final container = ProviderScope.containerOf(context, listen: false);

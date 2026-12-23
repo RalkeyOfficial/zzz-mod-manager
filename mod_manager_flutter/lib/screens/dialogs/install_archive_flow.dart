@@ -47,8 +47,7 @@ final _log = Logger('install');
 
 /// What an install keeps between its runs in the install slot: what the unpack produced and the answers so far.
 ///
-/// Held on the waiting job ([DownloadJob.prepared]) so the answer and the finish need not unpack again: extraction is
-/// the slow step and scales with the archive (`docs/downloads.md` §10).
+/// Held on the waiting job ([DownloadJob.prepared]) so the answer and the finish need not unpack again: extraction is the slow step and scales with the archive (`docs/downloads.md` §10).
 class PreparedInstall {
   const PreparedInstall({
     this.folders = const <String>[],
@@ -84,8 +83,7 @@ class PreparedInstall {
   /// Where each patch goes; empty when nothing looked like a patch. Set once settled.
   final Map<String, PatchDestination>? destinations;
 
-  /// The patch answers the finish could not carry out, kept so the window asked again opens on them. Empty unless
-  /// the patch question is being asked again.
+  /// The patch answers the finish could not carry out, kept so the window asked again opens on them. Empty unless the patch question is being asked again.
   final Map<String, PatchDestination> previousDestinations;
 
   /// Why, per planned mod name, for the refused answers among [previousDestinations].
@@ -93,8 +91,7 @@ class PreparedInstall {
 
   bool get unpacked => folders.isNotEmpty;
 
-  /// [askAgain] opens the patch question again: [destinations] goes back to unanswered, and the refused answers are
-  /// kept with why.
+  /// [askAgain] opens the patch question again: [destinations] goes back to unanswered, and the refused answers are kept with why.
   PreparedInstall copyWith({
     bool? duplicateAnswered,
     List<String>? installedAs,
@@ -143,8 +140,8 @@ class InstallEnds extends InstallStep {
   final InstallResult result;
 }
 
-/// Runs a downloaded job's install in the slot. The real one is [runArchiveInstall]; a test substitutes its own so
-/// the host's sequencing can be exercised without 7z, a mods folder or the network.
+/// Runs a downloaded job's install in the slot. The real one is [runArchiveInstall];
+/// a test substitutes its own so the host's sequencing can be exercised without 7z, a mods folder or the network.
 typedef ArchiveInstaller = Future<InstallStep> Function(BuildContext context, WidgetRef ref, DownloadJob job);
 
 /// What answering a waiting job's question came to.
@@ -160,8 +157,7 @@ class AnswerGiven extends InstallAnswer {
   final String? password;
 }
 
-/// A dialog closed without an answer: the job still waits, at [wait], keeping any answers given before it in
-/// [prepared].
+/// A dialog closed without an answer: the job still waits, at [wait], keeping any answers given before it in [prepared].
 class AnswerKept extends InstallAnswer {
   const AnswerKept(this.wait, {this.prepared});
 
@@ -182,23 +178,18 @@ class AnswerOpenModPage extends InstallAnswer {
 /// Answers a waiting job's question. The real one is [answerInstallQuestion]; a test substitutes its own.
 typedef InstallQuestionAsker = Future<InstallAnswer> Function(BuildContext context, WidgetRef ref, DownloadJob job);
 
-/// Turning a downloaded GameBanana archive into a mod folder: the prepare and the finish, the two parts that run in
-/// the install slot (`docs/downloads.md` §10).
+/// Turning a downloaded GameBanana archive into a mod folder: the prepare and the finish, the two parts that run in the install slot (`docs/downloads.md` §10).
 ///
-/// **It never opens a window.** It unpacks behind the download's Working card and, where it needs the user, returns
-/// [InstallWaits] with the first question that needs asking, in order: the password (before the unpack), already
-/// installed, several folders, a patch. Only [answerInstallQuestion], pressed from the panel, asks.
+/// **It never opens a window.** It unpacks behind the download's Working card and, where it needs the user, returns [InstallWaits] with the first question that needs asking, in order:
+/// the password (before the unpack), already installed, several folders, a patch. Only [answerInstallQuestion], pressed from the panel, asks.
 ///
-/// A job that has waited carries what this kept ([DownloadJob.prepared]), and the run picks up at the first question
-/// still open. With none, it finishes.
+/// A job that has waited carries what this kept ([DownloadJob.prepared]), and the run picks up at the first question still open. With none, it finishes.
 ///
-/// **The caller must supply a long-lived context.** Every `loc.t` needs one, and the finish can open the wait window
-/// of a patch's named base (`fetchNamedBase`). `DownloadQueueHost` is the caller in production, mounted above the tab
-/// switcher for exactly that reason.
+/// **The caller must supply a long-lived context.** Every `loc.t` needs one, and the finish can open the wait window of a patch's named base (`fetchNamedBase`).
+/// `DownloadQueueHost` is the caller in production, mounted above the tab switcher for exactly that reason.
 ///
-/// **Only the download is shared with the update path.** This imports the archive as a *new* mod folder while an
-/// update's write overwrites an existing one; folding the two together is what would produce a shared "install" that
-/// quietly does the wrong one.
+/// **Only the download is shared with the update path.** This imports the archive as a *new* mod folder while an update's write overwrites an existing one;
+/// folding the two together is what would produce a shared "install" that quietly does the wrong one.
 Future<InstallStep> runArchiveInstall(BuildContext context, WidgetRef ref, DownloadJob job) async {
   final loc = context.loc;
   final container = ProviderScope.containerOf(context, listen: false);
@@ -221,9 +212,8 @@ Future<InstallStep> runArchiveInstall(BuildContext context, WidgetRef ref, Downl
     final extraction = await ArchiveService.extractArchive(
       archiveFile: archiveFile,
       knownMd5: job.result?.md5,
-      // What the download asked to be called, which is not always what it ended up called: a name already taken in
-      // the downloads folder becomes `mod (2).rar`, and for an archive with no folder inside it that would become
-      // the mod's name.
+      // What the download asked to be called, which is not always what it ended up called:
+      // a name already taken in the downloads folder becomes `mod (2).rar`, and for an archive with no folder inside it that would become the mod's name.
       nameHint: job.result?.requestedName,
       password: job.password,
     );
@@ -239,8 +229,7 @@ Future<InstallStep> runArchiveInstall(BuildContext context, WidgetRef ref, Downl
     }
 
     if (!extraction.success) {
-      // Keep the archive: the user can still extract it by hand, and telling them where it is turns a dead end
-      // into a workaround.
+      // Keep the archive: the user can still extract it by hand, and telling them where it is turns a dead end into a workaround.
       final lines = extractFailureMessage(
         loc,
         archivePath: archiveFile.path,
@@ -316,10 +305,9 @@ Future<InstallStep> runArchiveInstall(BuildContext context, WidgetRef ref, Downl
 
 /// Answers a waiting job's question from [context], the host's, which outlives the panel.
 ///
-/// Answering runs the questions after it in the same sitting, since the user is now at the screen: Install anyway is
-/// followed by the folder picker when several folders came out, and a folder pick by the patch scan of that
-/// selection and, when it finds a patch, the prompt. A dialog closed without an answer keeps the job waiting at that
-/// question with the answers before it; only Don't install, in the password dialog or the patch prompt, ends it.
+/// Answering runs the questions after it in the same sitting, since the user is now at the screen:
+/// Install anyway is followed by the folder picker when several folders came out, and a folder pick by the patch scan of that selection and, when it finds a patch, the prompt.
+/// A dialog closed without an answer keeps the job waiting at that question with the answers before it; only Don't install, in the password dialog or the patch prompt, ends it.
 ///
 /// For [InstallQuestion.alreadyInstalled] this is the row's Install anyway, so it needs no dialog of its own.
 Future<InstallAnswer> answerInstallQuestion(
@@ -403,8 +391,7 @@ Future<InstallAnswer> answerInstallQuestion(
         modsPath: modsPath,
         patchModId: job.mod?.idRow,
         patchFileId: job.file.idRow,
-        // What the author says this needs. For a patch that is sometimes the mod being patched, and where the
-        // library holds it, it leads the destinations with the author's own words on it.
+        // What the author says this needs. For a patch that is sometimes the mod being patched, and where the library holds it, it leads the destinations with the author's own words on it.
         patchRequirements: job.mod?.requirements ?? const <GbRequirement>[],
         // Asked again after the finish refused an answer: the window opens on the answers with the reason.
         previous: prepared.previousDestinations,
@@ -455,10 +442,9 @@ Future<Set<String>> _libraryNames() async {
   }
 }
 
-/// The finish, in the slot: the patch writes planned from the kept answers, the folder names, each named base's
-/// download and its check, the import, the new folders made base first, the metadata, the patch writes into library
-/// mods and the result. Deletes the unpacked folders once it has read them, except when a patch answer can't be
-/// carried out: then nothing is installed and the job waits at the patch question again, keeping them.
+/// The finish, in the slot: the patch writes planned from the kept answers, the folder names,
+/// each named base's download and its check, the import, the new folders made base first, the metadata, the patch writes into library mods and the result.
+/// Deletes the unpacked folders once it has read them, except when a patch answer can't be carried out: then nothing is installed and the job waits at the patch question again, keeping them.
 Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job, PreparedInstall prepared) async {
   final loc = context.loc;
   final container = ProviderScope.containerOf(context, listen: false);
@@ -481,13 +467,12 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
       ));
     }
 
-    // The character is often in the archive name rather than the inner folder (or vice versa), so pass the archive
-    // base name as an extra detection hint. From the name the download **asked for**.
+    // The character is often in the archive name rather than the inner folder (or vice versa), so pass the archive base name as an extra detection hint.
+    // From the name the download **asked for**.
     final archiveBaseName =
         path.basenameWithoutExtension(job.result?.requestedName ?? job.archive?.path ?? job.subject);
 
-    // **Here rather than at the answer**, because the mod a patch goes into can change between the two; a folder
-    // gone by then is the `goneMod` refusal.
+    // **Here rather than at the answer**, because the mod a patch goes into can change between the two; a folder gone by then is the `goneMod` refusal.
     final destinations = prepared.destinations ?? const <String, PatchDestination>{};
     final scan = prepared.scan ?? await scanPlannedMods(_planned(plan));
     final planned = _planned(plan);
@@ -501,8 +486,8 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
             names: plan.names,
             planned: planned,
           );
-    // **A refused answer installs nothing**, the other folders included, and the question waits again with the
-    // reason: nothing is imported yet, so the job holds nothing in the library while it waits.
+    // **A refused answer installs nothing**, the other folders included, and the question waits again with the reason:
+    // nothing is imported yet, so the job holds nothing in the library while it waits.
     if (decision.refused.isNotEmpty) {
       keepUnpack = true;
       _log.info('patch answer refused at the finish, asking again', fields: {
@@ -516,21 +501,19 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
       );
     }
 
-    // **The folders going into an existing mod are not imported at all.** No new mod folder exists at the end of
-    // that branch — the library mod the user picked is the one that ends up holding both downloads — so they are
-    // taken out of the import and written afterwards, by the update machinery rather than by `importMods`.
+    // **The folders going into an existing mod are not imported at all.**
+    // No new mod folder exists at the end of that branch — the library mod the user picked is the one that ends up holding both downloads —
+    // so they are taken out of the import and written afterwards, by the update machinery rather than by `importMods`.
     final directoriesToImport = [...plan.folders]..removeWhere((dir) => decision.excludes(dir, names: plan.names));
 
-    // Every folder came out of this one archive, so one seed covers all of them; `archiveMd5` is null-or-exact and a
-    // null merely costs the fast path at resolution time.
+    // Every folder came out of this one archive, so one seed covers all of them; `archiveMd5` is null-or-exact and a null merely costs the fast path at resolution time.
     final effectiveSeed = _seedFor(mod, file, archiveMd5: archiveMd5);
 
     // What a mod is filed under: what the user chose for it in the folders window, else what the job carries.
     //
-    // It is told to the import rather than left to the autofill below, because that fills absence only, and name
-    // detection would already have filled the slot with its guess. The two disagree in exactly the case that matters:
-    // a Zhao skin named "Zhao Nicole" reads as Nicole, since the longest matching term wins. Unassigned is told too,
-    // for a page that names no character, so the mod is filed there rather than under a guess.
+    // It is told to the import rather than left to the autofill below, because that fills absence only, and name detection would already have filled the slot with its guess.
+    // The two disagree in exactly the case that matters: a Zhao skin named "Zhao Nicole" reads as Nicole, since the longest matching term wins.
+    // Unassigned is told too, for a page that names no character, so the mod is filed there rather than under a guess.
     ({String? character, String? member}) filedAs(FolderMod? asked) {
       final chosen = asked != null && asked.picked;
       final character = chosen ? asked.character : job.characterId;
@@ -554,8 +537,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
           imageUrls: page.imageUrls,
         );
 
-    // A later file of the same mod page goes in beside an earlier one's folder of the same name rather than being
-    // skipped: the picked variants of one mod often share an inner folder name.
+    // A later file of the same mod page goes in beside an earlier one's folder of the same name rather than being skipped: the picked variants of one mod often share an inner folder name.
     final installedFromPage = _installedFromPage(container, job);
     final reserved = <String>{};
     Future<String> nameFor(String name) async {
@@ -577,8 +559,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
       for (final planned in decision.overBase.keys) planned: await nameFor(planned),
     };
 
-    // **Every base is fetched and checked before anything is imported**, so a base that can't take its patch leaves
-    // the library as it was while the question waits again.
+    // **Every base is fetched and checked before anything is imported**, so a base that can't take its patch leaves the library as it was while the question waits again.
     final PatchBasesFetched bases;
     // Only while the app shuts down: under `DownloadQueueHost` the context lives as long as the app.
     if (decision.newMods.isNotEmpty && !context.mounted) return InstallEnds(InstallResult.cancelled());
@@ -602,8 +583,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
     }
 
     final ModManagerService modManager = await ref.read(modManagerServiceProvider.future);
-    // The auto-tag map the import returns is deliberately dropped here: the character is the mod page's, or
-    // Unassigned when the page names none, so nothing was detected for it to report.
+    // The auto-tag map the import returns is deliberately dropped here: the character is the mod page's, or Unassigned when the page names none, so nothing was detected for it to report.
     final importResult = directoriesToImport.isEmpty
         // Everything went into an existing mod. Calling `importMods` with nothing would answer "no mods imported",
         // which the guard below reads as a duplicate — a failure report for an install that is going fine.
@@ -638,8 +618,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
 
     final importedMods = importResult.imported;
 
-    // A refusal is reported as itself: "you already have this mod" is the one thing that is certainly untrue when
-    // the volume was full or the copy threw.
+    // A refusal is reported as itself: "you already have this mod" is the one thing that is certainly untrue when the volume was full or the copy threw.
     if (importResult.failure case final failure?) {
       final lines = importFailureMessage(
         loc,
@@ -680,8 +659,7 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
         }
         return InstallEnds(InstallResult.error(first.title, first.body, actions: first.actions));
       }
-      // Nothing else to install, and its base did not come: a base that failed ends the job failed with no second
-      // card, its own having said why, and the user ending the base ends it as Don't install does.
+      // Nothing else to install, and its base did not come: a base that failed ends the job failed with no second card, its own having said why, and the user ending the base ends it as Don't install does.
       if (decision.newMods.isNotEmpty) {
         if (bases.failed.values.firstOrNull case final title?) {
           return InstallEnds(InstallResult.failedAsSaid(title));
@@ -694,9 +672,9 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
       ));
     }
 
-    // The mod page we downloaded from knows everything a fresh install otherwise lacks — description, gallery,
-    // tags. Fill only what is still blank (an archive can arrive carrying the author's own sidecar, and that text is
-    // better than ours). After the import, deliberately: the folders have to exist.
+    // The mod page we downloaded from knows everything a fresh install otherwise lacks — description, gallery, tags.
+    // Fill only what is still blank (an archive can arrive carrying the author's own sidecar, and that text is better than ours).
+    // After the import, deliberately: the folders have to exist.
     //
     // Its result is not reported: filling in a description and a gallery is what an install is *for*.
     // What each new mod folder was filed under, by its name.
@@ -711,12 +689,10 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
     }
     final filed = newMods.isEmpty ? filedAs(null) : filedFolder(newMods.first);
     final filedUnder = storedCharacterId(filed.character);
-    // The page is in hand, so the card and the details panel can name its file and author now rather than after a
-    // check.
+    // The page is in hand, so the card and the details panel can name its file and author now rather than after a check.
     keepModPages(ref, {mod.idRow: mod});
 
-    // Shared with the drag/drop import: the writes into an existing mod are update-shaped (deactivate → snapshot →
-    // place → reactivate, because this overwrites a folder the user is already using).
+    // Shared with the drag/drop import: the writes into an existing mod are update-shaped (deactivate → snapshot → place → reactivate, because this overwrites a folder the user is already using).
     final patchLines = await applyPatchInstall(
       loc,
       container.read(notificationsProvider.notifier),
@@ -735,15 +711,13 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
       patch: patch,
     );
 
-    // Drained, so it is reported at most once: nothing re-attempts an origin write, because it happens at ingest and
-    // never during a scan. Drained *before* the mounted check below on purpose — if this context is gone the message
-    // is lost, which is better than leaving the names queued for the next install to blame on the wrong archive.
+    // Drained, so it is reported at most once: nothing re-attempts an origin write, because it happens at ingest and never during a scan.
+    // Drained *before* the mounted check below on purpose — if this context is gone the message is lost, which is better than leaving the names queued for the next install to blame on the wrong archive.
     final originFailures = modManager.takeOriginWriteFailures();
 
-    // Every `loc.t` below reads an inherited widget, and the autofill above can run for seconds. Under
-    // `DownloadQueueHost` the context lives as long as the app; the check stays because the app can be shutting
-    // down. Success, not `cancelled()` — the mod is installed and its metadata is filled; the only thing lost is
-    // the sentence describing it.
+    // Every `loc.t` below reads an inherited widget, and the autofill above can run for seconds.
+    // Under `DownloadQueueHost` the context lives as long as the app; the check stays because the app can be shutting down.
+    // Success, not `cancelled()` — the mod is installed and its metadata is filled; the only thing lost is the sentence describing it.
     if (!context.mounted) {
       return InstallEnds(InstallResult.success(newMods, characterId: filedUnder, filed: filed));
     }
@@ -771,9 +745,8 @@ Future<InstallStep> _finish(BuildContext context, WidgetRef ref, DownloadJob job
 
 /// The origin seed for a file we picked ourselves off a mod page.
 ///
-/// Both confidences are `exact` and that is the honest tier, not an optimistic
-/// one: the user chose this row of this mod's file list and we fetched exactly
-/// that file id. Nothing here is inferred.
+/// Both confidences are `exact` and that is the honest tier, not an optimistic one: the user chose this row of this mod's file list and we fetched exactly that file id.
+/// Nothing here is inferred.
 ModOriginSeed _seedFor(GbMod mod, GbFile file, {String? archiveMd5}) {
   return ModOriginSeed(
     provenance: OriginProvenance.downloaded,
@@ -788,8 +761,8 @@ ModOriginSeed _seedFor(GbMod mod, GbFile file, {String? archiveMd5}) {
   );
 }
 
-/// The dismissal a Browse install of [file] records: the newer files [mod]'s page lists were seen beside it and passed
-/// over, by the rule an update that takes a file below the newest uses. Null for the newest file.
+/// The dismissal a Browse install of [file] records: the newer files [mod]'s page lists were seen beside it and passed over,
+/// by the rule an update that takes a file below the newest uses. Null for the newest file.
 DateTime? _passedOver(GbMod mod, GbFile file) => dismissalAfterTaking(file, mod.currentFiles ?? const <GbFile>[]);
 
 /// The mod folders other downloads of [job]'s mod page installed this session, by the rows still in the queue.
@@ -803,8 +776,7 @@ Set<String> _installedFromPage(ProviderContainer container, DownloadJob job) => 
 Future<bool> _isFree(String modsPath, String name) async =>
     await FileSystemEntity.type(path.join(modsPath, name), followLinks: false) == FileSystemEntityType.notFound;
 
-/// A free mod folder name for [name] from [file]: its variant label in brackets, `Ellen (white hair ver)`, then a
-/// number after that. Never one of [reserved].
+/// A free mod folder name for [name] from [file]: its variant label in brackets, `Ellen (white hair ver)`, then a number after that. Never one of [reserved].
 Future<String> _distinctName(String modsPath, String name, GbFile file, Set<String> reserved) async {
   final label = _variantLabel(file);
   final base = label == null ? name : '$name ($label)';
@@ -813,8 +785,7 @@ Future<String> _distinctName(String modsPath, String name, GbFile file, Set<Stri
   return (await firstFreeName(base, taken, tryBase: label != null))!;
 }
 
-/// The file's variant label (`_sDescription`), else its file name, made fit for a folder name. Null when neither
-/// leaves anything.
+/// The file's variant label (`_sDescription`), else its file name, made fit for a folder name. Null when neither leaves anything.
 String? _variantLabel(GbFile file) {
   final description = file.description?.trim() ?? '';
   final raw = description.isNotEmpty ? description : path.basenameWithoutExtension(file.file ?? '');

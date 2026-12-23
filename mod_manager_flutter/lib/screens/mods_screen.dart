@@ -83,9 +83,8 @@ final Logger _files = Logger('fileops');
 /// What the folders window answered for one mod, and the guess it showed for it.
 typedef _AskedInWindow = ({FolderMod mod, ImportGuess? shown});
 
-/// The Library: the character view (the character list, the character on screen with their mods, and the details
-/// panel for the mod selected among them) or the All mods table, with a mod's page over either
-/// (`docs/library-screen.md`).
+/// The Library: the character view (the character list, the character on screen with their mods, and the details panel for the mod selected among them) or the All mods table,
+/// with a mod's page over either (`docs/library-screen.md`).
 ///
 /// Everything another surface needs lives in providers ([selectedCharacterIdProvider], [selectedModIdProvider],
 /// the filters), because this page is disposed on every page switch.
@@ -126,13 +125,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     super.dispose();
   }
 
-  /// Takes keyboard focus back when it falls to the page's own route scope, as it does when a click leaves a text
-  /// field. Up there the page's own key handler is below it, so Ctrl+V would reach nothing until a Tab brought it
-  /// back.
+  /// Takes keyboard focus back when it falls to the page's own route scope, as it does when a click leaves a text field.
+  /// Up there the page's own key handler is below it, so Ctrl+V would reach nothing until a Tab brought it back.
   ///
-  /// Only that scope. Focus at the root of the app is the window being inactive: Flutter parks it there and hands
-  /// it back to the field or dialog that had it when the window returns, which taking it here would prevent. And
-  /// not while a dialog or another route is above the page.
+  /// Only that scope. Focus at the root of the app is the window being inactive:
+  /// Flutter parks it there and hands it back to the field or dialog that had it when the window returns, which taking it here would prevent.
+  /// And not while a dialog or another route is above the page.
   void _reclaimFocus() {
     final primary = FocusManager.instance.primaryFocus;
     if (primary == null || primary == _focusNode || primary == FocusManager.instance.rootScope) return;
@@ -145,19 +143,16 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     });
   }
 
-  /// Walks the library folder again. A call during a running walk is not skipped: the rescan waits for that walk
-  /// and then walks once more, since it may predate the caller's change.
+  /// Walks the library folder again. A call during a running walk is not skipped: the rescan waits for that walk and then walks once more, since it may predate the caller's change.
   Future<void> loadMods() async {
     if (errorMessage != null) setState(() => errorMessage = null);
 
     try {
-      // The scan itself belongs to `libraryProvider`, which outlives this
-      // screen; everything on it is derived from the library.
+      // The scan itself belongs to `libraryProvider`, which outlives this screen; everything on it is derived from the library.
       await ref.read(libraryProvider.notifier).rescan();
       final library = ref.read(libraryProvider);
       if (library.hasError) {
-        // With the scan's own stack: the error crossed a provider boundary to
-        // get here, and a bare `throw` would start the trace at this line —
+        // With the scan's own stack: the error crossed a provider boundary to get here, and a bare `throw` would start the trace at this line —
         // pointing at the screen for a failure that happened on the disk.
         Error.throwWithStackTrace(library.error!, library.stackTrace!);
       }
@@ -187,8 +182,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     );
   }
 
-  /// The library as it stands, to edit a copy of. Null before the first scan
-  /// has landed, so callers can fall back to a full [loadMods].
+  /// The library as it stands, to edit a copy of. Null before the first scan has landed, so callers can fall back to a full [loadMods].
   List<ModInfo>? _currentAllMods() {
     final mods = ref.read(libraryProvider).valueOrNull;
     return mods == null ? null : List<ModInfo>.from(mods);
@@ -196,15 +190,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
   /// Publishes an edited library without a disk rescan.
   ///
-  /// Backs the targeted handlers (rename/edit/favorite/delete) so a
-  /// single-mod action costs O(1) instead of an O(N) rescan of every mod.
+  /// Backs the targeted handlers (rename/edit/favorite/delete) so a single-mod action costs O(1) instead of an O(N) rescan of every mod.
   void _publish(List<ModInfo> allMods) {
     ref.read(libraryProvider.notifier).put(allMods);
   }
 
-  /// Files [mod] under a row of the character list, and under [member] of an agent with members: what dropping its
-  /// card on that row does. A drop on a row of the mod's own agent moves it between that agent's members
-  /// ([moveMod]); a drop on another row switches nothing off, whatever is on.
+  /// Files [mod] under a row of the character list, and under [member] of an agent with members: what dropping its card on that row does.
+  /// A drop on a row of the mod's own agent moves it between that agent's members ([moveMod]); a drop on another row switches nothing off, whatever is on.
   void _onDropOnRow(ModInfo mod, String groupId, String? member) {
     if (libraryGroupOf(mod.characterId) == groupId) {
       unawaited(moveMod(context, ProviderScope.containerOf(context, listen: false), mod, member));
@@ -247,11 +239,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     }
   }
 
-  /// Reflects a completed rename in the UI without a rescan. The folder op and
-  /// the service's state migration (active link, config keys, keybind cache)
-  /// already happened; only the library needs the id/name swap — plus a rewrite
-  /// of the cached image paths, which are absolute and still point at the old
-  /// folder (otherwise the thumbnail can't load until a refresh).
+  /// Reflects a completed rename in the UI without a rescan. The folder op and the service's state migration (active link, config keys, keybind cache) already happened;
+  /// only the library needs the id/name swap — plus a rewrite of the cached image paths, which are absolute and still point at the old folder (otherwise the thumbnail can't load until a refresh).
   Future<void> _onModRenamed(String oldId, String newName) async {
     final allMods = _currentAllMods();
     final index = allMods?.indexWhere((m) => m.id == oldId) ?? -1;
@@ -262,8 +251,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       return;
     }
 
-    // Repoint any path under the old folder (managed gallery images and shipped
-    // previews alike) at the new folder; leave anything else untouched.
+    // Repoint any path under the old folder (managed gallery images and shipped previews alike) at the new folder; leave anything else untouched.
     final oldFolder = path.join(modsPath, oldId);
     final newFolder = path.join(modsPath, newName);
     String remap(String abs) {
@@ -273,8 +261,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
     final old = allMods[index];
     final newImages = old.images.map(remap).toList();
-    // Rename preserves character, keybinds (the .ini is unchanged) and every
-    // metadata field; only the identity and image locations change.
+    // Rename preserves character, keybinds (the .ini is unchanged) and every metadata field; only the identity and image locations change.
     allMods[index] = old.copyWith(
       id: newName,
       name: newName,
@@ -293,9 +280,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     _publish(allMods);
   }
 
-  /// Reflects a saved edit in the UI without a rescan. [updated] carries the
-  /// edited fields (character, description, tags, images) already written to
-  /// disk; a character change moves the mod to another row of the list.
+  /// Reflects a saved edit in the UI without a rescan. [updated] carries the edited fields (character, description, tags, images) already written to disk;
+  /// a character change moves the mod to another row of the list.
   void _onModEdited(ModInfo updated) {
     final allMods = _currentAllMods();
     final index = allMods?.indexWhere((m) => m.id == updated.id) ?? -1;
@@ -306,8 +292,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     final existing = allMods[index];
     // The character the user picked, as the scan reads it: "none" stays none rather than a guess from the name.
     final charId = updated.characterId;
-    // Rebuild explicitly (not copyWith) so cleared fields — a removed cover or
-    // an emptied description — actually reset instead of keeping stale values.
+    // Rebuild explicitly (not copyWith) so cleared fields — a removed cover or an emptied description — actually reset instead of keeping stale values.
     allMods[index] = ModInfo(
       id: updated.id,
       name: updated.name,
@@ -327,8 +312,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     _publish(allMods);
   }
 
-  /// Removes a deleted mod from the UI without a rescan (its folder and state
-  /// are already gone).
+  /// Removes a deleted mod from the UI without a rescan (its folder and state are already gone).
   void _onModDeleted(String modId) {
     forgetDeletedMod(ProviderScope.containerOf(context, listen: false), modId);
     final allMods = _currentAllMods();
@@ -340,8 +324,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     _publish(allMods);
   }
 
-  /// Turns [mod] on or off: the switch's press ([pressModSwitch]), its popup over this page, and a failure reloading
-  /// the page while it is up.
+  /// Turns [mod] on or off: the switch's press ([pressModSwitch]), its popup over this page, and a failure reloading the page while it is up.
   Future<void> toggleMod(ModInfo mod) {
     final container = ProviderScope.containerOf(context, listen: false);
     return pressModSwitch(
@@ -413,8 +396,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     }
   }
 
-  /// Opens Edit info and brings the library in line with what it saved. A rename or a written `.ini` reads the disk
-  /// again, since the folder or its keys changed; anything else is applied to the list in hand.
+  /// Opens Edit info and brings the library in line with what it saved.
+  /// A rename or a written `.ini` reads the disk again, since the folder or its keys changed; anything else is applied to the list in hand.
   Future<void> _showEditDialog(ModInfo mod, {EditSection section = EditSection.info}) async {
     final result = await showEditModDialog(context, mod, section: section);
     if (result == null || !mounted) return;
@@ -429,8 +412,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
   void _select(ModInfo mod) => ref.read(selectedModIdProvider.notifier).state = mod.id;
 
-  /// Shows [mod]'s page in place of the character view, on [tab]. The mod stays selected, so going back shows it in
-  /// the details panel.
+  /// Shows [mod]'s page in place of the character view, on [tab]. The mod stays selected, so going back shows it in the details panel.
   void _openPage(ModInfo mod, ModPageTab tab) {
     ref.read(selectedModIdProvider.notifier).state = mod.id;
     ref.read(openModPageProvider.notifier).state = ModPageRequest(mod.id, tab: tab, pageKey: mod.uid ?? mod.id);
@@ -438,20 +420,17 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
   void _closePage() => ref.read(openModPageProvider.notifier).state = null;
 
-  /// Opens the resolve dialog and rescans if it wrote anything — the status
-  /// badge is drawn from `ModInfo.origin`, which only a scan refreshes.
+  /// Opens the resolve dialog and rescans if it wrote anything — the status badge is drawn from `ModInfo.origin`, which only a scan refreshes.
   Future<void> _resolveOrigin(ModInfo mod) async {
     if (await showResolveOriginDialog(context, mod)) {
       await loadMods();
     }
   }
 
-  /// Opens the update dialog and rescans if it wrote anything — dismissing an
-  /// update lands in the origin block, which only a scan re-reads.
+  /// Opens the update dialog and rescans if it wrote anything — dismissing an update lands in the origin block, which only a scan re-reads.
   ///
-  /// The answer waits for a write still running when the dialog closed, which the user may have left this page during,
-  /// so the library rescans through the app's container once this screen is gone. An update the dialog put in the
-  /// queue rescans when the run writes it.
+  /// The answer waits for a write still running when the dialog closed, which the user may have left this page during, so the library rescans through the app's container once this screen is gone.
+  /// An update the dialog put in the queue rescans when the run writes it.
   Future<void> _checkForUpdate(ModInfo mod) async {
     final container = ProviderScope.containerOf(context, listen: false);
     if (!await showModUpdateDialog(context, mod)) return;
@@ -464,8 +443,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
   /// Asks, then moves the mod to the system trash, with its saved versions when the user says so.
   ///
-  /// The count and size are read here rather than in the dialog: it is one `readdir` of the mod's own group, and the
-  /// question must say how much history the delete can take with it.
+  /// The count and size are read here rather than in the dialog: it is one `readdir` of the mod's own group, and the question must say how much history the delete can take with it.
   Future<void> _deleteMod(ModInfo mod, {WorkSpan work = noWorkSpan}) async {
     final saved = await ref.read(snapshotServiceProvider).list(mod.uid);
     if (!mounted) return;
@@ -479,14 +457,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     );
   }
 
-  /// Puts the version already installed in the download queue to be written over the folder again. The run rescans
-  /// once it has written.
+  /// Puts the version already installed in the download queue to be written over the folder again. The run rescans once it has written.
   Future<void> _reinstall(ModInfo mod, {WorkSpan work = noWorkSpan}) async {
     await reinstallFlow(context, ref, mod: mod, work: work);
   }
 
-  /// Takes back an ignored update on one of the folder's downloads (`stopIgnoringUpdate`). Ignoring is in the update
-  /// dialog and on the Updates page's rows, where the finding is read before it is waved away (update-checks.md §6).
+  /// Takes back an ignored update on one of the folder's downloads (`stopIgnoringUpdate`).
+  /// Ignoring is in the update dialog and on the Updates page's rows, where the finding is read before it is waved away (update-checks.md §6).
   Future<void> _stopIgnoring(ModInfo mod, ModDownload download) async {
     // The layer itself, not its page: a page can be the folder's base and a patch on it at once.
     final subject = mod.origin?.keyOf(download);
@@ -499,12 +476,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     }
   }
 
-  /// Takes one patch back out of a folder and rescans, since the card's status
-  /// badge is drawn from `ModInfo.origin`.
+  /// Takes one patch back out of a folder and rescans, since the card's status badge is drawn from `ModInfo.origin`.
   ///
-  /// The name comes from what the session already fetched or the layer saved,
-  /// falling back to the id: a page fetch on the way into a confirmation would
-  /// be a request the user did not ask for.
+  /// The name comes from what the session already fetched or the layer saved, falling back to the id: a page fetch on the way into a confirmation would be a request the user did not ask for.
   Future<void> _removePatch(ModInfo mod, ModDownload patch, {WorkSpan work = noWorkSpan}) async {
     final page = ref.read(knownModPagesProvider)[patch.modId];
     // One line, so a patch from its base's own page reads "<page> · <file>".
@@ -518,8 +492,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     }
   }
 
-  /// Opens Make this a patch for… and reads the library again after a write, for a page still showing; the writes
-  /// reach the library themselves.
+  /// Opens Make this a patch for… and reads the library again after a write, for a page still showing; the writes reach the library themselves.
   Future<void> _makePatch(ModInfo mod) async {
     if (await makePatchFlow(context, ref, mod: mod) && mounted) await loadMods();
   }
@@ -575,15 +548,13 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     final agent = characterById(current);
     final hasTabs = agent != null && agent.members.isNotEmpty;
 
-    // **One scroll view for the whole page**: the header and the row of filters scroll away with the mods, so a
-    // window at its minimum size still shows some. Fixed above the grid, the two take more than such a window has.
-    // An agent's tile row is the exception: it stays at the top, so what each member wears never scrolls away.
+    // **One scroll view for the whole page**: the header and the row of filters scroll away with the mods, so a window at its minimum size still shows some.
+    // Fixed above the grid, the two take more than such a window has. An agent's tile row is the exception: it stays at the top, so what each member wears never scrolls away.
     final page = KeyedSubtree(
       key: ValueKey('character_$current'),
       child: DropTarget(
-        // Off under a mod's page: the hidden view still has its bounds, and a drop there would import under a
-        // character the user can't see. Off under a dialog too, which has drop targets of its own: every enabled
-        // target gets every drop.
+        // Off under a mod's page: the hidden view still has its bounds, and a drop there would import under a character the user can't see.
+        // Off under a dialog too, which has drop targets of its own: every enabled target gets every drop.
         enable: pageMod == null && routeIsCurrent,
         onDragEntered: (_) => setState(() => _isDragging = true),
         onDragUpdated: hasTabs ? (details) => _filesOver(details.globalPosition) : null,
@@ -620,8 +591,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       focusNode: _focusNode,
       autofocus: true,
       onKeyEvent: (node, event) {
-        // A text field's own Ctrl+V lives higher up, in `WidgetsApp`, so this would see it first: in the note or
-        // the filter, the key is the field's paste.
+        // A text field's own Ctrl+V lives higher up, in `WidgetsApp`, so this would see it first: in the note or the filter, the key is the field's paste.
         final focused = FocusManager.instance.primaryFocus?.context;
         if (focused?.findAncestorStateOfType<EditableTextState>() != null) return KeyEventResult.ignored;
         // The import files under the character on screen, and a mod's page shows none.
@@ -637,8 +607,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         }
         return KeyEventResult.ignored;
       },
-      // The character view stays mounted under a mod's page, so the grid keeps its scroll position and the panel its
-      // state; hidden, it is kept out of Tab's reach too.
+      // The character view stays mounted under a mod's page, so the grid keeps its scroll position and the panel its state; hidden, it is kept out of Tab's reach too.
       child: IndexedStack(
         index: pageMod == null ? 0 : 1,
         sizing: StackFit.expand,
@@ -659,8 +628,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
             const SizedBox.shrink()
           else
             LibraryModPage(
-              // Fixed when the page opened, so a rename or a newly assigned uid keeps it on its tab with nothing fetched
-              // again.
+              // Fixed when the page opened, so a rename or a newly assigned uid keeps it on its tab with nothing fetched again.
               key: ValueKey('page_${request!.pageKey}'),
               mod: pageMod,
               initialTab: request.tab,
@@ -731,9 +699,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
                 const minGrid = 420.0;
                 final beside = panel != null && constraints.maxWidth - ModDetailsPanel.defaultWidth >= minGrid;
                 final over = panel != null && !beside;
-                // **One tree shape whatever the panel does.** The page stays the first child of the same Stack
-                // whether the panel is closed, beside it or over it; a different parent for each would throw the
-                // page away on every open and close, taking the grid's scroll position with it.
+                // **One tree shape whatever the panel does.** The page stays the first child of the same Stack whether the panel is closed, beside it or over it;
+                // a different parent for each would throw the page away on every open and close, taking the grid's scroll position with it.
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -780,8 +747,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     );
   }
 
-  /// [bar] pinned at the top of the page, with the board's line under it while the page scrolls beneath. [bar] is
-  /// the same widget every frame, so only the line rebuilds as the page scrolls.
+  /// [bar] pinned at the top of the page, with the board's line under it while the page scrolls beneath.
+  /// [bar] is the same widget every frame, so only the line rebuilds as the page scrolls.
   Widget _pinnedTabs(Widget bar) => SliverLayoutBuilder(
     builder: (context, constraints) => PinnedHeaderSliver(
       child: DecoratedBox(
@@ -798,11 +765,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     ),
   );
 
-  /// The mods under the header and the filter row, as slivers of the page's one scroll view; or what stands in
-  /// their place while the library loads, fails to load, or has nothing under the filter.
+  /// The mods under the header and the filter row, as slivers of the page's one scroll view;
+  /// or what stands in their place while the library loads, fails to load, or has nothing under the filter.
   ///
-  /// For an [agent] with members, the picked tab's mods: on Everything a titled section per group with mods under
-  /// the filter, the whole agent first; on the whole agent's tab a note on what its mods change.
+  /// For an [agent] with members, the picked tab's mods: on Everything a titled section per group with mods under the filter, the whole agent first;
+  /// on the whole agent's tab a note on what its mods change.
   List<Widget> _buildGridSlivers(ModInfo? selected, {CharacterData? agent}) {
     final palette = ZenithPalette.of(context);
     final text = Theme.of(context).textTheme;
@@ -843,8 +810,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       ];
     }
 
-    // The drop tile stays out of a filtered grid, where it would read as one of the results, except on a character
-    // or tab with no mods, where it is all there is.
+    // The drop tile stays out of a filtered grid, where it would read as one of the results, except on a character or tab with no mods, where it is all there is.
     final showDrop = !filtered || tabMods.isEmpty;
     final drop = showDrop
         ? _DropCard(
@@ -930,8 +896,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
                 return _buildModCard(mod, selected: mod.id == selected?.id, asksFirst: asks.contains(mod.id));
               },
               childCount: mods.length + (trailing == null ? 0 : 1),
-              // Finds a card by its folder id when the order changes, so it keeps its state rather than taking
-              // over whichever card was at its old position.
+              // Finds a card by its folder id when the order changes, so it keeps its state rather than taking over whichever card was at its old position.
               findChildIndexCallback: (key) {
                 if (key is! ValueKey<String>) return null;
                 final index = mods.indexWhere((m) => 'mod_${m.id}' == key.value);
@@ -975,12 +940,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     );
   }
 
-  /// The character a drop or paste on this page files new mods under, or null when it is worked out from each
-  /// mod's name.
+  /// The character a drop or paste on this page files new mods under, or null when it is worked out from each mod's name.
   ///
-  /// Only a character the user picked by clicking its row: the page shown before they pick one is a fallback, and
-  /// filing five archives for five agents under it would be the app's guess, not theirs. Unassigned has no one to
-  /// file under, and the All mods table and the Updates page no one on screen.
+  /// Only a character the user picked by clicking its row: the page shown before they pick one is a fallback, and filing five archives for five agents under it would be the app's guess, not theirs.
+  /// Unassigned has no one to file under, and the All mods table and the Updates page no one on screen.
   ///
   /// [watch] for the drop tile, which says which of the two a drop will do and has to follow a pick.
   String? _dropTarget({bool watch = false}) {
@@ -991,19 +954,17 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     return picked == null || picked == unknownCharacterId ? null : picked;
   }
 
-  /// Follows files dragged in from the desktop over an agent's tiles, at [position], global. None lights while an
-  /// import runs, since the page ignores a drop then.
+  /// Follows files dragged in from the desktop over an agent's tiles, at [position], global. None lights while an import runs, since the page ignores a drop then.
   void _filesOver(Offset position) {
     final tab = _isOperationInProgress ? null : memberTabAt(context, position);
     if (tab != _filesOverTile) setState(() => _filesOverTile = tab);
   }
 
-  /// Where a drop or paste on this page files new mods: the character ([_dropTarget]), and for an agent with members
-  /// its page and the tile the files were let go over at [at], else the tab on screen ([guessImport]).
+  /// Where a drop or paste on this page files new mods: the character ([_dropTarget]),
+  /// and for an agent with members its page and the tile the files were let go over at [at], else the tab on screen ([guessImport]).
   ///
-  /// A tile is the user saying where, as a picked character is, so it files under its agent even on a page the user
-  /// did not pick. Everything is a way of looking rather than a place, so files let go over it are a drop anywhere on
-  /// the page.
+  /// A tile is the user saying where, as a picked character is, so it files under its agent even on a page the user did not pick.
+  /// Everything is a way of looking rather than a place, so files let go over it are a drop anywhere on the page.
   ({String? character, String? page, MemberTab? tab}) _dropPlace(Offset? at) {
     final current = ref.read(currentCharacterIdProvider);
     if (ref.read(destinationProvider) != AppDestination.characters || membersOf(current).isEmpty) {
@@ -1016,10 +977,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
   /// Imports dropped or pasted folders and archives.
   ///
-  /// Dropped on a character the user picked, a new mod is filed under that character: the user said so by where
-  /// they dropped it, so it replaces name detection rather than feeding it ([_dropTarget]). Anywhere else, the
-  /// character is worked out from the name. For an agent with members, the tile let go over at [at], or the tab on
-  /// screen, says what it changes ([_dropPlace], [guessImport]).
+  /// Dropped on a character the user picked, a new mod is filed under that character:
+  /// the user said so by where they dropped it, so it replaces name detection rather than feeding it ([_dropTarget]). Anywhere else, the character is worked out from the name.
+  /// For an agent with members, the tile let go over at [at], or the tab on screen, says what it changes ([_dropPlace], [guessImport]).
   Future<void> _importModsFromFolders(List<XFile> files, {Offset? at}) async {
     if (_isOperationInProgress) return;
     final container = ProviderScope.containerOf(context, listen: false);
@@ -1048,31 +1008,26 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       final successfullyExtractedArchives = <String>[];
       final tempFoldersToCleanup = <String>[];
 
-      // Deletes the temp extract dirs (zzz_archive_extract_*), the whole of each, for an archive whose mods came out
-      // a level down as `Mods/<mod>` too. Every archive is unpacked before the first duplicate question, so each
-      // return after the unpacking has temp dirs to clean up, a declined duplicate's included.
+      // Deletes the temp extract dirs (zzz_archive_extract_*), the whole of each, for an archive whose mods came out a level down as `Mods/<mod>` too.
+      // Every archive is unpacked before the first duplicate question, so each return after the unpacking has temp dirs to clean up, a declined duplicate's included.
       Future<void> cleanupTempFolders() => ArchiveService.deleteExtraction(tempFoldersToCleanup);
 
-      // Extracted-folder path -> originating archive base name, used as an extra
-      // character-detection hint (the character is often in the archive name).
+      // Extracted-folder path -> originating archive base name, used as an extra character-detection hint (the character is often in the archive name).
       final detectionHints = <String, String>{};
       // Extracted-folder path -> the archive it came out of, for the review's source line.
       final archiveOf = <String, XFile>{};
-      // Same shape and the same reason: one drop can mix folders from several
-      // archives with folders dragged in directly, so provenance is per-folder.
+      // Same shape and the same reason: one drop can mix folders from several archives with folders dragged in directly, so provenance is per-folder.
       final originSeeds = <String, ModOriginSeed>{};
       // Extracted-folder path -> the folder its shader files came from, for the picker.
       final shaderSources = <String, String>{};
-      // Set when an archive was recognised as one already in the library and the
-      // user chose not to install it again. Distinguishes "you declined" from
-      // "there was nothing here" once the folder list comes out empty.
+      // Set when an archive was recognised as one already in the library and the user chose not to install it again.
+      // Distinguishes "you declined" from "there was nothing here" once the folder list comes out empty.
       var declinedDuplicate = false;
       // The same for an archive whose password the user did not give.
       var declinedPassword = false;
       // The same for an item answered Don't install in the folders question.
       var declinedFolders = false;
-      // Each dropped item's folders: a dragged folder, or what an archive unpacked to. Each item is asked about on
-      // its own, so one item's answer never decides another's.
+      // Each dropped item's folders: a dragged folder, or what an archive unpacked to. Each item is asked about on its own, so one item's answer never decides another's.
       final dropped = <({XFile? archive, List<String> folders})>[];
 
       for (final file in files) {
@@ -1091,15 +1046,12 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
       // Розархівуємо архіви
       if (archivesToExtract.isNotEmpty) {
-        // One line for the batch. The archive service logs each extraction
-        // with its own name and result, so a line per file here would say the
-        // same thing twice.
+        // One line for the batch. The archive service logs each extraction with its own name and result, so a line per file here would say the same thing twice.
         _log.info('extracting dropped archives',
             fields: {'archives': archivesToExtract.length});
 
-        // **Every archive is listed before any is unpacked**, and the locked ones ask for their password one at a
-        // time. A dismissed dialog ends that archive's import, since there is no row to come back to. Each listing
-        // goes on to its unpack, which then does not list the archive again.
+        // **Every archive is listed before any is unpacked**, and the locked ones ask for their password one at a time.
+        // A dismissed dialog ends that archive's import, since there is no row to come back to. Each listing goes on to its unpack, which then does not list the archive again.
         final passwords = <String, String>{};
         final listings = <String, ArchiveListing>{};
         for (final archiveFile in [...archivesToExtract]) {
@@ -1118,8 +1070,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           }
         }
 
-        // **Every archive is unpacked before any is asked about**, so the card for the wait is down before the
-        // duplicate question opens rather than over it. None when every archive's password was declined.
+        // **Every archive is unpacked before any is asked about**, so the card for the wait is down before the duplicate question opens rather than over it.
+        // None when every archive's password was declined.
         final total = archivesToExtract.length;
         if (total > 0) {
           unpacking = notify.working(
@@ -1184,10 +1136,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         unpacking = null;
 
         for (final (archiveFile, result) in extracted) {
-          // Per archive, not per drop: one drop can mix several archives, and
-          // recognising one of them as a duplicate says nothing about the rest.
-          // Declining drops this archive's folders and leaves the others alone;
-          // its temp dir is cleaned up with the others below.
+          // Per archive, not per drop: one drop can mix several archives, and recognising one of them as a duplicate says nothing about the rest.
+          // Declining drops this archive's folders and leaves the others alone; its temp dir is cleaned up with the others below.
           if (!mounted) {
             await cleanupTempFolders();
             return;
@@ -1212,24 +1162,20 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
               archiveMd5: result.archiveMd5,
             );
           }
-          // The archive service already logged the result with the folder
-          // count and how long it took.
+          // The archive service already logged the result with the folder count and how long it took.
         }
       }
 
-      // **The folders question, per dropped item**, and only for one that holds more than one mod: an archive that
-      // unpacked to several folders, or a folder of variants. Shared with the marketplace auto-install via
-      // resolveImportSelection. Don't install leaves that item out, and closing the window ends the whole drop.
+      // **The folders question, per dropped item**, and only for one that holds more than one mod: an archive that unpacked to several folders, or a folder of variants.
+      // Shared with the marketplace auto-install via resolveImportSelection. Don't install leaves that item out, and closing the window ends the whole drop.
       //
       // The items where the user picked One mod: the folders to put together, and the name typed for the mod.
       final combined = <({List<String> folders, String name})>[];
       // What the folders window said, by the folder of each mod, a One mod's by its first folder.
       final asked = <String, _AskedInWindow>{};
-      // Read before the questions, which guess each mod's character, and before the patch question, which needs the
-      // library on disk to offer a destination in it.
+      // Read before the questions, which guess each mod's character, and before the patch question, which needs the library on disk to offer a destination in it.
       final modManagerService = await ref.read(modManagerServiceProvider.future);
-      // The name a folder's mod starts with in the review, where it differs from the folder's own name: a folder
-      // of variants installed whole takes the name typed under One mod.
+      // The name a folder's mod starts with in the review, where it differs from the folder's own name: a folder of variants installed whole takes the name typed under One mod.
       final defaultNames = <String, String>{};
       // Which dropped item each folder came from, so only mods from the same archive are recorded as siblings.
       final itemOf = <String, String>{};
@@ -1304,9 +1250,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
       if (folderPaths.isEmpty && combined.isEmpty) {
         await cleanupTempFolders();
-        // Nothing to say when the user just declined every duplicate, password
-        // or folders question — they were asked and answered. "No mod folders
-        // found" would be a different claim entirely, and a false one.
+        // Nothing to say when the user just declined every duplicate, password or folders question — they were asked and answered.
+        // "No mod folders found" would be a different claim entirely, and a false one.
         if (mounted && !declinedDuplicate && !declinedPassword && !declinedFolders) {
           context.notify.note(
             loc.t('mods.snackbar.import_no_folders_title'),
@@ -1322,8 +1267,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       }
       final modsPath = modManagerService.modsPath;
 
-      // **The review, before anything is copied** (`docs/importing-mods.md` §2): each mod's name and character as
-      // they will be, and what to do about one the library already has. Shown for every drop.
+      // **The review, before anything is copied** (`docs/importing-mods.md` §2): each mod's name and character as they will be, and what to do about one the library already has. Shown for every drop.
       if (!mounted) {
         await cleanupTempFolders();
         return;
@@ -1370,11 +1314,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       );
       final updateRows = [for (final row in review.rows) if (row.updates) row];
       final newRows = [for (final row in review.rows) if (!row.updates) row];
-      // What each new mod is called and filed under, by the folder it comes from: the review's answers reach the
-      // copy and the patch question through these.
+      // What each new mod is called and filed under, by the folder it comes from: the review's answers reach the copy and the patch question through these.
       final reviewedNames = <String, String>{};
-      // The names as the review shows them, by final name: a patch is recorded under its own, without the number its
-      // folder takes beside a mod of that name.
+      // The names as the review shows them, by final name: a patch is recorded under its own, without the number its folder takes beside a mod of that name.
       final shownNames = {for (final row in newRows) row.finalName: row.item.name.trim()};
       final reviewedCharacters = <String, String>{};
       final reviewedMembers = <String, String?>{};
@@ -1414,14 +1356,11 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           ...plannedMods(ImportPlan(folders: mod.folders, combine: true, combinedName: mod.name), mod.folders),
       ];
 
-      // **The patch question, before anything is copied.** The same prompt the
-      // marketplace install raises, so a patch dragged in gets the same offer:
-      // a folder of its own — saying which mod it patches — or straight into
-      // the mod it patches.
+      // **The patch question, before anything is copied.** The same prompt the marketplace install raises, so a patch dragged in gets the same offer:
+      // a folder of its own — saying which mod it patches — or straight into the mod it patches.
       //
-      // No `patchModId` on this path: a folder off a disk has no mod page, so the write into an existing mod records
-      // the patch by the name it was dropped as and the files it placed, with no page. Nothing else about the two
-      // flows differs.
+      // No `patchModId` on this path: a folder off a disk has no mod page, so the write into an existing mod records the patch by the name it was dropped as and the files it placed, with no page.
+      // Nothing else about the two flows differs.
       PatchInstallDecision? patchDecision;
       PatchFiling? filing;
       if (modsPath != null && creating.isNotEmpty) {
@@ -1429,11 +1368,9 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           await cleanupTempFolders();
           return;
         }
-        // **Each named base is fetched and checked before the Importing window**, and one that can't take its patch
-        // reopens the patch window with the reason, nothing copied.
+        // **Each named base is fetched and checked before the Importing window**, and one that can't take its patch reopens the patch window with the reason, nothing copied.
         var previous = const <String, PatchDestination>{};
-        // The character and member the review gave each mod. It reads a copy of the One mod list, because a patch
-        // installed over its base is taken off that list below but still needs its character afterwards.
+        // The character and member the review gave each mod. It reads a copy of the One mod list, because a patch installed over its base is taken off that list below but still needs its character afterwards.
         final combinedFiling = List.of(reviewedCombined);
         filing = (planned) {
           if (combinedFiling.where((mod) => mod.name == planned).firstOrNull case final mod?) {
@@ -1481,8 +1418,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
           bases = fetched as PatchBasesFetched;
           break;
         }
-        // A folder going into an existing mod creates no new mod folder, so it leaves the import entirely and is
-        // written afterwards; a patch nobody could be asked about is left out and named.
+        // A folder going into an existing mod creates no new mod folder, so it leaves the import entirely and is written afterwards; a patch nobody could be asked about is left out and named.
         leavePatchesOutOfDrop(loc, notify, patchDecision, folderPaths, names: reviewedNames);
         final decided = patchDecision;
         reviewedCombined.removeWhere(
@@ -1499,9 +1435,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         showImportProgressDialog(context, count: expectedCount);
       }
 
-      // One copy for the mods made of one folder each, and one per mod put together with One mod. None when every
-      // folder went into a mod that already exists: `importMods` with nothing answers "no mods imported", which the
-      // guard below reads as a duplicate — a failure report for an install that is going fine.
+      // One copy for the mods made of one folder each, and one per mod put together with One mod. None when every folder went into a mod that already exists:
+      // `importMods` with nothing answers "no mods imported", which the guard below reads as a duplicate — a failure report for an install that is going fine.
       final copies = <({List<String> folders, ImportResult result})>[
         if (folderPaths.isNotEmpty)
           (
@@ -1523,9 +1458,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
               mod.folders,
               mod.name,
               detectionHint: detectionHints[mod.folders.first],
-              // Merging folders from different sources yields a mod that is only partly from any one archive, so
-              // combineSeeds drops to the least-trusted answer rather than claiming a hash that would imply the whole
-              // folder matches a published file.
+              // Merging folders from different sources yields a mod that is only partly from any one archive,
+              // so combineSeeds drops to the least-trusted answer rather than claiming a hash that would imply the whole folder matches a published file.
               origin: IngestOriginBuilder.combineSeeds(mod.folders.map((folder) => originSeeds[folder])),
               knownCharacter: mod.character,
               knownMember: mod.member,
@@ -1552,9 +1486,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         originSeeds: originSeeds,
       );
 
-      // **The new folders made base first**, after the new mods and the Update it rows and before the writes into
-      // library mods. A dropped folder has no page, so its patch layer is what its seed knows, the archive's md5 for
-      // one unpacked from an archive, named after what it was dropped as.
+      // **The new folders made base first**, after the new mods and the Update it rows and before the writes into library mods.
+      // A dropped folder has no page, so its patch layer is what its seed knows, the archive's md5 for one unpacked from an archive, named after what it was dropped as.
       final decided = patchDecision;
       final overBase = decided == null
           ? const PatchBaseWrites()
@@ -1585,8 +1518,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
       }
       if (mounted && updates.failures.isNotEmpty) showNotificationLines(context, updates.failures);
 
-      // A refusal says what it was, beside whatever the updates and the drop's other copies came to. Only a genuine
-      // "you already have these" carries no failure.
+      // A refusal says what it was, beside whatever the updates and the drop's other copies came to. Only a genuine "you already have these" carries no failure.
       for (final result in importResults) {
         if (result.failure case final failure? when mounted && result.imported.isEmpty && overBase.made.isEmpty) {
           final lines = importFailureMessage(
@@ -1599,8 +1531,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         }
       }
 
-      // Nothing imported *and* nothing to write into an existing mod. With a
-      // patch write pending this is an install going fine, not a duplicate.
+      // Nothing imported *and* nothing to write into an existing mod. With a patch write pending this is an install going fine, not a duplicate.
       if (importedMods.isEmpty && updates.updated.isEmpty && (patchDecision?.writes.isEmpty ?? true)) {
         // Очищаємо тимчасові папки якщо імпорт не вдався
         if (tempFoldersToCleanup.isNotEmpty) {
@@ -1647,9 +1578,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
             if (!overBase.made.contains(planned)) ...mod.sources.keys,
       };
 
-      // **The writes into library mods, now the new folders exist.** They are update-shaped — deactivate, snapshot,
-      // place, reactivate. Shared with the marketplace install, so the two cannot do different things with the same
-      // answer.
+      // **The writes into library mods, now the new folders exist.** They are update-shaped — deactivate, snapshot, place, reactivate.
+      // Shared with the marketplace install, so the two cannot do different things with the same answer.
       if (patchDecision != null && modsPath != null) {
         final targets = [for (final write in patchDecision.writes.values) write.into];
         if (targets.isNotEmpty) {
@@ -1702,8 +1632,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         if (mounted) await ref.read(libraryProvider.notifier).rescan();
       }
 
-      // **Turn on after import**, for the mods this import created and not for the ones it updated, which are put
-      // back as they were.
+      // **Turn on after import**, for the mods this import created and not for the ones it updated, which are put back as they were.
       if (review.turnOn && importedMods.isNotEmpty && mounted) {
         final turned = await turnOnNewMods(context, importedMods, ask: true);
         if (turned.failed.isNotEmpty && mounted) {
@@ -1711,9 +1640,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         }
       }
 
-      // Reported once, here: nothing re-attempts an origin write, because it
-      // happens at ingest and never during a scan. Without this the mod would
-      // just be silently untracked for updates with no explanation.
+      // Reported once, here: nothing re-attempts an origin write, because it happens at ingest and never during a scan.
+      // Without this the mod would just be silently untracked for updates with no explanation.
       final originFailures = modManagerService.takeOriginWriteFailures();
       if (originFailures.isNotEmpty && mounted) {
         context.notify.warning(
@@ -1745,10 +1673,8 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
         await cleanupTempFolders();
       }
 
-      // Nothing new to report: every folder went into a mod that already
-      // exists, and the change is not visible as a card. The "patch applied"
-      // notification is the report for that, and a dialog announcing
-      // "0 mods imported" over it is worse than no dialog.
+      // Nothing new to report: every folder went into a mod that already exists, and the change is not visible as a card.
+      // The "patch applied" notification is the report for that, and a dialog announcing "0 mods imported" over it is worse than no dialog.
       if (mounted && importedMods.isNotEmpty) {
         // Показуємо детальне повідомлення про успіх
         final palette = ZenithPalette.of(context);
@@ -1834,12 +1760,10 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
 
   /// The review's rows: one per mod the import will create, with the name and character the app would give it.
   ///
-  /// The character is the one [asked] in the folders window, else the one the user dropped on, else the guess from the
-  /// names, else none, and the review asks. What a mod of an agent with members changes comes from the window, else the
-  /// tile or tab it was dropped on, else the names ([guessImport]).
+  /// The character is the one [asked] in the folders window, else the one the user dropped on, else the guess from the names, else none, and the review asks.
+  /// What a mod of an agent with members changes comes from the window, else the tile or tab it was dropped on, else the names ([guessImport]).
   ///
-  /// Each of [folders] becomes a mod of its own, named after the folder unless [names] gives another name. Each entry
-  /// of [combined] becomes one mod holding its folders.
+  /// Each of [folders] becomes a mod of its own, named after the folder unless [names] gives another name. Each entry of [combined] becomes one mod holding its folders.
   Future<List<ImportItem>> _importItems({
     required List<String> folders,
     required List<({List<String> folders, String name})> combined,
@@ -1946,8 +1870,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
     return [...items, ...combinedItems];
   }
 
-  /// The mods of [library] that are a patch with nothing under it, read from their folders; only those with the name of
-  /// a patch among [items], since only a patch asks.
+  /// The mods of [library] that are a patch with nothing under it, read from their folders; only those with the name of a patch among [items], since only a patch asks.
   Future<Set<String>> _patchesNamedLike(List<ImportItem> items, List<ModInfo> library, String modsPath) async {
     final names = {for (final item in items) if (item.isPatch) item.name.trim().toLowerCase()};
     final scan = await scanPlannedMods([
@@ -2148,8 +2071,8 @@ class _DropCard extends StatelessWidget {
   }
 }
 
-/// What follows the pointer while a card is dragged, the `Members` board's slip: the mod's thumbnail and name, where
-/// it is filed now for an agent with members ("from All three"), and the move mark.
+/// What follows the pointer while a card is dragged, the `Members` board's slip:
+/// the mod's thumbnail and name, where it is filed now for an agent with members ("from All three"), and the move mark.
 class _DragSlip extends StatelessWidget {
   const _DragSlip({required this.mod});
 

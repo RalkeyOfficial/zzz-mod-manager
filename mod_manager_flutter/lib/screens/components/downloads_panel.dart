@@ -39,11 +39,10 @@ import 'update_run_words.dart';
 import 'update_undo_action.dart';
 import 'zenith_controls.dart';
 
-/// The Downloads panel as a route on the root `Navigator`: from the right edge, under the title bar, over a scrim
-/// that covers the sidebar and the page.
+/// The Downloads panel as a route on the root `Navigator`: from the right edge, under the title bar, over a scrim that covers the sidebar and the page.
 ///
-/// A route rather than an overlay entry, so it opens above whatever is on screen, a dialog included, and a question
-/// dialog the host opens from a row lands above it. Escape, the scrim and the panel's own × close it.
+/// A route rather than an overlay entry, so it opens above whatever is on screen, a dialog included, and a question dialog the host opens from a row lands above it.
+/// Escape, the scrim and the panel's own × close it.
 class DownloadsPanelRoute extends RawDialogRoute<void> {
   DownloadsPanelRoute(BuildContext context)
       : super(
@@ -77,8 +76,7 @@ class DownloadsPanelRoute extends RawDialogRoute<void> {
 /// Everything the app is fetching or has fetched this session, grouped by what it needs (`docs/downloads.md` §13).
 ///
 /// The Working notification says how far along a download is; this says what, exactly, and lets the user change it.
-/// Finished rows stay until they are cleared, since a row that vanished on its own would take the only record of a
-/// failure with it.
+/// Finished rows stay until they are cleared, since a row that vanished on its own would take the only record of a failure with it.
 class DownloadsPanel extends ConsumerStatefulWidget {
   const DownloadsPanel({
     super.key,
@@ -230,13 +228,11 @@ class _DownloadsPanelState extends ConsumerState<DownloadsPanel> {
     );
   }
 
-  /// Turn on: the enable the library's switch runs, One at a time included, in turn with the library's other presses,
-  /// and after a running bulk action of the All mods table has ended. A mod that would turn off a mod covering other
-  /// members of an agent asks first, as the switch does ([turnOnAsking]).
+  /// Turn on: the enable the library's switch runs, One at a time included, in turn with the library's other presses, and after a running bulk action of the All mods table has ended.
+  /// A mod that would turn off a mod covering other members of an agent asks first, as the switch does ([turnOnAsking]).
   Future<void> _turnOn(String modId) => turnOnAsking(context, modId, enabler: widget.enabler);
 
-  /// Show: the mod in the Characters view with its details panel open, the panel closed; for a saved archive, the
-  /// folder it is in.
+  /// Show: the mod in the Characters view with its details panel open, the panel closed; for a saved archive, the folder it is in.
   Future<void> _show(DownloadJob job) async {
     final notify = context.notify;
     final loc = context.loc;
@@ -405,8 +401,7 @@ class _RowCallbacks {
   DateTime? heldFileDate(DownloadJob job, [String? modId]) =>
       checks[modId ?? job.update?.primary.modId]?.installedFile?.dateAdded;
 
-  /// The character the row is about: the one the job named, the one the install filed it under, else the installed
-  /// mod's own as the library reads it.
+  /// The character the row is about: the one the job named, the one the install filed it under, else the installed mod's own as the library reads it.
   String? characterOf(DownloadJob job) {
     if (job.characterId ?? job.filedUnder case final id?) return id;
     for (final folder in job.installed) {
@@ -739,8 +734,8 @@ class _NameAndLine extends StatelessWidget {
       Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [name, file, line]);
 }
 
-/// Which file of the mod page the row is, the design's `.fl`: the file name in mono, and the author's variant text
-/// in quotes beside it in grey, so two files of one mod read apart. The name gives way first.
+/// Which file of the mod page the row is, the design's `.fl`: the file name in mono, and the author's variant text in quotes beside it in grey, so two files of one mod read apart.
+/// The name gives way first.
 class _FileLine extends StatelessWidget {
   const _FileLine(this.file);
 
@@ -782,9 +777,8 @@ class _FileLine extends StatelessWidget {
   }
 }
 
-/// The row's 56×42 lead: the mod page's first image on the character's element tile, the misc tile for a category or
-/// Unknown, or for a waiting download its question's icon on an amber tile. A job that carries no page, as an update
-/// does not, shows the cover of its mod in the library.
+/// The row's 56×42 lead: the mod page's first image on the character's element tile, the misc tile for a category or Unknown, or for a waiting download its question's icon on an amber tile.
+/// A job that carries no page, as an update does not, shows the cover of its mod in the library.
 class _Tile extends ConsumerWidget {
   const _Tile({required this.job, required this.characterId, required this.mod});
 
@@ -900,8 +894,8 @@ class _TrailingWord extends StatelessWidget {
       );
 }
 
-/// An update row at work: downloading with its bar and real rate, unpacking with no bar, since no step of it reports
-/// how far along it is, or installing with a sweep and the part of the write that is true (`docs/update-runs.md` §2).
+/// An update row at work: downloading with its bar and real rate, unpacking with no bar,
+/// since no step of it reports how far along it is, or installing with a sweep and the part of the write that is true (`docs/update-runs.md` §2).
 class _UpdateWorking extends StatelessWidget {
   const _UpdateWorking({required this.job, required this.name, required this.file, required this.heldFileDate});
 
@@ -1245,8 +1239,7 @@ String _queuedLine(AppLocalizations loc, DownloadJob job) => switch (_sizeOf(job
       null => loc.t('downloads.queued'),
     };
 
-/// An In progress row's line. The running line has no time left: the rate is what tells a slow node from a dead
-/// one (`docs/downloads.md` §5).
+/// An In progress row's line. The running line has no time left: the rate is what tells a slow node from a dead one (`docs/downloads.md` §5).
 String _progressLine(AppLocalizations loc, DownloadJob job, _RowCallbacks actions) {
   switch (job.state) {
     case DownloadJobState.running:
@@ -1311,8 +1304,7 @@ String _finishedLine(AppLocalizations loc, DownloadJob job, _RowCallbacks action
   };
   if (job.outcome == JobOutcome.nothingInstalled) return head;
 
-  // Where the install filed it, Unknown included, since that is where to look for it. A saved archive is in no
-  // character.
+  // Where the install filed it, Unknown included, since that is where to look for it. A saved archive is in no character.
   final character = job.outcome == JobOutcome.saved ? null : actions.characterNameOf(job, loc);
   final finishedAt = job.finishedAt;
   return [

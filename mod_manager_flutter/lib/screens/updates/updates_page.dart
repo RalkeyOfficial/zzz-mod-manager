@@ -44,8 +44,7 @@ import '../dialogs/assume_current_dialog.dart';
 import '../dialogs/restore_snapshot_flow.dart' show restoreBrokenAction, watchRestoreOffered;
 import 'updates_coverage.dart';
 
-/// The Library's Updates page: how much of the library the app can check, the mods with a newer file, and the ones
-/// it can't check yet with the ways to settle them (`docs/library-screen.md` §17).
+/// The Library's Updates page: how much of the library the app can check, the mods with a newer file, and the ones it can't check yet with the ways to settle them (`docs/library-screen.md` §17).
 class UpdatesPage extends ConsumerWidget {
   const UpdatesPage({
     super.key,
@@ -89,8 +88,7 @@ class UpdatesPage extends ConsumerWidget {
           : !scanned
           ? const Center(child: CircularProgressIndicator())
           : CustomScrollView(
-              // Each section is a sliver of the scroll view itself. Inside a SliverMainAxisGroup a section below the
-              // window is placed at its bottom edge, and Tab jumps there past the rows in between.
+              // Each section is a sliver of the scroll view itself. Inside a SliverMainAxisGroup a section below the window is placed at its bottom edge, and Tab jumps there past the rows in between.
               slivers: [
                 _section(const SliverToBoxAdapter(child: _Header()), top: 24),
                 if (coverage.total > 0) _section(SliverToBoxAdapter(child: _Coverage(coverage: coverage))),
@@ -305,13 +303,11 @@ class _CoverageColors {
       };
 }
 
-/// The strip: a pill for every mod checked this session and every mod that can't be checked, with empty pills
-/// between the two to make up [_minPills]. A mod gets its pill when the check reaches it, so the empty pills turn
-/// into checked ones and, once they run out, the strip grows a pill per mod.
+/// The strip: a pill for every mod checked this session and every mod that can't be checked, with empty pills between the two to make up [_minPills].
+/// A mod gets its pill when the check reaches it, so the empty pills turn into checked ones and, once they run out, the strip grows a pill per mod.
 ///
-/// A pill that changes colour fades from the colour on screen to its new one, each a moment after the one before and
-/// a batch after the one before it (never queued far ahead), so the strip fills from the left; the pills narrow
-/// smoothly as it grows. A base-unknown or hatched pill changes at once.
+/// A pill that changes colour fades from the colour on screen to its new one, each a moment after the one before and a batch after the one before it (never queued far ahead),
+/// so the strip fills from the left; the pills narrow smoothly as it grows. A base-unknown or hatched pill changes at once.
 class _Strip extends StatefulWidget {
   const _Strip({required this.cells, required this.colors});
 
@@ -371,9 +367,8 @@ class _StripState extends State<_Strip> with SingleTickerProviderStateMixin {
       _pills = next;
       return;
     }
-    // Only one-colour pills fade, from one-colour pills: a base-unknown or hatched pill, or one replacing it, changes at
-    // once. A pill fades from the colour its old place shows now, mid-fade included, and a place the strip didn't
-    // have fades from empty.
+    // Only one-colour pills fade, from one-colour pills: a base-unknown or hatched pill, or one replacing it, changes at once.
+    // A pill fades from the colour its old place shows now, mid-fade included, and a place the strip didn't have fades from empty.
     final changed = <(int, Color)>[
       for (final (i, was, from) in pillChanges(_pills, next))
         if (widget.colors.solid(next[i]) != null && widget.colors.solid(was) != null)
@@ -396,8 +391,8 @@ class _StripState extends State<_Strip> with SingleTickerProviderStateMixin {
       _fades
         ..clear()
         ..addAll(moved);
-      // A batch starts after the last fade still waiting, so a second batch doesn't overtake the first; but never
-      // more than [_queueCap] ahead, so batches arriving faster than they fade don't leave the strip lagging.
+      // A batch starts after the last fade still waiting, so a second batch doesn't overtake the first;
+      // but never more than [_queueCap] ahead, so batches arriving faster than they fade don't leave the strip lagging.
       var first = _now;
       for (final (_, start) in _fades.values) {
         if (start > first) first = start;
@@ -454,8 +449,7 @@ class _StripState extends State<_Strip> with SingleTickerProviderStateMixin {
   }
 }
 
-/// One cell per pill, in [CoverageKind] order. Narrow cells lose their gaps, and a library too large for cells at all
-/// reads as a bar of segments.
+/// One cell per pill, in [CoverageKind] order. Narrow cells lose their gaps, and a library too large for cells at all reads as a bar of segments.
 class _StripPainter extends CustomPainter {
   _StripPainter({required this.kinds, required this.colors, double? count, this.from = const {}})
     : count = count ?? kinds.length.toDouble();
@@ -568,9 +562,8 @@ class _LegendItem extends StatelessWidget {
   }
 }
 
-/// Every mod with an update to show: the file the user has, and the newer one. A mod in an update run keeps its row
-/// until the run's finished rows are cleared, a written one with the verdict its write removed, so the row does not
-/// leave the moment it reads Updated (`docs/update-runs.md` §9).
+/// Every mod with an update to show: the file the user has, and the newer one. A mod in an update run keeps its row until the run's finished rows are cleared,
+/// a written one with the verdict its write removed, so the row does not leave the moment it reads Updated (`docs/update-runs.md` §9).
 ///
 /// A sliver, so only the rows near the screen are built: a large library can have hundreds.
 class _NewerFiles extends ConsumerWidget {
@@ -588,8 +581,7 @@ class _NewerFiles extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final checks = ref.watch(modUpdateChecksProvider);
     final checkedAt = ref.watch(libraryCheckedAtProvider);
-    // Which update jobs there are, where each stands and how many mods each holds (a pick can join a job), so a
-    // progress tick does not rebuild the list; each row watches its own job.
+    // Which update jobs there are, where each stands and how many mods each holds (a pick can join a job), so a progress tick does not rebuild the list; each row watches its own job.
     ref.watch(downloadQueueProvider.select(
       (jobs) => [
         for (final j in jobs)
@@ -833,8 +825,8 @@ class _NewerFileRow extends ConsumerWidget {
     final heading = loc.t(
       check.outcome == UpdateOutcome.updateAvailable ? 'library.updates.newer' : 'library.updates.maybe_newer',
     );
-    // No file to name: checked by date, the page changed after it; or the installed file was taken down and every
-    // file left shipped with it. The date is only quoted when it is the one the check compared by.
+    // No file to name: checked by date, the page changed after it; or the installed file was taken down and every file left shipped with it.
+    // The date is only quoted when it is the one the check compared by.
     if (file == null && check.newerFiles.isEmpty) {
       return _FileColumn(
         label: heading,
@@ -1407,8 +1399,8 @@ class _WhichFileCard extends ConsumerWidget {
     );
   }
 
-  /// Marks the mods asking "Which file?" as current, after the confirmation that lists each one, and keeps what each
-  /// base was for Undo. Reads the app's container, so leaving the page mid-run still records, reports and rescans.
+  /// Marks the mods asking "Which file?" as current, after the confirmation that lists each one, and keeps what each base was for Undo.
+  /// Reads the app's container, so leaving the page mid-run still records, reports and rescans.
   Future<void> _markAll(BuildContext context, BulkAssumeCurrentPlan plan) async {
     final loc = context.loc;
     final notify = context.notify;
@@ -1523,12 +1515,11 @@ class _MarkedCardState extends ConsumerState<_MarkedCard> {
     return Semantics(liveRegion: true, container: true, child: card);
   }
 
-  /// Puts back each marked mod's tracking from before the marking. A mod answered another way since is left as it
-  /// is. The session's verdict by date on the ones put back is dropped, since they no longer have the date; one about
-  /// a patch in the same folder stays.
+  /// Puts back each marked mod's tracking from before the marking. A mod answered another way since is left as it is.
+  /// The session's verdict by date on the ones put back is dropped, since they no longer have the date; one about a patch in the same folder stays.
   ///
-  /// A mod whose folder is being written is skipped and named, as the bulk actions do. It and any whose write fails
-  /// stay in the marking, so Undo can be pressed again for them. One whose folder is gone is named and let go.
+  /// A mod whose folder is being written is skipped and named, as the bulk actions do.
+  /// It and any whose write fails stay in the marking, so Undo can be pressed again for them. One whose folder is gone is named and let go.
   Future<void> _undo() async {
     final loc = context.loc;
     final notify = context.notify;
@@ -1598,8 +1589,7 @@ class _MarkedCardState extends ConsumerState<_MarkedCard> {
   }
 }
 
-/// The mods with no page on record, and the patches over a base nobody named. Both are settled in the tracking
-/// screen.
+/// The mods with no page on record, and the patches over a base nobody named. Both are settled in the tracking screen.
 class _OriginCard extends ConsumerWidget {
   const _OriginCard({required this.untracked, required this.baseUnknown});
 

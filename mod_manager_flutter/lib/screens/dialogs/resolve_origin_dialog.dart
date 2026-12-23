@@ -45,8 +45,7 @@ final Logger _log = Logger('metadata');
 
 /// Binds one library folder to one remote mod and file.
 ///
-/// Returns true when something was written, so the caller can rescan — the
-/// status slot is drawn from `ModInfo.origin`, which only a scan refreshes.
+/// Returns true when something was written, so the caller can rescan — the status slot is drawn from `ModInfo.origin`, which only a scan refreshes.
 ///
 /// [gateway] is injected only by tests — see [ResolveOriginGateway].
 Future<bool> showResolveOriginDialog(
@@ -90,13 +89,10 @@ class ResolveOriginResult {
   final bool markedNotFromGameBanana;
 }
 
-/// The local side of the dialog — everything it does that isn't a GameBanana
-/// request.
+/// The local side of the dialog — everything it does that isn't a GameBanana request.
 ///
-/// Production wraps the library service read through
-/// `modManagerServiceProvider`. What the indirection buys is a test seam: a
-/// recorder stands in for the whole local side, so a widget test that mounts
-/// this dialog reaches no library at all.
+/// Production wraps the library service read through `modManagerServiceProvider`.
+/// What the indirection buys is a test seam: a recorder stands in for the whole local side, so a widget test that mounts this dialog reaches no library at all.
 class ResolveOriginGateway {
   const ResolveOriginGateway(this._service, {ProviderContainer? container}) : _container = container;
 
@@ -111,9 +107,8 @@ class ResolveOriginGateway {
     return Directory(path.join(modsPath, modId));
   }
 
-  /// The copies the layers' stores hold and the folder as it stands, for planning a reorder in the dialog: `read` is
-  /// null when the folder can't be found or read whole, and when `pending`, a reorder that stopped part-way left files
-  /// that the next save puts back before it plans.
+  /// The copies the layers' stores hold and the folder as it stands, for planning a reorder in the dialog:
+  /// `read` is null when the folder can't be found or read whole, and when `pending`, a reorder that stopped part-way left files that the next save puts back before it plans.
   Future<({LayerFolder? read, bool pending})> layerFacts(String modId) async {
     final folder = await _folderOf(modId);
     if (folder == null || !await folder.exists()) return (read: null, pending: false);
@@ -122,9 +117,8 @@ class ResolveOriginGateway {
     return (read: await store.readFolder(folder), pending: false);
   }
 
-  /// Saves a new order of the patches with files, [order], moving the files it changes ([writePatchOrder]), with
-  /// [update] as the record's transform; [opened] names the layers the dialog opened on. Runs inside the caller's
-  /// write mark.
+  /// Saves a new order of the patches with files, [order], moving the files it changes ([writePatchOrder]), with [update] as the record's transform;
+  /// [opened] names the layers the dialog opened on. Runs inside the caller's write mark.
   Future<PatchOrderResult> writeOrder(
     String modId,
     ModOrigin? Function(ModOrigin? current) update, {
@@ -154,8 +148,7 @@ class ResolveOriginGateway {
     return result;
   }
 
-  /// The oldest file in the mod folder, when the sidecar records no install
-  /// date of its own.
+  /// The oldest file in the mod folder, when the sidecar records no install date of its own.
   Future<DateTime?> installDateProxy(String modId) async =>
       (await _service).installDateProxy(modId);
 
@@ -179,23 +172,15 @@ typedef _PatchEntry = ({ModDownload download, int? index, CompanionNamed? staged
 /// Update tracking (board `TrackingModal`): **bind this folder to a remote mod and file**,
 /// and record the patches copied into it by hand, in the order they go on.
 ///
-/// Every rule about what an answer is allowed to claim lives in
-/// `services/origin_resolution.dart`; this is the surface around it. Three
-/// things about the surface are decisions rather than layout, so they are
-/// recorded here:
+/// Every rule about what an answer is allowed to claim lives in `services/origin_resolution.dart`; this is the surface around it.
+/// Three things about the surface are decisions rather than layout, so they are recorded here:
 ///
-/// - **Every suggestion says why.** A ranked list with no visible reason is
-///   indistinguishable from a ranked list with a wrong reason, and the user is
-///   the only one who can tell them apart.
-/// - **Two escape hatches are always one click away.** "I don't know which"
-///   and "not from GameBanana" are not failure paths — for most of a legacy
-///   library they are the *correct* answers, and burying them would make the
-///   dialog something to abandon rather than finish.
-/// - **The content filter degrades to blur here, never to omit.** Elsewhere
-///   `hide` drops a flagged mod from the list; doing that in a search the user
-///   is running to identify a mod they *already own* would make that mod
-///   permanently unresolvable, with no hint as to why. Blurring keeps the
-///   setting's promise without breaking the screen.
+/// - **Every suggestion says why.** A ranked list with no visible reason is indistinguishable from a ranked list with a wrong reason, and the user is the only one who can tell them apart.
+/// - **Two escape hatches are always one click away.** "I don't know which" and "not from GameBanana" are not failure paths —
+///   for most of a legacy library they are the *correct* answers, and burying them would make the dialog something to abandon rather than finish.
+/// - **The content filter degrades to blur here, never to omit.** Elsewhere `hide` drops a flagged mod from the list;
+///   doing that in a search the user is running to identify a mod they *already own* would make that mod permanently unresolvable, with no hint as to why.
+///   Blurring keeps the setting's promise without breaking the screen.
 ///
 /// The steps' parts are in `resolve_origin_view.dart`.
 class ResolveOriginDialog extends ConsumerStatefulWidget {
@@ -222,22 +207,18 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
         container: ProviderScope.containerOf(context, listen: false),
       );
 
-  /// The identity currently on the table — from the sidecar, or whatever the
-  /// user has since picked. Null puts step 1 in its search state, which
-  /// [IdentitySearchPanel] owns entirely — including the seeded search it runs
-  /// on the way in.
+  /// The identity currently on the table — from the sidecar, or whatever the user has since picked.
+  /// Null puts step 1 in its search state, which [IdentitySearchPanel] owns entirely — including the seeded search it runs on the way in.
   int? _modId;
 
   /// The search result [_modId] was picked from, which names the submitter and the character the record does not.
   GbMod? _picked;
 
   /// The install date used for ranking and for the "I don't know which file" baseline.
-  /// Probed when the sidecar has none, since a mod that never had a
-  /// `source_url` was never walked by the offline backfill.
+  /// Probed when the sidecar has none, since a mod that never had a `source_url` was never walked by the offline backfill.
   DateTime? _installedAt;
 
-  /// The record `fetchModRecord` returns — the request and cache entry the
-  /// update dialog uses too.
+  /// The record `fetchModRecord` returns — the request and cache entry the update dialog uses too.
   GbMod? _record;
   Object? _recordError;
   bool _loadingRecord = false;
@@ -265,8 +246,7 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   String? _orderNote;
 
   /// The stores and the folder as the dialog opened, which step 3's moves are planned against.
-  /// Null until read, and when they can't be or a reorder left part-way waits to be put back: a save that moves files
-  /// then plans at the write alone.
+  /// Null until read, and when they can't be or a reorder left part-way waits to be put back: a save that moves files then plans at the write alone.
   LayerFacts? _facts;
 
   /// Whether another write is changing this mod's files now, and what it said it is, as of the last build.
@@ -281,16 +261,13 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   @override
   void initState() {
     super.initState();
-    // **What the folder is** — its bottom layer. This dialog's identity step
-    // answers "which mod is this?", and a patch written on top of it does not
-    // change the answer.
+    // **What the folder is** — its bottom layer. This dialog's identity step answers "which mod is this?", and a patch written on top of it does not change the answer.
     _modId = _origin?.base?.modId;
     _installedAt = _origin?.installedAt;
     _dontKnow = _dontKnowOnRecord;
     _order = [for (var i = 1; i < (_origin?.downloads.length ?? 0); i++) i];
-    // A mod the user declared their own renders one notice and one button, and
-    // `build` shows nothing a mod page could fill in — so fetching one is a
-    // round trip whose result can never be displayed.
+    // A mod the user declared their own renders one notice and one button, and `build` shows nothing a mod page could fill in —
+    // so fetching one is a round trip whose result can never be displayed.
     if (_origin?.tracking == OriginTracking.off) return;
     if (_modId case final id?) _loadRecord(id);
     if (_installedAt == null) _probeInstallDate();
@@ -334,17 +311,12 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
 
   /// Fills in the install date for a mod whose sidecar has none.
   ///
-  /// Runs **concurrently with the record fetch**, so it can land on either side
-  /// of it — and the ranking it feeds is recomputed on every build, so the list
-  /// itself always catches up. What does not catch up on its own is the *default
-  /// selection*, which runs once when the record arrives. Nothing that
-  /// preselects depends on the date today (a hash match and a single-file mod
-  /// are both date-independent), so re-running it is insurance rather than a
-  /// fix — but it costs a line, and the alternative is a rule whose correctness
-  /// depends on how fast a folder walk finished.
+  /// Runs **concurrently with the record fetch**, so it can land on either side of it — and the ranking it feeds is recomputed on every build, so the list itself always catches up.
+  /// What does not catch up on its own is the *default selection*, which runs once when the record arrives.
+  /// Nothing that preselects depends on the date today (a hash match and a single-file mod are both date-independent), so re-running it is insurance rather than a fix —
+  /// but it costs a line, and the alternative is a rule whose correctness depends on how fast a folder walk finished.
   ///
-  /// Guarded on nothing being selected yet, so a user who picked a row while the
-  /// walk was still running keeps their choice.
+  /// Guarded on nothing being selected yet, so a user who picked a row while the walk was still running keeps their choice.
   Future<void> _probeInstallDate() async {
     final probed = await _gateway.installDateProxy(widget.mod.id);
     if (!mounted || probed == null) return;
@@ -418,10 +390,8 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
         base.baselineRemoteDate != null;
   }
 
-  /// The date a fresh "I don't know which file" records,
-  /// as `assumeCurrent` derives it: the install date, floored at the page's creation date.
-  /// A base named under a patch takes the page's date alone, as the step that names it does,
-  /// since the folder's install date is the patch's.
+  /// The date a fresh "I don't know which file" records, as `assumeCurrent` derives it: the install date, floored at the page's creation date.
+  /// A base named under a patch takes the page's date alone, as the step that names it does, since the folder's install date is the patch's.
   DateTime? get _freshBaseline {
     final created = _record?.dateAdded;
     if (_baseUnderPatch) return created;
@@ -478,8 +448,8 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
     return uids.contains(null) ? null : uids.cast<String>();
   }
 
-  /// Whether step 3 puts the recorded patches with files in a new order. Such a save always goes through the write
-  /// that moves files, which plans against the folder as it is then and records the order alone when nothing moves.
+  /// Whether step 3 puts the recorded patches with files in a new order.
+  /// Such a save always goes through the write that moves files, which plans against the folder as it is then and records the order alone when nothing moves.
   bool get _fileOrderChanged {
     final origin = _origin;
     if (origin == null) return false;
@@ -490,8 +460,8 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
     return false;
   }
 
-  /// What saving step 3's order would move, from the stores as the dialog opened, for the line under the list and the
-  /// snap-back: null while they are unread or unreadable, and when the patches with files are in their recorded order.
+  /// What saving step 3's order would move, from the stores as the dialog opened, for the line under the list and the snap-back:
+  /// null while they are unread or unreadable, and when the patches with files are in their recorded order.
   LayerMovePlan? get _plan {
     final facts = _facts;
     final order = _stagedFileOrder;
@@ -536,21 +506,16 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
           if (patch.download.fileId case final id?) id,
       };
 
-  /// The file the base will record: the picked row,
-  /// else the one on record while step 1 still names that page and step 2 is not "I don't know which file".
+  /// The file the base will record: the picked row, else the one on record while step 1 still names that page and step 2 is not "I don't know which file".
   int? get _baseFileId =>
       _selectedFile?.idRow ?? (_modId == _origin?.base?.modId && !_dontKnow ? _origin?.base?.fileId : null);
 
-  /// Selects the row the block already names, or failing that whatever the
-  /// resolution rule says may be preselected — a banked-hash match or a mod
-  /// with exactly one file. A merely *suggested* row is left unselected on
-  /// purpose: guesses may inform, never drive. Nothing is selected while step 2's answer is "I don't know which file".
+  /// Selects the row the block already names, or failing that whatever the resolution rule says may be preselected — a banked-hash match or a mod with exactly one file.
+  /// A merely *suggested* row is left unselected on purpose: guesses may inform, never drive. Nothing is selected while step 2's answer is "I don't know which file".
   ///
   /// **The recorded file comes first, and it is not a suggestion.**
-  /// Opening on a mod the user had already resolved, with nothing selected,
-  /// would leave the dialog unable to state its own subject's answer, so it is selected *and says why*:
-  /// every selected row carries a chip naming what put it there,
-  /// so "on record" and "our best guess" cannot be mistaken for one another.
+  /// Opening on a mod the user had already resolved, with nothing selected, would leave the dialog unable to state its own subject's answer, so it is selected *and says why*:
+  /// every selected row carries a chip naming what put it there, so "on record" and "our best guess" cannot be mistaken for one another.
   void _applyDefaultSelection() {
     if (_dontKnow) return;
     if (_summary.fileId case final recorded? when _modId == _origin?.base?.modId) {
@@ -558,8 +523,7 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
         if (candidate.file.idRow != recorded) continue;
         setState(() {
           _selectedFile = candidate.file;
-          // The recorded tier is preserved by `pickFile` rather than re-derived
-          // here; a hash match on the same row still reports itself as exact.
+          // The recorded tier is preserved by `pickFile` rather than re-derived here; a hash match on the same row still reports itself as exact.
           _selectionIsExact = candidate.isExact;
         });
         return;
@@ -595,11 +559,9 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
 
   /// Whether the identity itself needs writing, as opposed to only the file.
   ///
-  /// False when the sidecar already names this mod at a tier the user or a
-  /// download established — then the only decision being written is the file,
-  /// and [OriginResolution.pickFile]'s guard stays live: if the sidecar was
-  /// rebound while this dialog was open, the write abandons instead of
-  /// attaching a file id to somebody else's mod.
+  /// False when the sidecar already names this mod at a tier the user or a download established —
+  /// then the only decision being written is the file, and [OriginResolution.pickFile]'s guard stays live:
+  /// if the sidecar was rebound while this dialog was open, the write abandons instead of attaching a file id to somebody else's mod.
   bool get _identityNeedsWrite {
     final base = _origin?.base;
     if (base == null || base.modId != _modId) return true;
@@ -609,19 +571,14 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
 
   /// Whether Save would change anything on disk.
   ///
-  /// A file selection counts unless it re-states exactly what is already
-  /// recorded, at the same tier. That exception arrives with the recorded row
-  /// being preselected: without it Save is live the moment the dialog opens on
-  /// an already-resolved mod, and pressing it rewrites the block byte-for-byte,
-  /// closes and triggers a rescan — which reads as though it did something.
+  /// A file selection counts unless it re-states exactly what is already recorded, at the same tier.
+  /// That exception arrives with the recorded row being preselected: without it Save is live the moment the dialog opens on an already-resolved mod,
+  /// and pressing it rewrites the block byte-for-byte, closes and triggers a rescan — which reads as though it did something.
   ///
-  /// **Asked of the write path rather than re-derived**, by running the same
-  /// transform Save would and comparing the result to what is on record. The
-  /// two must not be able to disagree, and the cases where they could are not
-  /// obvious ones: re-picking a row recorded at `inferred` looks like a no-op
-  /// but is the confirmation that tier is waiting for, while re-picking one
-  /// recorded at `exact` genuinely changes nothing. `ModOrigin` has value
-  /// equality, so this costs a comparison.
+  /// **Asked of the write path rather than re-derived**, by running the same transform Save would and comparing the result to what is on record.
+  /// The two must not be able to disagree, and the cases where they could are not obvious ones:
+  /// re-picking a row recorded at `inferred` looks like a no-op but is the confirmation that tier is waiting for, while re-picking one recorded at `exact` genuinely changes nothing.
+  /// `ModOrigin` has value equality, so this costs a comparison.
   ///
   /// "I don't know which file" counts unless it is the answer on record. A patch added, taken off or moved in step 3,
   /// and "This is just one mod after all", are always something to save,
@@ -736,9 +693,8 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
 
     return (current) {
       var next = identityNeedsWrite ? OriginResolution.bind(current, modId, name: name) : current;
-      // Recorded even when the user changed nothing about it, because a folder
-      // bound for the first time has no install date of its own — and the
-      // "I don't know which file" baseline and the file ranking both need one.
+      // Recorded even when the user changed nothing about it, because a folder bound for the first time has no install date of its own —
+      // and the "I don't know which file" baseline and the file ranking both need one.
       if (next != null && next.installedAt == null && installedAt != null) {
         next = next.copyWith(
           installedAt: installedAt,
@@ -760,13 +716,10 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   /// Writes [answer], what steps 1 and 2 say, in one transform with step 3's staged changes.
   ///
   /// The removals go first, so a file a removed patch held is free for [answer] to pick;
-  /// then the answer; then the patches in step 3's order, the added ones among them.
-  /// A patch added here records no files. A new order that changes which patch's file is in place moves those files
-  /// first ([ResolveOriginGateway.writeOrder]), with this transform as its record.
-  /// [baseUnder] is the mod a patch with no base named applies to,
-  /// inserted under the folder's own layer once the answer is on it.
-  /// "This is just one mod after all" takes the base off last,
-  /// and clears `ingest.patch_files` unless a patch left has a list of its own files to derive it from:
+  /// then the answer; then the patches in step 3's order, the added ones among them. A patch added here records no files.
+  /// A new order that changes which patch's file is in place moves those files first ([ResolveOriginGateway.writeOrder]), with this transform as its record.
+  /// [baseUnder] is the mod a patch with no base named applies to, inserted under the folder's own layer once the answer is on it.
+  /// "This is just one mod after all" takes the base off last, and clears `ingest.patch_files` unless a patch left has a list of its own files to derive it from:
   /// the list it held named the folder's own files as a patch, and the next update would set them aside.
   Future<void> _writeAnswer(
     ModOrigin? Function(ModOrigin? current) answer, {
@@ -826,11 +779,8 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   /// **Never fills metadata**, whatever the checkbox says, and writes none of step 3's staged patches:
   /// the mod is declared not from GameBanana, so neither its page's data nor its patches' pages are watched.
   ///
-  /// The checkbox sits above this button in the same scrolling column, so ticking
-  /// "download the description" and then answering "actually, not from
-  /// GameBanana" is an ordinary thing to do — and honouring both would write
-  /// that mod page's description, gallery and tags into a mod the user has just
-  /// declared isn't from there.
+  /// The checkbox sits above this button in the same scrolling column, so ticking "download the description" and then answering "actually, not from GameBanana" is an ordinary thing to do —
+  /// and honouring both would write that mod page's description, gallery and tags into a mod the user has just declared isn't from there.
   Future<void> _stopTracking() => _write(
         (current) => OriginResolution.stopTracking(current),
         fillMetadata: false,
@@ -845,15 +795,11 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
 
   /// Runs one decision through the write path and closes on success.
   ///
-  /// The transform is applied to the sidecar **as it is on disk now**, not to
-  /// the block this dialog was opened with — see
-  /// `ModMetadataRepository.updateOrigin`.
-  /// [fillMetadata] gates the optional fill on top of the checkbox:
-  /// only the answers that *endorse* the mod page may pull data from it.
+  /// The transform is applied to the sidecar **as it is on disk now**, not to the block this dialog was opened with — see `ModMetadataRepository.updateOrigin`.
+  /// [fillMetadata] gates the optional fill on top of the checkbox: only the answers that *endorse* the mod page may pull data from it.
   /// [outcome] is what the dialog answers its caller once the write lands.
   /// [movesFiles] is a save that changes the order of the patches with files: it runs as the write that moves files,
-  /// which no other write of the mod may be running beside, checked again here, and which names its layers by uid,
-  /// so a stack the dialog holds without them declines.
+  /// which no other write of the mod may be running beside, checked again here, and which names its layers by uid, so a stack the dialog holds without them declines.
   Future<void> _write(
     ModOrigin? Function(ModOrigin? current) update, {
     bool fillMetadata = true,
@@ -897,14 +843,10 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
     final ok = result.ok;
 
     if (ok && fillMetadata && _alsoFillMetadata && _record != null) {
-      // Best-effort and deliberately not gating the result: the tracking data is
-      // what the user came here to set, and a failed gallery fetch must not read
-      // as a failed resolve. The fill rule is "fill absence, never displace", so
-      // it cannot damage what the mod already had either.
+      // Best-effort and deliberately not gating the result: the tracking data is what the user came here to set, and a failed gallery fetch must not read as a failed resolve.
+      // The fill rule is "fill absence, never displace", so it cannot damage what the mod already had either.
       //
-      // The one step that fetches the full mod page: the description, tags,
-      // category and gallery are not what `Mod/Multi` is asked for, and the
-      // description is most of a profile's size.
+      // The one step that fetches the full mod page: the description, tags, category and gallery are not what `Mod/Multi` is asked for, and the description is most of a profile's size.
       try {
         final profile = await ref
             .read(gameBananaClientProvider)
@@ -920,9 +862,8 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
 
     if (ok) {
       // **A verdict outlives the block it was computed from, and must not.**
-      // The update dialog skips re-checking when one is stored, so a folder
-      // rebound or given a second identity here would go on showing an answer
-      // about what it used to be. Dropping it makes the next open ask again.
+      // The update dialog skips re-checking when one is stored, so a folder rebound or given a second identity here would go on showing an answer about what it used to be.
+      // Dropping it makes the next open ask again.
       final checks = ref.read(modUpdateChecksProvider.notifier);
       checks.state = {...checks.state}..remove(widget.mod.id);
     }
@@ -977,8 +918,8 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
     };
   }
 
-  /// The warning's body for a save that moves files and left some where the new order puts them: this one stopped
-  /// part-way, or an earlier one still could not be finished. Either way the mod is left off.
+  /// The warning's body for a save that moves files and left some where the new order puts them: this one stopped part-way, or an earlier one still could not be finished.
+  /// Either way the mod is left off.
   String? _orderPartWay(PatchOrderResult result) => switch (result.outcome) {
         PatchOrderOutcome.partial => loc.plural('mods.resolve.save_order_partial', result.notPutBack,
             params: {'mod': widget.mod.name, 'count': '${result.notPutBack}'}),
@@ -1212,10 +1153,8 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
           )
         else
           FilledButton(
-            // Disabled when there is nothing left to record — the identity is
-            // already confirmed and no file has been picked. Enabled, it would
-            // write the block back byte-for-byte, close, and trigger a rescan,
-            // which reads as though it did something.
+            // Disabled when there is nothing left to record — the identity is already confirmed and no file has been picked.
+            // Enabled, it would write the block back byte-for-byte, close, and trigger a rescan, which reads as though it did something.
             onPressed: _canSave ? _save : null,
             child: Text(loc.t(tracked ? 'mods.resolve.save' : 'mods.resolve.start')),
           ),
@@ -1318,11 +1257,8 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
     );
   }
 
-  /// Step 2: the file list and its note,
-  /// or with "I don't know which file" as the answer, the dated card that says what it records.
-  /// The link that gives that answer sits at the right of the step's heading,
-  /// and is disabled with its reason when no date can be worked out,
-  /// since `assumed_latest` without one compares against nothing.
+  /// Step 2: the file list and its note, or with "I don't know which file" as the answer, the dated card that says what it records.
+  /// The link that gives that answer sits at the right of the step's heading, and is disabled with its reason when no date can be worked out, since `assumed_latest` without one compares against nothing.
   Widget _fileStep() {
     final fresh = _freshBaseline;
     final date = _dontKnow ? _datedDate : null;
@@ -1374,8 +1310,7 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
 
   TextStyle? get _note => Theme.of(context).textTheme.bodySmall?.copyWith(color: ZenithPalette.of(context).text3);
 
-  /// Step 3, the patches on top in the order they go on,
-  /// and in a folder recorded as a patch with nothing named under it, the card that names the mod it patches.
+  /// Step 3, the patches on top in the order they go on, and in a folder recorded as a patch with nothing named under it, the card that names the mod it patches.
   ///
   /// A patch whose files Zenith knows has no ×:
   /// forgetting that record while the files stay is worse than doing nothing,
@@ -1483,8 +1418,7 @@ class _ResolveOriginDialogState extends ConsumerState<ResolveOriginDialog> {
   }
 
   /// "This is just one mod after all" in a patch-shaped folder with a base named:
-  /// a quiet button that stages taking the base off,
-  /// and once staged, what Save will do with a button that takes it back.
+  /// a quiet button that stages taking the base off, and once staged, what Save will do with a button that takes it back.
   Widget _oneModAfterAllControl(Map<int, GbMod> pages) {
     if (!_oneModAfterAll) {
       return Align(

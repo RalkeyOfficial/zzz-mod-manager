@@ -1046,6 +1046,21 @@ void main() {
       return seeded;
     }
 
+    test('a job claimed the moment its question is answered already holds the skip given with the answer', () {
+      final mods = [baseOf('P', 1), baseOf('S', 1)];
+      final seeded = seed([
+        updateJob(1, state: DownloadJobState.waiting, mods: mods)
+            .withUpdateWait(const UpdateWait(UpdateQuestionKind.patchShaped, modId: 'S')),
+      ]);
+      // As the host does: it claims from inside the queue's change, before the answer returns.
+      DownloadJob? claimed;
+      container.listen(downloadQueueProvider, (_, _) => claimed ??= seeded.claimNextUpdateUnpack());
+
+      seeded.answerUpdate(1, asking: 0, skipping: UpdateModResult.skipped(mods[1], UpdateSkipReason.skippedByUser));
+      expect(claimed?.seq, 1);
+      expect(claimed?.resultFor('S')?.skipReason, UpdateSkipReason.skippedByUser);
+    });
+
     test("a job its stage skips as a whole takes its first mod's reason, here the user's Skip of it", () {
       skippedAt('P').settleUpdate(1, const UpdateStageSkipped(UpdateSkipReason.beingWritten));
       expect(jobOf(1).skipReason, UpdateSkipReason.skippedByUser);

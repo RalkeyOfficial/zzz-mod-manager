@@ -36,13 +36,10 @@ void logUpdateQuestionSkip(DownloadJob job, UpdateQuestionKind? question, Update
 
 /// The mod-archive downloader.
 ///
-/// Shared rather than per-screen so the resume bookkeeping in
-/// `<appData>/downloads` has a single owner, and so a download survives the
-/// user navigating away from the screen that started it.
+/// Shared rather than per-screen so the resume bookkeeping in `<appData>/downloads` has a single owner, and so a download survives the user navigating away from the screen that started it.
 ///
-/// Lives here rather than in the `state_providers.dart` registry because
-/// [DownloadQueue] is its only consumer and the two would otherwise import each
-/// other. The registry carries a pointer.
+/// Lives here rather than in the `state_providers.dart` registry because [DownloadQueue] is its only consumer and the two would otherwise import each other.
+/// The registry carries a pointer.
 final downloadServiceProvider = Provider<DownloadService>((ref) {
   final service = DownloadService();
   ref.onDispose(service.close);
@@ -51,10 +48,8 @@ final downloadServiceProvider = Provider<DownloadService>((ref) {
 
 /// Every transfer the app is making, in the order it was asked for.
 ///
-/// One instance for the whole session. Nothing here is persisted: a queue
-/// restored from disk would start re-fetching files on launch, and the partials
-/// on disk are already the durable half — an interrupted job is resumed by
-/// asking for it again, not by remembering that it was asked for.
+/// One instance for the whole session. Nothing here is persisted: a queue restored from disk would start re-fetching files on launch,
+/// and the partials on disk are already the durable half — an interrupted job is resumed by asking for it again, not by remembering that it was asked for.
 final downloadQueueProvider =
     NotifierProvider<DownloadQueue, List<DownloadJob>>(DownloadQueue.new);
 
@@ -91,16 +86,12 @@ class UpdateFailed extends UpdateEnd {
 
 /// Runs downloads with a concurrency cap, and remembers what each one was for.
 ///
-/// **The queue moves bytes and nothing else.** What happens when a transfer
-/// lands — importing the archive, saying where it went — belongs to
-/// `DownloadQueueHost`, a widget mounted above the tabs: those steps need
-/// localized strings and can raise a dialog, and neither is available here. The
-/// handover is the [DownloadJobState.downloaded] state, which is why that is a
-/// real state rather than an instant.
+/// **The queue moves bytes and nothing else.** What happens when a transfer lands — importing the archive, saying where it went —
+/// belongs to `DownloadQueueHost`, a widget mounted above the tabs: those steps need localized strings and can raise a dialog, and neither is available here.
+/// The handover is the [DownloadJobState.downloaded] state, which is why that is a real state rather than an instant.
 ///
-/// That split is what makes backgrounding possible at all: a tab's
-/// `BuildContext` dies on the next tab switch, so work that outlives the press
-/// which started it cannot be owned by a tab. See `docs/downloads.md` §8.
+/// That split is what makes backgrounding possible at all: a tab's `BuildContext` dies on the next tab switch, so work that outlives the press which started it cannot be owned by a tab.
+/// See `docs/downloads.md` §8.
 class DownloadQueue extends Notifier<List<DownloadJob>> {
   final Map<int, DownloadHandle> _handles = {};
   final Map<int, StreamSubscription<DownloadProgress>> _subscriptions = {};
@@ -126,12 +117,9 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
 
   /// Asks for a file, or hands back the job already fetching it.
   ///
-  /// De-duplicated on the **file id** rather than the url, because that is the
-  /// identity GameBanana guarantees and it is what a double-click on the same
-  /// row means. Only non-terminal jobs count: pressing Download again after a
-  /// failure is a request to retry, not a duplicate. A paused job for the file is
-  /// resumed, since the press asks for the file, and from then on does what this
-  /// press asks: its intent, its character and member, and its Turn on.
+  /// De-duplicated on the **file id** rather than the url, because that is the identity GameBanana guarantees and it is what a double-click on the same row means.
+  /// Only non-terminal jobs count: pressing Download again after a failure is a request to retry, not a duplicate.
+  /// A paused job for the file is resumed, since the press asks for the file, and from then on does what this press asks: its intent, its character and member, and its Turn on.
   DownloadJob enqueue({
     required GbFile file,
     required String subject,
@@ -253,10 +241,8 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     final url = Uri.tryParse(raw);
 
     if (url == null) {
-      // Arrives as a failed row rather than as a null return. Callers read a
-      // null as "already reported", so refusing quietly here would make pressing
-      // Download do nothing at all — and a panel that omits the one job which
-      // could not start is the same silence one layer down.
+      // Arrives as a failed row rather than as a null return. Callers read a null as "already reported", so refusing quietly here would make pressing Download do nothing at all —
+      // and a panel that omits the one job which could not start is the same silence one layer down.
       final job = DownloadJob(
         seq: seq,
         request: DownloadRequest(url: Uri()),
@@ -284,8 +270,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
         url: url,
         suggestedFilename: file.file,
         fileId: file.idRow,
-        // `_nFilesize` is exactly the eventual Content-Length, so it is a
-        // reliable progress denominator from the first frame.
+        // `_nFilesize` is exactly the eventual Content-Length, so it is a reliable progress denominator from the first frame.
         expectedSize: file.filesize,
         expectedMd5: file.md5Checksum,
       ),
@@ -307,23 +292,18 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
 
   /// Completes with the archive, or throws a `DownloadException`.
   ///
-  /// The seam [DownloadIntent.callerHandles] is built on. Safe to await for a
-  /// job that has already finished — the completer outlives the transfer and is
-  /// only dropped when the row is cleared.
+  /// The seam [DownloadIntent.callerHandles] is built on. Safe to await for a job that has already finished — the completer outlives the transfer and is only dropped when the row is cleared.
   Future<DownloadResult> completionOf(int seq) => _completerFor(seq).future;
 
-  /// Progress for one job, for a caller that wants to watch it directly rather
-  /// than through the panel. Empty and closed once the job is terminal.
+  /// Progress for one job, for a caller that wants to watch it directly rather than through the panel. Empty and closed once the job is terminal.
   Stream<DownloadProgress> progressOf(int seq) =>
       _handles[seq]?.progress ?? const Stream<DownloadProgress>.empty();
 
   /// Stops a job, whether it has started or not, and takes its row off the list.
   ///
-  /// What it stops is deleted: the partial of a running, paused or resumed transfer,
-  /// the archive of one whose bytes have landed, and what a waiting or answered install kept.
-  /// This is an explicit user cancel, and leaving several hundred megabytes in a folder
-  /// they do not manage is the surprising half of "stop". It records no error: the
-  /// user asked for it.
+  /// What it stops is deleted: the partial of a running, paused or resumed transfer, the archive of one whose bytes have landed, and what a waiting or answered install kept.
+  /// This is an explicit user cancel, and leaving several hundred megabytes in a folder they do not manage is the surprising half of "stop".
+  /// It records no error: the user asked for it.
   ///
   /// **An installing job, and an update job that is unpacking or writing, cannot be cancelled** ([DownloadJob.cancellable]),
   /// and the refusal belongs here rather than only in the button that does not offer it.
@@ -336,8 +316,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     if (job.state == DownloadJobState.waiting && !job.isUpdate) return decline(seq);
 
     final handle = _handles[seq];
-    // A paused job can still hold its handle while the stop its pause asked for comes back, and cancelling that
-    // handle again does nothing.
+    // A paused job can still hold its handle while the stop its pause asked for comes back, and cancelling that handle again does nothing.
     if (handle != null && job.state != DownloadJobState.paused) {
       await handle.cancel(deletePartial: true);
       return;
@@ -376,8 +355,8 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
 
   /// Stops a running background transfer and keeps its partial, freeing its slot for the next queued job.
   ///
-  /// Marked first, so the stop that comes back reads as the pause rather than as a cancel. A transfer whose last
-  /// byte lands as this is pressed finishes: the archive is on disk, and that wins.
+  /// Marked first, so the stop that comes back reads as the pause rather than as a cancel.
+  /// A transfer whose last byte lands as this is pressed finishes: the archive is on disk, and that wins.
   Future<void> pause(int seq) async {
     final job = _jobOf(seq);
     final handle = _handles[seq];
@@ -386,11 +365,9 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     await handle.cancel(deletePartial: false);
   }
 
-  /// Puts a paused job back in line, first of the queued ones. The service resumes from the partial under the
-  /// resume policy.
+  /// Puts a paused job back in line, first of the queued ones. The service resumes from the partial under the resume policy.
   ///
-  /// Pressed before the stop the pause asked for has come back, it waits for that stop: a transfer started now would
-  /// write into the same `.part` as the one still stopping.
+  /// Pressed before the stop the pause asked for has come back, it waits for that stop: a transfer started now would write into the same `.part` as the one still stopping.
   void resume(int seq) {
     final job = _jobOf(seq);
     if (job == null || job.state != DownloadJobState.paused) return;
@@ -404,9 +381,8 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
 
   /// Tries a failed job again, from the beginning of its life.
   ///
-  /// Keeps its `seq`, so it holds its place in the panel instead of jumping to
-  /// the bottom as a stranger. A partial left on disk is still picked up — that
-  /// is the download service's business, not the queue's.
+  /// Keeps its `seq`, so it holds its place in the panel instead of jumping to the bottom as a stranger.
+  /// A partial left on disk is still picked up — that is the download service's business, not the queue's.
   ///
   /// **Refused wherever Try again is not offered** ([offersTryAgain]): a failure past the transfer,
   /// a file something else is fetching, since two transfers of one file share a `.part` and append two streams into a corrupt archive that still looks plausible,
@@ -423,8 +399,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     _pump();
   }
 
-  /// Drops a single row. Only a terminal one — removing a running job would
-  /// leave a worker nothing can reach.
+  /// Drops a single row. Only a terminal one — removing a running job would leave a worker nothing can reach.
   void remove(int seq) {
     final job = _jobOf(seq);
     if (job == null || !job.isTerminal) return;
@@ -449,9 +424,8 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
   /// Claims the next job for the install chain ([nextForInstallChain]):
   /// a Browse install, marked [DownloadJobState.installing], or an update run's write, marked [UpdateStep.writing].
   ///
-  /// Claim-and-mark in one call, deliberately: as two, a rebuild between them
-  /// would let a second pass pick the same job up, and the whole reason installs
-  /// are serialised is that two of them cannot safely overlap.
+  /// Claim-and-mark in one call, deliberately: as two, a rebuild between them would let a second pass pick the same job up,
+  /// and the whole reason installs are serialised is that two of them cannot safely overlap.
   ///
   /// Nothing is claimed once the app is closing (`WritesInFlight.closing`), read here rather than through a write's zone,
   /// so a claim made from inside a tracked write is held back too.
@@ -761,8 +735,8 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     _replace(seq, (j) => j.copyWith(installStage: stage));
   }
 
-  /// An install stopped at [wait] and frees the install slot. [prepared] is what it kept, [unpacked] the folders it
-  /// holds in the temp folder. A password given for this run is dropped, whatever the outcome.
+  /// An install stopped at [wait] and frees the install slot. [prepared] is what it kept, [unpacked] the folders it holds in the temp folder.
+  /// A password given for this run is dropped, whatever the outcome.
   void markWaiting(
     int seq,
     InstallWait wait, {
@@ -804,8 +778,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     _replace(seq, (j) => j.copyWith(prepared: prepared).withWait(wait));
   }
 
-  /// Don't install: what the waiting job kept is deleted, its archive or its unpacked folders, and the row leaves
-  /// the list. For an update run's job it is Skip, whose row stays.
+  /// Don't install: what the waiting job kept is deleted, its archive or its unpacked folders, and the row leaves the list. For an update run's job it is Skip, whose row stays.
   Future<void> decline(int seq) => _decline(seq);
 
   /// [decline], an update job skipped for [updateSkip], with what came of each mod where [updateResults] says.
@@ -848,9 +821,8 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     return true;
   }
 
-  /// Finished: [outcome], the mod folders it [installed], where it [filedUnder], and for an install that put nothing
-  /// in, the result's [headline]. [filed] is what an install filed its mod under, where that is known: it replaces what
-  /// the press carried, which the folders window can override.
+  /// Finished: [outcome], the mod folders it [installed], where it [filedUnder], and for an install that put nothing in, the result's [headline].
+  /// [filed] is what an install filed its mod under, where that is known: it replaces what the press carried, which the folders window can override.
   void markDone(
     int seq, {
     JobOutcome? outcome,
@@ -917,9 +889,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
 
   // ── Internals ──────────────────────────────────────────────────────────────
 
-  /// Starts whatever the policy admits. Called after **every** state change, so
-  /// "a slot freed up" has one implementation rather than one per way a job can
-  /// end.
+  /// Starts whatever the policy admits. Called after **every** state change, so "a slot freed up" has one implementation rather than one per way a job can end.
   void _pump() {
     for (final job in admissions(state)) {
       _start(job);
@@ -933,16 +903,14 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     if (job.isUpdate) _stageSince[seq] = DateTime.now();
     _replace(seq, (j) => j.copyWith(state: DownloadJobState.running, resumed: false));
 
-    // A handle let go of — its job cancelled while paused, or cleared — has nothing left to report to: its job may be
-    // gone, or running again on a handle of its own.
+    // A handle let go of — its job cancelled while paused, or cleared — has nothing left to report to: its job may be gone, or running again on a handle of its own.
     bool current() => identical(_handles[seq], handle);
 
     _subscriptions[seq] = handle.progress.listen(
       (p) {
         if (current()) _replace(seq, (j) => j.copyWith(progress: p));
       },
-      // The failure is reported through `done`; this listener exists only so a
-      // stream error is not raised as an unhandled one.
+      // The failure is reported through `done`; this listener exists only so a stream error is not raised as an unhandled one.
       onError: (Object _) {},
     );
 
@@ -983,9 +951,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
         _pump();
         return;
       }
-      // **A cancel records no error and leaves the list.** It is not one — the
-      // user asked for it — so `error != null` means "something went wrong"
-      // everywhere.
+      // **A cancel records no error and leaves the list.** It is not one — the user asked for it — so `error != null` means "something went wrong" everywhere.
       _completeError(seq, error);
       _drop(seq);
     } else if (job != null && job.isUpdate && error is DownloadStalledException && !job.stalled) {
@@ -1028,9 +994,8 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
   Completer<DownloadResult> _completerFor(int seq) =>
       _completions.putIfAbsent(seq, () {
         final completer = Completer<DownloadResult>();
-        // Most jobs are never awaited — an install is watched through the panel,
-        // not through a future. Marking it handled keeps a failure from being
-        // reported as an unhandled async error; a real listener still gets it.
+        // Most jobs are never awaited — an install is watched through the panel, not through a future.
+        // Marking it handled keeps a failure from being reported as an unhandled async error; a real listener still gets it.
         completer.future.ignore();
         return completer;
       });
@@ -1072,9 +1037,7 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
     ];
   }
 
-  /// Cancels every subscription but **keeps the partials**: the app closing is
-  /// exactly the case a resumable partial exists for, and the download service
-  /// makes the same choice for the same reason.
+  /// Cancels every subscription but **keeps the partials**: the app closing is exactly the case a resumable partial exists for, and the download service makes the same choice for the same reason.
   void _shutdown() {
     for (final subscription in _subscriptions.values) {
       subscription.cancel();
