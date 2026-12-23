@@ -1335,4 +1335,36 @@ void main() {
       expect(overlapped, isNull, reason: 'Undo is never offered over a write this one overlapped');
     });
   });
+
+  test("a saved version added or removed reads each mod's list once again", () async {
+    final service = _CountingSnapshots();
+    final container = ProviderContainer(overrides: [snapshotServiceProvider.overrideWithValue(service)]);
+    addTearDown(container.dispose);
+    final list = container.listen(modSnapshotListProvider('uid'), (_, _) {});
+    Future<void> settle() async {
+      await container.read(modBackupsProvider.future);
+      await container.pump();
+      await container.read(modSnapshotListProvider('uid').future);
+    }
+
+    await settle();
+    service.reads = 0;
+    container.invalidate(modBackupsProvider);
+    await settle();
+
+    expect(service.reads, 1);
+    list.close();
+  });
+}
+
+class _CountingSnapshots extends SnapshotService {
+  _CountingSnapshots() : super(rootPath: '/nonexistent/backups');
+
+  int reads = 0;
+
+  @override
+  Future<List<ModSnapshot>> list(String? modUid) async {
+    reads++;
+    return const [];
+  }
 }

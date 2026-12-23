@@ -1904,9 +1904,10 @@ final modSnapshotsProvider = FutureProvider.autoDispose.family<List<SnapshotEntr
 });
 
 /// A mod's snapshots by uid, newest first, read from their manifests alone: what an update run's Undo checks before it is offered.
-/// Rebuilt with [modBackupsProvider], as [modSnapshotsProvider] is.
+/// Rebuilt with [modBackupsProvider], as [modSnapshotsProvider] is. It watches the future, which changes once for each
+/// invalidation where the value changes twice, so every row reads its list once.
 final modSnapshotListProvider = FutureProvider.autoDispose.family<List<ModSnapshot>, String>((ref, uid) {
-  ref.watch(modBackupsProvider);
+  ref.watch(modBackupsProvider.future);
   return ref.read(snapshotServiceProvider).list(uid);
 });
 
