@@ -1,11 +1,24 @@
-# Notifications — how the app talks to the user in passing
+# Notifications: how the app talks to the user in passing
 
-**Scope:** everything raised through `context.notify` — whether a message exists at all, what it says, what it looks like, and how long it stays.
-Owns `utils/notifications.dart`, `utils/notification_actions.dart`, `models/app_notification.dart` (`NotificationKind`, `NotificationAction`, `NotificationDeck`, `NotificationRepeat`, `NotificationLines`, `AppNotification`) and `screens/components/notification_overlay.dart`.
+The cards in the bottom-right corner: when to raise one, what it says, how long it stays, and how several share the space.
 
-Not in scope: dialogs (a notification never asks a question), and the wording of any individual message, which lives in `assets/l10n/`.
+| To read about | Go to |
+|---|---|
+| Whether something deserves a card | [§1](#1-whether-to-raise-one-at-all) |
+| What goes in the title and what in the body | [§2](#2-the-two-levels) |
+| When a card shows a portrait | [§3](#3-the-leading-slot) |
+| Which kind to pick, and how long it stays | [§4](#4-the-kinds) |
+| The stack, "+N more", decks and hovering | [§5](#5-the-stack-and-the-clock) |
+| Cards for work that is running | [§6](#6-working-cards-and-update) |
+| "3 mods installed" on one card | [§7](#7-repeats-and-de-duplication) |
+| Buttons on a card | [§8](#8-actions-and-the-keycap) |
+| Raising one from code, and testing it | [§9](#9-call-site-mechanics), [§10](#10-testing) |
 
-**Never call `ScaffoldMessenger`.** `context.notify.<kind>(…)` — `working`, `done`, `note`, `updateAvailable`, `needsYou`, `warning`, `error`, or `show(kind, …)` — is the one way to raise a message, and `grep showSnackBar lib/` returning nothing is the check that it stayed that way.
+Not here: dialogs (a card never asks a question itself), the wording of a card (`assets/l10n/`), its look (the Notifications board in `design/v3/`), the download queue's cards ([`downloads.md`](downloads.md) §9 and §10), and an update run's cards ([`update-runs.md`](update-runs.md) §5).
+
+**`context.notify` is the only way to raise a card.** It has a method per kind (`working`, `done`, `note`, `updateAvailable`, `needsYou`, `warning` and `error`), and `show` for a kind that is worked out while the app runs. Never use `ScaffoldMessenger`; searching `lib/` for `showSnackBar` must find nothing.
+
+The code is in `utils/notifications.dart` (the queue), `utils/notification_actions.dart` (the buttons), `models/app_notification.dart` and `screens/components/notification_overlay.dart` (the drawing).
 
 ---
 
@@ -13,224 +26,236 @@ Not in scope: dialogs (a notification never asks a question), and the wording of
 
 > **A change the user can see reports only its *failure*. A change they cannot see may report its success.**
 
-Enabling a mod flips a switch under their cursor and favouriting one fills a star, so neither says anything. Downloading a mod drops a file in a folder they would have to go and look at, so it does.
+- **Turning a mod on or marking it a favourite says nothing.** The switch and the star already show it.
+- **Deleting says nothing either, unless it fails.** The card disappears, and the user confirmed it in a window. It also keeps red for "it didn't work", and not for both outcomes of one action.
+- **These do report success:** a file saved to the Downloads folder, a mod installed (it lands in a tab the user isn't looking at), a saved version restored, and bulk work whose result the user can't see, such as marking several mods as current.
 
-Deleting is the case worth remembering, because it looks like an exception and is not: the card disappears from the grid *and* they confirmed it in a dialog, so only the failure speaks.
-That is also what keeps red meaning "it did not work" rather than being the colour of both outcomes of the same action.
+**Long work that nothing else shows gets a Working card** ([§6](#6-working-cards-and-update)). It becomes the result, or just goes when the user can see that it worked:
 
-Successes that survive this rule, and why: an archive downloaded (the path is the whole point), a mod installed (it lands in a tab you are not looking at), a backup restored (files on disk), settings saved, and every count-bearing bulk report — the count and any partial failure *are* the message.
+- downloads and installs, and each job of an update run;
+- the bulk actions on All mods ([`library-screen.md`](library-screen.md) §16), Mark all as current on the Updates page, and applying a loadout ([`loadouts.md`](loadouts.md) §5.5);
+- restoring a saved version, taking a patch out, putting a mod into another as a patch, writing a base that was downloaded for a patch, and an Undo that puts files back;
+- a reinstall reading the mod's page, until its window opens;
+- unpacking a dropped or pasted archive, and writing its patches into the mods they are for;
+- saving the character of a mod dragged onto the character list.
 
-**Work in progress is the other survivor, and it is a Working card rather than a message.** A background download has no visible effect until it lands, so it reports itself while it runs, non-blockingly, with a bar.
-See [`downloads.md`](downloads.md) §9 for the download queue's cards, and §6 below for the mechanism. Dragging a mod onto a row of the character list raises one too, with a sweep, for the moment the tag is written.
+**Work behind a window that blocks the app gets no card**, since the window reports it.
 
-The rest of the long work that nothing else on screen shows raises one as well, and it becomes the work's own report in place, or goes on a success the user can see:
+### The F10 reminder
 
-- the All mods bulk actions, Enable, Disable, Delete and Mark N as current, with a bar per mod ([`library-screen.md`](library-screen.md) §16), Mark all as current on the Updates page, and a loadout's Apply ([`loadouts.md`](loadouts.md) §5.5);
-- a restore and a patch taken out, each with Undo on its result, and that Undo itself (§8, [`library-screen.md`](library-screen.md) §15);
-- Make this a patch for…'s writes, once its window has closed: a mod put into another as a patch, whose Done has Show and no Undo, and the mod it patches written under it once its download's wait window closes, whose Done has Undo;
-- Reinstall's fetch of the mod page, until its card asks;
-- a drop or paste: unpacking its archives before the import window, and writing a patch into the mods it goes into after it.
+**While the game runs, turning a mod on or off gives a Note saying to press F10.** The switch shows that the mod is on, and nothing shows that the game hasn't picked it up yet. The app never presses F10 itself ([`mod-reload.md`](mod-reload.md)).
 
-Every update and reinstall is a job of an update run, which has its own deck of Working cards (§6, [`update-runs.md`](update-runs.md) §5).
-Work under a window that blocks the app, such as the drop's import itself or the download of a named base, raises none: the window is its report.
+| Raised by | Undo |
+|---|---|
+| One press of a mod's switch, wherever it is, or Turn on in the command palette ([`command-palette.md`](command-palette.md) §4, §6) | Yes, it presses the switch again. Not when the press turned other mods off, since going back would leave them all off |
+| Moving a mod between members of an agent, when that turned other mods off ([`library-screen.md`](library-screen.md) §18) | No |
+| Saving changed hotkeys in Edit info | No |
 
-**The F10 reminder is the one success a switch speaks.** Turning a mod on or off is a change the user can see, so it says nothing, except while the game is running: the game only picks the change up on F10, which the app never presses ([`mod-reload.md`](mod-reload.md)), and the switch gives no sign of that.
-Then a Note says "Ellen Swimsuit is on" or "is off" over "Press F10 in game to apply the change", with the keycap and an Undo that presses the switch again.
-It is raised by a single switch press, from a card, the details panel, a mod's page, the right-click menu or the command palette's Space and its Turn on ([`command-palette.md`](command-palette.md) §4, §6), and by a move of a mod between an agent's members that switched other mods off, with no Undo ([`library-screen.md`](library-screen.md) §18), and by nothing else: a bulk action or an install already reports, and says what happened without the reminder.
-Settings' **Remind me to press F10** turns it off, and whether the game is running is `PlatformService.isGameRunning` ([`launch-game.md`](launch-game.md)).
+A bulk action or an install doesn't raise it, since it has a report of its own. **Remind me to press F10** in Settings turns it off. `PlatformService.isGameRunning` says whether the game runs ([`launch-game.md`](launch-game.md)).
 
 ## 2. The two levels
 
 > **`title` is what happened. `body` is what it happened to.**
 
-Both are required at the API and non-nullable on the model. That is not ceremony: an optional headline is a headline nobody fills in, and then every card is a lone line and "Mod downloaded" never says which mod.
+**Both are required.** If the title could be left out, it would be, and every card would be one line that doesn't say which mod.
 
-The body **names the subject; it does not describe the work.** The install confirmation is the case that shows it: listing the auto-tags and the metadata fields copied off the mod page makes the one fact being waited for the hardest line to find, and narrates the app's own bookkeeping about work whose result is on the card a second later.
+**The body names the thing, and doesn't describe the work.** After an install the user waits for one fact. A list of what was filled in hides it, and shows what the mod's own card shows a second later.
 
 | | |
 |---|---|
 | ✅ | `Mod installed` / `Ellen Swimsuit` |
 | ❌ | `Mod installed` / `Auto-tagged Ellen, copied 4 fields from the mod page` |
 
-**Update cards are the exception.** An update run's Done and failure cards name the mod in the title ("<mod> updated", "Couldn't update <mod>") and put the work in the body ("The <date> file is kept as a snapshot.", the reason it failed), because the board draws them so and the work is what the user watches (§6).
+- **With nothing to name, the body is the one next step the user can take**, never the title in other words. With no next step either, the card probably shouldn't be there.
+- **An update run is the exception.** Its Done and failure cards name the mod in the title and explain in the body, as the board draws them.
+- **A second problem is a second card.** Something the user has to act on goes next to the success with its own title and body. A broken install must not have the colour of a good one, and three problems on three lines are three cards. `NotificationLines` carries such a card, with its own portrait when it is about another mod.
+- **Never announce a success that didn't happen.** An install that can't do what the user answered installs nothing and asks again, with the reason ([`origin-tracking.md`](origin-tracking.md#installing-a-patch-into-a-mod-that-already-works) §10). And when everything dropped went into mods the user already had, the import window's report stays away, since "0 mods imported" is worse than nothing.
+- **The result comes last.** An install raises its warnings first, and a Working card that becomes a result moves to the newest place. So the lowest card says how it ended.
 
-Where a call site has no subject in hand, the body is **the single next step the user can take** — never a restatement of the title. If there is neither a subject nor a next step, that is a sign the notification shouldn't be raised at all.
+### Warnings that stay
 
-What a caller genuinely cannot drop is what the user must *act* on (no `.ini`, a patch-shaped download, a sidecar that could not be written).
-Each of those goes beside the success as **its own card with its own two levels**, never as more text under it: a broken install must not be reported in the same colour as a clean one, and three problems joined by newlines are three notifications, not one.
-`NotificationLines` carries each one's kind, whether it stays, and a portrait of its own where it is about another mod than the install's (a patch written into an existing mod shows that mod's character, not the download's).
+**A warning normally leaves by itself. With `stays: true` it waits until it is closed**, for two cases:
 
-**A report may not open with a success the operation did not deliver.** So no install carries out something other than what the user answered: a patch that can't go into the mod the user picked installs nothing, and the question is asked again with the reason on it ([`origin-tracking.md`](origin-tracking.md#installing-a-patch-into-a-mod-that-already-works) §10), rather than the drag/drop import's own dialog saying "Imported successfully" over an install the user did not ask for.
-That dialog also stays shut when there is nothing new to report: with every folder written into a mod that already exists, no card appears in the library, and a dialog announcing "0 mods imported" is worse than none — the *patch applied* notification is that install's report.
+- **Something is left half done until the user acts.** A rename left the mod off, or a mod put into another as a patch is still there as a mod of its own. Eight seconds is enough to read that and not enough to fix it.
+- **The next thing the user does will probably fail.** When names can't be looked up inside umu-launcher's container, the game's anti-cheat will close the game. The user is looking at the game when that warning arrives.
 
-**A warning stays until it is closed** (`stays: true`), rather than leaving after the Warning kind's eight seconds, in two cases. Every other warning leaves on its clock.
-
-- **A mod that does not work until the user acts**, on both import paths and after a rename that left the mod off. Eight seconds is enough to read that something is wrong and not enough to do anything about it, and an install's card is raised beside the success line the user was actually waiting for.
-  A patch is the case: until the mod it patches is in the folder with it, nothing happens in the game and there is no error anywhere to explain that. "The mod may be incomplete" does *not* stay — it describes a folder that is simply not a mod, where there is nothing to finish.
-- **Something the next action will likely fail on until the user fixes it**, such as the DNS before a launch: the Launch game warning that names can't be looked up inside umu-launcher's container stays, since the game's anti-cheat will close the game until the DNS is fixed, and the user is looking at the game when the warning arrives.
-
-**The result ends the burst.** `install_result_feedback` raises the **warnings first and the result last**, and a Working card turned into its result moves to the newest place, so the line that concludes an install is the lowest card whatever was raised while it ran.
+"The mod may be incomplete" doesn't stay: it is about a folder that isn't a mod, so there is nothing to finish.
 
 ## 3. The leading slot
 
-Two tiers, answering "what is this about": the **portrait** of the mod's character, on its element tile (`CharacterTile`, 32px, radius 9), with the kind as an 18px **badge** on its bottom-right corner; else the **kind's icon** on its 28px tile.
-An explicit `icon:` replaces the kind's icon and keeps its colours.
+**A card about one mod shows its character's portrait, with the kind as a small badge (a Note has none). Any other card shows the kind's icon.** An `icon:` replaces the icon and keeps the kind's colours.
 
-The 28px tile sits centred in a slot as wide as a portrait, so the text starts at the same edge on every card in a mixed stack. The canvas draws the tile in a 28px slot, which leaves a portrait card's text 4px further right; a ragged edge down the stack reads as a mistake, so the slot follows the portrait.
-
-The badge is a 14px fill cut out of the portrait by a 2px ring in the card's ground (the error ground on an error card), so it reads against one known colour rather than against whichever pixels the artwork has at that corner.
-A Working badge is the spinning arc, Done a check, Error a cross, Update an up arrow, Warning an exclamation mark, Needs you a down arrow, each 10px. A Note has no badge.
-
-A mod filed under a category (UI, Texture, Audio, Misc), Unknown or Unassigned has no portrait and gets the kind's plain icon.
-
-`AppNotification` asserts `icon` and `characterId` are never both set — otherwise the icon wins and the portrait vanishes with nothing to explain it.
-
-**A card about several mods gets no portrait.** A whole-library check, a bulk action or a counted repeat (§7) is *about a count*, so one arbitrary face would claim the message is about that mod — and which mod sorted first would change between runs.
-A bulk report about exactly one mod does carry its portrait.
-
-Portraits resolve through `CharacterAvatar.assetPathFor`, which returns null when there is no portrait. That check runs *before* a tile with an `Image` is chosen: `getCharacterAssetName` falls back to the id itself, so a category-filed mod would otherwise ask the bundle for `cat_misc.png` and hit `errorBuilder` on every render.
+- **A card about several mods has no portrait.** It is about a number, and which face came first would be chance. A bulk report about exactly one mod does have one.
+- **A mod without a character's portrait gets the icon**: one filed under a category, or under none. `CharacterAvatar.assetPathFor` answers that before a picture is drawn; otherwise the app would look for a file like `cat_misc.png` on every redraw.
+- **A card can't have both `icon` and `characterId`.** An assert catches it, since the icon would win and the portrait would be missing without a reason.
+- **The text starts at the same place on every card.** The board gives the icon a narrower slot than the portrait, which moves the text by a few pixels from card to card. In a stack that looks like a mistake.
 
 ## 4. The kinds
 
-**The kind is the only thing a call site decides about the look.** Colour, icon, badge and duration come from it in one place: `notificationLook` in the overlay, and `kNotificationDurations` on the model.
-Chosen per call site they come from whatever is nearest, so the same kind of event looks different depending on which screen raised it.
+**The kind is all that the code raising a card decides about its look.** The colours, the icon and the time follow from it (`notificationLook`, `kNotificationDurations`). Otherwise the same event would look different from each screen.
 
-| Kind | Means | Tile | Icon | Badge on a portrait | Stays |
-|---|---|---|---|---|---|
-| Working | work still running | `hover` / `textProse` | spinning arc | arc, `line` / `text` | until its owner ends it |
-| Done | something asked for finished | accent 16% over the card / accent | check | check, `accent` / `onAccent` | 5s |
-| Note | a plain fact, nothing at risk | `hover` / `textProse` | info | none | 5s |
-| Update | newer files were found | `badgeUpdate` | circled up arrow | up arrow, `amber` / `onAccent` | 8s |
-| Needs you | something waits on a decision | `badgeInfo` | download arrow | down arrow, `blue` / `onAccent` | until closed |
-| Warning | it worked, but not all of it, or needs attention | `badgeUpdate` | triangle | exclamation, `amber` / `onAccent` | 8s, or until closed with `stays` (§2) |
-| Error | it did not work | `badgeMissing` | circled cross | cross, `red` / `onRed` | until closed |
+| Kind | Means | Stays |
+|---|---|---|
+| Working | Work is running | Until that work ends it |
+| Done | Something the user asked for is finished | 5 s |
+| Note | A plain fact, with nothing at risk | 5 s |
+| Update | Newer files were found | 8 s |
+| Needs you | Something waits for the user's answer | Until closed |
+| Warning | It worked but not completely, or something needs attention | 8 s, or until closed ([§2](#warnings-that-stay)) |
+| Error | It didn't work | Until closed |
 
-The card is `notification` (`notificationError` for an Error) with its border, 380 wide, radius 12, casting `notificationShadow`. Title `bodyMedium` w600 in `text`, body `bodySmall` in `text2`.
+**Picking one:**
 
-Picking a kind: a fact with nothing at risk is a Note even where it reads like a warning ("the clipboard is empty", "everything was already in the library").
-A "warning" that reports an outright failure is an Error ("tracking not saved", "the game did not start"). An error after which the change partly happened is a Warning ("renamed, but left off").
-An archive that held no mod folder is a Warning: the download worked, but nothing came of it.
+- Nothing at risk is a Note, even when it sounds like a warning: "the clipboard is empty".
+- A plain failure is an Error, even when it sounds mild: "the game did not start".
+- A failure after which part of the change did happen is a Warning: "renamed, but left off". So is a download that arrived and held no mod.
 
-**An Error stays until it is closed.** It is text the user has to read and possibly act on, and a run of them folds into "+N more" (§5) rather than filling the corner. Needs you stays for the same reason.
+**An Error stays because the user has to read it, and maybe act.** A series of them folds into "+N more" and doesn't fill the corner.
 
-**Needs you is a download waiting for an answer, and one card says it for all of them** ([`downloads.md`](downloads.md) §10).
-The first waiting download's Working card turns into it and leaves the deck, and `DownloadQueueHost` keeps it in step with the panel's Needs your attention group: "Waiting for your answer" over that download's name and portrait, and with several "3 downloads are waiting for your answer" over their names ("A, B and 1 more") with no portrait (§3). A download joining it is news, so the card moves to the newest place.
-Its actions are Answer and Open Downloads, both kept with several since they are about the list rather than one mod. Answer opens the window of the question that has waited longest and leaves the card up, since a window closed without an answer leaves the question waiting; Open Downloads shows every question with its row. An update's question is a window of its own, and so is every install question but the already-installed one, whose two answers are the row's two buttons, so Answer on it opens the Downloads panel. The panel row of an update whose folder holds a patch nothing records answers Update anyway itself, while the card's Answer opens that question's window, where the patch's loss is said.
-The other questions waiting are offered by the card, which counts down, and are not opened by themselves. The one exception is the same sitting: a question the answered job comes back with within 20 seconds opens at once, unless another window is open then ([`update-runs.md`](update-runs.md) §6).
-It goes once nothing waits. Closed while downloads still wait, it comes back when another starts waiting; a download whose Working card was hidden raises it too, since hiding the progress never hides what comes of it. Answering a download takes it off the card, and the install that follows raises its own Working card.
+### Needs you
+
+**One card stands for every download and update that waits for an answer** ([`downloads.md`](downloads.md) §10, [`update-runs.md`](update-runs.md) §6). With one, it names that download and shows its portrait. With several, it gives the number and their names.
+
+- **A Working card becomes this card** when its download starts to wait, and leaves the deck.
+- **Another download starting to wait is news.** The card moves to the newest place, and comes back if the user had closed it. It comes back for a download whose Working card was hidden too.
+- **Answer opens the question that has waited longest.** The card stays, since closing that window without an answer leaves the question waiting. "Already installed" has no window of its own, so for that one Answer opens the Downloads panel.
+- **Open Downloads** shows all the questions.
+- **It goes when nothing waits any more.**
 
 ## 5. The stack and the clock
 
-- **Why not Material's snackbar.** Two reasons, and the second cannot be styled away. A `ScaffoldMessenger` shows **one bar at a time and queues the rest**, so an install with three things to say would show them in sequence, each replacing the last.
-  And the bar lives *inside* the `Scaffold`, so a modal dialog's barrier covers it — which is where a large share of these messages are raised from.
-- **The host is mounted in `MaterialApp.builder`, above the `Navigator`.** That is what puts a notification over a dialog.
-  It is also why the close button carries a **semantic label rather than a `Tooltip`**: a tooltip needs an `Overlay` ancestor, and this layer is a *sibling* of the navigator, so one throws "No Overlay widget found" the first time anything is raised. No `Tooltip` anywhere in this layer.
-- **Bottom right, above the status bar.** The stack sits 14px from the right edge and 14px above the 28px status bar, newest at the bottom, 8px between cards. The first-run screen has no status bar and the stack sits at the same height there.
-  A column taller than the window scrolls, reversed so the newest stays in view.
-- **Three show; the rest fold into "+N more".** What shows is three slots, a slot being one card or one deck (below), and the count is of slots. The pill sits at the top of the stack. Pressing it shows every slot and reads "Show fewer"; pressing that folds back to three, and it folds by itself once three or fewer are left.
-  A folded card is still built, offstage, so it keeps its clock: a Done runs out unseen and the count drops, while an Error waits. A card folded while it is leaving is taken off at once, since its exit can't play offstage.
-- **Downloads running at once share one slot, as a deck.** The cards of one deck (§6) are drawn as one: the front card in full, exactly the card one download would have, with "2 more downloading" in `text3` as the last line of its text, and the top edges of up to two cards behind it peeking above it.
-  Each edge is 20px tall with no bottom border, 7px above the one in front of it and 20px narrower, centred: 360 wide on `raised`, then 340 wide on `rowHover`, both bordered in `line`. The deck takes 7px per edge above its front card on top of the 8px gap. A deck of one is a plain card, so one download looks the same as several, and a deck of six still shows two edges.
-  The deck sits where its newest card is in the stack, as a card raised or turned into its result would. Its results are in front, the newest first, since a result is the news; then its Working cards, the oldest first. A card coming up to the front, or leaving the deck as a card of its own, enters as a new card does; one dealt in behind has no entrance to show, and its edge slides out instead.
-  Hovering the deck spreads it into its full cards, the farthest at the top and the front card staying under the pointer, the edges tucking away as the cards come out (200ms). It folds back once the pointer leaves the stack, not the deck: folding as the pointer moved onto the card above would slide that card out from under it.
-  Spread, each card's close button is its own. At rest, Hide on a Working front card hides every Working card of the deck, each kept aside for its result (§6); a Done front card's Close closes that card alone, and the next one comes up.
-  Cards behind the front at rest are built offstage, like folded cards, so each keeps its own clock: a result behind another result runs out unseen.
-- **The queue holds no timers; the card owns the clock.** The timer has to stop while the stack is being read, and only the widget knows where the pointer is. `NotificationCenter` therefore stays a synchronous list, and its tests assert about a list rather than about elapsed time.
-- **Hovering holds the whole stack, folded cards included.** "Is the pointer here" is one fact, owned by `NotificationOverlay` and passed down as `paused`, with a single `MouseRegion` around the pill and the column — which also covers the gaps between cards, so travelling from one notification to the next never counts as leaving.
-  Per-card pausing is wrong twice over: the third message expires while the pointer rests on the first, and the stack reflows out from under the pointer as it goes.
-  A notification raised *while* the pointer is already there arrives held, and leaving **restarts the full duration** rather than resuming. A card's clock also restarts when its kind, title, body or count changes.
-  The region goes out of the tree with the last card, and a region taken out never hears its `onExit`, so the stack stops being held the moment it empties. Without that, closing the last card with the mouse would hold every later card until the pointer came back and left again; a card raised under a pointer that is still there enters the new region and is held as before.
-- **News during an exit keeps the card.** A repeat counted on a card that is leaving, or the result of a Working card the user just hid, calls the exit off, so what arrived is read rather than lost with the card. A Working card's own progress is not news.
-- **Motion.** A card enters in 220ms (grow, fade, slide from the right) and leaves in 140ms. Under reduced motion there is no slide, grow or fade, so a card appears and leaves at once; the spinner and the sweep stand still, the bar jumps, and a deck spreads and folds at once.
+**The app draws its own cards, since Material's snackbar can't do this.** It shows one message at a time, and an install can have three things to say. It is also part of the page, so a window's dimmed background covers it, and many cards are raised from a window.
+
+**The stack is above the `Navigator`** (`NotificationHost`, in `MaterialApp.builder`), so cards show over windows. That puts it outside the `Overlay` too, so **no `Tooltip` can be used in it**: it throws as soon as a card is raised. The close button has a semantic label.
+
+**Three cards show, and older ones fold into "+N more".** Pressing that shows all of them, and "Show fewer" folds them back. It also folds back by itself when three or fewer are left.
+
+- What counts as one is a slot: a card, or a deck of cards.
+- **A folded card keeps its clock.** A Done runs out unseen, and an Error waits.
+
+### Decks
+
+**Downloads that run at the same time share one slot, as a deck.** The front card is an ordinary card with a line like "2 more downloading" and the edges of up to two others behind it. A deck of one looks like any card. The code that raises a Working card puts it in one, with `deck:`.
+
+- **There are two decks:** the downloads (`kDownloadsDeck`) and an update run's jobs (`kUpdatesDeck`).
+- **Finished cards are in front**, the newest first, since a result is the news. Then come the Working ones, the oldest first.
+- **Only Working and Done cards are in a deck.** An error, a warning, a note or a question leaves it, so that it can't end up behind another card.
+- **Hovering spreads the deck out**, and it folds back when the pointer leaves the whole stack. Folding when the pointer left the deck would move the next card away from under it.
+- **Hide on the front card of a folded deck hides all its Working cards.** Close on a finished one closes only that card, and in a deck that is spread out every button is about its own card.
+- **A card behind the front keeps its own clock.**
+
+### The clock
+
+**Each card keeps its own time, and the queue has no timers.** The time has to stop while the user is reading, and only the widget knows where the pointer is. It also means that the queue's tests check a list and don't have to wait.
+
+**The pointer anywhere on the stack stops every clock**, folded cards included.
+
+- One region covers all the cards and the gaps between them. Were each card to stop only its own clock, the third would run out while the user reads the first, and the stack would move under the pointer.
+- **Leaving starts the full time again**, and doesn't go on where it stopped. A card also starts again when its kind, title, body or count changes.
+- **A card raised while the pointer is there starts held.**
+- **When the last card goes, the stack stops being held.** Its region is gone then and never hears the pointer leave, so without this every later card would stay.
+
+**News calls off a card's exit.** When a card is on its way out and is counted again, or gets its result, it stays to be read. A Working card's progress isn't news.
+
+**With reduced motion**, cards and decks change at once, and the spinner and the sweep stand still.
 
 ## 6. Working cards, and `update`
 
-`working(…)` raises a card with no clock and hands back a `NotificationHandle`. Its bar along the bottom edge is `progress`, 0 to 1; null draws a sweep for work of unknown size.
-`update()` rewrites it in place (same id, so the same card and hover state) and `dismiss()` removes it.
+**`working(…)` raises a card without a clock and gives back a handle.** `update()` changes the card in place, and `dismiss()` takes it away. Its bar shows `progress` from 0 to 1, or a sweep when nobody knows how much there is.
 
-**Changing the kind turns the card into its result.** `update(kind: done)` (or note, warning, error) drops the bar, takes the new kind's clock, and moves the card to the newest place, so it concludes the burst (§2).
-A download's card becomes "Mod installed" this way, and a failed tag save becomes its error instead of raising a second card beside the first.
-A failure has one card. An install that failed at a step whose own card already said why, such as the download of the mod a patch patches, ends with its Working card dismissed rather than turned into the same failure again (`InstallResult.failedAsSaid`).
-A result given a repeat that a card in the stack already holds is counted on that card instead (§7), so two downloads in a row end as one "2 mods installed".
+**Changing its kind turns the card into the result.** The bar goes, the new kind's clock starts, and the card moves to the newest place. "Installing…" becomes "Mod installed", and a character that couldn't be saved becomes its own error, with no second card next to it.
 
-**In a Working card the body is what stays put.** The drag-a-mod-onto-a-character flow raises "Saving tag… / Ellen Swimsuit" and, because the card visibly moves on success, simply `dismiss()`es. Where an update *is* wanted, it rewrites the title and the subject carries over untouched.
-The download card is the exception, as the canvas draws it: the download is named in its title, "Installing Victorian Ballgown", which stays, and its body is the step it is on ([`downloads.md`](downloads.md) §9).
+- **One failure gets one card.** When a step has already said why it failed, such as the download of a patch's base, the install's card is dismissed (`InstallResult.failedAsSaid`).
+- **When the result shows by itself, dismiss the card.** A dragged mod moves to its new character, so its card just goes.
+- **Every parameter of `update()` is optional.** Raising a card says something whole, and an update changes a part of it. Most change the title and keep the mod in the body. A download does it the other way round: its title names the download, and its body says which step it is on.
 
-That is why **raising one requires both levels while every parameter of `update` is optional**: raising builds a whole statement, updating changes part of a statement that already exists.
+**Hiding a Working card hides the progress, never the result.** Its close button says "Hide". Updates go on unseen, and the result comes back as a card.
 
-**Hiding a Working card never hides its result.** Its close button reads "Hide". `close(id)` keeps the card's last state aside: progress updates to it stay silent, `dismiss()` forgets it, and an update that turns it into a result raises that result as a card again.
-Every download has a card of its own, so hiding the deck holds for the downloads in it, a new download raises its own card, and each hidden one's result still comes back.
+**The handle is always safe to use.** The user can close any card at any time, and `update()` or `dismiss()` on one that is gone does nothing.
 
-**Cards raised with the same `NotificationDeck` share one slot** (§5). `working(…, deck:)` deals a card in. The download queue has two decks: `downloads`, one card per Browse download, and `updates`, one card per update run's job at work, so a run and the downloads are two slots ([`downloads.md`](downloads.md) §9, [`update-runs.md`](update-runs.md) §5).
-Every job of a run that has not ended has a card in the update deck unless the user hid it ([`update-runs.md`](update-runs.md) §5), a job in line or held by a halt included, and the deck is `uncapped`, so the stack's backstop leaves its Working cards alone however long the run (§7).
-The update deck's front card is the job furthest along rather than the oldest: its cards are not each tied to a job, and the oldest takes the words of the furthest-along job, "Updating <mod>", or "Reinstalling <mod>" for a reinstall, with the step as its body and "2 more updating" under it. A job's result is not its card turning: the mods a run updated are counted on one Done card of their own (`update-run-done`, "3 mods updated", with Show opening the Downloads panel, kept on the counted card as §7's exception), the mods whose file went on top of them as a patch are counted on a Done card of their own (`update-run-patch`, "Patch added to <mod>" over "Your files stay, and you can take the patch out again from History.", counted as "Patch added to 2 mods", with the same Show), since no file of theirs was replaced, the mods reinstalled are counted on a Done card of their own (`update-run-reinstalled`, "<mod> reinstalled" over "The folder as it was is kept as a snapshot.", counted as "2 mods reinstalled", with the same Show), since the file they hold was written again, each mod that failed is an Error card of its own ("Couldn't update <mod>", or "Couldn't reinstall <mod>"), with Try again for a failed transfer where its panel row offers it and Open Downloads, gone once its job is no longer failed or, with Try again, once the rule no longer offers it, and a halted run is one Error card, "Updates stopped", with Continue and Open Downloads, which, having no clock, stays until it is closed or the halt ends. It names the mod whose failure halted the run and stands in for that one mod's failure card; the job's other mods have their own, even when the same failure covered the whole job. When the halt ends and the user has not closed the card, its own Continue aside, that mod's own failure card takes its place; a card the user closed is not brought back. A run's question is on the one Needs you card every waiting download shares (§4), with its Answer and Open Downloads.
-Only Working cards and the Done cards they turn into are in a deck. Turning one into any other kind, an error, a warning, a note or a Needs you, takes it out, so a failure or a question is a card of its own that the stack shows beside the deck rather than behind it.
-A Done result counted on another card (§7) stays wherever that card is: two downloads finishing in turn end as one "2 mods installed" on top of the deck.
+**Give the character to `working()` at the start**, and don't look it up for the result. By then the screen that raised the card may be gone.
 
-**The handle is safe to hold past the end.** The user can close any notification at any moment, so `update`/`dismiss` on one that is gone do nothing rather than throw.
-Pass the character id into `working()` **up front** rather than reading it at the update line — that line runs after an await with no `mounted` check.
+**An update run has its own rules for its cards**: which job is in front, one counted card for the finished mods, one card for each failure, and one for a stopped run ([`update-runs.md`](update-runs.md) §5).
 
 ## 7. Repeats and de-duplication
 
-**A repeat is counted on one card.** A raise carrying a `NotificationRepeat` whose key matches a card of the same kind takes that card's place: same id, its subjects added and the count raised by as many, moved to the newest place, its clock restarted.
-The count is of subjects, not raises: an install counts its folders, so an archive of three and one more mod read "4 mods installed".
+### Counted cards
 
-Counting more than one, the title is the repeat's counted title ("3 mods installed"). A body that says more than its subject keeps saying it, in its counted form, with the subject list ("A and B", "A, B and 1 more") under it: the patch and shader-file cards keep what was saved and what to do.
-Where the body was only the subject, as on the install card, the subject list replaces it. The portrait and the actions go, since both were about one mod.
-The exception is an action about the count rather than one subject, which the repeat names as its `countedActions` and the card keeps: Show on `update-run-done`, `update-run-reinstalled` and `update-run-patch` opens the Downloads panel, where every mod it counts is a row, so "3 mods updated" has it as "Pastel Burnice updated" does. Install's Open is about one mod and goes. The keys in use: `install-done`, `patch-applied`, `asset-patch`, `shader-adopted`, `update-run-done`, `update-run-reinstalled` and `update-run-patch`.
+**The same good news again is counted on one card: "3 mods installed".** The call passes a `NotificationRepeat` with a key. When a card of the same kind has that key, the new names are added to it, and it moves to the newest place with a new clock. It counts names and not calls, so an archive of three mods and one more make four.
 
-**A counted card counts down when one of its subjects is taken back** (`countDown`): an update undone from its finished row ([`update-runs.md`](update-runs.md) §8) takes its mod off `update-run-done`, `update-run-reinstalled` or `update-run-patch`, so "3 mods updated" reads "2 mods updated". The card keeps its place and its clock, since a count going down is not news. Down to one it keeps the counted title, "1 mod updated", with that mod's name as its body, since the single card's portrait and body were dropped when it was counted; it goes when its last subject is taken off, and a subject it does not count changes nothing.
+| Key | Counts |
+|---|---|
+| `install-done` | Mods installed |
+| `patch-applied` | Mods that a patch went into, from an install or a drop |
+| `shader-adopted` | Mods whose shader files the app took over |
+| `update-run-done`, `update-run-reinstalled`, `update-run-patch` | Mods that an update run updated, reinstalled, or put a patch on |
 
-**The same sentence again moves the card instead of stacking a copy.** Re-raising an identical **(kind, title, body)** without a repeat moves it to the newest place with a new id and restarts its clock.
-A Working card is never replaced this way: its owner holds its handle, and two downloads of one mod both read "Installing Ellen Swimsuit / Waiting for a free slot".
-`icon` and `characterId` are deliberately **not** in that key — they are pictures of what a notification says, not part of what it says, so the survivor is the newer object and carries the *current* face.
-The predicate lives on the model as `saysTheSameAs` rather than inline in `show`, so the next field added has to answer that question rather than silently join or miss the key.
+- **The names are always listed, and the number is in the title or the body.** The call passes a counted `title`, a counted `body`, or both. The names go under a counted body. Without one they replace the body, whatever it said.
+- **The portrait and the buttons go**, since they were about one mod. A button about the whole list stays (`countedActions`): an update run's Show opens the Downloads panel, where every mod it counts has a row.
+- **A result is counted too.** When a Working card's result has the key of a card that is already there, it is added to that one, and the Working card goes.
 
-**The backstop.** Nothing is dropped for being old: the fold keeps the corner small. Past `kKeptNotifications` (20), the oldest card *with a clock* goes.
-A card with no clock is waiting for something — an owner holding its handle, or a reader who has not seen an error yet — and dropping it throws away the only report of that. A stack of nothing but such cards still obeys the backstop.
-The one exemption is a deck raised `uncapped`, whose Working cards the backstop neither counts nor drops: the `updates` deck (§6). Its owner deals one card per job and keeps updating each, and a run of 25 mods would otherwise lose five of them, the front card among them, and then the Done card raised beside them, the only card there with a clock. The deck is still one slot, so the three shown and the fold are as for any deck, and every other card, the update run's Done, failure and halt cards included, is counted as before.
+**Undoing an update counts the card down** (`countDown`): "3 mods updated" becomes "2 mods updated". It keeps its place, and its clock starts again. At one it says "1 mod updated" with that mod's name, and at none it goes.
+
+### The same message twice
+
+**Raising the same kind, title and body again moves the card to the newest place**, and doesn't add a copy. Otherwise a scan that fails eight times in one way fills the corner with one sentence.
+
+- **The icon and the portrait don't count** (`saysTheSameAs`). They picture what the card says, and the newer one is shown.
+- **Working cards are never merged.** Two downloads of one mod can say the same thing, and each belongs to its own work.
+
+### The limit
+
+**The stack keeps 20 cards** (`kKeptNotifications`). Past that, the oldest card that has a clock goes. One without a clock is waiting for something, and may be the only word about it, so it goes only when nothing else can.
+
+**An update run's Working cards don't count and are never dropped** (`uncapped`). A run of 25 mods would otherwise lose its first five, and then the card that says what is finished.
 
 ## 8. Actions and the keycap
 
-A card carries **at most two actions**, as flat text buttons 30px tall and 6px under the body, filled under the pointer. A button reaches 8px past its label on either side, so the label lines up with the title while the area that takes a press is larger than the text. The first is primary, in `link`, on every kind but a Note, where both are in `text`: a Note's action is an option, not the next step.
-Pressing one runs it and closes the card, unless it was built with `closes: false`.
+**A card has at most two buttons, and the first is the main one.** Pressing one closes the card, unless it was made with `closes: false`. On a Note neither stands out, since there the button is an extra and not the next step.
 
-Actions reach the app through a `ProviderContainer` the call site captured when it raised the card, since this layer has no `Navigator` or `Overlay` above it and the widget that raised it may be gone.
-The ones several kinds of card carry are built in `utils/notification_actions.dart`, so a label and what pressing it does are the same wherever a card offers it. An action that fails says so on a card of its own, since the one it was on has closed.
+**A button works without the screen that raised the card**, which may be gone. It uses a `ProviderContainer` taken when the card was raised, never a `BuildContext`. When it fails, it says so on a new card.
 
-- **Open folder** (`openFolderAction`): the folder in the file manager, on a card about something on disk the user would otherwise have to find. An archive an install or update couldn't unpack and left in place, the other copy of shader files that weren't put back, and a mod that couldn't be turned on (the canvas's "Couldn't turn on Lab Coat").
-- **Show in folder** (`showInFolderAction`): the file selected in the file manager, on the card of a file saved to the user's Downloads folder, since they asked for the file and will want to pick it up.
-- **Copy details** (`copyDetailsAction`): the card's title and body on the clipboard, on an error whose body is a raw exception, which is what a bug report wants pasted. The clipboard can't be seen, so a Done card says it worked.
-- **Open Settings** (`openSettingsAction`): on a card that tells the user to fix a setting, such as a launcher that's gone, a Proton build that won't run, a prefix that's needed, the DNS warning, no mods folder, or a ZZMI folder without its shader folder. Settings has no anchors, so it opens the page rather than the field. Not on first run, which has no Settings page, and not from inside a dialog, where the page would switch under the barrier.
-- **Try again** (`retryAction`): only where running the same thing again is safe and may work. An update check that couldn't reach some mods (all of the library again, or only the mods it couldn't reach), and a download or an update run's job whose transfer failed when its panel row would offer a retry (`offersTryAgain`).
-  Not on an update check stopped by a rate limit, which an immediate retry only repeats; a download stopped by one keeps it, and its row says to wait a few minutes first. Never when GameBanana no longer has the file; never on a failed install of a download whose bytes arrived, since the same `7z` error comes back; and never on a write, a delete or a switch, where trying again skips the question that came before it.
-- **How to fix it** (`cantSaveGuideAction`): opens [`cant-save-a-mod.md`](cant-save-a-mod.md) in the browser, as it was at the app's own version, on an update whose download or write a full drive stopped, a write stopped by a file that is open elsewhere or may not be changed, a patch that didn't go in for want of room, and on a mod's sidecar that can't be saved.
-- **Restore** (`restoreBrokenAction`, `restoreAction`): puts a mod's saved version back, on the card of a write that left the mod broken and on a patch's that couldn't be recorded. A Restore or an Undo that fails has the press again on its own card, unless the saved version or the mod's folder is gone. It is safe to repeat, unlike other writes: it asks nothing first.
-- **Undo** (`undoAction`): on the result of a write that took a snapshot first, a restore and a patch taken out, putting that snapshot back.
-- **Open Downloads** (`openDownloadsAction`): the sidebar's Downloads panel, through `downloadsPanelRequestProvider`, on cards whose detail is a panel row, such as a failed download. With no sidebar on screen it does nothing.
-- **Review** on an Update card from a library check or the startup check: clears any open mod page and opens the Updates page.
-- **Open** on the install card for one folder: shows the installed mod in the Library's Characters view, its character's row selected and its details panel open (`showModInCharacters`).
-  A mod removed or renamed since is not shown; a Note says it is no longer in the library. A library that couldn't be read is not that: a failed scan keeps the list from before the install as its value, so the error is asked about first, and Open shows the Characters view with the scan's error and its Try again rather than calling the mod gone.
-  There is no "Turn on": whether an install is turned on belongs where the install is started, the mod page's Turn on after installing switch, not on the card that reports it. A mod that switch couldn't turn on is said beside the card as a warning, "Installed, but not turned on", since the mod arrived; one refused for its shader files or for a network folder gets the Library's own card for that refusal instead.
-  A mod that switch left off because turning it on would ask first, since it would turn off a mod another of an agent's members wears, is said beside the card as a Note under the same title, naming what it would turn off, with **Turn on**: the user did ask for it on, and the press asks the question the background couldn't ([`marketplace.md`](marketplace.md) §5).
+Buttons that several cards have are made in one place, `utils/notification_actions.dart`, so that they say and do the same everywhere:
 
-**Keyboard focus draws a 2px accent ring** 2px out from an action, the app's ring for every button, and never after a click. A press draws the action's text colour at 16% over it; the hover is the action's own fill. The canvas draws the actions' ring 1px out; it is 2px, the same as every other button's. No key reaches a card yet: Tab moves within the page or dialog in front, and this layer is outside both.
+| Button | What it does | On |
+|---|---|---|
+| Open folder | Opens the folder in the file manager | Something on disk that the user would have to look for: an archive that couldn't be unpacked, a mod that couldn't be turned on |
+| Show in folder | Opens the file manager with the file selected | A file saved to the Downloads folder, since the user will want to pick it up |
+| Copy details | Copies the title and the body | An error with a technical message, for a bug report. Nobody can see the clipboard, so a Done card says that it worked |
+| Open Settings | Opens the section of Settings that has the setting | Something that a setting fixes. Never from a window, since the page would change behind it, and not in the first run, which has no Settings |
+| Try again | Runs the same thing again | See below |
+| How to fix it | Opens [`cant-save-a-mod.md`](cant-save-a-mod.md) in the browser, as it was for the app's own version | A full drive, or a mod's file that can't be written |
+| Undo | Takes back what was just done | A restore, a patch taken out, a base put under a patch, saving into a loadout or taking a character out of one, the F10 reminder |
+| Open Downloads | Opens the Downloads panel | Something that has a row there, such as a failed download |
 
-**A keycap in the body.** A body holding `{key}` with `keycap: 'F10'` draws a `Keycap` there (`keycapSentence`), so each language puts the key where its own word order wants it. The log writes the key in its place.
+**Try again is only there when trying again is safe and may work:** an update check that couldn't reach every mod, a download that failed (`offersTryAgain`), and an Undo that failed while its saved version and the mod's folder are still there.
+
+- **Not on an update check that GameBanana stopped for asking too much**, since asking again at once gets the same answer. A download stopped for that does have it, and its row says to wait a few minutes.
+- **Not when the file is gone from GameBanana**, and not on an install whose download did arrive, since it would fail in the same way.
+- **Not on any other write, a delete or a switch.** It would skip the question that came before it.
+
+Some cards have a button of their own, made elsewhere. These three have rules to know:
+
+- **Restore** (`restoreAction`) puts a saved version back, after a write that left the mod broken or that couldn't be recorded. When it fails, its own card has the button again, unless the saved version or the mod's folder is gone. Repeating it is safe: it asks nothing first.
+- **Review**, when a check found newer files, opens the Updates page.
+- **Open**, on the card of an install of one mod, shows that mod in the Characters view with its details open. A mod that has been removed or renamed since gets a Note saying so. When the library couldn't be read, the view shows that error, and doesn't call the mod gone.
+
+**An installed mod's card has no Turn on.** That is decided where the install starts, with Turn on after installing on the mod's page. When that switch couldn't turn the mod on, a warning next to the card says so. When it held back because it would turn off a mod that another member wears, a Note names that mod and does offer Turn on ([`marketplace.md`](marketplace.md) §5): the user asked for it, and the press can ask the question.
+
+**The keyboard can't reach a card yet.** Tab moves within the page or the window in front, and the stack is outside both. The focus ring is drawn like every other button's, where the board draws it closer.
+
+**A key in the text:** a body with `{key}` and `keycap: 'F10'` draws the key there, so each language can put it where its own sentence needs it. The log writes its name.
 
 ## 9. Call-site mechanics
 
-- `context.notify` resolves through `ProviderScope.containerOf(listen: false)`, so it is legal in `initState`, in a dialog builder, and in a plain function handed a context. **Capture it in a local before an `await`** and the report survives the widget being disposed.
-- **Capture the character id early too.** A mod the marketplace has just installed is not in `modsProvider` until something rescans, and the report is raised before that.
-  Use the id the work already had (`remote.characterId`, `mod.characterId`) rather than looking one up at report time. Never fall back to `detectCharacterId(name)` — a substring guess this codebase refuses to trust.
-- **Every notification is also logged**, once, from inside `NotificationCenter.show` — the funnel every raise and every repeat passes through — and again when an update turns a card into its result. Call sites do nothing for this.
-  The line carries the kind, title and body as the user saw them, localized text and all, plus the repeat's key and count, so the log shows what was on screen beside the failure that put it there. See [`logging.md`](logging.md).
+- **Keep `context.notify` in a variable before an `await`.** It then works after the widget is gone. It can be read anywhere there is a context, `initState` included.
+- **Take the character from the work itself** (`remote.characterId`, `mod.characterId`), and don't look it up when reporting. A mod that was just installed isn't in `modsProvider` until the next scan. Never guess it from the name with `detectCharacterId`.
+- **Every card is logged by itself**, when it is raised, counted, or turned into its result. The log has the text the user saw, so it can be laid next to what went wrong ([`logging.md`](logging.md)).
 
 ## 10. Testing
 
-- Widget tests get the host from `test/support/localized_harness.dart`, which mounts it exactly as `main.dart` does. Pass `brightness: Brightness.light` to render on paper.
-  A test that needs to read state back must pass its `ProviderContainer` as `pumpLocalized(container:)` rather than nesting an `UncontrolledProviderScope` **below** `home` — a nested container is a second, invisible queue, and the assertion would run against an empty screen.
-- **A Working card never settles.** Its spinner and sweep repeat forever, so `pumpAndSettle` times out while one is on screen. Pump fixed durations, raise it after the harness has settled, or close it first. A test that leaves a Done or Note card up runs past its clock before ending.
-- **Assert about a portrait through the `AssetImage`'s `assetName`, never through pixels.** `Image.asset` resolves asynchronously and `pumpAndSettle` does not wait for real async I/O, so a pixel assertion passes vacuously.
-- `test/l10n_keys_test.dart` enforces that every `_body` key has a `_title` sibling, that en/uk stay at exact parity, and that no value is empty. A missing key renders as a raw dotted path on screen with no exception.
-- `test/character_assets_test.dart` keeps the roster and `assets/characters/` in step, so a character added before its art fails CI rather than rendering a silhouette.
+- **Use `pumpLocalized`** (`test/support/localized_harness.dart`), which puts the stack where the app has it. A test that reads state back passes `container:`. A `ProviderScope` of its own further down is a second queue that nobody draws, and the test would look at an empty screen.
+- **`pumpAndSettle` times out while a Working card is showing**, since its spinner never stops. Pump fixed times, raise the card after the harness has settled, or close it first. A test that leaves a Done or a Note up has to run past its clock.
+- **Check a portrait by its `assetName`, never by its pixels.** The picture loads after `pumpAndSettle` is done, so a test of the pixels passes whatever is there.
+- **`test/l10n_keys_test.dart` checks the texts:** every `_body` has its `_title`, English and Ukrainian have the same keys, and none is empty. A missing key shows up as its raw name on the screen, without an error.
+- **`test/character_assets_test.dart` checks that every character has a portrait**, so one added before its picture fails there.

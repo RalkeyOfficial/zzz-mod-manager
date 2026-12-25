@@ -232,7 +232,7 @@ class NotificationCenter extends Notifier<List<AppNotification>> {
   }
 
   /// Takes [subject] off the counted card of [kind] whose repeat is [key], as an undone update leaves "3 mods updated" at "2 mods updated".
-  /// The card keeps its place and its clock; it goes when [subject] was all it counted, and nothing changes when it does not count [subject].
+  /// The card keeps its place and its clock starts again; it goes when [subject] was all it counted, and nothing changes when it does not count [subject].
   /// Down to one, its body is the one subject left, since a counted card's portrait and single-mod body are gone.
   void countDown(NotificationKind kind, String key, String subject) {
     final card = state.where((n) => n.kind == kind && n.repeat?.key == key).firstOrNull;
