@@ -58,12 +58,8 @@ class ConfigService implements ModCharacterTagStore {
 
   /// [configFile] overrides where `config.json` lives.
   ///
-  /// Exists so the dual-storage round-trip can be tested against a temp
-  /// directory. Without it a test would have to write over the *real*
-  /// `<appData>/config.json` — which is both destructive and the reason this class
-  /// had no tests at all, despite `_saveToFile` being the documented place people
-  /// forget to update (miss it and a setting works all session, then vanishes on
-  /// restart, with no error).
+  /// Exists so the dual-storage round-trip can be tested against a file of the
+  /// test's own (`docs/configuration.md` §4).
   ConfigService(this._prefs, {File? configFile}) {
     if (configFile != null) {
       _configFile = configFile;
