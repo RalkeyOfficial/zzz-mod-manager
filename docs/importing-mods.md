@@ -1,151 +1,191 @@
 # Importing mods
 
-**Scope:** what happens between a folder or archive being dropped or pasted and the mod being in the library — the order of the questions, the review step that shows each mod's name and character before anything is copied, Keep both, Update it, Turn on after import, and the progress dialog.
-What a download from Browse does on the way in is [`marketplace.md`](marketplace.md) §5, and what is written over an installed mod when its author publishes a newer file is [`applying-updates.md`](applying-updates.md). This document stands on both, and Update it is the place they meet.
+What happens from the moment a folder or archive is dropped or pasted until its mod is in the library.
+
+| To read about | Go to |
+|---|---|
+| Which question comes when | [§1](#1-the-order-of-the-flow) |
+| The names and characters the user checks | [§2](#2-the-review) |
+| A mod of the same name is there already | [§3](#3-a-mod-the-user-already-has), [§4](#4-keep-both) |
+| Writing a drop into a mod the user has | [§5](#5-update-it) |
+| Turning the new mods on | [§6](#6-turn-on-after-import) |
+| What the user sees during and after | [§7](#7-the-importing-dialog-and-the-report) |
+
+Not here: installing from Browse ([`marketplace.md`](marketplace.md) §5), updating from GameBanana ([`applying-updates.md`](applying-updates.md)), and where a patch goes ([`origin-tracking.md`](origin-tracking.md) §10).
+
+---
 
 ## 1. The order of the flow
 
-A drop on the Library or the All mods table and Ctrl+V reach one function, and it asks in this order:
+**A drop on the Library or on All mods, and Ctrl+V, all go through the same steps:**
 
-1. **Collect.** Every dropped or pasted path that is a folder or a `.zip`, `.7z` or `.rar` archive. A path that is neither is ignored.
-2. **Passwords.** Every archive is listed before any is unpacked, and a locked one asks for its password. A password that is not given ends that archive's import.
-3. **Unpack.** Every archive is unpacked to a temp directory before any question about it, so the Working card is down before the first question opens.
-4. **Already installed.** An archive whose md5 matches a file the library already holds asks whether to install it again. It is a question about the archive, so it comes before anything about the mods in it.
-5. **Folders.** Per dropped item, and only for one that holds more than one mod: an archive that unpacked to more than one folder, or a single folder, dragged or unpacked, with no `.ini` ZZMI loads at its top and two or more subfolders that each hold one, which are then what it offers; One mod with every one of those ticked installs the whole folder, the files beside them included. A dragged folder is otherwise one mod, and an item of one mod is not asked about. The question is which folders to install, whether they become separate mods or one, and what each mod is called and filed under, and the answer is about that item alone, so one drop can create a combined mod beside separate ones. Don't install leaves that item out and its archive on the disk; closing the window ends the whole drop. It decides how many mods the next step lists.
-6. **Review.** One row per mod about to be created, for every drop ([§2](#2-the-review)).
-7. **Patch.** A folder that looks like a patch asks where it goes ([`origin-tracking.md`](origin-tracking.md) §10). A pick that can't take it is refused in the window, and an answer that can't be carried out by then (the picked mod gone, or one the patch matches nothing in or whose matched files it holds twice) reopens the window with the reason. Each mod a patch is answered to go with is then downloaded in its wait window, and one whose file holds the patch's files twice, or gives no folder to write as the mod, reopens the window with the reason. A base the user cancels says nothing, one that fails says so on its own card, and a new mod whose name the library already has is not downloaded and says the name is taken. A drop whose window could not be asked, its screen gone during the scan, leaves the patches out and says so.
-8. **Write.** The blocking Importing dialog is up. New mods are copied, then each Update it is written ([§5](#5-update-it)), then each patch with a named base is made into its folder base first, then patches into existing mods.
-9. **Turn on**, for the new mods, when the switch is on ([§6](#6-turn-on-after-import)).
-10. **Report.**
+1. **Collect** the folders and the `.zip`, `.7z` and `.rar` archives. Anything else is ignored.
+2. **Passwords.** A locked archive asks for its password before anything is unpacked. Without one, that archive is left out.
+3. **Unpack** every archive to a temporary folder. A wrong password asks again. The Working card is gone before step 4.
+4. **Already installed.** An archive that the library has already, by its md5, asks whether to install it again.
+5. **Folders.** An item that holds several mods asks which of them to install ([below](#the-folders-question)).
+6. **Review.** One row for each mod that will be made ([§2](#2-the-review)).
+7. **Patch.** A folder that looks like a patch asks where it goes ([below](#the-patch-question)).
+8. **Write**, with the Importing dialog up. First the new mods, then each Update it ([§5](#5-update-it)), then the patches that get a base of their own. The dialog then closes, and patches into mods the user has are written behind a Working card.
+9. **Turn on** the new mods, when the switch is on ([§6](#6-turn-on-after-import)).
+10. **Report** ([§7](#7-the-importing-dialog-and-the-report)).
 
-Nothing is written before step 8. Cancelling at any question deletes the temp directories and leaves the library as it was, and a consumed archive is deleted only once its mod is installed. One whose patch or Update it failed, or was not recorded, stays for another try.
+**Nothing is written to the library before step 8.** Cancelling a question before that leaves it as it was.
 
-The review comes after the folders question because that answer decides how many rows there are, and before the patch question because the review settles each mod's final name, which the patch question then uses to name it.
-A row the user sets to Update it leaves the patch question: the user has said what that folder is for, and asking where it goes as well would give it two answers. A patch with the name of a whole mod can't be set to it ([§3](#3-a-mod-the-user-already-has)).
+**An archive is deleted only once its mod is in.** When its patch or its Update it failed or couldn't be recorded, it stays for another try.
 
-A download from Browse is not reviewed. The user picked a mod page and a file, so the name comes from the folder the archive holds and the character from the page, unless the folders question says otherwise, and the Library shows the result.
+**Why this order:** the folders question decides how many rows the review has. The review decides each mod's final name, which the patch question then uses.
 
-**The folders question also asks each new mod's name and character**, one row per ticked folder, or one for One mod. A name starts as the folder's, and One mod's as the archive's. A character starts as the mod page's for a download, and as the review's guess for a drop.
-On a drop the review still follows and starts on these answers: a character the window showed stays through a rename, and where it showed none the review guesses from the name typed. A download has no later step, so the window's answers are what it installs, and a row left alone keeps the page's character.
-The window refuses an empty or invalid name and two rows with the same name. For a download it also refuses a name typed there that the library has; a folder's own name that the library has is left to the install, which leaves that folder out and reports it only when nothing is left to install. A name installed this session from the same mod page is the exception: the folder goes in beside it as `Name (variant)`.
+**A download from Browse has no review.** The user picked the mod's page and a file, which gives the character, and the archive gives the name.
+
+### The folders question
+
+**It is asked for each dropped item, and only when that item holds more than one mod:**
+
+- an archive that unpacks to more than one mod folder. One with an `.ini` at its top is one mod, whatever folders are next to it; or
+- a folder of variants: no `.ini` that ZZMI loads at its top, and two or more folders in it that each have one. Those folders are what the window offers. This goes for a dragged folder and for the only folder in a dropped archive. A download isn't asked in this case.
+
+Any other folder is one mod. Each answer is about its own item, so one drop can make one mod out of several folders and separate mods as well.
+
+- **The user picks the folders, and whether they become separate mods or one.** For a folder of variants, One mod with all of them ticked installs the whole folder, with the files next to them.
+- **Don't install** leaves that item out, and its archive stays. Closing the window ends the whole drop.
+- **It also asks each new mod's name and character.** The name starts as the folder's, or as the archive's for One mod. The character starts as the page's for a download, and as the review's guess for a drop.
+- **On a drop, the review starts with these answers.** A character that the window showed stays when the name is changed. Where it showed none, the review guesses from the new name.
+- **On a download these answers are final**, since no review follows.
+- **An empty name, a name that isn't allowed, and the same name twice are refused.** A download also refuses a typed name that the library has. A folder whose own name is taken is left out by the install, which says so only when nothing else was installed. When it comes from a page that a mod of that name was installed from in this session, it goes in as `Name (variant)`.
+
+### The patch question
+
+**A patch the user's answer can't be carried out for asks again**, with the reason in the window. That happens when the picked mod is gone, or the patch matches nothing in it, or it holds the files twice.
+
+- **A mod that the patch needs is downloaded first**, in a window that waits for it. When the patch can't go into that file, the question comes back too.
+- **A download the user cancels says nothing.** One that fails says so on its own card.
+- **A new mod whose name is taken isn't downloaded**, and says so.
+- **When the question can't be asked, the patches are left out** and named. The user can have left the page by then.
+
+**A row set to Update it isn't asked about.** The user has already said what that folder is for.
 
 ## 2. The review
 
-The review is shown for every drop, a single folder with a known character and no clash included. The name and the character are guesses, and without the review the user sees them only once the mod is in the library.
-Keeping the step out of the easy case would mean deciding which guesses are good enough to skip, and the dialog is one Enter away when they are right.
+**Every drop gets the review, even a single folder with nothing wrong.** The name and the character are guesses, and the user would otherwise see them only once the mod is in. Skipping it would mean deciding which guesses are good enough, and when they are right it is one press on Enter.
 
-A row is the mod that will exist, not the folder that was dropped. A drop of three folders installed separately has three rows; the same three combined into one mod have one, named after the combined mod.
+**A row is a mod that will be made, not a folder that was dropped.** Three folders installed as one mod are one row.
 
 | Part | Rule |
 |---|---|
-| Source line | The archive's file name or the folder's, and the size of what will be copied in, which is the unpacked folder's for an archive too, so every row is measured the same way. |
-| Character | The character chosen in the folders window, when one was. Else the character the user dropped on, when they dropped on one they picked or on one of an agent's tiles other than Everything. Otherwise the app's guess from the name and the archive's name. Otherwise no answer, drawn in the amber needs-a-choice look. Unassigned is an answer. |
-| Changes | Only for an agent with members, under the character: the whole agent ("All three") and each member as a row of buttons (`MemberChoice`, as in Edit info), with the reason under it when the name gave the answer or found none, and "Picked by you." after the user's own pick on a row whose name gave none. See below. |
-| Name | The folder the mod will be, defaulting to the name given in the folders window, else the dropped folder's name. It follows the rename rules (no `\ / < > : " | ? *`, no leading `.` or `__`, and no name Windows refuses, one ending in a dot or a device's such as `CON` or `nul.old`, on Linux too), checked as the user types. A row that updates an existing mod keeps that mod's name, whatever it is. |
+| Source | The name of the archive or folder, and the size of what will be copied. For an archive that is the unpacked size, so that all rows compare |
+| Character | See [below](#the-character) |
+| Changes | Only for an agent with members: the whole agent or one of them. See [below](#which-member-it-changes) |
+| Name | The name of the mod's folder. It starts as the one given in the folders window, or as the folder's own, and is checked while the user types |
 
-Importing is enabled when every row has a character, every row of an agent with members says what it changes, and no row has an empty, invalid or repeated name. The button names how many mods the press will write, updates included. While it is disabled, a line under the card names the first row that stops it, and how many more do.
+**A name can't have `\ / < > : " | ? *`, start with `.` or `__`, or be one that Windows refuses**: ending in a dot, or a device such as `CON` or `nul.old`. That goes for Linux as well, since a library may be shared. A row that updates a mod keeps that mod's name, whatever it is.
 
-**A name clash is library-wide.** The library is flat, so a folder of that name exists whatever character it is filed under, and the check ignores letter case, as the filesystem of the other platform would. Two rows with the same name are told apart the same way, and stop the import until one changes.
-Where the filesystem tells `Foo` and `foo` apart and the library holds both, a row matches the folder spelled exactly like it. A name spelled a third way matches neither, rather than one picked at random, and is a new mod.
+**Import works once every row has a character, says what it changes where that is asked, and has a good name of its own.** Until then a line names the first row that is missing something, and how many more are missing the same.
 
-The guess is drawn as a plain answer the user can change, never locked in. Dropping on a character the user picked is the user saying where, and it replaces the guess.
+**A name is compared with the whole library, without looking at case.** All mods are in one folder, so another character's mod is in the way as well. When the library has both `Foo` and `foo`, a row matches the one spelled the same. A third spelling matches neither, since picking one would be chance, and is a new mod.
 
-The guess is `detectCharacter` (`utils/zzz_characters.dart`), tried on the mod's name and then on the archive's. It matches whole words before substrings, and within each an agent's own names and aliases before any member's, longest first. So "Beefier Eldreda" and "Dracie" find Sunbringer through a member's name, while "Dracaene Roxy 2.5" is Roxy's.
+### The character
 
-**What a mod of an agent with members changes** ([`agent-members.md`](agent-members.md) §5) starts on one answer, in this order:
+**A row that updates a mod starts with that mod's character and member**, and so does a patch with a whole mod's name ([§3](#3-a-mod-the-user-already-has)). What the user chose in the folders window still comes first.
 
-1. Files let go over one of the agent's tiles other than Everything: that tile's member, or the whole agent for its whole-agent tile, whatever the name says. The tile also gives the character, on a page the user did not pick too ([`library-screen.md`](library-screen.md) §18). Everything is a way of looking rather than a place, so files let go over it are a drop anywhere else on the page.
-2. A drop or paste anywhere else on an agent's page: the tab on screen, the same way, when the mod is filed under that agent. On an agent the user picked it always is; on one they did not, the name gives the character, and the tab answers when the name finds this agent. A name that finds another character files the mod there, whatever the tab.
-3. On Everything, or anywhere else: the member the name names, with the reason under the row, "Guessed from “Dracie” in the name.".
-4. A name that names only the agent leaves no answer. The buttons are drawn in the amber needs-a-choice look with "The name doesn’t say which of them it changes. Pick one, or All three.", and Import waits, saying "Choose what Sunbringer Gala changes to continue". The whole agent is not taken as a default: it would turn off every member's mods once turned on, a choice the user makes rather than the app.
+For any other row, the first of these that gives an answer:
 
-A guessed member holds only while the row is filed under the guessed agent. Picking another character forgets a member the user picked, and coming back to the guessed agent brings the name's guess back. After a pick, a row whose name gave the answer says no reason, since the name is no longer why, and a row whose name gave none says "Picked by you.".
-A Keep both row is a new mod, so it starts on the guess like any other; an Update it row starts on the member of the mod it updates ([§5](#5-update-it)).
+1. The one chosen in the folders window.
+2. The one the user dropped on: a character they picked, or a tile of an agent, except Everything.
+3. The guess from the mod's name, and then from the archive's (`detectCharacter`).
+4. None. The row waits for the user, who may also pick Unassigned.
+
+**The guess looks for whole words first, and then for parts of words.** Each time, an agent's own names come before its members', and longer names first. So "Dracie" and "Beefier Eldreda" find Sunbringer by a member, and "Dracaene Roxy 2.5" is Roxy's.
+
+### Which member it changes
+
+For an agent with members ([`agent-members.md`](agent-members.md) §5), the first of these:
+
+1. **The one chosen in the folders window.**
+2. **The tile the files were dropped on**, whatever the name says, and the whole agent's tile means the whole agent. It gives the character too ([`library-screen.md`](library-screen.md) §18). Everything isn't a place but a view, so it counts as the rest of the page.
+3. **The tab in view**, for a drop anywhere else on the agent's page or a paste. Everything gives no answer. On an agent the user didn't pick, the tab counts only when the name finds that agent.
+4. **The member in the name**, and the row says that it was guessed from it.
+5. **None, and Import waits.** The whole agent isn't the default: turning such a mod on turns off the mods of every member, and that is for the user to choose.
+
+**A guessed member counts only for the guessed agent.** Picking another character drops the member, and going back brings the guess back. Once the user picks a member, the row no longer gives the name as the reason.
 
 ## 3. A mod the user already has
 
-A row whose name matches a folder in the library says so, with the character it is filed under ("Sunbringer · Eldreda" for an agent with members) and the date it was installed, and offers two answers: **Update it** and **Keep both**. Update it is selected.
+**A row with the name of a mod in the library offers Update it and Keep both.** It says where that mod is filed and when it was installed. **Update it is chosen beforehand.**
 
-That default is the user's decision. The argument against it is that a guess must never drive a write, and a name match is a guess. It is held anyway for three reasons: the user dropped the files and the dialog is the user being present, the dropped mod has the name of the one they have so an update is the likelier intent, and the snapshot taken before the write is the way back. Keep both is one press away and leaves the library as it is.
+The user decided that. A name is only a guess, and a guess shouldn't lead to a write. But the user is there and dropped the files, a mod with the same name is most likely a new version, and the snapshot is the way back.
 
-A mod whose folder is being written at that moment cannot be updated, so the segment is off for that row and the row says why. Keep both still works.
+**A mod that is being written right now can't be updated**, so only Keep both is there, with the reason. This is checked again right before the write, since an update can have started elsewhere. **The row is then skipped, and not turned into Keep both**: a card says so, and the other rows go on. Keep both would be a second decision, made for the user.
 
-The check is made again when the update starts, since a write can begin on that mod from another screen while the review or the patch question is open, and the copy of the new mods runs first. A row whose mod is busy then is **skipped, not turned into Keep both**: a card names the mod and says the dropped files were not written into it, and the other rows go ahead. Keep both would install the mod under a new name after the user chose Update it, which is a second decision made for them, and the files are one drop away when the other write is done.
+**A patch with the name of a whole mod gets neither.** Patches are often named after their mod, and Update it would leave that mod with only the patch's files. The row says that it won't replace the mod, takes over its character, and the patch question then asks where it goes. As a new mod with a base of its own it becomes `Name (2)`, and is still recorded by the name in the row.
 
-**A patch with the name of a whole mod offers neither answer.** Patches are often named after their mod, and Update it would leave that mod with the patch's files alone. The row says it looks like a patch and won't replace the mod, starts on the mod's character, and after Import the patch question asks where it goes, as for any other patch. As a new mod with its base it takes the first free `Name (2)`; the mod's record always calls it by the name in the row.
-Whether both are patches is read from their files (`scanPlannedMods`). Where the library's mod is itself a patch with nothing under it, the dropped one is a new version of it, and Update it is offered as usual.
+Whether something is a patch is read from its files (`scanPlannedMods`). When the mod in the library is itself only a patch, the dropped one is a new version of it, and Update it is offered as usual.
 
 ## 4. Keep both
 
-The dropped mod is installed as a second folder named after the first free `Name (2)`, `Name (3)` and so on, free meaning not in the library and not a name another row will take. The row shows the name it will get. The existing mod is not touched.
+**The dropped mod gets the first free name of `Name (2)`, `Name (3)` and so on**, and the row shows which. A name is free when neither the library nor another row has it. The mod that was there isn't touched.
 
 ## 5. Update it
 
-Update it writes the dropped folder into the existing mod's folder, and it is an update in the sense of [`applying-updates.md`](applying-updates.md) §1 and nothing less: the same order, the same refusals, and the same safety argument. The existing mod is **not swapped for the dropped folder**. The folder stays where it is and is rewritten in place.
+**Update it is an update like any other** ([`applying-updates.md`](applying-updates.md) §1), with the dropped folder in place of a download. The mod's folder stays where it is and is written anew. It isn't swapped for the dropped one.
 
-**What it does, in order:**
+1. The mod is turned off while it is written.
+2. **A snapshot of the whole folder is taken.** Without one, nothing is written.
+3. **Everything but the sidecar is deleted.** Nothing is kept because it looks like the user's own. What they changed by hand is in the snapshot.
+4. **The dropped files are copied in.** When several folders make up one mod, each goes into a subfolder named after it, and two with the same name become `Name` and `Name (2)`. A `.zzz-mod-manager/` among them is never copied, since it would replace the user's own data with a stranger's.
+5. **A recorded patch is put back.** When it has no clear place, nothing is written at all. A patch whose files were never recorded goes with the old version, and the row says so before.
+6. The mod is turned on again if it was on.
 
-1. The mod is turned off for the duration (open file handles only) and put back exactly as it was.
-2. **A snapshot of the whole folder is taken.** If it cannot be, nothing is written.
-3. **Everything but the sidecar is deleted.** No file is kept because it looks like the user's, none is removed because it looks old, and nothing is overwritten file by file. What the folder holds afterwards is the dropped folder's contents and nothing of the old version, and a hand edit goes with it into the snapshot ([`applying-updates.md`](applying-updates.md) §1).
-4. **The dropped folder's contents are copied in.** For a drop of several folders combined into one mod, each goes into a subfolder named after it, as a combined install lays them; two with the same name take `Name`, then `Name (2)`, so neither loses its files. A `.zzz-mod-manager/` inside the dropped folder is never copied, since it would replace the user's own metadata with a stranger's.
-5. **A recorded patch is put back** on the new layout, by placement, as for any base update. When the patch is recorded and the placement cannot be settled, nothing is written, because a patch with nowhere to go is not a reason to lose it. When a patch is on the folder and its files are not recorded, it goes with the old version, and the row says so before the write.
-6. The mod is turned back on if it was on.
+The mod keeps its name, favourite, note, character, cover, tags and description. Its `.ini` files are the author's again, so keys that were changed in Edit info are back to theirs, as after any update.
 
-The folder keeps its name, its active link, its favourite, note, character, cover, tags and description. The sidecar's origin block is the one thing that changes ([§5.1](#51-what-the-mod-is-recorded-as-afterwards)). Edit info's key changes are replaced with the author's, as after any update.
+**The layout is what the user just answered**, and not the one recorded at the first install. A dropped folder has no archive to compare with that. The new layout is recorded, and a later update from GameBanana uses it.
 
-**The layout is the user's answer, not a replay.** An update from a download replays the layout recorded at install because there is an archive to compare it with and the user has already answered that question once. A dropped folder has nothing to compare: it is the mod, as the folders step and the drop itself established. So the mapping is built from the review rather than from the recorded `ingest`, and the record is rewritten to match it, so a later update from GameBanana replays what was just written.
+**The mod moves to another character or member only when the user picks it**, in the row or in the folders window. A guess from the name never moves it, and neither does the page it was dropped on.
 
-Update it takes the existing mod's character, and for an agent with members what it changes, and the row shows both. The pill and the Changes buttons move the mod only if the user changes them, after the update is written. A guess from the dropped name never moves a mod the user filed somewhere else.
-A move to another character switches nothing, as a card dropped on a row of the character list does. A move inside its agent, to another member or the whole agent, is turning it on there when it is on ([`agent-members.md`](agent-members.md) §6.2): it runs as dropping its card on a tile does ([`library-screen.md`](library-screen.md) §18), the popup asking first where that needs it, over the Importing dialog. Cancel keeps the member it had, and the update has landed either way. With the page gone by then, a move that would ask keeps the member too.
+- **To another character:** nothing is turned on or off, as when its card is dropped on the character list.
+- **To another member of its agent:** it is turned on there when it is on ([`agent-members.md`](agent-members.md) §6.2), with the question that can come with that ([`library-screen.md`](library-screen.md) §18). When the user cancels that question, or has left the page so that it can't be asked, the mod keeps its member. A move that needs no question goes on without the page. The update is done either way.
 
 ### 5.1 What the mod is recorded as afterwards
 
-The origin block says which remote mod the folder is and which of its files. The wipe changes which bytes are in the folder and nothing about which mod page the user said it belongs to, so the two kinds of fact are treated differently.
+**Which mod it is stays, and which file it is goes.** The write changes the files. It says nothing about the page that the user said they belong to.
 
-| Kept | Why |
-|---|---|
-| The layers of the stack, their mod ids, confidences and names | The identity was confirmed by the user or by a download, and a local update is no evidence against it. Dropping it would also stop the update check for a mod the user has tracked, and lose the patch layers that make a mixed folder rebuildable. |
-| `tracking`, including Local | The user's own statement. |
-| `updates_dismissed_until` | A statement about what the remote has published, which an update from a disk does not change. |
-| Each patch layer's record, rewritten with where its files are now | As for any base update. |
+| | In the `origin` block | Why |
+|---|---|---|
+| **Kept** | The layers, with their mod ids, names and how sure those are | The user or a download confirmed them. Without them the mod would no longer be checked for updates, and its patches couldn't be put back |
+| | `tracking`, Local included | The user said so |
+| | `updates_dismissed_until` | It is about what the page has published |
+| | Each patch's record, with where its files are now | As in any update |
+| **Cleared** | Of the bottom layer: `file_id`, `version`, `version_label`, `file_name`, `file_uploaded_at`, `baseline_remote_date`, and how sure the version is | They describe the old files |
+| | `ingest.sibling_group` | An update of that group would write its archive over this folder |
+| **Written new** | `provenance`: `imported_archive` or `imported_folder` | Where the files came from |
+| | `installed_at`: now | A real date, so `installed_at_is_proxy` goes |
+| | Of the bottom layer: `files`, and `archive_md5`, which is the dropped archive's, or gone for a folder | |
+| | `ingest` | The layout that was written |
 
-| Cleared | Why |
-|---|---|
-| The base layer's `file_id`, `version`, `version_label`, `file_name` and `file_uploaded_at`, its version confidence back to `unknown`, and `baseline_remote_date` | They describe the old bytes. Left in place they claim the folder holds a file it no longer holds. |
-| The base layer's `archive_md5`, replaced by the dropped archive's when there was one | The old hash is a fact about an archive that is no longer what is in the folder. |
-| `ingest.sibling_group` | The folder is no longer a member of the archive that installed it, and a group update would write that archive's folder over it. |
+**A tracked mod then reads as "Which file?"**, and the user answers that as for any mod. With an archive, the tracking dialog can point at the file by its md5, when the page lists one that matches. That finds a file and proves nothing about it. An untracked mod stays untracked.
 
-| Rewritten | |
-|---|---|
-| `provenance` | `imported_archive` or `imported_folder` for what was dropped, since the bytes in the folder now came from there. |
-| `installed_at` | Now, observed, so not a proxy. |
-| The base layer's `files` | What the copy wrote. |
-| `ingest` | The layout just written. |
-
-So a tracked mod that was on a known GameBanana file comes out as a mod on that page with no file on record, which the card shows as **Which file?** and the tracking screen answers like any other. A dropped archive's md5 is kept on the layer, so when the user opens that screen a file whose published checksum matches is found by the hash, as for any imported archive: a matching key, never a claim that the files are intact.
-An untracked mod comes out as an untracked mod that was imported now.
-
-A local update is never recorded as a tracked file. The app never decides which published file a dropped folder is from its name or the version in it, because a guess recorded as a file id would make the next check report a wrong verdict in a plain voice.
+**The app never picks the file by the name or by a version in it.** A wrong file would make the next check say something wrong and sound sure.
 
 ### 5.2 What was rejected
 
-- **Leaving the record as it was.** The card would go on saying the mod is on a file it no longer holds, and an update the user has just taken by hand would be reported as outstanding, or its absence as certain.
-- **Keeping the file as it was and marking it `inferred`.** A name that matches is not the evidence that a file id needs, and an `inferred` file is still offered Reinstall, which would write the old file over what the user just dropped.
-- **Clearing the whole origin block.** It is the simplest, and it loses the identity the user confirmed, the update check for that mod and the patch layers, to record nothing the folder could not equally say with the identity kept.
-- **Writing only the files that share a name.** It is a merge: files the new version dropped would stay and load beside their successors, which is what the wipe exists to prevent ([`applying-updates.md`](applying-updates.md) §1).
-- **Keep both as the preselected answer.** It is safer, and the user decided otherwise ([§3](#3-a-mod-the-user-already-has)).
+| Idea | Why not |
+|---|---|
+| Leave the record as it was | The card would name a file that isn't there any more, and offer an update that the user has just done by hand |
+| Keep the file, marked `inferred` | A name isn't enough to say which file it is. Reinstall would still be offered, and would write the old file over the new one |
+| Clear the whole `origin` block | It loses the mod's page, its update check and its patches, for nothing |
+| Write only files with the same name | Files that the new version dropped would stay and load ([`applying-updates.md`](applying-updates.md) §1) |
+| Choose Keep both beforehand | Safer, but the user decided otherwise ([§3](#3-a-mod-the-user-already-has)) |
 
 ## 6. Turn on after import
 
-A switch in the review's footer, off until the user turns it on and remembered after that (`import_turn_on_after` in `config.json`, [`configuration.md`](configuration.md)). It applies to the mods the import **created**, Keep both's included. A mod that was updated is put back as it was, on or off, since turning it off was never the user's wish.
+**A switch in the review, off until the user turns it on, and remembered** (`import_turn_on_after`, [`configuration.md`](configuration.md)). It is about the mods that the import made, Keep both's included. A mod that was updated goes back to how it was.
 
-The new mods are turned on one by one the way the Library's switch does it, so One at a time applies to them, a mod that would turn off a mod covering other members of an agent asks first, Cancel leaving it off ([`library-screen.md`](library-screen.md) §10), and a shader refusal or a network-link refusal is reported as it is there. A mod that cannot be turned on stays imported and off, and a warning names it.
+**Each mod is turned on as its switch does it**, one after the other. One at a time applies, a mod that would turn off mods of other members asks first ([`library-screen.md`](library-screen.md) §10), and a refusal for shader files or a network folder says so. A mod that can't be turned on is in the library and off, and a warning names it.
 
 ## 7. The Importing dialog and the report
 
-The Importing dialog is blocking, because a copy of a large mod is the one moment the library is not in a state the user can act on. It names how many mods it is writing, updates included, with a note that it may take a moment.
-It does not close on Escape or on a press outside it.
+**The Importing dialog blocks the app while it writes**, since the library isn't finished then. It says how many mods are written, and doesn't cover the patches that go into mods the user has (§1). Neither Escape nor a click next to it closes it.
 
-A mod that was created is listed in the existing success dialog. An update reports a success of its own, because a rewritten folder looks the same on the grid as it did before; a failed one reports the error and points at the History tab, where the snapshot is.
-A refusal of the new mods' copy (no space, a folder that cannot be written) is reported by its own card whatever the updates came to, so neither hides the other.
+- **New mods** are counted in a window at the end, after they are turned on. The cards below come before that.
+- **An updated mod** gets a card, since it looks the same in the grid as before. When it failed, the card says why.
+- **New mods that couldn't be copied**, for want of space or rights, get a card of their own, so that a good update doesn't hide it.
