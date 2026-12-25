@@ -1,7 +1,7 @@
 # Disk usage
 
 **Scope:** what Settings' Storage section measures and how, what its buttons are allowed to delete, and what its Largest mods list ranks.
-Where each store lives and what it is *for* belongs to the doc that owns it — [`downloads.md`](downloads.md), [`applying-updates.md`](applying-updates.md) §4.2, [`metadata-schema.md`](metadata-schema.md), [`logging.md`](logging.md), [`configuration.md`](configuration.md).
+Where each store lives and what it is *for* belongs to the doc that owns it — [`downloads.md`](downloads.md), [`applying-updates.md`](applying-updates.md) §5, [`metadata-schema.md`](metadata-schema.md), [`logging.md`](logging.md), [`configuration.md`](configuration.md).
 
 ## 1. Six categories, and why they are disjoint
 

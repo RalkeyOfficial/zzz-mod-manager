@@ -127,7 +127,7 @@ GroupWriteOutcome _withPlacement(GroupWriteOutcome before, List<AppliedUpdate> a
 /// are filed under and the record inserts it with, made by the caller against the folder's record, and `template`, the
 /// layer it is recorded from (the page's name). It applies to the mod's own folder only, never to one of the archive's
 /// other mods, and the write refuses it, with nothing changed, unless the record read at the write holds at most one
-/// layer and not the base's page.
+/// layer. That layer may be from the base's own page.
 typedef BaseUnder = ({String uid, ModDownload template});
 
 /// Writes what [prepared] found.
