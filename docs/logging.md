@@ -207,9 +207,7 @@ That runs **unawaited after `runApp`**, because a `where 7z` walking a cold Wind
 
 A missing tool is a `warning`, so a machine with no extractor says on its own
 that archive imports cannot work. **Only tools the app actually runs are
-probed.** Three window/input helpers were probed for years for a mod-reload
-feature that no longer exists, and each put a `missing` warning in every log on
-a machine that never needed it — a line that reads like a cause and is not one.
+probed.** A `missing` warning for a tool the app never runs reads like a cause and is not one.
 
 ## 8. Worker isolates
 

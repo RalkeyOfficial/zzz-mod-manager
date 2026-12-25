@@ -212,16 +212,13 @@ Read-only client for `apiv13` — browse, search, mod detail, category tree. Rea
   - **There is no by-url call.** A url becomes an id in
     `utils/gamebanana_url.dart` — pure, and therefore reachable by the offline
     origin backfill, which is why it lives there rather than here — and callers
-    pass the id. A `modProfileByUrl` convenience wrapper existed and was removed
-    once every call site had gone to the util directly; it is the shape this rule
-    exists to prevent, since it made the client's surface look like it had two
-    ways in when it has one.
+    pass the id.
 - **`HttpTransport`** (`services/http/`) — **the single seam** between our network
   code and the outside world for JSON, with `PackageHttpTransport` as the real
   implementation. Every GameBanana test injects a fake through it and runs with no
   network; if a test here ever needs connectivity, the seam is in the wrong place.
-  Note `http.Client` exposes no `badCertificateCallback`, so the old inline
-  download code's blanket SSL bypass cannot be inherited here.
+  `http.Client` exposes no `badCertificateCallback`, so a blanket SSL
+  bypass can't slip in here.
   - **`ImageFetcher`** is a **second, tiny** seam beside it rather than a `bytes`
     method on it: `HttpTransport.body` is a decoded `String` precisely because
     everything above it is JSON, and widening that interface would put a binary

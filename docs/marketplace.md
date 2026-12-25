@@ -118,15 +118,14 @@ Covered by `test/marketplace_screen_test.dart`.
 
 ## 4. Where remote identity reaches the origin block
 
-The webview could only intercept a CDN url, so every origin block it wrote had both
-confidences at `unknown`. A native download knows mod id, file id, version and
+A download knows mod id, file id, version and
 variant label before the first byte and writes them at `exact`. See
 [`origin-tracking.md`](origin-tracking.md) §2 for every route that writes a block
 and the tier each one may claim.
 
 ## 5. What pressing Install actually does
 
-The mod page's Install queues each picked file as its own job, in the list's order, and Save to Downloads folder queues them the same way as files to keep (`DownloadIntent.keepArchive`, [`downloads.md`](downloads.md) §8). There is no question in between: which files, which character and whether to turn them on are all on the page already, so a dialog asking "Download only or Download & install?" would ask what the page shows.
+The mod page's Install queues each picked file as its own job, in the list's order, and Save to Downloads folder queues them the same way as files to keep (`DownloadIntent.keepArchive`, [`downloads.md`](downloads.md) §8).
 
 `MarketplaceScreen._queueFiles` **enqueues and returns.** It does not wait and it does not own what follows: the transfer runs in the background ([`downloads.md`](downloads.md) §7) and the install belongs to `DownloadQueueHost`, mounted above the tabs. Two picked files are two jobs, de-duplicated on the file id as every job is, and each becomes its own mod.
 
@@ -250,7 +249,7 @@ The name and byline force their style's line height with a strut, which that com
 
 **The grid scrolls forever rather than paging.** `marketplaceFeedProvider` holds the pages loaded so far; the next `Mod/Index` page is asked for when the scroll comes within one viewport of the end, and appended.
 A mod already loaded is left out of a later page, since a listing shifts while it is read (new mods arrive at the top of Newest).
-The last page is in on `_bIsComplete`, on the record count reached, or on a page that comes back empty, and then nothing is drawn under the grid. Four details are load-bearing:
+The last page is in on `_bIsComplete`, on the record count reached, or on a page that comes back empty. Four details are load-bearing:
 
 - **The check also runs after every frame that built the grid**, not only on scroll: Hide installed and the content filter drop records on the client, so a page can add fewer cards than it fetched, or none, and leave nothing to scroll.
   While the loaded cards don't reach a viewport past the end and more pages exist, the next is asked for.

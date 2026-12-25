@@ -470,7 +470,7 @@ Pruning runs after every write that took a snapshot: a base update, a patch plac
 
 It runs after a failed write too, since the snapshot was taken before the copy and still counts. A failed restore is the exception: it prunes nothing, since that could remove the version it was restoring.
 
-The count is configurable and the budget is not. There is no separate age number: a mod that is not touched for months keeps its saved versions, and a mod that is updated often loses its oldest ones sooner, which is what a count means.
+The count is configurable and the budget is not.
 
 ### Rollback
 
@@ -726,14 +726,10 @@ A run goes on in the background once pressed, and that does not make it automati
 Two things follow, and the second is the one that is easy to get wrong:
 
 - **Confidence is not the mitigation.** `exact` on both axes is a strong statement about *which file this is*. It says nothing about what the folder holds, which is where every hazard in this document lives. A byte-perfect identification of the right successor still overwrites a hand-merged second mod.
-- **Nor is the snapshot.** §5 makes it unconditional, so recovery exists — but none of the accepted losses announce themselves, which is exactly why the age floor beats the count cap. A recovery nobody knows to reach for is not a substitute for the user having seen the change happen.
+- **Nor is the snapshot.** §5 makes it unconditional, so recovery exists — but none of the accepted losses announce themselves. A recovery nobody knows to reach for is not a substitute for the user having seen the change happen.
 - **Nor is the folder the unit.** One `exact` verdict fans out to **N folders** ([§4](#one-archive-several-mods-one-download)), and one banked archive hash can mark a whole sibling group `exact` at once — so an automatic write would rewrite every member of an archive from a single decision nobody made. A run writes only the mods the user picked, and a member nobody picked stays marked.
 
 **Checking is a different act and is automatable**, because it reads a mod page and draws a badge: nothing it does is hard to undo. That half is opt-in and shipped — [`update-checks.md` §5.1](update-checks.md#51-checking-at-startup).
-
-Consequently no code gates on "`exact` on both axes": nothing writes without a press, so nothing needs the gate.
-The rule is stated in prose in [`origin-tracking.md` §1](origin-tracking.md#1-two-axes-confidence-and-provenance),
-and what the code does draw on is the weaker `OriginConfidence.isConfirmed` line, which caps the update verdict.
 
 ### Updating several mods
 

@@ -11,7 +11,6 @@ What follows is only what is specific to these widgets.
 
 The Library is one page with three views, picked by the sidebar's Characters, All mods and Updates rows (`AppDestination.characters`, `allMods` and `updates`). All three are the same keyed child of the page switcher, so moving between them keeps the page, and a mod's page (§15) opens over any of them. §2–§5, §7, §11, §12 and §18 are the character view, §16 is the table and §17 the Updates page. §8 and §15 serve all three, and §13's dialogs are reached from all three too.
 §6's status badge is drawn on the card and a mod's page, and its needs-attention set is also the table's Can't be checked filter and the Updates page's Can't be checked section. §10 governs the character view's switches and the table's Enable, and §14's resolve dialog opens from a card, the details panel, a mod's page and the table's Updates column. §9 is reached from the table and the Updates page.
-The Updates page itself has no switches, no status badge and no resolve dialog.
 
 The character view has three columns: the character list, the character on screen (their header, the row of filters, their mods), and the details panel for the mod selected among them.
 The panel sits beside the mods while that leaves them at least 420px, room for one column of cards, and over them otherwise.
@@ -120,7 +119,6 @@ It opens at the pointer and keeps 8px inside the window, flipping left or up whe
 - **Space, F, E and Del act on the mod while the menu is open**, whichever row is hot, as each shortcut at its row's end says. The menu takes focus when it opens, since Material's menus put nothing in focus and a key pressed straight away would do nothing. Up and Down move the hot row and wrap, Home and End jump, Enter runs the hot row, and Escape or a press outside closes the menu.
   The keys do not act on a focused card or row: on one, Enter or Space selects it, as above.
 - **The action runs once the menu has closed**, so a dialog it opens does not open over the menu.
-- **What is not in the menu, and where it is:** Details (a card press selects the mod and a table row press opens its page), Rename and the keybinds (Edit info), Open source page (the details panel and the mod page's header), and Restore a previous version (the History tab).
 
 ## 6. The status badge
 
@@ -251,7 +249,7 @@ What follows from the key being the folder name, the same as `favorite_mods`:
 - deleting the mod removes its note;
 - a folder renamed outside the app leaves its note behind under the old name, where it comes back if the name does.
 
-The note is saved when typing pauses, when the user clicks elsewhere, and when the panel moves to another mod or closes or the page's tab changes, so there is no Save button. Text that is empty once trimmed removes the entry.
+The note is saved when typing pauses, when the user clicks elsewhere, and when the panel moves to another mod or closes or the page's tab changes. Text that is empty once trimmed removes the entry.
 It is published to `modNotesProvider` before it is written, so a field rebuilt for the same mod while the write is in flight shows what was typed.
 A saved note is on screen as typed, so only a failed save is reported ([`notifications.md`](notifications.md) §1), including one made as the panel closed.
 
@@ -319,7 +317,7 @@ File, Variant and Uploaded also need a file on record, confirmed or accepted in 
   - A drop on the cover is taken by Edit info alone: the Library page's own drop target is off while any dialog or menu is over it, because every enabled drop target receives every drop.
 - **The import review** (`dialogs/import_review_dialog.dart`, [`importing-mods.md`](importing-mods.md)) opens for every drop or paste before anything is copied, 720 wide: one card per mod to be created, with its source, its character pill and its name field.
   A row with no character is amber and stops the primary button, which names how many mods it will write; a line under the card says which row to fix. A name that matches a mod the library has, in any letter case, offers **Update it** (selected) and **Keep both**, with the character and date of the mod it matches; a patch with the name of a whole mod offers neither ([`importing-mods.md`](importing-mods.md) §3). The footer's **Turn on after import** is remembered.
-  The names and characters it settles are the ones the copy uses, so a drop on a picked character is preselected in it, and the old list of auto-detected characters after an import is gone.
+  The names and characters it settles are the ones the copy uses, so a drop on a picked character is preselected in it.
 - **The Importing card** (`dialogs/import_progress_dialog.dart`) is the blocking compact card with an indeterminate bar that stays up while an import writes, updates included.
 - **`components/dialog_section.dart` shapes the bulk resolution dialog until it moves onto the card.**
   Sizes come from the theme — `bodyMedium` for anything meant to be read, `bodySmall` for the line explaining it, `titleSmall` for a heading — and a group of facts always arrives under a heading saying what the group is for, since text with no marked boundary between ideas reads as one undifferentiated block.
@@ -334,7 +332,7 @@ File, Variant and Uploaded also need a file on record, confirmed or accepted in 
 - **Reinstall asks first** (`dialogs/reinstall_dialog.dart`): after the mod's page is fetched, a compact card names the file it will write again, with its variant, upload date and size, and the three things a reinstall does.
   Pressing Reinstall is the consent and puts one job of the kind `reinstall` in the queue; it asks again only what the card could not say, as a run's questions ([`applying-updates.md`](applying-updates.md) §6). Its row, panel line and card read "Reinstalled".
 - **Make this a patch for…** (`dialogs/make_patch_modal.dart`, board `MakePatchModal`) is the sectioned card at 720 wide, led by the mod's own cover, its subtitle the character, the mod's file count and whether it is on, with the tracking dialog's badge. Two radio cards, the library's mods to put it into (chosen when the library has another mod) and the mod it patches from GameBanana, each listing what it will do under its pick; nothing is picked in either, and the button stays disabled until a pick is complete and passed its check. Cancel, the close button and Escape change nothing. What each answer writes is [`applying-updates.md`](applying-updates.md#making-an-installed-mod-a-patch).
-- **A rollback is the History tab's Restore** (§15), through `restoreSnapshotFlow`, and its confirmation says a restore removes what was added to the folder since, files the user put there included. The context menu has no entry for it.
+- **A rollback is the History tab's Restore** (§15), through `restoreSnapshotFlow`, and its confirmation says a restore removes what was added to the folder since, files the user put there included.
 
 ## 14. The tracking dialog
 
@@ -342,7 +340,7 @@ Update tracking… (`dialogs/resolve_origin_dialog.dart`, its parts in `resolve_
 A line of introduction leads the body only for a mod not tracked yet.
 What each step asks and may write is [`origin-tracking.md` §5](origin-tracking.md#the-steps); here is how it is drawn.
 
-- **Three numbered steps**, each a 22px number box (`NumberBox`, shared with the Reinstall card's steps) filled with the accent once answered, as the board draws it: step 1's shows a tick in place of its number, step 2's keeps its "2". The steps are GameBanana page (the search, or the page's link with Search instead and its Found card, with nothing under the card), Which file from that page is in this folder? (radio rows, one pick, or "I don't know which file"), and Patches in this folder, optional.
+- **Three numbered steps**, each a 22px number box (`NumberBox`, shared with the Reinstall card's steps) filled with the accent once answered, as the board draws it: step 1's shows a tick in place of its number, step 2's keeps its "2". The steps are GameBanana page (the search, or the page's link with Search instead and its Found card), Which file from that page is in this folder? (radio rows, one pick, or "I don't know which file"), and Patches in this folder, optional.
   Then the download card, off by default, and "Not from GameBanana, or it's my own", a quiet button with what it does under it.
   The footer has the status line, Cancel, and Start tracking for a folder with no page on record or Save for one that has. Start tracking stays disabled, with "Pick a file, or say you don't know which.", until step 2 is answered: a page alone does not start tracking, though a reopened mod saves a change of page alone.
   Staging "This is just one mod after all" puts steps 1 and 2 back to what is on record, so a page or file picked before it no longer shows picked, and while it is staged Search instead, Try again, the file rows, "I don't know which file", "Pick a file instead" and the download card are disabled, since Save writes only step 3. Keep it restores nothing picked before: the user picks again.
@@ -457,7 +455,7 @@ When the library fails to load, the table shows what the character view shows in
   Updates shows no number before a check, as on the character view (§7). Folder missing and Can't be checked are hidden at zero unless on: a filter that can only show nothing is noise (§7), and a chip that is on must stay to be switched off.
 - **Can't be checked is the needs-attention set** (§6): Which file?, Base unknown and Not tracked. Its count is blue, the colour of a badge that asks for something.
 - **A Folder missing row is listed under All and Folder missing only.** It has no state to be on, off, starred or checked.
-- **The table can be narrowed to one tag**, set by the command palette's Tags group or a tag pressed on a mod ([`command-palette.md`](command-palette.md) §8). While it is on, a selected chip "Tag: <name>" stands after the search box; its × clears it, and so do Show all and anything that opens the table on a filter (`openAllModsFiltered`). It composes with the search, the chips and the grouping, the chips' counts stay the whole table's, and a Folder missing row, which has no tags, is hidden under it. The page has no tag menu of its own: the palette and a mod's own tags are where a tag is picked.
+- **The table can be narrowed to one tag**, set by the command palette's Tags group or a tag pressed on a mod ([`command-palette.md`](command-palette.md) §8). While it is on, a selected chip "Tag: <name>" stands after the search box; its × clears it, and so do Show all and anything that opens the table on a filter (`openAllModsFiltered`). It composes with the search, the chips and the grouping, the chips' counts stay the whole table's, and a Folder missing row, which has no tags, is hidden under it.
 - **The table's Updates filter stays on when the last update is ignored**, unlike the character view's (§7): the table then says "No mods match" with Show all, which clears the search, the filter and the tag. An empty library says "No mods yet" and how to add one.
 - **Group by** is Don't group or Character / type. The groups follow the character list's order (`libraryGroupIds`), with a Folder missing row under Unassigned, since its character is unknown. Each heading has the group's tile and count, and a group with no rows is left out. There is no grouping by status: sorting on the Status column puts Active, Off and Folder missing together the same way.
   Pressing a heading folds its rows away and pressing it again brings them back; the heading stays, with its count. Folds last for the session (`allModsCollapsedProvider`). A folded group's rows count as not shown: select-all, a Shift range and the bulk actions leave them alone, by the same rule as a filter or the search.

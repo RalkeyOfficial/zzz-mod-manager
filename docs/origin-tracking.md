@@ -66,10 +66,9 @@ Two fields are **cleared**, each of which would otherwise be a lie about the fol
 The id is the **base** layer's: a patch written on top modifies the mod, it does not change which page the folder belongs to.
 The update dialogs open the reported layer's page instead, through `gameBananaModUrl` of that layer's `mod_id`: a folder of two layers has two pages, and the update being read about is one layer's.
 
-There was a second answer, and losing it is the point. `source_url` was the mod's page as free text on the sidecar, shown as a link and editable in the edit dialog — so a user who noticed a folder bound to the wrong mod could correct the half that drove nothing, while the half the update check reads could not be edited at all.
-Worse, the two routes that filled them were different: an install wrote both, but resolving a mod through the dialog's search box (§5) wrote only the id, leaving a mod checked for updates on a page nothing in the app would open. The block answers it now, and the way to correct a wrong binding is the tracking dialog — which is also what makes the correction reach the update check.
+A wrong binding is corrected in the tracking dialog, which is what makes the correction reach the update check; a second, editable link beside the id would let the two disagree.
 
-The key is not deleted from files that carry it: it is the offline backfill's only input (§3), so it is read, never written, and leaves each sidecar once the block names a mod ([`metadata-schema.md` §4.1](metadata-schema.md#41-a-key-that-is-only-read)).
+The `source_url` key older builds wrote is not deleted from files that carry it: it is the offline backfill's only input (§3), so it is read, never written, and leaves each sidecar once the block names a mod ([`metadata-schema.md` §4.1](metadata-schema.md#41-a-key-that-is-only-read)).
 
 ---
 
@@ -190,7 +189,6 @@ Step 1's page, step 2's file or date, step 3's patches and their order, and the 
 ### What it says is already recorded
 
 The dialog states the current answer in step 2, folded from the block by `summarizeOrigin()` (`services/origin_summary.dart`): an **on record** badge on the file row the block names, or, for a date on record, the dated card in place of the list.
-Step 1 adds nothing under its Found card: the page is in its field, and which file is recorded is step 2's badge.
 
 Rules worth knowing:
 
@@ -254,7 +252,7 @@ Nothing is probed for a missing install date, unlike the per-mod dialog. Every p
 Those mods are listed as skipped rather than dropped quietly.
 
 Measured against a mirror of a real library (17 mods with sidecars, 10 of them eligible): **13 ms** for the whole pass including all 10 rewrites, and a re-run is a 4 ms no-op because `assumed_latest` is no longer eligible.
-There is no progress UI and none is needed; the selection bar's action buttons simply disable while it runs.
+The selection bar's action buttons are disabled while it runs.
 
 ---
 
@@ -451,10 +449,10 @@ and two downloads that do not overwrite each other have no order to be layers in
 The block used to keep **one** download in `origin`'s own fields and the rest in `origin.companions`, each with a role *relative* to the primary.
 **Which download landed where was install order.** Patch a mod and the mod was primary; install the patch first and name the mod afterwards and the patch was. The two folders were byte-for-byte identical and the two records were mirror images.
 
-So every reader paid to undo it — an absolute-role enum, a per-entry wrapper, a two-signal derivation, a partition, a second summariser, a discarded verdict recovered through a `folderOwn` field, and a five-branch write router — and one operation could not be expressed at all.
+So every reader had to undo it, and one operation could not be expressed at all.
 "Take this patch out" is removing the top layer, and both orderings put the patch on top *physically*; only the record disagreed, so for one of them the button had nowhere to point.
 
-In the stack the same folder is the same list either way round. What is left of that compensation layer is one function: `derivedPatchFiles`, which keeps the flat `ingest.patch_files` in step for builds that read it ([`metadata-schema.md`](metadata-schema.md)).
+In the stack the same folder is the same list either way round. `derivedPatchFiles` keeps the flat `ingest.patch_files` in step for builds that read it ([`metadata-schema.md`](metadata-schema.md)).
 
 Reading a sidecar written in the flat shape still works — `migrateFlatBlock` reads it as `[base companions…, own, patch companions…]`, the ordering the old code already derived — and the next save emits a stack. No version bump: that shape never shipped.
 
@@ -465,7 +463,7 @@ Reading a sidecar written in the flat shape still works — `migrateFlatBlock` r
 What stays **outside** the list, on `ModOrigin` itself, is what a folder has exactly one of: the service, how it got here, when it was installed, the archive layout to replay, and whether the user wants it watched at all. A per-layer mute would be a second switch on one card, and the installed-mods index depends on there being exactly one.
 
 **`mod_id` is nullable on every layer, including a patch.** A patch written in from a local archive has no page — but the install still knows exactly which files it laid down, so the layer is worth recording: it comes back from the snapshot when the base updates and it can be taken back out.
-What it cannot do is be checked for updates, and that follows from the null rather than needing to be said anywhere else. The old shape *required* an identity and therefore recorded nothing at all for such a patch.
+What it cannot do is be checked for updates, and that follows from the null rather than needing to be said anywhere else.
 
 ### Two layers of one page
 
@@ -494,7 +492,6 @@ An update leaves a layer where it is, so the key survives a newer file. It chang
 
 Three cases are settled by the same rule rather than by a case of their own. A newer unlabelled file on the shared page shows under both layers. The Updates page's Ignore covers every same-page layer that lists the same files, while the update dialog's and History's Ignore act on the layers the key names ([`update-checks.md`](update-checks.md) §4).
 Two different fix files from one page in one folder: the second goes on top of the first as a layer of its own, the first keeps its files and its copies, and neither can be updated while both are there.
-No file name is saved on the layer: the Base or Patch badge, the saved variant text and a fetched page are enough to tell the two apart.
 
 ### It lives inside `origin`, and that is what keeps it additive
 
@@ -507,7 +504,7 @@ Equality over the list is **order-dependent**, unlike the set it replaced: order
 
 The sidecar's load-bearing rules apply, with consequences specific to an ordered list:
 
-- **An entry that knows nothing is still kept**, and this is the one rule that would be wrong in the old shape. A companion with no identity was worthless, because a companion *was* an identity. A layer with no identity and no file list still carries its **position** — "there is a download here and we know nothing about it" — and dropping it would renumber everything above it, turning a patch into the thing it was written over. Only an entry that is not an object at all is dropped.
+- **An entry that knows nothing is still kept.** A layer with no identity and no file list still carries its **position** — "there is a download here and we know nothing about it" — and dropping it would renumber everything above it, turning a patch into the thing it was written over. Only an entry that is not an object at all is dropped.
 - **A role that disagrees with its index loses to the index**, and the disagreement is logged. An unrecognised role loses the same way.
 - **One bad entry costs only itself.** The rest of the list and the folder's own facts survive it.
 - **A layer with no `uid` that records the same page and file as one below it is dropped** ([above](#two-layers-of-one-page)).
@@ -555,8 +552,6 @@ So each surface takes the best name it has, through one helper, `downloadName` (
 
 Every row with a page links to it, because an id is not something a person can act on: a ↗ button in the update dialog, the name itself in the details panel and in the tracking dialog's step 3.
 
-No surface explains *why* one folder holds two: the canvas's "base first, patches on top" and the Base and Patch badges say it.
-
 **The file line appears only when it carries something.** Not `describeRecordedFile`, which the resolve surfaces use and which always produces a line: three of its six phrasings are how-we-know with no *what* — "the file you chose", "the file you downloaded", "byte-identical to the archive you installed" — and a download carrying a `file_id` and no version string is the common case, since `_sVersion` is routinely null.
 On a row whose job is naming a download, that renders as filler.
 
@@ -591,7 +586,7 @@ What it may write is narrower than the identity step:
 
 | Answer | Writes |
 |---|---|
-| Pick a mod page | A layer **inserted at index 0**, `mod_id` at **`user`**. Never `exact` — we did not download these bytes. What was the only layer becomes the patch above it, with no role field to rewrite. |
+| Pick a mod page | A layer **inserted at index 0**, `mod_id` at **`user`**. Never `exact` — we did not download these bytes. What was the only layer becomes the patch above it. |
 | Pick a file | `file_id`, `version`, `version_label`, `file_name`, `file_uploaded_at` at `user` on that layer. A banked-hash row's `exact` is discarded: the hash is a fact about the archive the layer *above* came from. |
 | "I don't know which" | `assumed_latest` plus the other mod's **own creation date** as the baseline. The folder's install date belongs to the download we performed. |
 | "This is just one mod after all" (step 3) | Removes the bottom layer and clears `patch_shaped`, and `ingest.patch_files` unless a patch left lists its own files to derive it from: the list named the folder's own files as the patch, and the next update would set them aside and write the old copies back. What is left is one download that patches nothing, which is an ordinary mod. A wrong answer has to be undoable, or naming one is a trap. Steps 1 and 2 are about the base that comes off, so Save writes only step 3 with it. |
@@ -603,15 +598,13 @@ Written, it would record one download twice, and a read keeps only the lower of 
 Changing the identity clears whatever was answered about the previous one, and the baseline is read from the record **when the answer is written** rather than held from when the tile was tapped.
 A held date outlives the mod it describes: recorded against a mod created earlier it sits in that mod's future, and a baseline later than its subject hides every file published before it — silently, which is the one direction this feature cannot afford.
 
-`role` is never asked, and there is nothing to ask: the answer goes **underneath**, so its role follows from the position. Reached from a patch-shaped folder, what the user is naming is the mod their patch applies to; asking them to classify their own folder would be a quiz whose answer the app already has.
-
 **This step runs in one direction only, and that is why it is not the flow for a patch written into a folder.** Every string in it reads *"this mod holds a patch"* → *"name the mod it patches"*, and the search-plus-file-picker shape exists because a download nobody recorded has to be identified from scratch.
 A patch the install prompt wrote — with both axes already `exact` — needs none of that: the app performed the download and knows exactly which file it was. Offering the search would let an exact record be re-aimed at a mod page its bytes never came from.
 
 ### Adding a patch by hand
 
 A patch copied into a folder from another GameBanana page, by the user and not through an install, is recorded from the tracking dialog's step 3 so its updates are found too.
-Add a patch from GameBanana opens the same pushed step placed `onTop`, titled Add a patch, with no "one mod after all" answer since there is nothing on top to undo.
+Add a patch from GameBanana opens the same pushed step placed `onTop`, titled Add a patch.
 **It only records.** Nothing is downloaded and no file in the folder moves; the step says so under its list.
 
 What an added layer may hold:
@@ -694,7 +687,7 @@ It sits **after** the patch scan and **before** the copy, which is what gives it
 
 | Answer | What the install does |
 |---|---|
-| A new mod, with the mod it patches and one of its files | **Downloads and unpacks that file first**, then makes the folder: the base written by its layout, the patch placed over it by basename, and one record after the files, with `patch_shaped`: the base at the bottom at `exact`, and the patch above it with its page and file at `exact` for a Browse download, or for a drop the name it was dropped as and, when it came out of an archive, that archive's md5, which a check can match at `exact` later. The folder works, so there is no warning |
+| A new mod, with the mod it patches and one of its files | **Downloads and unpacks that file first**, then makes the folder: the base written by its layout, the patch placed over it by basename, and one record after the files, with `patch_shaped`: the base at the bottom at `exact`, and the patch above it with its page and file at `exact` for a Browse download, or for a drop the name it was dropped as and, when it came out of an archive, that archive's md5, which a check can match at `exact` later. |
 | Into a library mod | **No new folder at all**, see below |
 | Declines | Nothing is copied. A patch with nothing to patch is a folder the user may well not want |
 

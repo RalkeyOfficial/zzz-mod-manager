@@ -70,7 +70,7 @@ Rejected: deleting the folder with `dart:io` on Windows. There is no Recycle Bin
 `unavailable` and `failed` both leave the mod as it was, turned back on if it was on, and raise one error notification: "Couldn't move the mod to the trash", with the mod's name and the likely reasons, and **Copy details**.
 
 For `unavailable` the notification also carries **Delete for good…**. It opens a second confirmation, a compact dialog with the danger button, and then runs the permanent delete: the same steps as §1, with the folder removed from the disk instead of moved.
-It is a second step on purpose. A drive with no trash is not the user's fault, and a delete that quietly becomes permanent is the one outcome worse than refusing. The second step is a deliberate choice that costs only a second dialog, so it has no checkbox.
+It is a second step on purpose. A drive with no trash is not the user's fault, and a delete that quietly becomes permanent is the one outcome worse than refusing.
 
 `failed` never offers it. On Windows `failed` follows a prompt the user cancelled, or a refusal for an open file, and offering a permanent delete right after someone said no, or when the folder is in use, is wrong twice.
 

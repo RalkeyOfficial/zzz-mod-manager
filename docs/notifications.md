@@ -79,9 +79,9 @@ An explicit `icon:` replaces the kind's icon and keeps its colours.
 The 28px tile sits centred in a slot as wide as a portrait, so the text starts at the same edge on every card in a mixed stack. The canvas draws the tile in a 28px slot, which leaves a portrait card's text 4px further right; a ragged edge down the stack reads as a mistake, so the slot follows the portrait.
 
 The badge is a 14px fill cut out of the portrait by a 2px ring in the card's ground (the error ground on an error card), so it reads against one known colour rather than against whichever pixels the artwork has at that corner.
-A Working badge is the spinning arc, Done a check, Error a cross, Update an up arrow, Warning an exclamation mark, Needs you a down arrow, each 10px. A Note has no badge: there is nothing to add to the face.
+A Working badge is the spinning arc, Done a check, Error a cross, Update an up arrow, Warning an exclamation mark, Needs you a down arrow, each 10px. A Note has no badge.
 
-A mod filed under a category (UI, Texture, Audio, Misc), Unknown or Unassigned has no portrait and gets the kind's plain icon; the category is not drawn.
+A mod filed under a category (UI, Texture, Audio, Misc), Unknown or Unassigned has no portrait and gets the kind's plain icon.
 
 `AppNotification` asserts `icon` and `characterId` are never both set — otherwise the icon wins and the portrait vanishes with nothing to explain it.
 
@@ -156,7 +156,7 @@ A result given a repeat that a card in the stack already holds is counted on tha
 **In a Working card the body is what stays put.** The drag-a-mod-onto-a-character flow raises "Saving tag… / Ellen Swimsuit" and, because the card visibly moves on success, simply `dismiss()`es. Where an update *is* wanted, it rewrites the title and the subject carries over untouched.
 The download card is the exception, as the canvas draws it: the download is named in its title, "Installing Victorian Ballgown", which stays, and its body is the step it is on ([`downloads.md`](downloads.md) §9).
 
-That is why **raising one requires both levels while every parameter of `update` is optional**: raising builds a whole statement, updating changes part of a statement that already exists. There is no `clearTitle` and no `clearBody`, because neither has a "back to nothing" state.
+That is why **raising one requires both levels while every parameter of `update` is optional**: raising builds a whole statement, updating changes part of a statement that already exists.
 
 **Hiding a Working card never hides its result.** Its close button reads "Hide". `close(id)` keeps the card's last state aside: progress updates to it stay silent, `dismiss()` forgets it, and an update that turns it into a result raises that result as a card again.
 Every download has a card of its own, so hiding the deck holds for the downloads in it, a new download raises its own card, and each hidden one's result still comes back.

@@ -39,7 +39,7 @@ A folder counts when `resolveZzmiFolder` accepts it, so it holds `d3dx.ini`, as 
 - **Twintail Launcher's own copy**, `extras/xxmi/zzmi` under its data folder: `~/.local/share/twintaillauncher`, Flatpak's `~/.var/app/app.twintaillauncher.ttl/data/twintaillauncher`, and `%APPDATA%\twintaillauncher` on Windows.
 - **The old standalone ZZMI**, a folder holding `3DMigoto Loader.exe` and `d3dx.ini`, found only where it sits in one of the places above. The board's `/mnt/games/ZZMI-old` is outside them; such a folder is picked with Choose a different folder.
 
-A folder reached by two paths is listed once, by its resolved path. The app doesn't read the game's own install or ask a launcher where it put things.
+A folder reached by two paths is listed once, by its resolved path.
 
 **A development build looks in one place only: its sandbox's `XXMI/` folder** ([`dev-sandbox.md`](dev-sandbox.md)). None of the places above are searched. A ZZMI folder that turns out to be outside the sandbox, through a link or the launcher's config, is skipped before anything in it is opened or listed.
 

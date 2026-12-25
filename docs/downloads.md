@@ -693,5 +693,4 @@ One badge on the Downloads row at a time, the first of these that applies:
 - Waiting outranks the count because it is the one state that needs the user; the deck already says how many are downloading.
 - A failure ranks under the count: while downloads run the deck reports them and the failure is already an Error card that stays until closed, and once the queue is idle the pill keeps it findable. The row keeps its download arrow whatever the state, and a failure takes the same shape as a question in the colour of an error.
   - Rejected: swapping the row's icon for a warning. The row's arrow is what it is, and a pill says how many.
-- A cancel shows nothing: it is what the user asked for.
 - An update run's jobs are counted with the downloads, by the same rules: one waiting on a question is in the amber pill, one at work in the plain count, a failed one in the red pill ([`update-runs.md`](update-runs.md) §5). The canvas counts questions and failures together in one amber pill; amber stays the jobs waiting on an answer.

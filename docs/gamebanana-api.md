@@ -56,7 +56,7 @@ filters, the `_nPerpage` cap, the error envelope, `DownloadPage`, `Mod/Categorie
 | `_sPayType` | ❌ | ✅ | ✅ |
 
 **Skip v12**: it is the transitional version that carries *both* image shapes, and
-offers nothing v13 doesn't. The image change is [§5](#images). Caching headers do not differ between versions ([§2](#caching-and-rate-limits)).
+offers nothing v13 doesn't. The image change is [§5](#images).
 
 ### No authentication, for anything we do
 
@@ -89,10 +89,6 @@ read themselves:
 
 Two exceptions that will trip you up: **`_nStatus` is a string** (`"0"`), and a
 `_ts…` of **`0` means "never"**, not 1970 — treat it as null.
-
-`_w…` (pixel width) was a prefix under apiv11 and **no longer appears anywhere in
-apiv13** — image variants now ship a height only, because the width is the variant
-size itself ([§5](#images)).
 
 ### Request parameters
 
@@ -267,7 +263,7 @@ Its entry shape is its **own**, not a subset of the mod object:
 | `_idRow` | An id of `_sModelName`'s model, meaningless without it: ids are per model, so only a `Mod` row's id opens through `Mod/<id>/ProfilePage` ([§3.2](#32-wips--wip)) |
 | `_sPeriod` | The window this entry won |
 | `_sName`, `_sProfileUrl` | |
-| `_aPreviewContent.screenshot` | The cover, as the **ordinary variant ladder** ([§5](#images)) — `_sFile` is the 800px render here rather than an original upload, with `_sFile220` beside it. Under apiv11 this was two finished urls (`_sImageUrl`, `_sThumbnailUrl`) with no size to negotiate; that difference is gone |
+| `_aPreviewContent.screenshot` | The cover, as the **ordinary variant ladder** ([§5](#images)) — `_sFile` is the 800px render here rather than an original upload, with `_sFile220` beside it. |
 | `_sInitialVisibility` | Present on every entry, so the NSFW filter still applies |
 | `_aSubmitter`, `_nLikeCount`, `_nPostCount` | |
 | `_aRootCategory` | Root only — **no `_aSubCategory`**, so an entry cannot show a character name on its own; a `Mod/Multi` for the entries' ids asking `_aCategory` names it ([§3](#bulk--modmulti)) |
@@ -397,10 +393,7 @@ a real version number a mod page has — `Version 1.5`), `_tsDateAdded`, `_sProf
 and the body in `_sText`. This is the changelog to show before updating — no scraping
 needed.
 
-**apiv13 dropped the pre-truncated body snippet.** apiv11 carried a ready-made teaser
-at `_aPreviewMedia._aMetadata._sSnippet`; v13's `_aPreviewContent` here holds a stock
-`DefaultEmbeddables/Update.jpg` illustration instead, and no snippet anywhere. Take
-the teaser from `_sText` yourself.
+`_aPreviewContent` on an update post holds a stock `DefaultEmbeddables/Update.jpg` illustration, not a picture of the update.
 
 **`_aFileRowIds` is the field that matters most, and it is easy to miss.** It lists the files attached to that post.
 For the files a post was published with, it is the author's answer to a question no comparison of `_sVersion` and `_sDescription` can settle: are these two files a new version and an old one, or two variants of the same one? A file attached to the post later can be either.
@@ -803,8 +796,7 @@ Probed exhaustively (2026-08-08), because a user pasting a
   `_sModelName` and `_sProfileUrl`. `_aSubmission`, `_aMod`, `_idModRow`,
   `_aOwner` are all `UNKNOWN_PROPERTY`.
 - `File/<id>/ProfilePage` — `200`, a burst of PHP warnings, and a three-field
-  stub: `{_idRow, _nStatus, _bIsPrivate}`. A body, just a useless one — don't
-  re-probe it expecting a 500.
+  stub: `{_idRow, _nStatus, _bIsPrivate}`.
 - `_sProfileUrl` on a File comes back as the broken
   `https://gamebanana.com//<id>` — the section prefix is missing, so it is not
   a link to anything.
@@ -905,8 +897,7 @@ building on it:
   ([§3](#bulk--modmulti)).
 
 **This app does not use it** — `GbThumbnail` applies its own blur, so the field is
-parsed by nothing and `GbImage` deliberately ignores `_sFileNNNSfw` keys. Recorded
-here because the omission is a decision, not an oversight.
+parsed by nothing and `GbImage` deliberately ignores `_sFileNNNSfw` keys.
 
 So the filter is **ours to implement**, client-side, on every listing we render. For
 ZZZ specifically this is not an edge case: in a sample of 45 recent submissions, 25

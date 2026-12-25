@@ -13,8 +13,8 @@ A user keeps themed sets of mods, a summer set or a Halloween set, and switches 
 A loadout is a name and a set of mods: exactly the mods that were on when it was saved. **Applying it makes that set the whole setup**: its mods are turned on and every other mod is turned off. A character with none of its mods in the set goes to the default look.
 
 - **Vanilla is built in**: a loadout with nothing in it, so applying it turns every mod off. Making it by hand would mean turning every mod off first, which is the chore it saves. It is not stored in `loadouts.json`, is always last in the list, has a translated name, and can't be renamed, duplicated, saved into, deleted or added to; it is not in Add to loadout's menu. Otherwise it applies and reads Applied like any other loadout.
-- **Characters are not stored.** Which character and member a mod belongs to is read from the library when the page is drawn, so a mod refiled after saving shows under its new character. A character with none of its mods in the set is not in the loadout; there is no stored "default look" pick.
-- **Agents with members** need nothing new ([`agent-members.md`](agent-members.md) §6): a loadout keeps the mods that were on, which is one per member where One at a time is on.
+- **Characters are not stored.** Which character and member a mod belongs to is read from the library when the page is drawn, so a mod refiled after saving shows under its new character. A character with none of its mods in the set is not in the loadout.
+- **An agent with members** keeps one mod per member in a loadout where One at a time is on ([`agent-members.md`](agent-members.md) §6).
 
 ### 2.1 Rejected
 
@@ -38,7 +38,7 @@ A loadout is a name and a set of mods: exactly the mods that were on when it was
 "Save what's on as a loadout" makes a new loadout, and "Save what's on into Summer" replaces Summer's set. Both record every mod that is on, in every character and category, Unassigned included. Saving never changes the game.
 
 - **The save window shows what changes** for each character before anything is written: what goes into the loadout and what leaves it. Characters whose mods already match are counted, not listed.
-- **There is no "also add the characters that aren't in Summer".** With Apply setting the whole setup, a save that left out a character with mods on would make applying right after the save turn those mods off.
+- **A save always takes in characters that weren't in the loadout.** With Apply setting the whole setup, a save that left out a character with mods on would make applying right after the save turn those mods off.
 - **A mod being written** (an update, a reinstall, a restore, a patch put in or taken out) is saved as it will be when its write ends: a write turns a mod off and back on, so reading it mid-write would drop it.
 - **Neither save can be pressed before the library's first scan, while a bulk action runs, Apply included, or while a switch press is in flight**, since a save then would store an empty or half-applied setup.
 - A name must not be empty or match another loadout's, ignoring case: Add to loadout (§6) picks a loadout by name. Vanilla's name is not checked against, since it is translated and is never a choice in that menu.

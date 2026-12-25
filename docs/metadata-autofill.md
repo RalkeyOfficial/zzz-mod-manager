@@ -4,8 +4,7 @@ Reference for what a marketplace install copies from a mod's GameBanana page int
 new mod folder — description, author, character, tags and gallery — and the rules that keep
 it from overwriting something better.
 
-**This documents what the code does today.** Where behaviour is planned but not
-implemented, it says so.
+**This documents what the code does today.**
 
 > Scope: the autofill pass only. The **shape** of the fields it writes is
 > [`metadata-schema.md`](metadata-schema.md#2-metadatajson--the-per-mod-sidecar);
@@ -134,7 +133,7 @@ hundred-megabyte archives).
 ## How it reaches the sidecar
 
 `applyRemoteMetadata()` writes through `ModMetadata.replaceUserFields()`, the same
-method a user's `save()` goes through, with no `ModInfo` in sight — passing the
+method a user's `save()` goes through — passing the
 existing value for every field it is not filling. That is the save design working as
 intended: a user-editable field is replaced wholesale by *whoever* writes, so the way
 to leave one alone is to hand back what was already there, never to omit it. See

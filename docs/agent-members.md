@@ -64,7 +64,7 @@ With One at a time on, turning a mod on asks first (`MemberClashModal`) when it 
 - a mod for the whole agent turning off member mods;
 - a member's mod turning off a mod for the whole agent. A mod is on or off as a whole, so the other members go back to their default look.
 
-The popup names the mods it switches off, shows each member's look now and after, says nothing is deleted, and its button names the mod ("Turn on Gala Night"). It has no "Don't ask again". Cancel changes nothing. Switching inside one member needs no popup, since the mods it switches off are the ones on screen: it behaves exactly as switching an ordinary agent's mods does, F10 reminder included (shown only while the game runs, with no Undo when other mods were switched off, [`notifications.md`](notifications.md)). The `Members` board's notification with Undo is not built.
+The popup names the mods it switches off, shows each member's look now and after, says nothing is deleted, and its button names the mod ("Turn on Gala Night"). Cancel changes nothing. Switching inside one member needs no popup, since the mods it switches off are the ones on screen: it behaves exactly as switching an ordinary agent's mods does, F10 reminder included (shown only while the game runs, with no Undo when other mods were switched off, [`notifications.md`](notifications.md)). The `Members` board's notification with Undo is not built.
 
 With One at a time off, nothing is switched off and nothing asks.
 
@@ -77,8 +77,6 @@ The rule of §6 replaces "same group" wherever a press decides what to switch of
 - **Bulk Enable** leaves a ticked mod off, with the reason, when turning it on would need the popup, as it already leaves off two ticked mods of one character with One at a time on. One popup in the middle of a run of many mods is worse than a list of what was left off.
 
 Moving a mod that is on from one member, or the whole agent, to another is turning it on there: the same rules apply, popup included, and Cancel leaves the mod where it was. In Edit info the popup comes on Save, before anything is written, and Cancel returns to the dialog. A move from another agent keeps today's behaviour, which switches nothing.
-
-Loadouts need nothing new: a loadout keeps the mods that were on when it was saved, which is one per member where One at a time was on.
 
 ## 7. The Library
 
@@ -149,7 +147,7 @@ What the sections above left open, and where the app settles or departs from the
 - **`config.json`'s `mod_character_tags` mirror** holds the character only, never the member. The sidecar is the truth, and a character read from the mirror alone means the whole agent, which clashes too much rather than too little.
 - **The boards** draw Genesis Flare in the app's reddish orange. What they don't draw is built in their style: the drop menu on a character row lists the whole agent and each member, each with its tile; a tile's update dot is the character list's amber dot; the group mark is a two-person icon in the marker bubble; the creator page puts the marker after the byline's character ([`design/v3/`](../design/v3/)).
 - **Name recognition** matches whole words before substrings, and within each an agent's own names and aliases before any member's, longest first. So "Dracaene Roxy 2.5", which GameBanana files under Roxy, is Roxy's ([`importing-mods.md`](importing-mods.md) §2).
-- **Aliases:** `dracie` only. The misspelling "Eidreda" (749587) is not added, since GameBanana's category files that mod anyway.
+- **Aliases:** `dracie` only.
 - **Member portraits:** a member's roster entry says whether it has one, and none of Sunbringer's three does yet, so each shows its initials tile.
 - **The popup** is asked at the press's turn in the queue of presses, so it names what would be switched off then; a press whose page is gone by then does nothing ([`library-screen.md`](library-screen.md) §10). For a move it says "Move Battle Maid?" and "Move Battle Maid".
 - **Turn on after install, in a popup case,** leaves the mod off, with a note beside the "installed" card and a Turn on button that asks ([`marketplace.md`](marketplace.md) §5).
@@ -165,4 +163,3 @@ What the sections above left open, and where the app settles or departs from the
 - **The Browse picker's step** shows for an agent that lists members and whose category has member categories in the tree, with the members in roster order ([`marketplace.md`](marketplace.md) §2).
 - **Find mods** opens Browse on that character's mods for every agent, and for an agent with members on the open tab's group or the pressed section's ([`library-screen.md`](library-screen.md) §3 and §18).
 - **While GameBanana's category tree loads,** Find mods opens Browse at once, unfiltered, and applies the filter when the tree lands only if the user hasn't changed the query or the pages over the grid. A category link tapped meanwhile acts when the tree lands, on the same terms, and of two presses or taps the later one wins ([`marketplace.md`](marketplace.md) §2 and §9).
-- **Edit info's footer** reads "The rest of your edits stay", which covers an update keeping the member, so it has no line of its own for it.

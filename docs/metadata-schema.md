@@ -5,7 +5,7 @@ per-mod `metadata.json` sidecar, what every field means, how it is read and writ
 and how the format is versioned and migrated.
 
 **This documents what the code does today.** Where behaviour is planned but not
-implemented, it says so — nothing here describes a format that doesn't exist yet.
+implemented, it says so.
 
 > Scope: the file format and the rules for touching it. The app's *own* settings —
 > `config.json`, the SharedPreferences mirror, the dual-storage pattern — are
@@ -368,8 +368,7 @@ Three rules are load-bearing rather than stylistic:
   which mod page this folder is checked against and which file the Update button
   would write over it. `recordOrigin` enforces this *by construction*: it never
   reads or merges the inbound block, and `ModMetadata.withOrigin()` replaces the
-  field outright. There is no branch where a stranger's block survives, and so
-  none to get wrong. The user-facing fields are kept — those travelling is the
+  field outright. The user-facing fields are kept — those travelling is the
   whole point of a sidecar.
 
 `archive_md5` deserves its own warning: it is a **matching key, never an
@@ -389,7 +388,7 @@ rather than reinterpreting this field.
   is this?" beside the [`origin` block](#the-origin-block)'s `mod_id`, editable
   where the answer that actually drives the update check was not. The block
   answers it now and every link the app shows is built from it
-  (`utils/url_utils.dart`), so nothing here produces a url at all. What the key
+  (`utils/url_utils.dart`). What the key
   still does is [§4.1](#41-a-key-that-is-only-read).
 - **`images` entries are relative paths, always.** Two valid shapes: a file we
   imported (`.zzz-mod-manager/images/01.png`) or a file the mod author shipped
@@ -636,9 +635,7 @@ the sidecar, the filesystem (active-link state, image existence), and
 view, not a storage format: it holds absolute image paths and per-install state
 (`is_active`, `is_favorite`, `keybinds`), all of which violate the split rule in
 [§1](#the-split-rule). The only mod-level persistence is the sidecar, and
-`ModMetadata` is its shape. (A dead pair did exist here; it was deleted precisely
-because someone fixing the save path could have mistaken it for the sidecar
-format.)
+`ModMetadata` is its shape.
 
 `ModMetadata.isEmpty` is what enforces the "don't write empty sidecars" rule in
 `ModMetadataRepository.loadOrMigrate()`. Note it counts unknown keys as content — they're
@@ -658,12 +655,8 @@ carrying it costs no extra I/O, and it is the only field on the runtime view wit
 a one-way contract: set it in memory and the value is simply lost on the next
 scan.
 
-An earlier decision banned `origin` from `ModInfo` outright. That ban was correct
-when written, and the hazard it named is the one walked through in
-[§2](#the-failure-mode-this-prevents): `save()` used to build a fresh
-`ModMetadata` out of the runtime view, so an unrelated description edit rebuilt
-the sidecar with no origin block and silently erased it. What changed is the
-mechanism, not the danger. `save()` now reads the sidecar and calls
+The hazard is the one walked through in [§2](#the-failure-mode-this-prevents).
+`save()` reads the sidecar and calls
 `replaceUserFields()` on *that* copy; the method carries `origin` over from disk
 and **takes no `origin` parameter**, so there is no route through which a value
 set on `ModInfo` could be persisted. `setCharacter()` goes the same way.
@@ -854,5 +847,4 @@ Three things decide that shape, and each would be a bug the other way round:
   page is kept rather than discarded, because a later build may parse what this
   one cannot.
 
-The end state is a library that empties the key out as its mods become tracked,
-with no version-upgrade step and nothing to run.
+The end state is a library that empties the key out as its mods become tracked.

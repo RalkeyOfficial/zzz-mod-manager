@@ -7,8 +7,8 @@ Reference for how the app decides that an installed mod has a newer version publ
 > Scope: turning "which remote file is this?" into "is there a newer one?" — the comparator, the confidence-aware verdicts, the whole-library pass, and the two surfaces that show a result.
 > What the app knows about a mod's identity in the first place, and how sure it is, is [`origin-tracking.md`](origin-tracking.md); this doc consumes that and adds nothing to it. GameBanana's own protocol — including the `Mod/Multi` quirks the bulk pass is built around — is [`gamebanana-api.md`](gamebanana-api.md).
 >
-> **Applying** an update — writing the newer download over the folder, patch detection, snapshots and rollback — is [`applying-updates.md`](applying-updates.md) — a second doc rather than a section here, on this directory's own rule that the scope line decides.
-> Nothing in the applying half is about *turning identity into a verdict*: it is filesystem semantics, and it shares no vocabulary with the comparator below. The two docs meet at exactly one point — the Update button, described at the end of [§6](#the-dialog).
+> **Applying** an update — writing the newer download over the folder, patch detection, snapshots and rollback — is [`applying-updates.md`](applying-updates.md).
+> The two docs meet at exactly one point — the Update button, described at the end of [§6](#the-dialog).
 
 Related: [`../CLAUDE.md`](../CLAUDE.md) for the service/layer architecture.
 
@@ -67,8 +67,6 @@ A mixed folder is checked against two mod pages ([`origin-tracking.md` §10](ori
 **The top-level fields describe whichever layer won**, and `subject` names it by its key, its page and its place (`DownloadKey`, [`origin-tracking.md`](origin-tracking.md#two-layers-of-one-page)): a page can be a folder's base and a patch on it at once, and its id alone would name both.
 This is load-bearing: every consumer reads `candidate` and `newerFiles`, and `dismissableUpTo` is computed from the latter — a verdict folded from one layer sitting on another's file list would illustrate one mod's finding with another's files, and would write a dismissal cutoff from the wrong mod's dates. `layers` carries **every** layer's own verdict for the dialog, the winner included.
 
-That last point is the difference from the shape this replaced. A primary-plus-companions record made the fold discard exactly one verdict — the primary's — so a folder whose patch had the update could say nothing at all about the mod it patched, and a `folderOwn` field existed to smuggle it back. With a stack there is no privileged entry and nothing is discarded.
-
 The fold applies the file's existing asymmetry across layers — the most actionable verdict wins, and `upToDate` is claimed only when every layer with a page says it, an ignored finding counting as up to date. Five rules follow, none of them obvious:
 
 - **A live finding beats a dismissed stronger one.** Ranking by outcome alone picks a dismissed `updateAvailable` and then reports `hasUpdate: false`, leaving a folder with a real update on another layer rendering as though it had none. A dismissal is per layer, so it disqualifies that layer rather than the folder.
@@ -86,7 +84,7 @@ Any other newer file is listed under both layers, which is the safe direction. W
 `tracksPatchOnly` is therefore produced only while `ingest.patch_shaped` is set *and* nothing is recorded under the folder's own download. Naming what it patches retires it, per folder.
 
 **Any layer's finding can be applied, and its *position* decides which write does it.** A layer says that download is *in this folder*, so a newer file of it lands in this folder — and the folder is written bottom-first-then-upward whichever layer changed ([`applying-updates.md` §6](applying-updates.md#base-first-then-patch--for-both-halves-of-a-mixed-folder)).
-`update_write_route.dart` is that decision on its own — now `indexOf` and two cases, where it used to be a five-branch table over relative roles — so it can be read without a download or a dialog.
+`update_write_route.dart` is that decision on its own, so it can be read without a download or a dialog.
 
 What is refused is narrower and it is still a rule: **a verdict about a mod this folder does not claim to hold is never written.**
 Nothing could apply it — it would overwrite one mod's folder with another mod's archive and stamp a file id onto a block that never published it, after which every later check asks the wrong page. Two guards enforce that, because the first is a widget condition a later edit could stop satisfying and the second is the call that touches a live folder.
@@ -275,7 +273,7 @@ A page the server says does not exist is banked as a record flagged missing rath
 Phase two asks the feed of **the identity that produced the finding** (`subject`'s page), which for a mixed folder is frequently not its primary — groups refine one mod's verdict, and the patch's grouping says nothing about the base mod's files.
 The result is re-**folded** rather than patched in: if the groups withdraw the finding the folder was reporting, the folder falls back to what its other identity said.
 
-**Cost, measured against a real 17-mod library** (16 distinct mod ids, all tracked): **five requests, 226 ms** warm — one `Mod/Multi` plus one release feed for each of four mods flagged by phase one. A cold first run of phase one alone was 982 ms. There is no progress UI and none is warranted; the button shows it working while it runs, once it has run 200 ms, and ignores a press.
+**Cost, measured against a real 17-mod library** (16 distinct mod ids, all tracked): **five requests, 226 ms** warm — one `Mod/Multi` plus one release feed for each of four mods flagged by phase one. A cold first run of phase one alone was 982 ms. The button shows it working while it runs, once it has run 200 ms, and ignores a press.
 Injecting one dead mod id into that same library — the wrong-paste case — cost **9 requests and 1490 ms**, and every other mod still got a real verdict where without the halving all seventeen would have been reported unreachable.
 
 That library also shows what the verdicts look like on real data: 15 up to date, 0 confirmed updates, and **2 `possiblyOutdated`** — the two described in [§3](#where-this-stops-and-why-it-stops-there).
@@ -306,7 +304,7 @@ Applying an update is not automated in this app at all, and that is a rejected d
 
 Four decisions, all in `services/launch_update_check.dart` (pure) and `screens/components/launch_update_check_host.dart`:
 
-- **It waits for the library, not for a timer.** The plan is derived from the scan `ModsScreen` runs on the way in, so it is empty until that lands — and empty forever for a library with no tracked mods. The first plan with anything checkable in it is the signal, which is why there is no "has the scan finished" condition and no special case for an unconfigured mods path.
+- **It waits for the library, not for a timer.** The plan is derived from the scan `ModsScreen` runs on the way in, so it is empty until that lands — and empty forever for a library with no tracked mods. The first plan with anything checkable in it is the signal.
 - **Once per session, not once per scan.** A favourite, an import, a rename and a resolve each rebuild the plan; without the guard an ordinary afternoon issues the batch a dozen times. The flag is set *before* the first await, so two passes cannot overlap and race their results into one map. **The startup moment ends whether or not a check ran**, which is why `launchCheckAction` returns three states rather than a bool: `wait`, `close`, `run`. Switching the setting on mid-session must not fire a pass on the next rescan — the switch says *when the app starts*, and the next start is when it takes effect. An **unscanned** library does not close the moment, though, or the commonest ordering there is — the host mounts, the scan lands a moment later — would skip the check every time.
 - **It speaks only when it found updates.** Two silences, and neither is an oversight. A "nothing new" card on every launch is noise nobody asked for, and the badges carry that answer anyway.
   A "couldn't reach N mods" card on every offline start is what gets the setting switched off — and it does not break §5's rule that *"no updates"* and *"no updates among the mods we could reach"* are different statements, because a silent pass asserts **neither**.
@@ -317,7 +315,6 @@ Four decisions, all in `services/launch_update_check.dart` (pure) and `screens/c
 
 **It is hosted above the page switcher**, beside `DownloadQueueHost`, because nobody pressed anything to start it and it outlives whatever the user does next.
 The pages are keyed `AnimatedSwitcher` children with no keep-alive, so a pass owned by the Library page would die the moment the user looked at the marketplace.
-Unlike the download host it raises no dialog, so it does not need to sit below the `Navigator`.
 
 **The manual check lives above the page switcher too**, in `LibraryActionsHost`, for the same reason ([`library-screen.md`](library-screen.md) §8).
 The two share `libraryCheckRunningProvider`: whichever pass is running, the other does not start.
@@ -357,7 +354,7 @@ The badge reads "Newer file" for `updateAvailable` and "Maybe newer" for `possib
 
 `tracking: "off"` never shows an update: the card shows "Local" and nothing else. The check cannot produce a verdict for it, so this is belt and braces — but the promise attached to "not from GameBanana / it's my own" is permanence.
 
-A `sourceGone` verdict is not written to the mod's sidecar. The page's own flags are read on every check, so a page that comes back is checked as if it had never gone.
+A mod page's own flags are read on every check, so a page that comes back is checked as if it had never gone.
 
 **The All mods table's Updates column is not the card.** It shows the verdict wherever the mod could be checked, Up to date, Not on GameBanana and Couldn't check included, and the tracking prompt where it couldn't: Which file? stays the prompt even beside an update, and an ignored update reads Up to date ([`library-screen.md`](library-screen.md) §16).
 
@@ -422,7 +419,7 @@ Anything less answers a different question for the second mod than it answered f
 
 Three things this rests on:
 
-- **`UpdateCheck.layers` holds every layer's own verdict, the winner included.** Under the shape this replaced, the fold discarded exactly one — the primary's — so the single folder whose *patch* had the update was the one that could say nothing about the mod it patched, and a `folderOwn` field existed to carry it back. A stack has no privileged entry, so the field is gone and the section list is a plain lookup.
+- **`UpdateCheck.layers` holds every layer's own verdict, the winner included.** The section list is a plain lookup in it.
 - **Everything per-download is keyed by layer** — which file the user picked, what Ignore and Update act on.
   One shared "chosen file" would let a choice made for the patch install the mod it patches, and a mod id would do the same for a base and a patch from one page.
 - **Two layers of one page each name their file** under the page's name: the filename, with the variant text in grey beneath ([§7](#7-how-a-file-is-named)).
@@ -430,7 +427,7 @@ Three things this rests on:
 
 Dismissing from a section re-runs the fold rather than flipping the folder's verdict, because with two downloads a dismissal changes which one wins: waving away the patch's update on a folder whose mod also has one must leave the mod's finding standing.
 
-**Sections are in stack order, bottom-most first** — the order the files themselves go on disk, and the same order the details and resolve dialogs list them in ([`origin-tracking.md` §10](origin-tracking.md#where-it-is-shown), whose patch marker this shares). No ranking is applied and none is needed: a stack records the order, so nothing here has to work out which download is which.
+**Sections are in stack order, bottom-most first** — the order the files themselves go on disk, and the same order the details and resolve dialogs list them in ([`origin-tracking.md` §10](origin-tracking.md#where-it-is-shown), whose patch marker this shares).
 
 **One id per request, not one request per folder.** A batch is all-or-nothing, so folding one layer's id in with another's would let a layer whose page has been deleted fail the whole folder's check — where the rule is that an unreachable layer is left out and the folder is simply not called clean ([§2](#a-folder-with-two-identities-still-gets-one-verdict)).
 Recovering inside a batch is the halving the bulk pass does, and it is not worth it for the two or three ids a folder has.
@@ -478,7 +475,7 @@ Opened from a card badge this dialog fetches nothing — the bulk pass already a
 The button would look dead with nothing thrown, and only the entry point that fetches a record would show it working.
 
 **The latest update post — what the author says changed — sits under the file list** when one says something and is newer than the file you have: the same card the mod page's History tab shows (`LatestUpdatePost`), with the link "Open the mod page to compare screenshots" in place of its source line.
-There is no per-release list and no release-name chip; the History tab and the mod page carry the rest of the feed. Two shapes, and they are complementary rather than alternatives: `_aChangeLog` is a categorised bullet list and `_sText` is prose, and captured feeds carry each without the other. The prose is HTML and goes through the same `htmlToMarkdown` a mod page's description does.
+The History tab and the mod page carry the rest of the feed. Two shapes, and they are complementary rather than alternatives: `_aChangeLog` is a categorised bullet list and `_sText` is prose, and captured feeds carry each without the other. The prose is HTML and goes through the same `htmlToMarkdown` a mod page's description does.
 
 `_aChangeLog` is **the one object in this API whose keys are not Hungarian-prefixed** — bare `text` and `cat`, not `_sText` / `_sCat`. Reading them the usual way yields an empty changelog for every mod, silently; that is exactly how the `_aTags` two-shape bug went unnoticed, so it is pinned by a fixture test.
 
