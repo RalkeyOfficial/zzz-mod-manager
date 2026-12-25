@@ -1,94 +1,100 @@
 # Editing a mod's in-game keys
 
-Reference for the **In-game keys** section of Edit info: where its rows come from, how a key combination is recorded, how a change is written into the mod's `.ini`, and how the author's own keys are kept so they can be put back.
+The In-game keys in Edit info: where the rows come from, how a key is recorded, how a change gets into the mod's `.ini`, and how the author's own keys can be put back.
 
-> Scope: the keys section of the Edit info dialog and the file edits behind it. The rest of the dialog (name, cover, author, description, tags) is [`library-screen.md`](library-screen.md) §13; the sidecar fields are [`metadata-schema.md`](metadata-schema.md); what an update does to a mod's files is [`applying-updates.md`](applying-updates.md).
+| To read about | Go to |
+|---|---|
+| The rows, and how a key is shown | [§1](#1-the-rows) |
+| The names a user gives them | [§2](#2-labels) |
+| Pressing a key to record it | [§3](#3-recording) |
+| What happens to the file | [§4](#4-writing-a-change) |
+| Putting the author's keys back, and removing a key | [§5](#5-the-authors-keys) |
+| Why keys can't be added | [§6](#6-no-add-a-key) |
+| What an update does | [§7](#7-an-update) |
+
+Not here: the rest of Edit info ([`library-screen.md`](library-screen.md) §13), and which `.ini` files ZZMI loads ([`library-screen.md`](library-screen.md) §12).
 
 ---
 
 ## 1. The rows
 
-A row is a `[Key…]` section of a mod's `.ini` that has a `key` value. The rows are the keys the details panel and the mod's page list, in the same order, and they come from the same place: `IniParserService`, over the `.ini` files ZZMI loads ([`library-screen.md`](library-screen.md) §12 says which files those are; a file or folder whose name starts with `DISABLED` is never read, so it is never written either).
+**A row is a `[Key…]` section with a `key` value, in an `.ini` that ZZMI loads.** A file that isn't UTF-8 gives none. They are the same keys, in the same order, as in the details panel and on the mod's page, all from `IniParserService`. A file that ZZMI skips is never read here, so it is never written either.
 
-A parsed section carries where it came from: `KeybindInfo.file`, the path inside the mod folder with `/` separators, and `KeybindInfo.occurrence`, how many sections of that name, case-insensitively, come before it in the file. A write finds its section by file, name and occurrence, never by "the first file that has this name", so two files that each have a `[KeySwap]` stay two rows.
+**A section is known by its file, its name, and which one of that name it is** (`KeybindInfo.file` and `.occurrence`). So two files that both have a `[KeySwap]` give two rows, and an edit goes to the right one.
 
-Each row has two fields the user edits: a **label** and the **keys**.
+**A key is shown as keycaps** (`keyCaps`), the same in all three places:
 
-**How a combination reads.** The keys field, the details panel and the mod's page draw a combination as keycaps (`keyCaps` in `key_combo.dart`): `VK_` dropped, the first letter upper-cased, and the `no_` tokens (`no_shift`, `NO_XB_LEFT_THUMB`) left out, since they name something that must not be held and so are nothing to press.
-A controller button reads as what the pad prints on it. 3DMigoto spells them `XB_A`, `XB_LEFT_THUMB` and so on (the list is in the comments of ZZMI's `d3dx.ini`), with `XB1_` to `XB4_` for one controller, in any case: `A`, `B`, `X`, `Y`, `LS` and `RS` for the sticks pressed in, `LB`, `RB`, `LT`, `RT`, `D-pad ↑`, `D-pad ↓`, `D-pad ←`, `D-pad →`, `Start`, `Back` and `Guide`. An `XB_` token not in that list keeps its own spelling. Controller buttons are shown, never recorded: pressing the field records the keyboard.
-
-A combination too wide for the field is clipped under a fade at its end instead of overflowing. "was …" keeps its place at the field's right and takes at most half of it, so the keycaps keep the rest.
+- `VK_` is left out, and so are `no_` tokens such as `no_shift`: they name what must *not* be held.
+- **A controller button shows what is on the pad**: `XB_A` is A, `XB_LEFT_THUMB` is LS. `XB1_` to `XB4_` are the same for one controller. The names come from ZZMI's `d3dx.ini`, and one that isn't known is shown as it is. Controller buttons can't be recorded.
 
 ## 2. Labels
 
-The label is what the row is called in Edit info, the details panel and the mod's page. It defaults to the section's own name without a leading `Key` (`KeyHair` is "Hair"). A mod's author chose that name for the `.ini`, not for a person, which is why it can be changed.
+**A label is what the user calls the key**, and shows in all three places. Without one it is the section's name without `Key`: `KeyHair` is "Hair". The author picked that name for the file, not for people to read.
 
-**A label is stored in `config.json` as `mod_keys`, never in the sidecar**: `{ "<mod folder>": { "labels": { "<section, lower case>": "Coat on / off" } } }`. A label is this user's own wording, and the sidecar travels with the folder when it is zipped or shared, the same reason a note is in `config.json` ([`library-screen.md`](library-screen.md) §11).
+**Labels are in `config.json` (`mod_keys`), never in the sidecar**: `{ "<mod folder>": { "labels": { "<section, lower case>": "Coat on / off" } } }`. They are this user's own words, and the sidecar goes along when a mod is shared.
 
-- A label is stored only when it differs from the default, and an empty one removes the entry, so a row the user never named costs nothing.
-- It is keyed by folder name and section name, so it survives an update and applies again wherever the section still exists. An in-app rename moves the labels with the mod and a delete removes them. A folder renamed outside the app leaves its labels behind under the old name, as notes are.
-- Two sections of one name in different files share a label. A mod that does that is rare, and a label per file would lose every label when an update moves the section to another file.
+- **An empty label, or one that equals the default, isn't stored.**
+- **A label stays through an update**, and shows for each section that is still there. One whose section is gone is kept, in case it comes back. Renaming the mod in the app moves the labels, and deleting it removes them. After a rename outside the app they stay under the old name.
+- **Two sections with the same name in different files share a label.** That is rare, and with a label per file, all would be lost when an update moves a section to another file.
 
-## 3. Recording a key combination
+## 3. Recording
 
-The keys button is not a text field. Pressing it, or Enter or Space while it has focus, starts **recording**: the button takes the keyboard, shows "Press a key combo…" and records the next key that goes down.
+**The keys are a button and not a text field. Pressing it starts recording, and the next key is the new one.**
 
-- Every key is consumed while recording, including Tab, Enter and Space, which are recorded rather than acted on. Escape cancels the recording and keeps the old value; it never closes the dialog. A click elsewhere cancels too.
-- Ctrl, Alt, Shift and the Windows key held when a key goes down become the modifiers `ctrl`, `alt`, `shift` and `windows`, in that order, followed by the key. A modifier pressed alone records nothing. Mouse buttons are not recorded.
-- The key's name is 3DMigoto's own spelling. Letters and digits are the bare lower-case character. Function keys are `VK_F1` to `VK_F24`. The rest are `VK_UP`, `VK_DOWN`, `VK_LEFT`, `VK_RIGHT`, `VK_NUMPAD0` to `VK_NUMPAD9`, `VK_MULTIPLY`, `VK_ADD`, `VK_SUBTRACT`, `VK_DECIMAL`, `VK_DIVIDE`, `VK_SPACE`, `VK_RETURN`, `VK_TAB`, `VK_BACK`, `VK_DELETE`, `VK_INSERT`, `VK_HOME`, `VK_END`, `VK_PRIOR`, `VK_NEXT`, `VK_CAPITAL`, `VK_NUMLOCK`, `VK_SCROLL`, `VK_PAUSE`, `VK_SNAPSHOT`, and for punctuation `VK_OEM_1` (`;`), `VK_OEM_PLUS` (`=`), `VK_OEM_COMMA`, `VK_OEM_MINUS`, `VK_OEM_PERIOD`, `VK_OEM_2` (`/`), `VK_OEM_3` (`` ` ``), `VK_OEM_4` (`[`), `VK_OEM_5` (`\`), `VK_OEM_6` (`]`) and `VK_OEM_7` (`'`).
-  The names come from 3DMigoto's key table (`VKMappings` in its `vkeys.h`, which also accepts them without the `VK_` prefix); the app writes one spelling for each key.
-- A digit or punctuation key pressed with Shift reaches Flutter as the shifted character, and a letter on a non-Latin layout (the Ukrainian one) reaches it as a Cyrillic letter, so a key that has no name above is looked up again by its position on the keyboard. A letter's position names the Latin letter there, which is what the game's virtual-key code is whatever layout is active. A key that has no name either is **refused** inline ("That key can't be written to an .ini.") and nothing is staged.
-- The tokens `no_ctrl`, `no_alt`, `no_shift`, `no_windows` and `no_modifiers` say which modifier must **not** be held. They cannot be recorded, so the old value's are kept, except that a `no_` token for a modifier the new combination holds is dropped, and `no_modifiers` is dropped when the new combination holds any.
-- A combination equal to the old one, compared by its tokens without case or `VK_`, is no change.
+- **While it records, every key is recorded**, also Tab, Enter and Space. Escape cancels and doesn't close the dialog. A click somewhere else cancels too.
+- **Ctrl, Alt, Shift and the Windows key are recorded with the key they are held for**, in that order: `ctrl alt VK_F1`. By themselves they record nothing. Mouse buttons can't be recorded.
+- **The name is 3DMigoto's**, from `VKMappings` in its `vkeys.h`: a letter or digit is itself in lower case, and the rest is `VK_…`. `key_combo.dart` has the list. 3DMigoto takes more than one spelling, and the app always writes the same.
+- **A key without a name of its own is looked up by its place on the keyboard.** With Shift held, a digit arrives as another character, and a Ukrainian layout gives Cyrillic letters. The game goes by the Latin letter in that place, whatever the layout.
+- **A key that has no name at all is refused**, with a message in the field, and nothing changes.
+- **`no_` tokens can't be recorded, so the old ones stay**, except one that is about a modifier in the new combination. `no_modifiers` goes when any is held.
+- **The same combination in another spelling is no change** (`sameCombo`).
 
-Not verified in the running game: the `windows` modifier's spelling, which is the one name here this app has no mod to measure it on.
+**Not verified in the game: the name `windows`.** No mod at hand uses it.
 
 ## 4. Writing a change
 
-Edit info stages every change and writes nothing until Save. For each `.ini` a change touches, `ini_key_editor.dart` rewrites the lines it must and leaves every other byte alone:
+**Nothing is written until Save. Then `ini_key_editor.dart` changes the lines it must, and leaves every other byte as it was.**
 
-- the file's byte-order mark and each line's own ending (`\n` or `\r\n`) are kept;
-- a `key = value ; comment` line keeps its comment, its spacing and its spelling of `Key` or `key`, and only the value changes;
-- a file that is not valid UTF-8 is **refused**, not rewritten lossy: the file is reported and the others still write;
-- the new text goes to a temporary file in the same folder and is renamed over the original, so a crash leaves the old file or the new one, never half of one.
+- The file's byte-order mark and each line's own ending stay.
+- On a `key = value ; comment` line only the value changes.
+- **A file that isn't UTF-8 is refused**, since writing it back would damage it.
+- **The new text goes to a temporary file, which then replaces the old one.** After a crash there is the old file or the new one, never half of one. A `.ini` that is a link becomes a normal file by this.
+- **A path that leads out of the mod's folder is refused.** Links aren't looked through for that, so a file in a linked folder is written where the link goes.
+- **No saved version is made**, since the marker of §5 is the way back.
 
-The parser and the editor read a file the same way: the byte-order mark dropped and the lines cut at `\n` and `\r\n` only, so a lone `\r` is no line break for either and a row's file, section and occurrence name the section the editor finds.
+**The parser and the editor read a file in the same way**, or a row could point at another section than the editor finds. That goes for the byte-order mark, for line endings (a `\r` alone isn't one), and for a section with two `key` lines, where both take the last one.
 
-The `key` line edited is the last one in the section, which is the one the parser shows. Two edits that name one section are reduced to one before anything is written: Remove beats a key change whichever came first, and of two key changes the later wins. A section or occurrence a file no longer has when Save is pressed (the file changed meanwhile) is skipped and reported with its file.
+**The `.ini` files are saved first, and when one is refused, nothing else in the dialog is saved**, since the next try would do that twice. A file is refused when it isn't UTF-8, can't be written, or no longer has the section or its `key` line. Save names it and the dialog stays open, with every edit still there. The other `.ini` files are still written, and the next Save skips them.
 
-**A refused file stops the save.** The `.ini` files are written first. When one is refused (not UTF-8, cannot be written, or missing a section or key line it was asked to change), Save says which in a card and the dialog stays open with every edit still staged, so the user can try again or undo those keys. Nothing else is saved by then: no cover, sidecar, label, character or rename, which a retry would otherwise repeat. The files that did write stay written and a retry leaves them alone, since their edits are already on disk. The library reads the folder again so the screen shows them.
-
-Limit: the temporary-file rename replaces a `.ini` that is a symbolic link with a regular file of the default mode, and the check that a file lies inside the mod folder compares paths without resolving links.
-
-The whole save runs inside `whileWritingMod`, so an update or a restore cannot interleave ([`library-screen.md`](library-screen.md) §15, "One write at a time"). Every file written is logged under `fileops` with its path inside the mod, and a refusal under `ini`.
-
-After a save that wrote keys, the mod's cached keys are dropped and the library is read again, so the card, the panel and the page show them. While the game runs and "Remind me to press F10" is on, a note says the keys are saved and the game needs F10 to read them.
+**The save counts as writing the mod** (`whileWritingMod`), so an update or a restore can't run at the same time ([`library-screen.md`](library-screen.md) §15). When an `.ini` was written, also by a save that was then refused, the library is read again. After a save that worked, a note says to press F10, if the game runs and that reminder is on.
 
 ## 5. The author's keys
 
-Restoring "the author's keys" needs a baseline, and [`applying-updates.md`](applying-updates.md) §5 explains why the app has none for hand edits: after an install the `.ini` is the author's file and every later change, with nothing marking which is which. The baseline here is only for edits made through Edit info, and it is written by the app, into the file.
+**The first time that a key is changed, the app writes the old one in the line above it:**
 
-**The marker.** The first time Save changes a section's key, the line directly above the `key =` line becomes `;zenith: key = <the previous value>`, unless a marker is already there. The first edit's previous value is the author's, so later edits keep the marker and the author's value stays put. 3DMigoto and `IniParserService` both ignore comments. Setting the key back to the marker's value removes the marker.
+```ini
+;zenith: key = VK_UP
+key = VK_DOWN
+```
 
-Why a comment in the `.ini` and not a record in the sidecar or a copy of the file:
+That is the author's key, as far as the app can know. A change by hand before that looks the same ([`applying-updates.md`](applying-updates.md) §5). Later changes leave the marker alone, and setting the key back to it removes it. 3DMigoto skips comments.
 
-- It **travels with the file**: through a rename, a zip, a snapshot and a restore, each of which keeps the file and its marker together.
-- It **dies with the rewrite**: an update replaces the `.ini`, and the author's keys are back along with the marker that described them. A sidecar record would outlive the file and claim a baseline for a file that no longer has it.
-- It **validates itself**: a hand edit that removes the comment removes the claim. A hash or a stored value cannot tell a hand edit from a patch applied into the folder ([`applying-updates.md`](applying-updates.md) §5).
-- It needs no schema and no migration.
+**Why it is in the `.ini`, and not in the sidecar or a copy of the file:**
 
-**Remove.** The X on a row unbinds the key: Save comments the whole section out, each line prefixed `;zenith: `, header included. The row leaves the lists and the game stops reading the binding. The mod's variable keeps its default and nothing else in the file changes. Rejected: deleting the lines, which loses the author's section; and blanking the `key` line, which leaves a half-bound section whose behaviour depends on how 3DMigoto reads an empty key.
+- **It goes where the file goes**: along with a rename, a zip, a snapshot, a restore.
+- **It is gone when the file is replaced.** An update brings the author's keys back, and a record elsewhere would then be about a file that no longer exists.
+- **A user who deletes the line by hand takes the claim away as well.** A stored value couldn't notice.
 
-**Restore the author's keys.** A button above the rows, staged like any edit, which Cancel drops. It puts every row back to its marker's value, or to the value it had when the dialog opened when it has no marker yet, brings back every row removed in this dialog, and shows the sections an earlier Save commented out as rows again. On Save, each marked key goes back to its marker (and the marker is removed) and each `;zenith:` block is uncommented. Hand edits are not tracked and not undone, since the app never claimed them. The button is enabled only while something would change.
+**Removing a key (the X) turns its whole section into comments**, each line with `;zenith: ` in front. The game no longer sees it, and what it switched stays at its default. Rejected: deleting the lines, since the author's section would be lost, and an empty `key`, since it isn't known what 3DMigoto does with one.
 
-**What "was Alt 1" says.** The row's right-hand note is the marker's value when it differs from the current one, or the value at open for an edit made in this dialog.
+**Restore the author's keys** puts each key back to its marker, or to what it was when the dialog opened if it has none. Removed rows come back, also those from an earlier Save. Like any edit it is written at Save. A key that was changed only by hand has no marker, so it stays as it is. One with a marker goes back to it, also when it was last changed by hand. The button works only when it would change something.
+
+**"was …"** on a row is the author's key, or the one from when the dialog opened if there is no marker.
 
 ## 6. No "Add a key"
 
-The canvas draws an **Add a key** button. It is not built, and nothing replaces it.
-
-A working key in a ZZMI mod is a `[Key…]` section (`key =`, `type = cycle`, `$var = 0,1`) that is wired into the mod's own logic through a variable the rest of the `.ini` reads. A section the app adds does nothing unless that variable is used somewhere, and the app cannot invent the logic that would use it. Rejected: writing such a section anyway, which gives a row in the list for a key that does nothing; and a note-only row stored in `config.json`, which would sit among the real keys and say a key does something it does not.
+**The board has a button for it, and the app doesn't, on purpose.** A key works because the rest of the mod's `.ini` uses the variable that it switches, and the app can't make that up. A section written by the app would do nothing, and a row that is only a note would claim something that isn't true.
 
 ## 7. An update
 
-An update replaces the `.ini` files, so key changes are replaced by the author's keys, and the markers go with the files they were in. The update's finished row already names the keys the update moved ([`applying-updates.md`](applying-updates.md) §5), which is how the user finds out what changed. Labels live in `config.json` and apply again to every section the new files still have. Edit info's footer says so: "An update replaces key changes with the author's keys. The rest of your edits stay."
+**An update replaces the mod's `.ini` files, so in those the author's keys are back and the markers are gone.** Edit info says so. The files of a recorded patch are put back as they were, with their key changes, and an update of only the patch leaves the mod's own `.ini` files alone ([`applying-updates.md`](applying-updates.md) §1). The finished update names the keys that moved ([`applying-updates.md`](applying-updates.md) §5). Labels stay (§2).
