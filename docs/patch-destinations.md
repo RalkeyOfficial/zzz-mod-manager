@@ -1,126 +1,84 @@
 # Patch destinations
 
-**Which mod folder a patch is installed into, and how the app orders that choice.** One question, asked at the moment an install finds a patch: the prompt in `patch_install_prompt.dart` offers *a new mod, with the mod it patches* or *into a mod you already have*, and the second answer needs a folder picked out of the whole library. Make this a patch for… asks the same of a mod already installed (`make_patch_modal.dart`), with the same list.
+Which of the user's mods a patch goes into, and how the app orders that list.
 
-Not in scope: how the app **decides** a download is a patch
-([`applying-updates.md`](applying-updates.md) §2 — the two rules), where the
-files **land** inside the folder once chosen (`patch_placement.dart`, same doc
-§1), and what gets **recorded** afterwards
-([`origin-tracking.md`](origin-tracking.md) §10).
+| To read about | Go to |
+|---|---|
+| What the order is for | [§1](#1-the-problem) |
+| What the order goes by, with the measurements | [§2](#2-the-signals) |
+| What the list may and may not do | [§3](#3-the-rule-order-the-list-and-do-nothing-else) |
+| How to measure it again | [§4](#4-measuring-it-again) |
+| The files of the code | [§5](#5-where-it-lives) |
+
+Not here: how the app sees that a download is a patch ([`applying-updates.md`](applying-updates.md) §2), where its files go in the folder (§6 there), and what is recorded ([`origin-tracking.md`](origin-tracking.md) §10).
 
 ---
 
 ## 1. The problem
 
-The list is the library — 71 folders on the machine this was measured on, and
-they are not evenly distributed: 16 are Remielle mods, 10 Yidhari, 10 Ye
-Shunguang. The user knows which mod they mean. Finding it by reading folder names
-is the cost, and the covers in the rows only help once the right row is on
-screen.
+**The user knows which mod a patch is for, but has to find it in the whole library.** In the library that this was measured on, that is one of 71 folders, 16 of them for the same character. So the likely ones should be first. The danger is a list that puts the wrong mod first with confidence, which is worse than no order at all.
 
-So the folders that plausibly answer should be first. What makes this delicate is
-that the failure is invisible: a picker that confidently ranks the wrong folder
-first, on a question the user has to answer *before* anything is written, is
-worse than a picker that ranks nothing.
+The list is in the patch window, when an install or an update finds a patch, and in Make this a patch for…, for a mod that is installed already.
 
-## 2. The signals, and what each is worth
+## 2. The signals
 
-### The filename fingerprint
+### The names of the files
 
-A patch names the files it replaces. An `.ini` patch ships no content, so what it
-names is what its `.ini` files **reference**; an asset patch ships no `.ini`, so
-what it names is the **assets it carries**. Either way, a folder holding those
-names is a candidate — matched on basename, never path, because the author ships
-files bare and has no idea what layout the folder ended up with.
+**A patch has the names of the files it replaces, so a mod with those names is likely the one** (`destinationFingerprint`). For a patch with `.ini` files these are the files that they refer to. For one without, they are the game files that it brings. Only names are compared and not folders, since an author doesn't know where the user has the file.
 
-Measured over the real 71-folder library, with the patch derived from each mod in
-turn (§4):
+Measured on the 71 folders, with a patch made from each mod in turn (§4):
 
-| | `.ini` patch (67 cases) | asset patch (68 cases) |
+| | Patch with `.ini` (67) | Patch without (68) |
 |---|---|---|
-| right folder **alone** at the top | 61 (91%) | 56 (82%) |
-| right folder in the top tie | 64 | 68 (never below) |
-| right folder within worst-case rank 3 | 67 (all) | 64 |
-| top-tie size | median 1, worst 2 | median 1, worst 8 |
+| The right mod is first, alone | 61 (91%) | 56 (82%) |
+| It is first, or shares that place | 64 | 68 |
+| It is in the first three, when all mods that share its place count as before it | 67 | 64 |
+| How many share the first place | Usually 1, at most 2 | Usually 1, at most 8 |
 
-It works because ZZZ filenames are specific: assets come out of the extraction
-tools as `<character><component><maptype>.<ext>`, so `EllenHairADiffuse.dds` is a
-real discriminator in a way `body.dds` would not be. The three `.ini` misses are
-all near-siblings of one mod — two variants of the same release, 96% against 97%.
+It works because names in ZZZ mods say a lot, such as `EllenHairADiffuse.dds`. The three misses are variants of one mod.
 
-### The author's own requirement
+### What the author says it needs
 
-A mod page may declare what it needs (`_aRequirements` — see
-[`gamebanana-api.md`](gamebanana-api.md)), and for a patch that is sometimes the
-mod being patched, stated by the person who would know. Mod 605460 names
-*Pulchra - Bottom Heavy* with its mod id in the url.
+**A mod's page can list what it needs (`_aRequirements`, [`gamebanana-api.md`](gamebanana-api.md)), and for a patch that is sometimes the mod it is for.** It is usually right, but rare:
 
-**High precision, low coverage, and not always the base mod:**
-
-| Population | Declares any requirement | Links a GameBanana mod |
+| Measured on | Lists anything | Links a mod on GameBanana |
 |---|---|---|
-| 100 recently-modified ZZZ mods | 16% | 6%, every one a shader tool |
-| 68 patch-sized ZZZ mods (≤ 12 MB) | 18% | 9% — four of six named the mod being patched, two a shared normal-map fix |
+| 100 mods that were changed lately | 16% | 6%, all of them shader tools |
+| 68 mods of a patch's size (12 MB or less) | 18% | 9%: four of six the mod it patches, two a shared fix |
 
-So it leads the order, and it is worded as the author's claim rather than as a
-finding. It answers only for a library folder whose **recorded origin** is the mod
-the author linked; an untracked folder cannot match one, because nothing on it
-says what it is.
+**So in an install it goes first in the order, and is shown as the author's claim.** A mod counts when one of its recorded downloads is from a page that the author links. The windows of an update and of Make this a patch for… order by the names of the files only.
 
-### The character — measured, and not used
+### The character: measured, and not used
 
-It reads like an independent signal. It is not: in **every** measured case the
-folders tied at the top already shared the subject's character, so narrowing to
-the character removes nothing the fingerprint kept (median tie 1, worst 2 and 8 —
-identical before and after). The fingerprint's ambiguity is always *within* one
-character, which is the same thing said twice.
+**It adds nothing.** In every case the mods that shared the first place were already of the same character, and only 56 of the 71 had a character at all. It could help only when no file name matches, and a patch that was dropped in has no page to say its character.
 
-Its only remaining value is where the fingerprint is empty, and there the library
-is already in its plain order. Coverage would also have to be handled: 56 of 71
-folders carry a character tag, and a hand-dragged patch has no mod page and
-therefore no character at all.
+## 3. The rule: order the list, and do nothing else
 
-## 3. The rule: rank, never shorten, never preselect
+**A perfect match doesn't mean that the right mod is in the list.** Users often find a patch before the mod. With the right mod taken out of the library, the best wrong one still scores:
 
-Measure the case where the patch's real target is **not installed** — finding a
-patch before the mod it patches is an ordinary way round. With the subject
-removed from its own library, the best wrong folder still scores:
+| Score | With `.ini` (67) | Without (68) |
+|---|---|---|
+| 100% | 3 | 12 |
+| 90% or more | 8 | 12 |
+| Under 50% | 44 | 44 |
 
-- **100%** in 3 of 67 `.ini` cases and **12 of 68** asset cases
-- 90%+ in 8 and 12 respectively
-- under 50% in 44 of each
+So:
 
-A perfect score is therefore not evidence the right answer is in the list at all.
-This settles the whole design:
+- **Every mod is in the list, also those without any match.** Nothing is filtered out. If there is ever a filter, it is one that the user sees and can switch off.
+- **Nothing is selected for the user**, and the button waits for a choice. A wrong first row would otherwise go through unseen.
+- **A row at the top says why it is there**, as what was seen and not as a verdict: "Holds 2 of the 3 files this patch replaces". Other rows say nothing, or the reason would mean nothing.
+- **"Same author" and "Same character" are hints that never change the order.** The second is shown only on a row that has nothing else.
+- **A mod that can't take the patch is grey, with the reason, and never hidden**: a mod recorded as a patch without its base, or one that has this same file already. A missing row would look like the app doesn't know the mod.
+- **In an install and in Make this a patch for…, a choice is checked at once.** When no file fits, or a file fits in two places, the reason shows under the list and the button stays off. An update's window doesn't check it, and the update then fails ([`update-runs.md`](update-runs.md) §6).
+- **A mod with a patch from the same page already says so**: the new one goes on top, and neither can be updated while both are there.
 
-- **the order changes; the list does not.** Every folder stays in it, including
-  the ones matching nothing — that is what the user picks when they know better
-  than the files do. There is no threshold and no filter.
-- **nothing is preselected**, and the confirm button stays disabled until a folder
-  is actually chosen. A preselected top row would be a wrong answer nobody looked
-  at.
-- **a row that is up there says why, once**, in the terms of what was observed —
-  "Holds 2 of the 3 files this patch replaces", "The patch's author lists this mod
-  as required" — never as a verdict about the folder. Rows with nothing going for
-  them say nothing, so the reason means "this is why this row is here" rather than
-  decorating every row alike.
-- **two hints describe a row without placing it.** "Same author", where the patch's author and the row's are both known and match,
-  and "Same character", only on a row with nothing else to say: neither enters the order, for the reason the character is absent from it (§2),
-  and both are drawn as the same dashed hint as the reasons above. On a narrow row the hints sit under the name rather than beside it, so the name keeps its room.
-- **an update's own mod is not a row.** In the patch window's update context the mod the update is for is the preselected card above the list ("Put it on top of <mod>"),
-  since the user picked this file for that mod: that is the user's evidence, not a ranking.
-  The list under "Add it to a different mod you have" is the rest of the library, ranked, with nothing picked ([`update-runs.md`](update-runs.md) §6).
-- **a row that can't take the patch is greyed, never hidden**, and says why: a mod recorded as a patch with nothing named under it, and a mod already holding the patch's own file, which for Make this a patch is the mod's own file. Hiding it would read as the app not knowing the mod.
-- **a pick is checked as it is made.** The placement is resolved against the picked folder, and a refusal (nothing matches, or the matched files are there twice) shows under the list with the button disabled. The check is about the one folder picked; it reorders nothing and picks nothing.
-- **a picked mod already holding a patch from the same page says so**: the new patch goes on top as a patch of its own, and neither can be updated while both are there.
+**A question that is asked again opens on the user's own earlier answers.** When an answer was refused, its reason shows and no mod is picked.
 
-A narrowing control, if one is ever added, is a visible toggle the user can switch
-off — never the default state of the list.
+**An update is the exception to "nothing is selected".** The mod being updated is above the list and preselected, since the user picked this file for it. The list below has the other mods ([`update-runs.md`](update-runs.md) §6).
 
-## 4. How to re-derive any of this
+## 4. Measuring it again
 
-**The library measurement** is `test/patch_destination_corpus_test.dart`, skipped unless pointed at a library of real mods.
-Point it at the dev sandbox's library and config, never the user's own ([`dev-sandbox.md`](dev-sandbox.md)). Install the mods to measure in the development build first.
+**`test/patch_destination_corpus_test.dart` measures the order on real mods.** It is skipped unless it is given a library. Use the development build's own and never the user's ([`dev-sandbox.md`](dev-sandbox.md)), and install the mods there first:
 
 ```bash
 ZZZ_LIBRARY=~/.local/share/zenith-dev/library \
@@ -128,40 +86,27 @@ ZZZ_CHARACTER_TAGS=~/.local/share/zenith-dev/app-data/config.json \
   flutter test test/patch_destination_corpus_test.dart
 ```
 
-It prints a line per case and the aggregates above. There is no corpus of real
-patches paired with the mod each one patches, so it **derives** the patch from
-each library mod: the `.ini` files alone for an `.ini` patch, three of the mod's
-own assets for an asset patch.
+**It makes the patches from the mods themselves**: their `.ini` files, or three of their game files. There is no set of real patches with the mods they are for.
 
-**What that overstates**: a derived patch's names come from the same copy of the
-mod on disk, while a real author works from a version that may have renamed or
-restructured things. The `.ini` half shows that decay honestly — self-scores of
-43%, 69%, 81%, 96% from the partial-`.ini` idiom — and still kept the answer
-within rank 3 every time. The asset half scores itself 100% by construction, so
-read its 82% as the optimistic end.
+**So the numbers are on the high side.** A real author may have worked from another version, with other names. Some `.ini` patches show that, with scores of 43% to 96% on their own mod, and those still came in the first three. A patch without `.ini` always matches its own mod fully here, so its 82% is the best case.
 
-**The requirements measurement** is a sample of `Mod/Index` plus one `ProfilePage`
-per mod, counting entries whose url matches `gamebanana.com/mods/<id>`. It needs
-no fixture and no library; it is ~150 requests at a polite rate.
+**The requirements** were counted from a sample of `Mod/Index` and one `ProfilePage` for each mod, about 150 requests, by the links to `gamebanana.com/mods/<id>`.
 
-**The patch rules themselves** have their own corpus harness,
-`test/patch_detection_corpus_test.dart`, over `ZZZ_PATCH_CORPUS`.
+**The rules for what a patch is** have their own: `test/patch_detection_corpus_test.dart`, with `ZZZ_PATCH_CORPUS`.
 
 ## 5. Where it lives
 
-| File | Owns |
+| File | What it has |
 |---|---|
-| `services/patch_destination_ranking.dart` | The fingerprint and the order. Pure — sets of names in, an order out |
-| `services/library_file_index.dart` | The library walk: basenames per folder, no file contents |
-| `screens/dialogs/patch_install_flow.dart` | `rankPatchDestinations` — composition, and the one judgement that a folder answers for a requirement when its recorded origin is the mod linked |
-| `screens/dialogs/patch_modal.dart` | The patch window, for an install and for an update |
-| `screens/components/library_mod_picker.dart` | The list, the hints, the greyed rows, the check on a pick and nothing selected, for the patch window and Make this a patch |
-| `screens/dialogs/make_patch_modal.dart` | Make this a patch for…'s window; `make_patch_flow.dart` ranks its list by the mod's own files, as an install ranks it by the patch's |
-| `screens/components/base_picker.dart` | Naming the mod a patch patches: the GameBanana search, the mods its page links, and the file |
-| `screens/dialogs/patch_install_prompt.dart` | What an install's question is about and what it answers (`PatchInstallSubject`, `PatchDestination`), and for a question asked again, the earlier answer and why it was refused |
-| `services/patch_refusal.dart` | Why a picked folder can't take a patch (`patchRefusalFor`), for the check on a pick, the finish and the drop; `checkPatchPlacement` also hands back the placement it resolved, which the write then uses |
-| `models/gamebanana/gb_requirement.dart` | `_aRequirements`, and what a url has to look like to name a mod |
+| `services/patch_destination_ranking.dart` | The names and the order, without touching a disk |
+| `services/library_file_index.dart` | The names of the files in each mod |
+| `services/patch_refusal.dart` | Why a mod can't take the patch. `checkPatchPlacement` also gives the places that the write then uses |
+| `screens/dialogs/patch_install_flow.dart` | `rankPatchDestinations`, which brings it together |
+| `screens/dialogs/patch_modal.dart` | The patch window |
+| `screens/dialogs/patch_install_prompt.dart` | What the question is about, and its answers |
+| `screens/dialogs/make_patch_modal.dart`, `make_patch_flow.dart` | Make this a patch for…, ordered by the mod's own files |
+| `screens/components/library_mod_picker.dart` | The list, for both windows |
+| `screens/components/base_picker.dart` | Finding the mod that the patch is for on GameBanana, and which of its files |
+| `models/gamebanana/gb_requirement.dart` | `_aRequirements`, and which links count as a mod |
 
-The fingerprint comes out of the **same walk the patch verdict was reached on**
-(`PlannedPatchScan.contents`) rather than a second traversal: the temp folders are
-still being written to on one path, so two walks are not guaranteed to agree.
+**The names come from the same look at the files that said it is a patch** (`PlannedPatchScan.contents`). A second look could find something else, since those folders may still be written to.
