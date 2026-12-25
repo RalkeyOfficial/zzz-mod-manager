@@ -218,7 +218,6 @@ a{color:var(--ac,#A98BFF)}a:hover{color:#ECEDEE}
         </div>
 
         <a class="btn btn-pri" href="Downloads.dc.html" style="height: 44px; font-size: 14px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"></path><path d="m7 10 5 5 5-5"></path><path d="M5 20h14"></path></svg>{{installLbl}}</a>
-        <p style="font-size: 12px; color: #80858F; text-align: center">{{installNote}}</p>
         </sc-if>
       </aside>
     </div>
@@ -269,7 +268,6 @@ class Component extends DCLogic {
       addon, notAddon: !addon,
       sun, notSun: !sun,
       tCls: sun ? 't-fire' : 't-ether',
-      installNote: sun ? 'Each file becomes its own mod for Eldreda.' : 'Each file becomes its own mod under Ellen Joe.',
       title: addon ? 'ZZMI RabbitFX - Glow FX + Censor Remover' : (sun ? 'Battle Maid' : 'Victorian Ballgown'),
       crumbMid: addon ? 'Other/Misc' : (sun ? 'Sunbringer' : 'Ellen Joe'),
       cat: addon ? 'Other/Misc' : 'Character',

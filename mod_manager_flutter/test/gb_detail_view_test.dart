@@ -402,7 +402,6 @@ void main() {
       final card = find.byKey(const ValueKey('install_for'));
       expect(find.descendant(of: card, matching: find.text('Ellen Joe')), findsOneWidget);
       expect(find.descendant(of: card, matching: find.text('Picked from the GameBanana category')), findsOneWidget);
-      expect(find.text('It becomes a mod under Ellen Joe.'), findsOneWidget);
 
       await tester.tap(find.text('Install 1 file'));
       expect(queued.single.$1, [11]);
@@ -427,7 +426,6 @@ void main() {
       final card = find.byKey(const ValueKey('install_for'));
       expect(find.descendant(of: card, matching: find.text('Anby Demara')), findsOneWidget);
       expect(find.descendant(of: card, matching: find.text('Picked by you')), findsOneWidget);
-      expect(find.text('It becomes a mod under Anby Demara.'), findsOneWidget);
 
       await tester.tap(find.text('Install 1 file'));
       expect(queued.single.$2, 'anby');
@@ -475,7 +473,6 @@ void main() {
       final card = find.byKey(const ValueKey('install_for'));
       expect(find.descendant(of: card, matching: find.text('No character in the GameBanana category')), findsOneWidget);
       expect(find.descendant(of: card, matching: find.text('Unassigned')), findsOneWidget);
-      expect(find.text('It becomes a mod under Unassigned.'), findsOneWidget);
       await tester.tap(find.text('Install 1 file'));
       expect(queued.single.$2, unknownCharacterId, reason: 'said on the job, not left for the import to fill');
 
@@ -533,7 +530,6 @@ void main() {
       expect(find.descendant(of: card, matching: find.text('No character in the GameBanana category')), findsOneWidget);
       expect(find.descendant(of: card, matching: find.text('Unassigned')), findsOneWidget);
       expect(find.descendant(of: card, matching: find.textContaining('Lycaon')), findsNothing);
-      expect(find.text('It becomes a mod under Unassigned.'), findsOneWidget);
       await tester.tap(find.text('Install 1 file'));
       expect(queued.single.$2, unknownCharacterId);
     });
@@ -667,10 +663,8 @@ void main() {
 
         await tester.tap(find.byKey(firstFile));
         await tester.pump();
-        expect(find.text('It becomes a mod for Eldreda.'), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('file_1914877')));
         await tester.pump();
-        expect(find.text('Each file becomes its own mod for Eldreda.'), findsOneWidget);
 
         await tester.tap(find.text('Install 2 files'));
         expect(queued.single.$2, 'sunbringer');
@@ -696,7 +690,6 @@ void main() {
         expect(onCard('Picked by you'), findsOneWidget);
         await tester.tap(find.byKey(firstFile));
         await tester.pump();
-        expect(find.text('It becomes a mod for Lindverne.'), findsOneWidget);
         await tester.tap(find.text('Install 1 file'));
         expect(queued.single.$2, 'sunbringer');
         expect(queued.single.$4, 'lindverne');
@@ -708,7 +701,6 @@ void main() {
         await tester.pumpAndSettle();
         expect(askedWith, ('sunbringer', 'lindverne'));
         expect(onCard('Sunbringer · all three'), findsOneWidget);
-        expect(find.text('It becomes a mod for all three.'), findsOneWidget);
         await tester.tap(find.text('Install 1 file'));
         expect(queued.single.$4, isNull);
 
@@ -731,7 +723,6 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(firstFile));
         await tester.pump();
-        expect(find.text('It becomes a mod under Anby Demara.'), findsOneWidget);
         await tester.tap(find.text('Install 1 file'));
         expect(queued.single.$2, 'anby');
         expect(queued.single.$4, isNull);
@@ -882,10 +873,6 @@ void main() {
       await tester.pump();
 
       expect(find.text('Install 2 files'), findsOneWidget);
-      expect(find.text('Each file becomes its own mod under Ellen Joe.'), findsOneWidget);
-      final footnote = tester.widget<Text>(find.text('Each file becomes its own mod under Ellen Joe.'));
-      expect(footnote.textAlign, TextAlign.center);
-      expect(footnote.style?.color, ZenithPalette.dark(AccentChoice.violet).text3);
 
       await tester.tap(find.text('Install 2 files'));
       expect(queued.single.$1, [11, 12], reason: 'in list order');

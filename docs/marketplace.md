@@ -284,9 +284,7 @@ While the install picker's pick is an agent with members, a "Members" step (`Ins
 Picking what the category gives, its character and member or Unassigned when it names none, goes back to "Picked from the GameBanana category". A category that maps to no character reads "No character in the GameBanana category" over Unassigned, and the mods are filed there, as §5 says.
 - **Files**: one row per current file, each a square check. **Nothing is picked unless the mod has exactly one current file**: which of several the user wants can't be told from what GameBanana publishes ([`gamebanana-api.md`](gamebanana-api.md) §6), so the button reads "Pick a file" until they choose. Several can be picked, and older files wait behind "Show N older files", pickable too. A picked older file keeps its row when Hide older files is pressed, until it is unpicked, since Install counts it; so the Show link counts only the older files still hidden, and is absent when there are none. A row says the file's variant text and upload age, and its size; a scan result other than clean is shown on it, and a clean one says nothing, since every captured file reads clean and a badge on each would be noise.
 - **Turn on after installing**, remembered (§5).
-- **Install N files**, with "It becomes a mod under Ellen Joe." or "Each file becomes its own mod under Ellen Joe." under it, and Save to Downloads folder. For an agent with members the line names who the mods are for: "It becomes a mod for Eldreda.", "Each file becomes its own mod for all three."
-
-The footnote names where the mods will be, Unassigned included, and the install files them exactly there (§5).
+- **Install N files**, and Save to Downloads folder under it.
 
 **The author's name is a link** (`ZenithLink`) to the creator's page (§12). It is cut out of the translated "by {author}", so it stays a link wherever a language puts the name.
 

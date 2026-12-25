@@ -561,17 +561,6 @@ class _GbInstallPanel extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final turnOn = ref.watch(marketplaceTurnOnAfterInstallProvider);
     final count = picked.length;
-    final members = membersOf(target.id);
-    // An agent with members names the member, or the word for all of them; anything else its own name.
-    final footnote = members.isEmpty
-        ? loc.t(
-            count == 1 ? 'marketplace.becomes_mod_under' : 'marketplace.each_becomes_mod_under',
-            params: {'character': libraryGroupName(target.id, loc)},
-          )
-        : loc.t(
-            count == 1 ? 'marketplace.becomes_mod_for' : 'marketplace.each_becomes_mod_for',
-            params: {'name': filingWho(loc, target.id, target.member)},
-          );
 
     return Container(
       key: const ValueKey('install_panel'),
@@ -654,21 +643,12 @@ class _GbInstallPanel extends ConsumerWidget {
             ),
           ),
           if (count > 0)
-            Column(
-              spacing: 8,
-              children: [
-                if (!filingPending)
-                  Text(
-                    footnote,
-                    textAlign: TextAlign.center,
-                    style: text.bodySmall?.copyWith(color: palette.text3),
-                  ),
-                TextButton(
-                  style: smallButtonStyle(context),
-                  onPressed: () => onQueue(DownloadIntent.keepArchive),
-                  child: Text(loc.t('marketplace.save_to_downloads')),
-                ),
-              ],
+            Center(
+              child: TextButton(
+                style: smallButtonStyle(context),
+                onPressed: () => onQueue(DownloadIntent.keepArchive),
+                child: Text(loc.t('marketplace.save_to_downloads')),
+              ),
             ),
         ],
       ),
