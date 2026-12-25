@@ -325,7 +325,7 @@ Development builds kept these versions in `replaced/<page id>/`. The scan conver
 |---|---|---|
 | The user's | `description`, `author`, `tags`, `character_id`, `character_member`, `images` | Replaced, all of them |
 | The app's | `schema_version`, `uid`, `origin`, `source_url` | Kept from the file on disk |
-| Unknown | Any key this version doesn't know | Kept from the file on disk, as it is |
+| Unknown | Any key at the top level that this version doesn't know | Kept from the file on disk, as it is |
 
 The user's fields are replaced and not merged, since merging can't tell "not changed" from "the user emptied it", and nobody could ever clear a description.
 
@@ -345,7 +345,7 @@ final metadata = (existing ?? const ModMetadata()).replaceUserFields(
 
 ### Unknown keys: `extra` and `knownKeys`
 
-**A key this version doesn't know is kept, and written back as it was.** It may belong to a newer version, or to another tool. `ModMetadata.knownKeys` lists the keys this version knows. `fromJson` puts all others in `extra`, and `toJson` writes them after the known ones, so their place in the file can change. Nothing may depend on the order.
+**A key at the top level that this version doesn't know is kept, and written back as it was. One inside `origin` is not**, and goes at the next save. An unknown key may belong to a newer version, or to another tool. `ModMetadata.knownKeys` lists the keys this version knows. `fromJson` puts all others in `extra`, and `toJson` writes them after the known ones, so their place in the file can change. Nothing may depend on the order.
 
 - **`toJson` leaves out every key in `knownKeys` from `extra`, even one it didn't write itself.** Most keys are only written when they have a value. Checked against what was written, an old `description` in `extra` would come back exactly when the user cleared it.
 - **`extra` can't be changed in place.** Trying to throws, so an edit can't end up in a map that another copy of the metadata shares.
@@ -464,7 +464,7 @@ They are on `ModInfo` because every card's status mark is drawn from it. Without
 **Raise it when an older version would misread the file, or when only the version can answer a question that a later reader will ask.**
 
 - **Misreading** is a field that changes its type or its meaning.
-- **A new key doesn't need it.** This version keeps keys it doesn't know ([`extra`](#unknown-keys-extra-and-knownkeys)), so a new one is safe to read and to write back. The `uid`s, `character_member` and the file's name and date came in this way.
+- **A new key doesn't need it.** One at the top level is even kept by a version that doesn't know it, and one inside `origin` is lost there at the next save ([`extra`](#unknown-keys-extra-and-knownkeys)). The `uid`s, `character_member` and the file's name and date came in this way.
 - **`origin` raised it for the second reason.** Without that, a file with no `origin` could be from before the block existed, or from a version that knows the block and has nothing to put in it. It cost next to nothing.
 - **Everything between two releases is one version.** A library goes from 1 to 2 in one step, whatever changed in development builds in between.
 

@@ -44,7 +44,7 @@ Checked in widget tests and renders, not yet in the running app or on Windows.
 - **A mod is stored by its `uid`** ([`metadata-schema.md`](metadata-schema.md)). That stays the same when it is renamed, updated, reinstalled, restored, or put back from the trash. A folder's name doesn't.
 - **Its name, character and member are stored as well**, as they were at the save. They are for a mod that is no longer in the library, so it can still be named. The name also picks between copies (§8).
 - **A mod without a `uid`** (its sidecar couldn't be written) can't be in a loadout. The save window and Add to loadout name it and go on with the rest.
-- **The file is `<appData>/loadouts.json`**, with its own `schema_version`, and is written like `config.json` ([`configuration.md`](configuration.md)). It is apart from that file, since one wrong value there can make the whole file fail ([`migrations.md`](migrations.md)).
+- **The file is `<appData>/loadouts.json`**, with its own `schema_version`, and is written like `config.json` ([`configuration.md`](configuration.md)). It is apart from that file, since one wrong value there can stop the rest from being read ([`configuration.md`](configuration.md#3-parsing-a-stored-value)).
 - **A `loadouts.json` that can't be read is never written over.** The page says so, and every change is refused until it can be read.
 
 ## 4. Saving
