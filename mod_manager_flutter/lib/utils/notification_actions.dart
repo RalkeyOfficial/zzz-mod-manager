@@ -8,6 +8,7 @@ library;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../core/constants.dart';
 import '../l10n/app_localizations.dart';
@@ -42,6 +43,33 @@ NotificationAction openFolderAction(
 }) => NotificationAction(
   loc.t('notifications.actions.open_folder'),
   () => openFolderOrReport(loc, notify, folder, opener: opener),
+);
+
+/// Shows a file in the system file manager, selected. Production is `PlatformService.showFileInFileManager`.
+typedef NotificationFileShower = Future<bool> Function(String filePath);
+
+/// Shows [filePath] selected in the file manager, and says so in an error card when its folder can't be opened.
+Future<void> showFileOrReport(
+  AppLocalizations loc,
+  NotificationCenter notify,
+  String filePath, {
+  NotificationFileShower? shower,
+}) => openFolderOrReport(
+  loc,
+  notify,
+  p.dirname(filePath),
+  opener: (_) => (shower ?? PlatformServiceFactory.getInstance().showFileInFileManager)(filePath),
+);
+
+/// **Show in folder**: [filePath] selected in the file manager, for a file the user asked for and will want to pick up.
+NotificationAction showInFolderAction(
+  AppLocalizations loc,
+  NotificationCenter notify,
+  String filePath, {
+  NotificationFileShower? shower,
+}) => NotificationAction(
+  loc.t('notifications.actions.show_in_folder'),
+  () => showFileOrReport(loc, notify, filePath, shower: shower),
 );
 
 /// **Copy details**: puts an error's [title] and [body] on the clipboard, for an error whose body is a raw exception

@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - On a mod's page you pick the files to install, one or several, each becoming its own mod, named after its variant when two hold a folder of the same name. Nothing is picked for you when a mod has more than one file. Each file shows its size, variant, upload age, and a virus-scan result that isn't clean.
   - A mod's page says which character it installs for, taken from its GameBanana category, and Change picks another for that install. A mod whose category names no character installs under Unassigned, and Change can pick Unassigned too. For Sunbringer it also says whether the mod changes Eldreda, Lindverne, Dracaene or all three, and Change asks which.
   - Turn on after installing switches a mod on as soon as it is in your library, from a mod's page or a card's Install, and is remembered. It waits for a bulk action in All mods to finish first. A mod that can't be turned on stays installed and off, and a warning says so, or says why when its shader files or a network folder stopped it.
-  - Download without installing keeps the archives of the picked files instead.
+  - Save to Downloads folder puts the picked files in your own Downloads folder instead of installing them, with Show in folder once they're there.
   - A mod's page says when the mod is in your library, with Show, and Update when this session's update check found a newer file.
   - The Marketplace marks which mods and which files you have already installed.
   - Marketplace installs arrive with their description, screenshots and character tag filled in from the mod page.

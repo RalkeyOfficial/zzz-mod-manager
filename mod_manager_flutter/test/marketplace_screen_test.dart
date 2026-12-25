@@ -367,13 +367,13 @@ void main() {
       expect(queue.carried, everyElement((characterId: 'ellen', turnOn: true)));
     });
 
-    testWidgets('Download without installing queues the picks as archives, which turn nothing on', (tester) async {
+    testWidgets('Save to Downloads folder queues the picks as archives, which turn nothing on', (tester) async {
       final queue = _StubQueue();
       await pumpPage(tester, queue, turnOn: true);
 
       await tester.tap(find.byKey(const ValueKey('file_12')));
       await tester.pump();
-      await tester.tap(find.text('Download without installing'));
+      await tester.tap(find.text('Save to Downloads folder'));
       await tester.pumpAndSettle();
 
       expect(queue.calls.single.$1.idRow, 12);

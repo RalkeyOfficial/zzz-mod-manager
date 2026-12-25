@@ -195,7 +195,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
     }
   }
 
-  /// The mod page's Install and Download without installing: hands each picked file to the queue as its own job, in
+  /// The mod page's Install and Save to Downloads folder: hands each picked file to the queue as its own job, in
   /// the list's order ([enqueueMarketplaceFile]), with the character and member the page files the mod under and,
   /// for an install, the Turn on after installing setting.
   ///

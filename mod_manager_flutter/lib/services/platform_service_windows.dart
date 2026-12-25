@@ -4,7 +4,17 @@ import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as path;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:pasteboard/pasteboard.dart';
-import 'package:win32/win32.dart' show SW_SHOWNORMAL, ShellExecute;
+import 'package:win32/win32.dart'
+    show
+        CoTaskMemFree,
+        FAILED,
+        FOLDERID_Downloads,
+        GUIDFromString,
+        KF_FLAG_DEFAULT,
+        NULL,
+        SHGetKnownFolderPath,
+        SW_SHOWNORMAL,
+        ShellExecute;
 import '../utils/detached_starter.dart';
 import '../utils/path_helper.dart';
 import '../utils/process_probe.dart';
@@ -31,6 +41,11 @@ Future<List<DeadModLink>> readWindowsDeadModLinks(
   required Future<String?> Function(String linkPath) readTarget,
 }) =>
     readDeadModLinks(linksFolder, isLinkEntry: (entry) async => entry is Link, readTarget: readTarget);
+
+/// What `explorer.exe` is given to open a folder with [filePath] selected.
+///
+/// The path is quoted, since Explorer reads a comma outside quotes as a separator. A Windows path holds no quote.
+String explorerSelectParameters(String filePath) => '/select,"${filePath.replaceAll('/', r'\')}"';
 
 class WindowsPlatformService implements PlatformService {
   /// [calls] and [trash] are the seams a test replaces the Win32 calls through.
@@ -325,16 +340,30 @@ class WindowsPlatformService implements PlatformService {
   
   @override
   String? getSystemDownloadsPath() {
+    // Asked of Windows, since the user may have moved the folder to another drive.
     try {
-      final userProfile = Platform.environment['USERPROFILE'];
-      if (userProfile == null) return null;
-      
-      return path.join(userProfile, 'Downloads');
+      final folder = using((arena) {
+        final found = arena<Pointer<Utf16>>();
+        final result = SHGetKnownFolderPath(
+          GUIDFromString(FOLDERID_Downloads, allocator: arena),
+          KF_FLAG_DEFAULT,
+          NULL,
+          found,
+        );
+        try {
+          return FAILED(result) ? null : found.value.toDartString();
+        } finally {
+          CoTaskMemFree(found.value);
+        }
+      });
+      if (folder != null && folder.isNotEmpty) return folder;
+      _log.warning('Windows did not say where the Downloads folder is');
     } catch (error, stack) {
       _log.warning('could not resolve the Downloads folder',
           error: error, stack: stack);
-      return null;
     }
+    final userProfile = Platform.environment['USERPROFILE'];
+    return userProfile == null ? null : path.join(userProfile, 'Downloads');
   }
 
   @override
@@ -361,6 +390,31 @@ class WindowsPlatformService implements PlatformService {
           error: error, stack: stack, fields: {'path': folderPath});
       return false;
     }
+  }
+
+  @override
+  Future<bool> showFileInFileManager(String filePath) async {
+    if (await File(filePath).exists()) {
+      try {
+        final result = using((arena) => ShellExecute(
+              0,
+              'open'.toNativeUtf16(allocator: arena),
+              'explorer.exe'.toNativeUtf16(allocator: arena),
+              explorerSelectParameters(filePath).toNativeUtf16(allocator: arena),
+              nullptr,
+              SW_SHOWNORMAL,
+            ));
+        if (result > 32) {
+          _log.debug('file shown in its folder', fields: {'path': filePath});
+          return true;
+        }
+        _log.warning('Explorer could not select the file', fields: {'path': filePath, 'code': result});
+      } catch (error, stack) {
+        _log.warning('Explorer could not select the file',
+            error: error, stack: stack, fields: {'path': filePath});
+      }
+    }
+    return openFolderInFileManager(path.dirname(filePath));
   }
 
   @override

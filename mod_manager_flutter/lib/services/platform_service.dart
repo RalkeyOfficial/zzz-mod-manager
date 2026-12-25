@@ -285,11 +285,15 @@ abstract class PlatformService {
   /// Відкриває URL у зовнішньому браузері
   Future<bool> openUrlInBrowser(String url);
   
-  /// Отримує шлях до системної Downloads директорії користувача
+  /// The user's own Downloads folder, wherever they have it, or null when it can't be told. It may not exist.
   String? getSystemDownloadsPath();
 
   /// Відкриває вказану папку у файловому менеджері системи
   Future<bool> openFolderInFileManager(String folderPath);
+
+  /// Opens the file manager on the folder [filePath] is in, with the file selected.
+  /// Opens just the folder when the file is gone or the file manager can't select one. False when neither opened.
+  Future<bool> showFileInFileManager(String filePath);
 
   /// Starts the launcher [request] names, with its arguments, and returns without waiting for it.
   ///

@@ -39,6 +39,16 @@ class DownloadResult {
   /// never passed through this process.
   final String? md5;
 
+  /// The same download with its archive moved to [file].
+  DownloadResult movedTo(File file) => DownloadResult(
+        file: file,
+        totalBytes: totalBytes,
+        etag: etag,
+        md5: md5,
+        resumed: resumed,
+        requestedName: requestedName,
+      );
+
   /// Whether this download picked up from bytes already on disk.
   final bool resumed;
 }

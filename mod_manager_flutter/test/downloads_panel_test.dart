@@ -109,7 +109,7 @@ void main() {
     WidgetTester t,
     ProviderContainer container, {
     ModEnabler? enabler,
-    Future<bool> Function(String folder)? folderOpener,
+    Future<bool> Function(String filePath)? fileShower,
     DateTime Function()? clock,
     Brightness brightness = Brightness.dark,
     bool settle = false,
@@ -123,7 +123,7 @@ void main() {
           height: 760,
           child: DownloadsPanel(
             enabler: enabler ?? (id, {switchOff = const [], whileWritten}) async => true,
-            folderOpener: folderOpener,
+            fileShower: fileShower,
             clock: clock ?? () => now,
           ),
         ),
@@ -710,21 +710,21 @@ void main() {
           finishedAt: now.subtract(const Duration(minutes: 5)),
         ),
       ], library: [ellen]);
-      await pumpPanel(t, container, folderOpener: (folder) async {
-        opened.add(folder);
+      await pumpPanel(t, container, fileShower: (file) async {
+        opened.add(file);
         return true;
       });
 
       expect(find.text('Updated to the file from 2026-09-28 · Ellen Joe · 2 minutes ago'), findsOneWidget);
       expect(find.text('3 mods installed · Ellen Joe · 3 minutes ago'), findsOneWidget);
-      expect(find.text("Saved to the app's downloads folder · 4 minutes ago"), findsOneWidget);
+      expect(find.text("Saved to the zzz-downloads folder · 4 minutes ago"), findsOneWidget);
       expect(find.text('Already in your library'), findsOneWidget);
-      // Show for the update and the saved archive; none for several folders or nothing installed.
-      expect(find.text('Show'), findsNWidgets(2));
+      // Show for the update; none for several folders or nothing installed.
+      expect(find.text('Show'), findsOneWidget);
 
-      await t.tap(find.text('Show').last);
+      await t.tap(find.text('Show in folder'));
       await t.pumpAndSettle();
-      expect(opened, [archive.parent.path]);
+      expect(opened, [archive.path]);
     });
 
     testWidgets('a failure is red, with Try again where a retry can help, else Dismiss', (t) async {

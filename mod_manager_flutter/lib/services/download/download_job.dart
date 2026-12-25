@@ -15,7 +15,7 @@ enum DownloadIntent {
   /// Import the archive into the library. Run by `DownloadQueueHost`, which outlives every screen, so switching tabs mid-transfer cannot lose it.
   install,
 
-  /// Keep the archive and say where it landed. Nothing is installed.
+  /// Move the archive to the user's own Downloads folder and say so (`saveArchiveTo`). Nothing is installed.
   keepArchive,
 
   /// A caller is awaiting [DownloadQueue.completionOf] and owns everything from the bytes onwards —
@@ -146,7 +146,7 @@ enum JobOutcome {
   /// The mod a patch patches was written as the bottom of a new folder with the patch over it (`ModManagerService.importPatchOverBase`), or under a folder that exists (`writeFetchedBase`).
   baseInstalled,
 
-  /// The archive was kept in the app's downloads folder.
+  /// The archive is in the user's Downloads folder ([DownloadJob.archive]).
   saved,
 
   /// An install that put nothing in, such as one whose folders were all in the library already. The row says the result's headline ([DownloadJob.headline]).
@@ -346,7 +346,7 @@ class DownloadJob {
   /// Null until the write reports its first step.
   final UpdateWriting? writing;
 
-  /// The archive at its final name, once the transfer is done.
+  /// The archive at its final name, once the transfer is done. For a job that ended as [JobOutcome.saved], where it was saved.
   File? get archive => result?.file;
 
   bool get isTerminal => state.isTerminal;

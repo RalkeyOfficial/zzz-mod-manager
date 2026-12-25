@@ -86,12 +86,19 @@ void main() {
   late _Gate gate;
   setUp(() => gate = _Gate());
 
-  Future<void> host(WidgetTester t, ProviderContainer container, {InstallQuestionAsker? asker}) async {
+  Future<void> host(
+    WidgetTester t,
+    ProviderContainer container, {
+    InstallQuestionAsker? asker,
+    ArchiveSaver? saver,
+  }) async {
     await pumpLocalized(
       t,
       DownloadQueueHost(
         installer: gate.installer,
         asker: asker ?? (context, ref, job) async => fail('nothing asks in this test'),
+        archiveSaver: saver ?? (archive, folder, {required name}) async => fail('nothing is saved in this test'),
+        downloadsFolder: () => '/home/al/Downloads',
         child: const SizedBox.shrink(),
       ),
       container: container,
@@ -288,6 +295,49 @@ void main() {
       await frames(t);
       await t.pump(const Duration(seconds: 6));
     });
+  });
+
+  group('a download the user asked to keep', () {
+    testWidgets('goes to their Downloads folder, and its card says so with Show in folder', (t) async {
+      final asked = <(String, String, String)>[];
+      final container = seeded([job(intent: DownloadIntent.keepArchive, characterId: 'ellen')]);
+      await host(t, container, saver: (archive, folder, {required name}) async {
+        asked.add((archive.path, folder, name));
+        return File('$folder/$name');
+      });
+
+      expect(asked, [('/tmp/mod1.zip', '/home/al/Downloads', 'mod1.zip')]);
+      final card = container.read(notificationsProvider).single;
+      expect(card.kind, NotificationKind.done);
+      expect(card.title, 'Saved to the Downloads folder');
+      expect(card.body, 'mod1.zip');
+      expect(card.actions.map((a) => a.label), ['Show in folder']);
+      expect(jobOf(container, 1).outcome, JobOutcome.saved);
+      expect(jobOf(container, 1).archive?.path, '/home/al/Downloads/mod1.zip');
+      expect(gate.seen, isEmpty, reason: 'nothing is installed');
+      await t.pump(const Duration(seconds: 6));
+    });
+
+    for (final (what, error, reason) in [
+      ('a full drive', const FileSystemException('write', '', OSError('No space left on device', 28)),
+          'The drive is full. Free some space, then save the file again.'),
+      ('a folder that may not be written to', const FileSystemException('write', '', OSError('Permission denied', 13)),
+          'The folder may not be written to. Check its permissions, then save the file again.'),
+      ('anything else', const FileSystemException('write', '', OSError('Input/output error', 5)),
+          'The system says: Input/output error'),
+    ]) {
+      testWidgets('$what is an error that says why, on the card and the row', (t) async {
+        final container = seeded([job(intent: DownloadIntent.keepArchive)]);
+        await host(t, container, saver: (archive, folder, {required name}) async => throw error);
+
+        final card = container.read(notificationsProvider).single;
+        expect(card.kind, NotificationKind.error);
+        expect(card.title, "Couldn't save to the Downloads folder");
+        expect(card.body, reason);
+        expect(jobOf(container, 1).state, DownloadJobState.failed);
+        expect((jobOf(container, 1).error! as InstallFailure).message, "Couldn't save to the Downloads folder. $reason");
+      });
+    }
   });
 
   group('an install that finishes', () {

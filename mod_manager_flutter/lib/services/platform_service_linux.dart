@@ -22,11 +22,39 @@ final Logger _files = Logger('fileops');
 /// naming the prefix it serves.
 typedef PrefixServer = ({String server, Map<String, String> environment});
 
+/// The Downloads folder a `user-dirs.dirs` file names, [home] standing in for its `$HOME`, or null when it names none.
+///
+/// The desktop writes that file and keeps it when the folder is moved or has a translated name. A value is
+/// `"$HOME/…"` or `"/…"`, with a backslash before a character the shell would read.
+String? downloadFolderOf(String userDirs, String home) {
+  final line = RegExp(r'^\s*XDG_DOWNLOAD_DIR\s*=\s*"((?:[^"\\]|\\.)*)"', multiLine: true).allMatches(userDirs).lastOrNull;
+  if (line == null) return null;
+  final raw = line[1]!;
+  final underHome = raw == r'$HOME' || raw.startsWith(r'$HOME/');
+  final rest = (underHome ? raw.substring(r'$HOME'.length) : raw).replaceAllMapped(RegExp(r'\\(.)'), (m) => m[1]!);
+  final folder = underHome ? '$home$rest' : rest;
+  return path.isAbsolute(folder) ? path.normalize(folder) : null;
+}
+
+/// The arguments that have `dbus-send` ask the file manager to select [filePath] (`org.freedesktop.FileManager1`).
+///
+/// `dbus-send` splits an array at its commas, so one in the path is escaped, which a URI leaves alone.
+/// It waits for the reply, so a desktop with no such file manager is told apart from one that opened the folder.
+List<String> showItemsArguments(String filePath) => [
+  '--session',
+  '--print-reply',
+  '--dest=org.freedesktop.FileManager1',
+  '/org/freedesktop/FileManager1',
+  'org.freedesktop.FileManager1.ShowItems',
+  'array:string:${Uri.file(filePath, windows: false).toString().replaceAll(',', '%2C')}',
+  'string:',
+];
+
 /// Linux-специфічна реалізація PlatformService
 class LinuxPlatformService implements PlatformService {
-  /// [environment] is the one umu-run inherits, read for umu's data folder; a test passes its own.
+  /// [environment] is the one umu-run inherits, read for umu's data folder and the Downloads folder; a test passes its own.
   ///
-  /// [runProcess] is how `gio` is run; a test passes one that records the arguments.
+  /// [runProcess] is how `gio`, `dbus-send` and a folder's `xdg-open` are run; a test passes one that records the arguments.
   LinuxPlatformService({Map<String, String>? environment, Future<ProcessResult> Function(String, List<String>)? runProcess})
     : _environment = environment ?? Platform.environment,
       _runProcess = runProcess ?? Process.run;
@@ -250,37 +278,29 @@ class LinuxPlatformService implements PlatformService {
   
   @override
   String? getSystemDownloadsPath() {
+    final home = _environment['HOME'];
+    if (home == null || home.isEmpty) return null;
+    final fromEnvironment = _environment['XDG_DOWNLOAD_DIR'];
+    if (fromEnvironment != null && path.isAbsolute(fromEnvironment)) return fromEnvironment;
+
+    final config = _environment['XDG_CONFIG_HOME'];
+    final configFolder = config != null && path.isAbsolute(config) ? config : path.join(home, '.config');
     try {
-      final homeDir = Platform.environment['HOME'];
-      if (homeDir == null) return null;
-      
-      final xdgDownloadDir = Platform.environment['XDG_DOWNLOAD_DIR'];
-      if (xdgDownloadDir != null && xdgDownloadDir.isNotEmpty) {
-        return xdgDownloadDir;
+      final userDirs = File(path.join(configFolder, 'user-dirs.dirs'));
+      if (userDirs.existsSync()) {
+        final folder = downloadFolderOf(userDirs.readAsStringSync(), home);
+        if (folder != null) return folder;
       }
-      
-      final downloadsDir = path.join(homeDir, 'Downloads');
-      if (Directory(downloadsDir).existsSync()) {
-        return downloadsDir;
-      }
-      
-      final ukDownloadsDir = path.join(homeDir, 'Завантаження');
-      if (Directory(ukDownloadsDir).existsSync()) {
-        return ukDownloadsDir;
-      }
-      
-      return downloadsDir;
-    } catch (error, stack) {
-      _log.warning('could not resolve the Downloads folder',
-          error: error, stack: stack);
-      return null;
+    } on FileSystemException catch (error) {
+      _log.warning('could not read where the Downloads folder is', error: error);
     }
+    return path.join(home, 'Downloads');
   }
 
   @override
   Future<bool> openFolderInFileManager(String folderPath) async {
     try {
-      final result = await Process.run('xdg-open', [folderPath]);
+      final result = await _runProcess('xdg-open', [folderPath]);
       if (result.exitCode == 0) {
         _log.debug('folder opened', fields: {'path': folderPath});
         return true;
@@ -295,6 +315,24 @@ class LinuxPlatformService implements PlatformService {
           error: error, stack: stack, fields: {'path': folderPath});
       return false;
     }
+  }
+
+  @override
+  Future<bool> showFileInFileManager(String filePath) async {
+    if (await File(filePath).exists()) {
+      try {
+        final result = await _runProcess('dbus-send', showItemsArguments(filePath));
+        if (result.exitCode == 0) {
+          _log.debug('file shown in its folder', fields: {'path': filePath});
+          return true;
+        }
+        // No file manager on the bus offers the interface, which a lighter desktop's may not.
+        _log.info('the file manager could not select the file', fields: {'exit': result.exitCode});
+      } on ProcessException {
+        _log.info('dbus-send is not installed, opening the folder instead');
+      }
+    }
+    return openFolderInFileManager(path.dirname(filePath));
   }
 
   @override

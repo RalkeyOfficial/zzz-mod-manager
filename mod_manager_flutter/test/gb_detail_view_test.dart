@@ -802,7 +802,7 @@ void main() {
         expect(asked, 0, reason: 'no Change while the filing is worked out');
         expect(queued, isEmpty, reason: 'Install waits until the filing is known');
 
-        await tester.tap(find.text('Download without installing'));
+        await tester.tap(find.text('Save to Downloads folder'));
         expect(queued.single.$3, DownloadIntent.keepArchive, reason: 'an archive files nothing, so it never waits');
         queued.clear();
 
@@ -864,7 +864,7 @@ void main() {
       expect(button.onPressed, isNull);
       expect(find.text('Pick a file'), findsOneWidget);
       expect(find.textContaining('becomes'), findsNothing, reason: 'no footnote with nothing picked');
-      expect(find.text('Download without installing'), findsNothing);
+      expect(find.text('Save to Downloads folder'), findsNothing);
     });
 
     testWidgets('the one file is picked when the mod publishes one', (tester) async {
@@ -947,11 +947,11 @@ void main() {
       expect(find.text('Pick a file'), findsOneWidget);
     });
 
-    testWidgets('Download without installing queues the picks as archives', (tester) async {
+    testWidgets('Save to Downloads folder queues the picks as archives', (tester) async {
       await pumpDetail(tester);
       await tester.tap(find.byKey(const ValueKey('file_13')));
       await tester.pump();
-      await tester.tap(find.text('Download without installing'));
+      await tester.tap(find.text('Save to Downloads folder'));
       expect(queued.single.$1, [13]);
       expect(queued.single.$2, 'ellen');
       expect(queued.single.$3, DownloadIntent.keepArchive);

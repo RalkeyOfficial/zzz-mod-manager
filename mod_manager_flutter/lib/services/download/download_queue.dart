@@ -847,6 +847,12 @@ class DownloadQueue extends Notifier<List<DownloadJob>> {
             .withHalt(null),
       );
 
+  /// Finished: the archive the user asked to keep is at [file], which is theirs from then on.
+  void markSaved(int seq, File file) {
+    _replace(seq, (j) => j.copyWith(result: j.result?.movedTo(file)));
+    markDone(seq, outcome: JobOutcome.saved);
+  }
+
   /// The install found nothing to do and nothing to report, so its row leaves the list as a declined one does.
   void markGone(int seq) => _drop(seq);
 

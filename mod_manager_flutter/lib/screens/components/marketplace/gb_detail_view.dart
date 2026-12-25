@@ -541,7 +541,7 @@ class _GbInstallPanel extends ConsumerWidget {
   final CharacterChoice target;
 
   /// Whether the category's filing is still being worked out: Install for reads Loading…, and neither it nor Install
-  /// can be pressed. Download without installing files nothing, so it never waits.
+  /// can be pressed. Save to Downloads folder files nothing, so it never waits.
   final bool filingPending;
   final bool pickedByUser;
   final bool categoryHasCharacter;
@@ -666,7 +666,7 @@ class _GbInstallPanel extends ConsumerWidget {
                 TextButton(
                   style: smallButtonStyle(context),
                   onPressed: () => onQueue(DownloadIntent.keepArchive),
-                  child: Text(loc.t('marketplace.download_without_installing')),
+                  child: Text(loc.t('marketplace.save_to_downloads')),
                 ),
               ],
             ),

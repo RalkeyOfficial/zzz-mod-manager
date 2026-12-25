@@ -303,7 +303,7 @@ there. `DownloadIntent`, fixed when the user presses the button, says which of f
 | intent | who finishes it |
 |---|---|
 | `install` | the host, through `dialogs/install_archive_flow.dart` (§10) |
-| `keepArchive` | the host — one notification naming the path |
+| `keepArchive` | the host, which moves the archive to the user's Downloads folder (below) |
 | `callerHandles` | the caller awaiting `completionOf`, i.e. `fetchNamedBase`, a named base, which hands the job to the fetched base and its write to end (§13) |
 | `update` | the host, unpacking it in the update unpack lane and writing it on the install chain ([`update-runs.md`](update-runs.md) §11); Update N, one mod's Update and Reinstall enqueue them |
 
@@ -341,9 +341,21 @@ leftover archive would silently rename the user's mod to
 The install therefore works from the name the download **asked for** (`DownloadResult.requestedName` → `runArchiveInstall` → `extractArchive`'s `nameHint`) rather than the name on disk.
 Exact, not a heuristic: stripping a trailing ` (n)` would rename a mod genuinely called `Ellen (2024)`. An archive nobody renamed — dragged in, or picked from a file dialog — passes no hint and keeps its own name.
 
+### A file the user asked to keep goes to their Downloads folder
+
+Save to Downloads folder on a mod page is for wanting the file itself: to look inside before installing, to install it by hand, to keep a copy, or to pass it on. All of that happens outside the app, so the file goes where a browser would put it, and nothing in the app touches it from then on.
+
+- **The transfer is the same as any other**, resumable in `<appData>/downloads`, and only a complete file moves (`saveArchiveTo`). A half-finished one never shows in the user's folder, except as a `.part` for the seconds a copy to another disk takes, which closing the app waits for.
+- **It takes the name the author gave it** (`requestedName`), or `name (2).rar` when that is taken. Nothing is overwritten.
+- **Where the folder is comes from the system** (`PlatformService.getSystemDownloadsPath`): the desktop's `user-dirs.dirs` on Linux, the known folder on Windows, so a moved or translated one is found. The Windows half is not yet run on Windows.
+- **Show in folder**, on the card and the Finished row, opens the file manager with the file selected, or just the folder when the file has been moved or the file manager can't select one.
+- **A folder that refuses it is an error that says why**, on the card and the row: the drive is full, the folder may not be written to, or what the system said. The app's own copy is deleted, since saving again downloads it again. Rejected: a button to pick another folder, a second route for something that rarely happens, with failures of its own to explain.
+
+Rejected: asking for a folder on every press, a window most people would answer with Downloads; a folder setting, for a button used rarely; and a list of kept archives in the app, which only adds a screen to a folder the user can't find.
+
 ### Completed archives are swept at launch
 
-An install deletes the archive once it is unpacked, and a cancel or a Don't install deletes the archive it calls off. What is left in the directory is an archive whose install never *ran*: extraction failed and it was kept so the user could unpack it by hand, the mods path was unset, the app closed between the download landing and the install starting or while the archive waited for its password (§10), or the delete itself failed and was only logged.
+An install deletes the archive once it is unpacked, and a cancel or a Don't install deletes the archive it calls off. A file saved to the user's Downloads folder is moved out. What is left in the directory is an archive whose install never *ran*: extraction failed and it was kept so the user could unpack it by hand, the mods path was unset, the app closed between the download landing and the install starting or while the archive waited for its password (§10), or the delete itself failed and was only logged.
 
 Nothing swept those — `sweep` only ever looked at `.part` files and their records
 — so the directory grew forever, and every leftover was a future collision.
@@ -410,7 +422,7 @@ blocking it.
 - **One card per download, dealt into one deck.** Every download's card joins the `downloads` deck (`notifications.md` §5), which the stack draws as one slot: the oldest download's card in front, "2 more downloading" as its last line, and the edges of up to two more above it. So a five-mod queue never takes every visible slot and folds an error under "+N more", and the notification doesn't change shape with the count: one download and five look the same. Hovering the deck spreads it into every download's card; the panel keeps the per-file view, speeds included.
 - **A Working card, because the end of a download is an event rather than a moment.** It has no clock; its bar is that download's own share (`aggregateProgress` of the one job), and a sweep while its size is unknown.
   As the canvas draws it, the **title** names the download and stays ("Installing Victorian Ballgown", "Downloading …" for one kept as an archive or a named base), and the **body** says where it is: "Waiting for a free slot", "Connecting...", "Downloading · 64.0 MB of 214.0 MB", then "Unpacking". Its portrait is the download's character.
-- **Each download's card turns into its result as it lands**, without waiting for the rest of the queue. Its "Mod installed" or saved archive (with Open folder) takes the card over in place and is dealt on top of the deck, leaving on its own clock while the next card comes up; installs finishing in turn are counted on one card, "2 mods installed".
+- **Each download's card turns into its result as it lands**, without waiting for the rest of the queue. Its "Mod installed" or saved archive (with Show in folder) takes the card over in place and is dealt on top of the deck, leaving on its own clock while the next card comes up; installs finishing in turn are counted on one card, "2 mods installed".
   What an install must still say, such as a patch or a missing `.ini`, is its own card beside the deck, raised before the result.
 - **A failure leaves the deck as its own card.** The download's card becomes its Error and the stack shows it beside the deck, since a failure has to be read. A warning or a note an install ends in (an archive with no mod folder, every folder already in the library) leaves the same way, and so does a download that waits for an answer, as the one Needs you card for every waiting download (§10, `notifications.md` §4).
 - **A failed transfer is said on a card.** "Couldn't download the mod" with the download's name, Try again when its panel row would offer a retry, and Open Downloads for the reason, which the row holds. The download's own card becomes it. One with Try again goes once its row no longer offers it, so pressing it always does something.
@@ -625,7 +637,7 @@ The file is which file of the mod page the row is: its name in mono, and the aut
 | `done`, one folder installed | Finished | "Installed · Ellen Joe · 9 minutes ago" | Turn on while that mod is off, Show once it is on |
 | `done`, several folders | Finished | "3 mods installed · Ellen Joe · 9 minutes ago" | none |
 | `done`, a named base | Finished | "Installed the mod it patches · Ellen Joe · 2 minutes ago" | Show |
-| `done`, an archive saved | Finished | "Saved to the app's downloads folder · 2 minutes ago" | Show, which opens the folder |
+| `done`, an archive saved | Finished | "Saved to the Downloads folder · 2 minutes ago" | Show in folder, with the file selected |
 | `done`, nothing installed | Finished | the result's headline, such as "Nothing imported" | none |
 | `failed` | Finished | the failure as §9 words it, in red | Try again where `offersTryAgain` offers it, else Dismiss |
 

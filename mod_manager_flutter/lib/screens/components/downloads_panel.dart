@@ -13,10 +13,10 @@ import '../../services/download/download_job.dart';
 import '../../services/download/download_progress.dart';
 import '../../services/download/download_queue.dart';
 import '../../services/download/queue_policy.dart';
+import '../../services/download/save_archive.dart' show savedFolderName;
 import '../../services/download/update_job.dart';
 import '../../services/gamebanana/content_filter.dart';
 import '../../services/gamebanana/file_selection.dart';
-import '../../services/platform_service_factory.dart';
 import '../../services/update_apply/update_run_stages.dart' show UpdateKeptOf, skipUpdateQuestion;
 import '../../services/update_apply/update_undo.dart';
 import '../../services/update_check.dart';
@@ -81,7 +81,7 @@ class DownloadsPanel extends ConsumerStatefulWidget {
   const DownloadsPanel({
     super.key,
     this.enabler = ApiService.enableMod,
-    this.folderOpener,
+    this.fileShower,
     this.clock = DateTime.now,
   });
 
@@ -90,8 +90,8 @@ class DownloadsPanel extends ConsumerStatefulWidget {
   /// Seam for tests. Production is `ApiService.enableMod`, the path every enable from the library takes.
   final ModEnabler enabler;
 
-  /// Seam for tests: opens the folder a saved archive is in. Null opens it in the file manager.
-  final NotificationFolderOpener? folderOpener;
+  /// Seam for tests: shows a saved archive in its folder. Null shows it in the file manager.
+  final NotificationFileShower? fileShower;
 
   /// Seam for tests: the time the Finished rows' ages are measured from.
   final DateTime Function() clock;
@@ -232,20 +232,14 @@ class _DownloadsPanelState extends ConsumerState<DownloadsPanel> {
   /// A mod that would turn off a mod covering other members of an agent asks first, as the switch does ([turnOnAsking]).
   Future<void> _turnOn(String modId) => turnOnAsking(context, modId, enabler: widget.enabler);
 
-  /// Show: the mod in the Characters view with its details panel open, the panel closed; for a saved archive, the folder it is in.
+  /// Show: the mod in the Characters view with its details panel open, the panel closed; for a saved archive, the file selected in the file manager.
   Future<void> _show(DownloadJob job) async {
     final notify = context.notify;
     final loc = context.loc;
     if (job.outcome == JobOutcome.saved) {
-      final folder = job.archive?.parent.path;
-      if (folder == null) return;
-      final open = widget.folderOpener ?? PlatformServiceFactory.getInstance().openFolderInFileManager;
-      var ok = false;
-      try {
-        ok = await open(folder);
-      } catch (_) {}
-      if (!ok) notify.error(loc.t('notifications.open_folder_failed_title'), body: folder);
-      return;
+      final archive = job.archive;
+      if (archive == null) return;
+      return showFileOrReport(loc, notify, archive.path, shower: widget.fileShower);
     }
     if (job.installed.isEmpty) return;
     final container = ProviderScope.containerOf(context, listen: false);
@@ -506,7 +500,7 @@ class _DownloadRow extends ConsumerWidget {
           DownloadRowAction.show => OutlinedButton(
               style: smallButtonStyle(context),
               onPressed: () => actions.show(job),
-              child: Text(loc.t('downloads.show')),
+              child: Text(loc.t(job.outcome == JobOutcome.saved ? 'notifications.actions.show_in_folder' : 'downloads.show')),
             ),
           DownloadRowAction.retry => OutlinedButton(
               style: smallButtonStyle(context),
@@ -1256,11 +1250,13 @@ String _progressLine(AppLocalizations loc, DownloadJob job, _RowCallbacks action
     case DownloadJobState.queued:
       return [loc.t('downloads.queued'), ?_transferred(loc, job)].join(' · ');
     case DownloadJobState.downloaded:
+      if (job.intent == DownloadIntent.keepArchive) return loc.t('downloads.saving');
       return switch (_sizeOf(job)) {
         final size? => loc.t('downloads.installs_after', params: {'size': formatBytes(size)}),
         null => loc.t('downloads.installs_after_unsized'),
       };
     case DownloadJobState.installing:
+      if (job.intent == DownloadIntent.keepArchive) return loc.t('downloads.saving');
       return loc.t(job.installStage == InstallStage.installing ? 'downloads.installing' : 'downloads.stage_unpacking');
     case DownloadJobState.updating:
       final date = job.file.dateAdded;
@@ -1290,7 +1286,10 @@ String _finishedLine(AppLocalizations loc, DownloadJob job, _RowCallbacks action
     JobOutcome.updated => dated('downloads.updated', 'downloads.updated_undated'),
     JobOutcome.reinstalled => dated('downloads.reinstalled', 'downloads.reinstalled_undated'),
     JobOutcome.baseInstalled => loc.t('downloads.base_installed'),
-    JobOutcome.saved => loc.t('downloads.saved'),
+    JobOutcome.saved => switch (job.archive) {
+      final archive? => loc.t('downloads.saved', params: {'folder': savedFolderName(archive.parent.path)}),
+      null => loc.t('downloads.done'),
+    },
     JobOutcome.patchAdded => loc.t('downloads.update.patch_added'),
     JobOutcome.skipped => updateSkipText(
         loc,

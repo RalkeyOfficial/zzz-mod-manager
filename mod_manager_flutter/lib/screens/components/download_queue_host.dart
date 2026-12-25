@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,19 +9,23 @@ import '../../l10n/app_localizations.dart';
 import '../../models/character_info.dart';
 import '../../models/install_result.dart';
 import '../../services/api_service.dart';
+import '../../services/archive_service.dart';
 import '../../services/download/download_exceptions.dart';
 import '../../services/download/download_job.dart';
 import '../../services/download/download_queue.dart';
 import '../../services/download/queue_policy.dart';
+import '../../services/download/save_archive.dart';
 import '../../services/download/update_job.dart';
 import '../../services/log/confirmations.dart';
 import '../../services/log/logger.dart';
 import '../../services/patch_scan.dart';
 import '../../services/platform_service.dart';
+import '../../services/platform_service_factory.dart';
 import '../../services/shader_fixes/shader_fixes_service.dart';
-import '../../services/update_apply/update_applier.dart' show BrokenMod;
+import '../../services/update_apply/update_applier.dart' show BrokenMod, WriteStop, writeStopOf;
 import '../../services/update_apply/update_run_stages.dart';
 import '../../services/update_apply/update_write.dart' show UpdateReportOf;
+import '../../services/writes_in_flight.dart';
 import '../../utils/gone_file.dart';
 import '../../utils/marketplace_providers.dart';
 import '../../utils/member_clash.dart';
@@ -45,6 +50,9 @@ import 'update_run_words.dart';
 
 final Logger _log = Logger('install');
 final Logger _updateLog = Logger('update');
+
+/// Moves [archive] into [folder] as [name] and returns it there ([saveArchiveTo]).
+typedef ArchiveSaver = Future<File> Function(File archive, String folder, {required String name});
 
 /// What an update deck's Working card says.
 typedef _UpdateCardSaid = ({int seq, String title, String body, String? characterId, double? progress});
@@ -289,9 +297,19 @@ class DownloadQueueHost extends ConsumerStatefulWidget {
     this.updatePreparer = prepareUpdateJob,
     this.updateWriter = writeUpdateJob,
     this.patchQuestioner = updatePatchQuestion,
+    this.archiveSaver = saveArchiveTo,
+    this.downloadsFolder = _systemDownloadsFolder,
   });
 
+  static String? _systemDownloadsFolder() => PlatformServiceFactory.getInstance().getSystemDownloadsPath();
+
   final Widget child;
+
+  /// Seam for tests. Production is [saveArchiveTo], which moves an archive the user asked to keep out of the app's folder.
+  final ArchiveSaver archiveSaver;
+
+  /// Seam for tests. Production asks the platform where the user's Downloads folder is.
+  final String? Function() downloadsFolder;
 
   /// Seam for tests. Production is [updatePatchQuestion], what the patch window of an update's question shows.
   final UpdatePatchQuestioner patchQuestioner;
@@ -933,7 +951,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
         if ((job.progress?.received ?? 0) == 0) return loc.t('downloads.connecting');
         return downloadingStageText(loc, job);
       default:
-        return loc.t('downloads.stage_unpacking');
+        return loc.t(job.intent == DownloadIntent.keepArchive ? 'downloads.saving' : 'downloads.stage_unpacking');
     }
   }
 
@@ -1336,6 +1354,70 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
     );
   }
 
+  /// Moves a finished download the user asked to keep into their Downloads folder, and turns its card into where it is.
+  ///
+  /// A folder that can't be written to is an Error saying why, and the app's own copy goes, since nothing would use it.
+  Future<void> _saveArchive(DownloadJob job, File archive) async {
+    // Taken while mounted, as in [_handle]: the save settles the job and its card through them even if the host is gone.
+    final loc = context.loc;
+    final notify = context.notify;
+    final queue = ref.read(downloadQueueProvider.notifier);
+    final saver = widget.archiveSaver;
+    final folder = widget.downloadsFolder();
+
+    void say(NotificationKind kind, String title, String body, List<NotificationAction> actions) {
+      final card = _takeCardFor(job);
+      if (card != null) {
+        card.update(
+          kind: kind,
+          title: title,
+          body: body,
+          characterId: job.characterId,
+          clearCharacterId: job.characterId == null,
+          actions: actions,
+        );
+      } else if (kind == NotificationKind.error) {
+        notify.error(title, body: body, characterId: job.characterId, actions: actions);
+      } else {
+        notify.done(title, body: body, characterId: job.characterId, actions: actions);
+      }
+    }
+
+    try {
+      if (folder == null) throw const FileSystemException('No Downloads folder was found');
+      final name = job.result?.requestedName ?? p.basename(archive.path);
+      final file = await WritesInFlight.shared.track(() => saver(archive, folder, name: name));
+      say(
+        NotificationKind.done,
+        loc.t('downloads.saved', params: {'folder': savedFolderName(folder)}),
+        p.basename(file.path),
+        [showInFolderAction(loc, notify, file.path)],
+      );
+      queue.markSaved(job.seq, file);
+    } catch (error, stack) {
+      _log.warning('could not save the archive', error: error, stack: stack, fields: {'folder': folder});
+      unawaited(ArchiveService.deleteArchive(archive));
+      final title = loc.t(
+        'downloads.save_failed_title',
+        params: {'folder': folder == null ? 'Downloads' : savedFolderName(folder)},
+      );
+      final reason = switch (writeStopOf(error)) {
+        WriteStop.full => loc.t('downloads.save_failed_full'),
+        WriteStop.blocked => loc.t('downloads.save_failed_blocked'),
+        WriteStop.unknown => loc.t('downloads.save_failed_unknown', params: {'reason': _systemReason(error)}),
+      };
+      say(NotificationKind.error, title, reason, const []);
+      queue.markFailed(job.seq, InstallFailure('$title. $reason'));
+    }
+  }
+
+  /// What the system said went wrong, without the path and the code Dart puts around it.
+  static String _systemReason(Object error) {
+    if (error is! FileSystemException) return '$error';
+    final said = error.osError?.message ?? '';
+    return said.isEmpty ? error.message : said;
+  }
+
   Future<void> _handle(DownloadJob job) async {
     // Taken while mounted, as [_drain] only calls this then: the install's end settles the job through them even if the host is gone by the time it comes.
     final container = ProviderScope.containerOf(context, listen: false);
@@ -1348,28 +1430,7 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
       return;
     }
 
-    if (job.intent == DownloadIntent.keepArchive) {
-      // A file the user cannot see arriving in a folder they would have to go and look at — the case the notification rules keep a *success* message for.
-      // The body is the path because the path is the whole point.
-      final title = loc.t('marketplace.download_saved_title');
-      final actions = [openFolderAction(loc, context.notify, archive.parent.path)];
-      final card = _takeCardFor(job);
-      if (card != null) {
-        card.update(
-          kind: NotificationKind.done,
-          title: title,
-          body: archive.path,
-          characterId: job.characterId,
-          clearCharacterId: job.characterId == null,
-          actions: actions,
-        );
-      } else {
-        context.notify.done(title,
-            body: archive.path, characterId: job.characterId, actions: actions);
-      }
-      queue.markDone(job.seq, outcome: JobOutcome.saved);
-      return;
-    }
+    if (job.intent == DownloadIntent.keepArchive) return _saveArchive(job, archive);
 
     if (job.mod == null) {
       queue.markFailed(job.seq, StateError('install job with no mod page'));

@@ -119,7 +119,6 @@ The numbers name the phases; they are not the order of work. A session told to c
 
 - **Review follow-ups**, by area: what the reviews of phase 8, phase 8b, the Patch order slice, phase 9, phase 12 and the dev sandbox found and left, each checked against the code (the dev sandbox's on 2026-12-20, the rest on 2026-12-19). They have no phase number: they are taken up beside a phase that changes the same area, or on their own when asked for. A possible bug is listed only when it is likely to happen or does heavy damage.
    - **Bugs:**
-     - Fix before the v3 release: "Download without installing" leaves its archive in `<appData>/downloads`, where `sweepCompleted` deletes every finished file at the next start, so the kept file is gone without a word. v2.2.2 saves its "Download only" files in the same folder and never clears it, so the first v3 start deletes those too. Certain for anyone who uses the button.
      - Updating a patch takes the first folder of its archive (`_preparePatch`, `update_prepare.dart`) before the folders question is reached, so a new version holding `White/` and `Black/` can write the other variant and read as updated. Low to moderate. The snapshot brings the old folder back.
      - On Linux, Restore can leave two spellings of one `.ini` (`update_applier.dart`): the snapshot is copied over the folder and leftovers are matched ignoring case, so a file a later version renamed only in letter case survives and the game loads both. Low.
    - **Agents with members (phase 12):**
