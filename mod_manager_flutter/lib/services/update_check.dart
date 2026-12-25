@@ -678,7 +678,7 @@ UpdateCheck _judgeLayer({
   // **A patch whose base is missing may not be called up to date.** The record
   // names the patch's page, so "nothing newer" is true about the page we asked
   // and says nothing about the mod the folder is supposed to contain — the
-  // false clean §4 calls the one failure this feature cannot afford.
+  // false clean this feature cannot afford (`docs/update-checks.md` §1).
   //
   // Only that verdict is downgraded. A patch with a genuine new release is
   // still [UpdateOutcome.updateAvailable] and that is a real finding; a folder

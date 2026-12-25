@@ -463,7 +463,7 @@ class _ModsScreenState extends ConsumerState<ModsScreen> {
   }
 
   /// Takes back an ignored update on one of the folder's downloads (`stopIgnoringUpdate`).
-  /// Ignoring is in the update dialog and on the Updates page's rows, where the finding is read before it is waved away (update-checks.md §6).
+  /// Ignoring is in the update dialog, the Update N list and on the Updates page, where the finding is read before it is waved away (update-checks.md §6).
   Future<void> _stopIgnoring(ModInfo mod, ModDownload download) async {
     // The layer itself, not its page: a page can be the folder's base and a patch on it at once.
     final subject = mod.origin?.keyOf(download);

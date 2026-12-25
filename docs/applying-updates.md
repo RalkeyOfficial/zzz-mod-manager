@@ -262,6 +262,7 @@ What the rows say per mod and per archive is in [`update-runs.md`](update-runs.m
 **Only a base update changes what the record says about the folder itself:**
 
 - **`provenance` becomes `downloaded`**, even for a folder first imported by hand.
+- **`installed_at` becomes now.** A patch on top doesn't change it, or the base would look newer than it is and its updates could be missed.
 - **`ingest` records the layout just used**, so a mod that had none repeats it next time. A patch's archive has other folder names, and recording those would make the next base update use the wrong layout.
 
 ---
