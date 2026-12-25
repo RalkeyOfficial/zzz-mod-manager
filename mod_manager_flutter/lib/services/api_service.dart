@@ -590,7 +590,7 @@ class ApiService {
   }
 
   /// Saves both paths and re-points no link: first run's save, which has no library before it, even when an earlier
-  /// Continue of its own saved one (`docs/configuration.md`, Changing the Mod library). First run checks the overlap
+  /// Continue of its own saved one (`docs/first-run.md` §1). First run checks the overlap
   /// itself with [refuseOverlappingLibrary] before it makes the folder, so this doesn't check it again.
   static Future<void> setFirstRunPaths({required String modsPath, required String zzmiPath}) async {
     await initialize();

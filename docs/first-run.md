@@ -1,114 +1,209 @@
 # First run
 
-What the app does the first time it starts, before there is a library: an opening screen, then a short setup with four steps on Windows and five on Linux. The screens are the boards of [`design/v3/`](../design/v3/README.md): `OnboardingWelcome` (the opening screen), `OnboardingIntro` (step 1), `Onboarding` (Find ZZMI), `OnboardingLaunch`, `OnboardingLibrary` and `OnboardingImport`.
-This note holds the rules behind them. Where the app departs from a board, it says so.
+What the app asks the first time it starts, before there is a library: an opening screen, and then four steps on Windows or five on Linux.
+
+| To read about | Go to |
+|---|---|
+| The steps, and when something is saved | [§1](#1-the-steps-and-when-anything-is-written) |
+| The language and the welcome | [§2](#2-the-opening-screen-and-welcome) |
+| Where the app looks for ZZMI | [§3](#3-find-zzmi) |
+| Proton, umu and the prefix, on Linux | [§4](#4-set-up-launching-linux-only) |
+| The folder for the library | [§5](#5-pick-a-library-folder) |
+| Moving mods from ZZMI's folder into the library | [§6](#6-bring-in-mods-you-already-have) |
+| What it leaves alone | [§7](#7-what-is-not-done) |
+
+Not here: what the settings mean ([`configuration.md`](configuration.md), [`launch-game.md`](launch-game.md)). The look is on the boards `OnboardingWelcome` (the opening screen), `OnboardingIntro` (step 1), `Onboarding` (Find ZZMI), `OnboardingLaunch`, `OnboardingLibrary` and `OnboardingImport` in [`design/v3/`](../design/v3/README.md).
+
+The code is in `screens/first_run/`, and in `services/zzmi_search.dart`, `wine_prefixes.dart`, `library_folder.dart` and `bring_in.dart`.
+
+---
 
 ## 1. The steps and when anything is written
 
-| # | Step | Windows | Linux |
-|---|---|---|---|
-| 1 | Welcome | yes | yes |
-| 2 | Find ZZMI | yes | yes |
-| 3 | Set up launching | no | yes |
-| 3 or 4 | Pick a library folder | yes | yes |
-| 4 or 5 | Bring in mods you already have | yes | yes |
+| Step | Windows | Linux |
+|---|---|---|
+| Welcome | 1 | 1 |
+| Find ZZMI | 2 | 2 |
+| Set up launching | | 3 |
+| Pick a library folder | 3 | 4 |
+| Bring in mods you already have | 4 | 5 |
 
-The opening screen comes before step 1 and isn't a step: it isn't numbered or counted in the total. The step list isn't clickable; Back is the way back, and it keeps every answer. A folder or file picker runs beside the window (on Linux as a process of its own), so a step can be left while one is open; a pick that lands after that changes nothing.
+- **Back is the only way back, and keeps every answer.** The list of steps can't be clicked.
+- **A step can be left while a file picker is open**, since that is a window of its own. What is picked after that is ignored.
 
-Nothing reaches `config.json` before the library step's Continue. Any save writes `first_run: false` ([`configuration.md`](configuration.md) §2), so an earlier save would make a quit mid-setup skip the rest on the next start. A development build that reopened the setup writes `true` instead, until the setup finishes ([`dev-sandbox.md`](dev-sandbox.md)). The answers of steps 1 to 4 are held in memory and written together, in this order: the library is checked for an overlap and made, then the ZZMI folder and the library are saved, then the language, then the launching settings. The folders go first because any save marks first run complete: saved after the language, a failed folder save would leave a config that skips first run with no folders in it. A library that is refused, can't be checked (an error while its links are resolved) or can't be made writes nothing. The overlap check is Settings' Change's own, run once before the folder is made; the folders are then saved without Change's relink, since first run has no library before it to relink from, a second Continue included. Each launching setting is written every time, Skip and untouched values as their defaults, so a second Continue after Back stores what the screen shows. The settings' own saves report a failure only by returning false, which isn't passed on, so a save that fails that way isn't noticed here; one that throws stays on the step, the card naming what wasn't saved.
+**Nothing is saved before Continue on the library step.** Any save writes `first_run: false` ([`configuration.md`](configuration.md) §2), so after an earlier one, quitting halfway would skip the rest of the setup next time.
 
-The last step runs with that configuration in place. Quitting during it starts the app normally next time, except in a development build that reopened the setup, where the setup opens again. Either way, the mods it had not moved are still in ZZMI's Mods folder, where they load as before.
+**Continue then saves everything, in this order** (`writeFirstRunSetup`):
+
+1. The library is checked against ZZMI's `Mods` folder, and made.
+2. The ZZMI folder and the library are saved.
+3. The language.
+4. The launching settings, each of them, also those that were skipped or not touched. A second Continue after Back therefore saves what the screen shows.
+
+**The folders are saved first**, since any save ends first run. If the language went first and the folders then failed, the setup would be over without a folder.
+
+- **Every failure stays on the step.** A library that is refused shows the reason under the folder. Anything else gets a card that names what wasn't saved, and what comes before it in the list is saved. A setting whose own save only answers false isn't noticed.
+- **No links are moved**, unlike a change of library in Settings, as there was no library before. That also goes for a second Continue.
+
+**On the last step the settings are already saved.** Quitting there starts the app as usual next time, and mods that weren't moved are still in ZZMI's `Mods` folder and load as before.
+
+**A development build that opened the setup again** writes `first_run: true` until the setup ends, so quitting at any point opens it once more ([`dev-sandbox.md`](dev-sandbox.md)).
 
 ## 2. The opening screen and Welcome
 
-The language starts on the system language when the app has it, and on English otherwise. The opening screen is the only place first run asks for it. A pick applies at once, so the rest of the setup is read in it, and it is saved with the rest at the library step's Continue (§1).
+**The language starts as the system's, or English when the app doesn't have it.** Only the opening screen asks for it. It changes at once, and is saved with the rest.
 
-The fan of agents' cards is decoration, so its hover is quiet: the pointer keeps its arrow, and the cards are out of the focus order and of what a screen reader reads. The cards deal in once per run of the app, so Back from step 1 finds them in place. The board's other taglines are design variants, not built.
-
-Step 1's demo of turning mods on and off is local to the screen: it reads and writes nothing, and its example mods aren't real mods. One of the intro's claims names a feature v3 ships that is not built yet: RabbitFX and ReShade ("Addons, handled"). The other two are built: the command palette ("Everything in Ctrl K", [`command-palette.md`](command-palette.md)) and saved loadouts ("1 click, whole squad", [`loadouts.md`](loadouts.md)).
+- **The fan of agents is decoration**: no pointer, no focus, and nothing for a screen reader. It is dealt once per run of the app.
+- **The example of turning a mod on and off** in step 1 touches no files.
+- **One of the features it names isn't there yet**: RabbitFX and ReShade ("Addons, handled"). The command palette ([`command-palette.md`](command-palette.md)) and loadouts ([`loadouts.md`](loadouts.md)) are.
 
 ## 3. Find ZZMI
 
 ### Where it looks
 
-A folder counts when `resolveZzmiFolder` accepts it, so it holds `d3dx.ini` ([`configuration.md`](configuration.md) §2, Picking the ZZMI folder). The search is read-only, bounded to the places below, and runs once when the step opens:
+**A folder counts when it has a `d3dx.ini`** (`resolveZzmiFolder`, [`configuration.md`](configuration.md#picking-the-zzmi-folder)). The search only reads, looks in the places below and no deeper, and runs once, when the step opens.
 
-- **An XXMI Launcher folder** (one holding `Resources/Bin/XXMI Launcher.exe`). Its ZZMI folder is the `importer_folder` under `Importers › ZZMI › Importer` in `XXMI Launcher Config.json`, relative to the launcher folder unless absolute, and `ZZMI/` when the config is missing or doesn't say. A Windows-style path in the config (`Z:/home/…`, `C:/XXMI/ZZMI`) is mapped through the prefix's drive letters on Linux; one that can't be mapped falls back to `ZZMI/`.
-- On Windows the launcher folder is looked for at `%APPDATA%\XXMI Launcher`, XXMI's quick install.
-- On Linux it is looked for at `~/Games/XXMI Launcher` and `~/XXMI Launcher`, and inside every Wine prefix found, at `drive_c/XXMI*` and `drive_c/users/*/AppData/Roaming/XXMI Launcher`. The prefixes looked in are Steam's `steamapps/compatdata/*/pfx` in every library `libraryfolders.vdf` lists, Heroic's `~/Games/Heroic/Prefixes/*/*`, umu's `~/Games/umu/*`, Bottles' `bottles/*` (native and Flatpak), Lutris' `~/Games/*` and Twintail's `compatibility/prefixes/*/pfx` (native and Flatpak). A folder counts as a prefix when it holds `drive_c`, or `pfx/drive_c`, and is listed once by its resolved path.
-- **Twintail Launcher's own copy**, `extras/xxmi/zzmi` under its data folder: `~/.local/share/twintaillauncher`, Flatpak's `~/.var/app/app.twintaillauncher.ttl/data/twintaillauncher`, and `%APPDATA%\twintaillauncher` on Windows.
-- **The old standalone ZZMI**, a folder holding `3DMigoto Loader.exe` and `d3dx.ini`, found only where it sits in one of the places above. The board's `/mnt/games/ZZMI-old` is outside them; such a folder is picked with Choose a different folder.
+| What | Where |
+|---|---|
+| **XXMI Launcher on Windows** | `%APPDATA%\XXMI Launcher`, its quick install |
+| **XXMI Launcher on Linux** | `~/Games/XXMI Launcher`, `~/XXMI Launcher`, and in every Wine prefix `drive_c/XXMI*` and `drive_c/users/*/AppData/Roaming/XXMI Launcher` |
+| **Twintail Launcher's own ZZMI** | `extras/xxmi/zzmi` in `~/.local/share/twintaillauncher`, in `~/.var/app/app.twintaillauncher.ttl/data/twintaillauncher` (Flatpak), or in `%APPDATA%\twintaillauncher` |
+| **The old ZZMI without a launcher** | A folder with `3DMigoto Loader.exe` and `d3dx.ini`, when it is where a launcher could be |
 
-A folder reached by two paths is listed once, by its resolved path.
+- **A launcher's folder has `Resources/Bin/XXMI Launcher.exe`.** Its ZZMI folder is `importer_folder` under `Importers › ZZMI › Importer` in `XXMI Launcher Config.json`, from the launcher's folder unless it is a full path. When the config doesn't say, it is `ZZMI/`.
+- **On Linux a Windows path in there**, such as `Z:/home/…`, goes through the prefix's drive letters. If that fails it is `ZZMI/` as well.
+- **A folder is listed once**, by its real path, even when it is found in two ways.
 
-**A development build looks in one place only: its sandbox's `XXMI/` folder** ([`dev-sandbox.md`](dev-sandbox.md)). None of the places above are searched. A ZZMI folder that turns out to be outside the sandbox, through a link or the launcher's config, is skipped before anything in it is opened or listed.
+**The Wine prefixes on Linux** (`findWinePrefixes`), each a folder with `drive_c` or `pfx/drive_c`:
+
+| Program | Folders |
+|---|---|
+| Steam | `steamapps/compatdata/*/pfx`, in every library in `libraryfolders.vdf` |
+| Heroic | `~/Games/Heroic/Prefixes/*/*` |
+| umu | `~/Games/umu/*` |
+| Bottles | `bottles/*`, native and Flatpak |
+| Lutris | `~/Games/*` |
+| Twintail | `compatibility/prefixes/*/pfx`, native and Flatpak |
+
+**A development build looks only in its sandbox's `XXMI/`** ([`dev-sandbox.md`](dev-sandbox.md)). A ZZMI folder that turns out to be outside, by a link or the launcher's config, is skipped before anything in it is read.
 
 ### What a card says
 
-A card is titled by the kind of install, so two installs of one kind share a title and differ by their paths.
+- **Its title is the kind of install.** Two of one kind differ only by their paths.
+- **Its mods** are the folders and links in its `Mods` folder, without hidden ones and the app's own temporary ones (`DISABLED.zzz-mod-manager.`).
+- **When it was last used:**
+  - **With XXMI**, the last `ApplicationEvents.Launch()` line in `XXMI Launcher Log.txt` while ZZMI was the loaded package. XXMI counts its launches in the same way (`get_launch_counters_from_log`): a `Loaded package:` line for another importer makes that one the current one. The time is local, and a line without one is skipped.
+  - **For the old ZZMI**, the date of `d3d11_log.txt`. Its own `d3dx.ini` turns that log on, so it is written at every run.
+  - **For Twintail's ZZMI, and without either of these, the card doesn't say.** No other file is written at every run.
 
-- **Its mods** are the folders and links directly in its Mods folder, leaving out hidden names and the app's own temporary names, which start with `DISABLED.zzz-mod-manager.`.
-- **When it was last used.** For an XXMI install, the time of the last `ApplicationEvents.Launch()` line after `Loaded package: ZZMI` in `XXMI Launcher Log.txt`, the line XXMI itself counts launches by; its timestamp is the logging module's local `YYYY-MM-DD HH:MM:SS,mmm`. The log is read as XXMI's `get_launch_counters_from_log` reads it: a later `Loaded package:` line for another importer makes that one active until ZZMI's is loaded again, and a launch line without a readable time is skipped. For the standalone ZZMI, whose `d3dx.ini` turns logging on, the modification time of `d3d11_log.txt`. With no record the line is left out; nothing is guessed from other files, since ZZMI writes none of them on every run.
+**Recommended is the one used last**, when at least two are found and one of them has a time. The step starts with that one selected, or with the only one. Otherwise nothing is selected, and Continue waits.
 
-**Recommended** marks the install used most recently, when two or more are found and at least one has a time. The step opens with the recommended one selected, or the only one when one is found; otherwise nothing is selected and Continue waits.
+**Choose a different folder** adds a card and selects it, or selects the one that is there already. It is read as in Settings, so XXMI's own folder or the `Mods` folder will do as well ([`configuration.md`](configuration.md#picking-the-zzmi-folder)). A folder without a `d3dx.ini` is accepted, with the warning that shader fixes can't be installed. A development build refuses a folder outside its sandbox.
 
-**Choose a different folder** resolves the pick as Settings resolves it, and it joins the list selected; a folder already on the list is selected instead. One without `d3dx.ini` is kept as picked with Settings' warning that shader fixes can't be installed; it doesn't block Continue. In a development build a folder outside the sandbox is refused right at the pick, with a message naming the sandbox, and never joins the list.
+**When the search fails, it counts as finding nothing.** Choosing a folder still works.
 
 ## 4. Set up launching (Linux only)
 
-Every row is a setting of Settings › Launching ([`launch-game.md`](launch-game.md)), filled in from what was found; nothing here exists only in first run.
+**Every row is a setting from Settings › Launching ([`launch-game.md`](launch-game.md)), filled in with what was found.**
 
-- **XXMI Launcher.** The launcher beside the chosen ZZMI folder (`xxmiLauncherBeside`). With none there, the launch button asks for it on its first press, as it does after Settings. A picked file is stored as `launch_target`, while the one beside ZZMI is stored as nothing, as Settings' Reset does.
-- **Proton.** The Proton builds of `findWineRunners`, Wine builds left out: the step is about Proton, and a Wine setup is chosen in Settings. Recommended builds come first, then the rest in the scan's order. The newest recommended build is selected, or the first build when none is recommended. A chosen Proton folder must hold a `proton` file; one without is refused.
-- **Use umu-launcher.** On when `umu-run` is found. Without it the switch is off and disabled, and Proton is started directly.
-- **Wine prefix.** The prefix the game runs in, since XXMI starts the game inside its own prefix ([`launch-game.md`](launch-game.md), Linux). The board's "new folder" suggestion would be a prefix without the game. Suggested in this order:
-  1. the prefix the chosen ZZMI folder sits in, found by walking up from it to a `drive_c`. When that `drive_c` is inside a `pfx`, the folder above `pfx` is suggested, the layout both umu and Proton started directly take;
-  2. otherwise the prefix, among those listed under Where it looks, whose `drive_c/users/*/AppData/LocalLow/miHoYo/ZenlessZoneZero/Player.log` changed last;
-  3. otherwise empty, with a note to choose it. It doesn't block Continue, as Settings warns without refusing.
-  A chosen prefix gets Settings' layout warnings.
-- **Launch arguments.** Edited arguments are stored; untouched ones store nothing, so the default keeps following the app.
+| Row | Starts as |
+|---|---|
+| **XXMI Launcher** | The one next to the chosen ZZMI folder, which is saved as nothing, as after Settings' Reset. With none there, the launch button asks for it the first time it is pressed. A picked one is saved as `launch_target` |
+| **Proton** | The newest recommended build, or else the first. Wine builds aren't listed: they are chosen in Settings. A picked folder needs a `proton` file |
+| **Use umu-launcher** | On when `umu-run` is found. Without it the switch is off and can't be used, and Proton is started directly |
+| **Wine prefix** | See below. A picked one gets the same warnings as in Settings |
+| **Launch arguments** | The default. Left like that, they are saved as nothing, which also clears a text from an earlier Continue, so the default can still change with the app |
 
-With no Proton build found, Continue is disabled and Skip stays. **Skip** goes on to the library step with nothing of this step kept: every launching setting is stored at its default, which also undoes what an earlier Continue stored. Continue waits until a build is selected and the umu-run lookup and the prefix suggestion have answered. A search that fails reads as finding nothing: a failed Proton scan as no Proton found, a failed umu-run lookup as missing, and a failed prefix suggestion as a prefix to choose. A failed ZZMI search in §3 likewise leaves Choose a different folder.
+**The prefix must be the one with the game**, since XXMI starts the game in its own prefix. The board suggests a new folder, which would have no game in it. So the app suggests (`suggestWinePrefix`):
+
+1. **The prefix that the ZZMI folder is in.**
+2. **The prefix where the game ran last**, by the date of its `Player.log` in `drive_c/users/*/AppData/LocalLow/miHoYo/ZenlessZoneZero/`, among those of §3.
+3. **None**, with a note to choose it. Continue still works.
+
+When `drive_c` is in a `pfx` folder, the folder above `pfx` is suggested, which both umu and Proton expect.
+
+- **Continue waits** until a build is selected, and the searches for umu and the prefix are done.
+- **Skip saves the default for every row**, which also undoes what an earlier Continue kept.
+- **A search that fails counts as finding nothing.** Without any Proton, Continue waits until Check again finds a build or the user picks a Proton folder. Skip still works.
 
 ### Recommended builds
 
-Proton-GE, Proton-Cachy and DWProton are recommended: they carry the game's umu-protonfixes entry ([`launch-game.md`](launch-game.md), Linux) and run ZZZ with mods. A build is one of them by its folder name, in any case: `GE-Proton…`, `proton-cachyos…` (the release archives' `proton-cachyos-<ver>-<date>-slr-x86_64` and the Arch packages' `proton-cachyos-slr` and `proton-cachyos-native`) and `dwproton…`. Twintail Launcher refuses to start XXMI on any runner named "dw"; DWProton is recommended anyway, since `dwproton-11.0-15` runs ZZZ with mods. Settings' Proton select marks the same builds. A Wine build is never recommended, whatever its name.
+**Proton-GE, Proton-Cachy and DWProton are recommended.** They have the fix for this game in umu-protonfixes, and run ZZZ with mods. Settings marks the same ones.
 
-The newest recommended build is the one whose numbers after its family's name are highest, compared one by one: `GE-Proton11-17-x86_64` reads as 11, 17 and `dwproton-11.0-18-x86_64` as 11, 0, 18, with the architecture left out. The families number their releases differently, so across families this is only a rough order. A build with no number, such as `proton-cachyos-slr`, comes last, and of two equal builds the scan's first wins.
+- **They are known by the folder's name**, in any case: `GE-Proton…`, `proton-cachyos…` and `dwproton…`. A Wine build never is, whatever it is called.
+- **DWProton is among them although Twintail refuses to start XXMI on any runner with "dw" in its name.** `dwproton-11.0-15` runs ZZZ with mods.
+- **The newest has the highest numbers after the family's name**, compared one by one: `GE-Proton11-17-x86_64` is 11, 17. The families number differently, so between them this is only a rough order. A name without numbers, such as `proton-cachyos-slr`, comes last.
 
 ## 5. Pick a library folder
 
-- **The suggested folder** is `ZZZ Mods` in the home folder, made at Continue. When that name is taken by anything but a folder (a file, or a link that doesn't lead to a folder, a broken one included), `ZZZ Mods (2)` and on. A development build suggests its sandbox's `library/` folder instead, so nothing in the home folder is read.
-- **In a development build, a chosen folder outside the sandbox** is refused right at the pick, as in §3, and never joins the list. Continue checks both folders against the sandbox once more before the overlap check.
-- **A library from an earlier install** is a folder holding mods with the app's records (`<mod>/.zzz-mod-manager/metadata.json`). The suggested folder or a chosen one that is such a library is offered as one, picked up as it is, notes and update tracking included. Its count is every folder in it the Library would show, its characters are the characters and categories its records file mods under, and its size is the shared walk of [`disk-usage.md`](disk-usage.md) §4. Any other folder is described by what it holds. Every folder on the list is read again each time the step opens, so after Back a suggested folder an earlier Continue made reads as the folder it now is.
-- **The free space** shown is that of the drive of the nearest existing folder on the selected folder's path, since the folder itself may not exist yet.
-- **A folder that overlaps ZZMI's Mods folder** (`libraryOverlap`, [`configuration.md`](configuration.md) §2) is refused, with the reason worded for the case (is, leads to, inside, holds), and Continue is disabled while it is selected.
+**The suggestion is `ZZZ Mods` in the home folder**, or `ZZZ Mods (2)` and so on when the name is taken by something that isn't a folder. It is made only at Continue. A development build suggests its sandbox's `library/`, reads nothing in the home folder, and refuses any folder outside.
 
-Two lines of the board are corrected. The map's library line says each mod has its own folder, where the board says one folder per character. The note under it says the library can be changed later in Settings, where the board says it can be moved: the app has no Move library, and Settings' Change points it at a folder the user moved.
+- **When the suggested folder, or one that the user picks, has mods that the app recorded, it is offered as an earlier library**, and used as it is, with its notes and update tracking. One such record (`<mod>/.zzz-mod-manager/metadata.json`) is enough. The card counts its folders, characters and size.
+- **Every folder is read again when the step opens**, since an earlier Continue may have made one.
+- **The free space is the drive's**, found by the nearest folder on the path that exists.
+- **A folder that overlaps ZZMI's `Mods` folder is refused**, with the reason, and Continue waits (`libraryOverlap`, [`configuration.md`](configuration.md#folders-that-are-refused)).
 
-Continue makes the folder when it doesn't exist and writes the setup (§1). A refused overlap stays on the step with the reason under the folder, until another folder is selected. Any other write that fails stays on the step with an error naming what wasn't saved.
+**Two lines of the board are different in the app, since they weren't true.** Each mod has its own folder, and not each character. And the library can be changed later in Settings, but not moved: the user moves the folder, and points the app at it.
 
 ## 6. Bring in mods you already have
 
-ZZMI's Mods folder often holds mods put there by hand, as real folders. This step moves them into the library and puts a link where each was, so the game loads exactly what it loaded before.
+**This moves the mods in ZZMI's `Mods` folder into the library, and puts a link where each was.** The game then loads exactly what it did before.
 
-The list is every real folder directly in the Mods folder whose name doesn't start with `.`. Links stay where they are and aren't listed, as do loose files and the app's own leftovers, whose names start with `DISABLED.zzz-mod-manager.`. A folder whose name starts with `DISABLED`, which ZZMI doesn't load ([`configuration.md`](configuration.md) §2), is brought in off; any other, on. The mods are grouped by the character detected the way an import detects it, and all are ticked. Unticked ones stay in ZZMI as they are, and the app leaves them alone.
+**It lists every real folder there**, grouped by the character that an import would guess, and all ticked. Links, loose files, names that start with `.` and the app's own temporary folders aren't listed. An unticked mod stays as it is.
 
-Nothing can be brought in while the list is read, also when the step is opened again, so a list read before, perhaps of another ZZMI folder, can't be used meanwhile. Back and Continue read the list again; a list that answers after a newer one, or after the moves began, changes nothing, and the moves run once. A Mods folder that doesn't exist reads as nothing to bring in; one that exists but can't be read says so, with Try again, since an empty list would hide its mods. A folder's size is measured after the list shows, one folder at a time, so a large Mods folder doesn't hold up the step.
+- **A folder that starts with `DISABLED` comes in off**, since ZZMI doesn't load it ([`configuration.md`](configuration.md) §2). Any other comes in on.
+- **The list is read each time the step opens**, and nothing can be moved until it is there. An older list could be of another ZZMI folder.
+- **A `Mods` folder that can't be read says so**, with Try again. An empty list would hide the mods in it. One that doesn't exist has nothing to bring in.
+- **Sizes come after the list**, one folder at a time, so a large folder doesn't hold up the step.
 
-**Bring in** moves the ticked folders one at a time, in the order of the groups. For each:
+**The ticked mods are moved one by one** (`bringInMods`): each gets a name, is moved and recorded, and is turned on again if it was on.
 
-1. **The name in the library** is the folder's name without every leading `DISABLED`, each with the spaces, dots, `_` and `-` after it, since ZZMI would skip a link under such a name. A name the Library would hide, starting with `.` or `__`, loses those, and a character a mod name can't have (`\ / < > : " | ? *`) becomes a space. Dots at the end go, and a name Windows keeps for a device, such as `CON`, gets a `_` in front, so every folder brought in is shown in the Library, listed on the picking screen by the name it gets; a name that would be left empty is `Mod`. A name the library already has, or that another entry in the Mods folder has, in any letter case as an import compares names, gets ` (2)`, ` (3)` and on, so the link made for it never takes the place of anything there; with the first thousand numbers all taken, the folder stays where it is.
-2. **The move** is a rename when both folders are on one file system, which keeps any links inside the folder. A copy to another file system can't make links again, so there a folder holding a link at any depth stays where it is, as does one the library's drive has no room for, checked as an import checks it. Otherwise the folder is copied into a hidden temporary name in the library, starting with `.zenith-bringing-in.`, and renamed into place; the game still loads the original, and the library has the mod off. Then the original is renamed aside in the Mods folder under a `DISABLED.zzz-mod-manager.` name, which ZZMI doesn't load, and only then deleted. At no moment is the mod in neither place: a crash before the rename aside leaves the original loading as before beside an off copy in the library, and one after it leaves the mod in the library and the original under a name ZZMI skips. A copy that fails is deleted and the original stays. When the original can't be renamed aside, the copy is deleted from the library and the original stays as it was; when that delete fails too, the mod is in both places, the copy off in the library, and All set says so. When the original is gone before it can be renamed aside, the copy is kept and reported as moved. An original that can't be deleted at the end is logged and left under its aside name. A copy that a close or a crash left under its temporary name is deleted the next time the list is read, before the moves start, and on the library's first read each time the app starts, which is what catches one left by a first run that was then marked complete. Only folders directly in the library whose names start with exactly `.zenith-bringing-in.` are deleted, each logged, and never while a bring-in runs.
-3. **The record** is what an import writes: a uid, the detected character and the auto tags.
-4. **A folder that was on** is turned on through the normal path, which links it under its library name and places its shader files ([`shader-fixes.md`](shader-fixes.md) §3). One at a time doesn't apply here: the game loaded all of them before, and the point is that it loads the same. A mod whose turning on is refused, or fails for any other reason, stays in the library, off, and All set names it.
+### The name in the library
 
-**Stop** lets the mod being moved finish and moves no more, so nothing is left half-way; the ones left stay in ZZMI's Mods folder as they are. Closing the app does the same: the window's close waits for the mod being moved, as it waits for an import, during first run as after it. There is no Back once the moves start.
+**The folder's name, changed where the library or ZZMI would refuse it** (`libraryNameFor`), so that every mod shows up under the name that the step gave:
 
-A folder that can't be moved, such as one whose files the game holds open on Windows, stays where it is. All set names every mod that stayed, was left behind by Stop or is in the library off when it was on, each with its reason. **Skip** finishes without moving anything. Every move and every failure is logged with both paths.
+- Every `DISABLED` at the start goes, with the spaces, dots, `_` and `-` after it.
+- So do dots and `__` at the start, which would hide it, and dots at the end.
+- `\ / < > : " | ? *` become spaces. A device name such as `CON` gets a `_` in front, and an empty name becomes `Mod`.
+- **A name that the library or the `Mods` folder has already** gets ` (2)` and so on, without looking at case. The link then never takes something else's place. When a thousand numbers are taken, the folder stays.
+
+### The move
+
+**On the same file system it is a rename**, which keeps links in the folder.
+
+**To another one, such as another drive or partition, it is a copy, and at no moment is the mod in neither place:**
+
+1. A folder with a link anywhere in it stays, since a copy can't make links again. So does one that doesn't fit.
+2. It is copied to a hidden name in the library, `.zenith-bringing-in.…`, and then renamed. The game still loads the original.
+3. The original gets a `DISABLED.zzz-mod-manager.` name, which ZZMI doesn't load, and is then deleted.
+
+| When | Then |
+|---|---|
+| The copy fails | It is deleted, and the original stays |
+| The original can't be renamed | The copy is deleted, and the original stays. When the copy can't be deleted either, the mod is in both places, off in the library, and All set says so |
+| The original is already gone | The copy is the mod |
+| The original can't be deleted at the end | It stays under its `DISABLED` name, and the log has it |
+| The app stops while copying | The original still loads. The hidden copy is deleted when the list is next read, before the next moves, or when the library is first read after a start |
+| The app stops after the copy is in the library | Before the original has its `DISABLED` name, it still loads, and the copy is off in the library. After that the mod is in the library, and the original stays under that name. Nothing cleans up either |
+
+**Only a folder directly in the library whose name starts with `.zenith-bringing-in.` is cleaned up like that**, and never during a move.
+
+### Recorded and turned on
+
+- **The record is what an import writes**: a `uid`, the character and the automatic tags.
+- **A mod that was on is turned on in the usual way**, with its shader files ([`shader-fixes.md`](shader-fixes.md) §3). One at a time doesn't count here, since the game loaded them all before.
+- **When that is refused or fails**, the mod is in the library and off.
+
+### Stopping, and what is reported
+
+- **Stop finishes the mod it is on**, and leaves the rest in ZZMI's folder. Closing the window does the same. There is no Back once the moves start.
+- **A folder that can't be moved stays**, such as one that the game holds open on Windows.
+- **All set names every mod** that stayed, that Stop left, or that is off now and was on, with the reason.
+- **Skip ends the setup** without moving anything.
+- **Every move and every failure is logged with both paths.**
 
 ## 7. What is not done
 
-- Wine builds, gamescope and scripts are set in Settings, not here.
-- The app never edits XXMI's config, and never moves or copies an XXMI install.
-- The search doesn't follow arbitrary folders: a ZZMI elsewhere is chosen with Choose a different folder.
+- **Wine builds, gamescope and scripts** are set up in Settings.
+- **The app never changes XXMI's config, and never moves or copies an XXMI install.**
+- **The search doesn't go through other folders.** A ZZMI somewhere else is chosen by hand.
