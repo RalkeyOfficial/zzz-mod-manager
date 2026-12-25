@@ -575,7 +575,7 @@ An agent the game models as several characters, such as Sunbringer, has a row of
 - **Each tile says what it wears now** (`memberTilesProvider`), so "what does each of them look like in game" is answered without opening anything. A mod for the whole agent shows on every member's tile, and a member's own mod comes before it.
 - **Pressing a tile shows only its mods** (`currentTabModsProvider`). The chips, their counts and the sort work inside it (§7).
 - **A mod with a member the agent doesn't list** shows under the whole agent, as it clashes ([`agent-members.md`](agent-members.md) §4).
-- **Everything shows a section per group**, and leaves out one the chip empties.
+- **Everything shows a section per group**, and leaves out one the chip empties. A section's title says whose mods they are, so a card has no marker for its member.
 - **The tiles stay in view as the grid scrolls**, so what each member wears, and the places to drop a mod, are always there.
 - **The page opens on the tile used last for that agent** this session, and on Everything the first time (`memberTabsProvider`). It isn't saved: a tab is a way of looking, not a setting. Showing a mod from elsewhere, such as a notification, switches tab only when the open one doesn't have it (`showModInCharacters`).
 - **Find mods opens Browse on the tab's or the section's group** ([`marketplace.md`](marketplace.md)). A group GameBanana has no category for opens on Everything.

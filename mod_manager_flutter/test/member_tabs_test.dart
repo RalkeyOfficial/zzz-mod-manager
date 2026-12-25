@@ -11,7 +11,7 @@ import 'support/library_override.dart';
 import 'support/localized_harness.dart';
 
 /// The member tabs of an agent with members: what each tab shows, what its tile says, which tab the page opens on,
-/// and the providers that count and filter inside the picked tab (`docs/agent-members.md` §7).
+/// and the providers that count and filter inside the picked tab (`docs/library-screen.md` §18).
 void main() {
   ModInfo mod(String id, String characterId, {String? member, bool active = false}) =>
       ModInfo(id: id, name: id, characterId: characterId, characterMember: member, isActive: active);

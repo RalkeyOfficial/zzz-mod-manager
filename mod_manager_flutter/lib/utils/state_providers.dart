@@ -475,7 +475,7 @@ final currentCharacterSkinsProvider = Provider<List<ModInfo>>((ref) {
   ];
 });
 
-/// The tab picked last on each agent with members, by agent id, for the session (`docs/agent-members.md` §7).
+/// The tab picked last on each agent with members, by agent id, for the session (`docs/library-screen.md` §18).
 final memberTabsProvider = StateProvider<Map<String, MemberTab>>((ref) => const {});
 
 /// The tab on screen for the character list row on screen: the one picked last for that agent, or Everything the

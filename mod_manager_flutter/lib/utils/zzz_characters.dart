@@ -105,7 +105,7 @@ class CharacterData {
 }
 
 /// A character inside an agent that the game models separately, with its own model and its own mods.
-/// Members come from the game, never from the user (`docs/agent-members.md` §3).
+/// Members come from the game, never from the user (`docs/agent-members.md` §2).
 @immutable
 class CharacterMember {
   const CharacterMember({
