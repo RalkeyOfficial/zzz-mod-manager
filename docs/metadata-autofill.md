@@ -119,7 +119,7 @@ Five decisions inside that are load-bearing rather than arbitrary:
   working, so nothing here may fail an install: an unreachable image is skipped, and
   if *nothing* survives (every image failed and nothing else was missing) no file is
   written at all — the don't-litter rule
-  ([`metadata-schema.md`](metadata-schema.md#dont-litter-empty-sidecars)) holds.
+  ([`metadata-schema.md`](metadata-schema.md#nothing-in-a-sidecar-that-says-nothing)) holds.
 
 Measured end to end against the live API: profile fetch 366 ms, then 827 ms to fill
 **two** sibling mods with the same 8-image gallery — 8 downloads, 16 files, 882 KB

@@ -56,8 +56,8 @@
 ///   predates it, and the whole feature goes quiet with no way for the user to
 ///   notice. That is the exact hazard `docs/origin-tracking.md` §3 already
 ///   names as the reason the proxy uses the oldest contained file rather than
-///   the folder's own mtime — "they skew later than the true install and would
-///   hide updates". A suppression built on that date reintroduces it.
+///   the folder's own mtime, which every `.ini` edit moves later. A suppression
+///   built on that date reintroduces it.
 ///
 /// The residue is a small number of soft "possibly outdated" marks on variants
 /// the author gave no machine-readable way to distinguish. That is what

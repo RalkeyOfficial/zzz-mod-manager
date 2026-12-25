@@ -739,7 +739,7 @@ from a newer build is never downgraded on its way past us.
 The offline backfill needs no marking of its own: it writes **no sidecar at all**
 for a mod it can derive nothing from, so there is no file on which an "already
 swept" version could be recorded. Re-sniffing those on each scan is accepted by
-design — see the don't-litter rule in [§2](#dont-litter-empty-sidecars).
+design — see the don't-litter rule in [§2](#nothing-in-a-sidecar-that-says-nothing).
 
 Two limits worth being explicit about:
 

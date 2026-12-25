@@ -1011,7 +1011,7 @@ class _ModUpdateDialogState extends ConsumerState<ModUpdateDialog> {
 
   /// Names the download a block is about, and marks a patch as one.
   ///
-  /// **The marker is a badge, not a position.** Which download a sidecar stores first is install order, so a patch has to be legible as a patch wherever it sits — see `docs/origin-tracking.md` §10.
+  /// **The marker is a badge, not a position.** The base comes first (`docs/origin-tracking.md` §10), but only a badge says so to someone reading the dialog.
   Widget _layerHeader(_Section section) {
     final palette = ZenithPalette.of(context);
     final text = Theme.of(context).textTheme;

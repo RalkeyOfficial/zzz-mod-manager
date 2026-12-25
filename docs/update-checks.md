@@ -192,7 +192,7 @@ A hotfix published minutes after a broken file breaks that — in the **silent**
 
 **The strongest candidate is causal, and is rejected for a sharper reason.** *A file that already existed when you installed cannot be an update to it — you saw it on the page and chose otherwise.* No threshold, no behavioural assumption, and it kills both remaining false positives outright (their candidates predate the installs by eleven months and two months).
 It rests on `installed_at`, which is a **proxy** taken from file mtimes for anything this build did not install. A plain `cp -r` of a mods folder resets every mtime to the copy time; the proxy then reads *late*, every published file predates it, and the whole feature goes quiet with nothing on screen to say so.
-That is precisely the hazard [`origin-tracking.md` §3](origin-tracking.md#3-the-offline-backfill) names as the reason the proxy uses the oldest *contained file* rather than the folder's own mtime — *"they skew later than the true install and would hide updates."* A suppression built on that date reintroduces it.
+That is precisely the hazard [`origin-tracking.md` §3](origin-tracking.md#3-the-offline-backfill) names as the reason the proxy uses the oldest *contained file* rather than the folder's own mtime, which every `.ini` edit moves later. A suppression built on that date reintroduces it.
 
 So the line is: **a rule may turn a flag off only if the author stated the fact.** What is left over is handled by the user rather than by the detector — one click on [§4](#4-dismissing-an-update)'s "ignore this update", permanent, with the mark returning only if something genuinely newer appears.
 
@@ -427,7 +427,7 @@ Three things this rests on:
 
 Dismissing from a section re-runs the fold rather than flipping the folder's verdict, because with two downloads a dismissal changes which one wins: waving away the patch's update on a folder whose mod also has one must leave the mod's finding standing.
 
-**Sections are in stack order, bottom-most first** — the order the files themselves go on disk, and the same order the details and resolve dialogs list them in ([`origin-tracking.md` §10](origin-tracking.md#where-it-is-shown), whose patch marker this shares).
+**Sections are in stack order, bottom-most first** — the order the files themselves go on disk, and the same order the details and resolve dialogs list them in ([`origin-tracking.md` §10](origin-tracking.md#where-it-is-shown)).
 
 **One id per request, not one request per folder.** A batch is all-or-nothing, so folding one layer's id in with another's would let a layer whose page has been deleted fail the whole folder's check — where the rule is that an unreachable layer is left out and the folder is simply not called clean ([§2](#a-folder-with-two-identities-still-gets-one-verdict)).
 Recovering inside a batch is the halving the bulk pass does, and it is not worth it for the two or three ids a folder has.
