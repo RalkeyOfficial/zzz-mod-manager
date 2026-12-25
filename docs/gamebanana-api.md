@@ -989,7 +989,7 @@ The single biggest surprise of the measurement, and it shapes the whole retry de
 
 > **Every figure in this section was measured with a standalone `dart run` script or with `curl`, outside the app, except the one rate marked as through the app.** That distinction is not pedantry — it is where a real bug hid for a whole release.
 > These numbers describe what the *network* will give you; what the *downloader* delivered was capped at ~3 MB/s by the isolate it ran on, entirely independently of anything here.
-> If you are comparing an in-app rate against a number below, you are comparing two different things. See `mod_manager_flutter/CLAUDE.md` § "The download layer".
+> If you are comparing an in-app rate against a number below, you are comparing two different things. See [`downloads.md`](downloads.md) §2.
 >
 > **Treat these as samples, not as a node's settled property.** A later session watched the node serving one file swing **2.4 → 26 MB/s within ten minutes**, which is wider than the gap between "healthy" and "degraded" claimed below.
 > The deterministic assignment below is the first session's sample. A second session could not reproduce the stability, and a third (one Linux machine, through a VPN, 2026-11-29, measured with `curl`) saw each of six files served by two or three different nodes across its requests, while one other file stayed on one slow node across its requests. So assignment is not reliably deterministic: a retry can land on another node, and it can land on the same one.
@@ -1019,7 +1019,7 @@ What that means for anything downloading from here:
 
 Our downloader's side of this — the stall timeout, resume policy, socket
 backpressure, and why the transfer runs on a spawned isolate — is in
-[`../mod_manager_flutter/CLAUDE.md`](../mod_manager_flutter/CLAUDE.md).
+[`downloads.md`](downloads.md).
 
 ---
 

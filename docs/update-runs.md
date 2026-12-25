@@ -587,7 +587,7 @@ These choices are the install's and not a run's, and the board draws none of the
 Not checked at all:
 
 - **Anything on Windows**: the queue, turning off a mod whose files are held open, and more than one transfer at once.
-- **The app's window staying open while a write finishes**, on Linux or Windows. The logic behind it is tested.
+- **The app's window staying open while a write finishes, on Windows.** It works on Linux ([`downloads.md`](downloads.md) §10).
 - **A patch put on top, against GameBanana's real pages**: what is offered afterwards is tested only on a made-up one.
 - **Two writes at once** ([§4.3](#43-stage-by-stage-what-the-code-allows-today)), and prune beside a snapshot being taken.
 - **The measurement on other machines**: a hard disk, a cold cache, a file system other than btrfs, or no VPN. GameBanana's behaviour rests on samples from a few sessions.
