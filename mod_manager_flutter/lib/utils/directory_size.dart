@@ -60,8 +60,8 @@ class DirSize {
 /// so descending a link either counts a mod twice or leaves the library
 /// altogether, and one pointing at an ancestor recurses until something gives.
 /// Resolving each directory before descending is the only check that catches
-/// symlinks, junctions and bind mounts alike, and it costs one syscall per
-/// directory rather than per file.
+/// symlinks and junctions alike, and it costs one syscall per directory rather
+/// than per file. A bind mount resolves to itself, so it is walked and counted.
 ///
 /// A [Link] is never counted: it holds no bytes of its own, and the thing it
 /// points at is either inside the tree already or none of the tree's business.

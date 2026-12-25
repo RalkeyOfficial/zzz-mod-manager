@@ -1,148 +1,149 @@
 # Disk usage
 
-**Scope:** what Settings' Storage section measures and how, what its buttons are allowed to delete, and what its Largest mods list ranks.
-Where each store lives and what it is *for* belongs to the doc that owns it — [`downloads.md`](downloads.md), [`applying-updates.md`](applying-updates.md) §5, [`metadata-schema.md`](metadata-schema.md), [`logging.md`](logging.md), [`configuration.md`](configuration.md).
+What Settings' Storage section measures, and what its buttons may delete.
 
-## 1. Six categories, and why they are disjoint
+| To read about | Go to |
+|---|---|
+| What each number counts | [§1](#1-the-six-categories), [§2](#2-sizes-are-file-lengths), [§3](#3-nothing-there-and-couldnt-look) |
+| How a folder is measured | [§4](#4-measuring-a-folder), [§5](#5-saved-versions-come-from-the-manifests) |
+| Free space, and when numbers are read again | [§6](#6-free-space), [§7](#7-when-numbers-are-read-again) |
+| What a button takes, and when it refuses | [§8](#8-what-the-buttons-delete) |
+| Saved versions of mods that are gone | [§9](#9-saved-versions-without-a-mod) |
+| The list of largest mods | [§10](#10-largest-mods) |
+
+Not here: what each folder is for. That is in [`downloads.md`](downloads.md), [`applying-updates.md`](applying-updates.md) §5, [`metadata-schema.md`](metadata-schema.md), [`logging.md`](logging.md) and [`configuration.md`](configuration.md).
+
+The code is in `services/storage/` and `screens/components/storage/`.
+
+---
+
+## 1. The six categories
 
 | Category | Where | Measured by |
 |---|---|---|
-| Mods | `<modsPath>/<mod>/`, **minus** the sidecar | a walk |
-| Covers & metadata | `<modsPath>/<mod>/.zzz-mod-manager/` | the same walk |
-| Saved versions | `<appData>/backups/` | manifest sums |
-| Downloads | `<appData>/downloads/` | one `stat` each |
-| Logs | `<appData>/logs/` | one `stat` each |
-| Leftovers | `<appData>/mod_images/` + `<systemTemp>/zzz_archive_extract_*` | a walk each |
+| Mods | `<modsPath>/<mod>/`, without the sidecar | A walk through the library |
+| Covers & metadata | `<modsPath>/<mod>/.zzz-mod-manager/` | The same walk |
+| Saved versions | `<appData>/backups/` | Adding up the manifests (§5) |
+| Downloads | `<appData>/downloads/` | The size of each file |
+| Logs | `<appData>/logs/` | The size of each file |
+| Leftovers | `<appData>/mod_images/` and `<systemTemp>/zzz_archive_extract_*` | The size of each file, and a walk for each folder |
 
-**Mods and the sidecars are one traversal split by path, not two walks.** The sidecar lives *inside* the mod folder, so measuring the library whole and the sidecars again would make the segments sum past the total — and a chart whose parts exceed its whole is not reporting, it is lying. `StorageScanner` memoises the walk so whichever of the two providers asks second is free.
+**No file is counted twice.** The sidecar is inside the mod's folder, so its size is taken off the folder's. Otherwise the parts would add up to more than the total. `StorageScanner` keeps the walk, so the second category that asks gets it for free.
 
-The meter draws the categories in a fixed order and colour (installed mods, saved versions, leftovers, downloads, covers and metadata, logs; `ZenithPalette.storageCategories`), each segment as wide as its share. A category with bytes is never narrower than a few pixels, since a segment that rounds to nothing would leave the category out of the picture; the exact figure is in its row either way.
+## 2. Sizes are file lengths
 
-## 2. Every number here is apparent size
+**A size is the sum of the lengths of the files, and free space is what the system says. The two don't add up**, and on a compressed or copy-on-write drive they can be far apart. A snapshot there may cost almost nothing.
 
-Sizes are the sum of file lengths. Free space is what the OS reports. **The two will not reconcile**, and on a compressed, sparse or copy-on-write volume they can differ by a lot — `<appData>/backups` is the worst case, since a snapshot copy may be reflinked and cost almost nothing.
+- **Nothing promises how much space a button frees**, also not its confirmation.
+- **Afterwards the report gives the free space that was really gained**, on the drive with the app's data. When that can't be read or didn't grow, it gives the sum of the lengths.
+- **A file with several hard links counts once for each.** Dart's `FileStat` has no link count, so this can't be fixed.
 
-Three consequences, all of them load-bearing:
+## 3. Nothing there, and couldn't look
 
-- The section never says "delete these to free X", and no confirmation promises a figure.
-- The reclaim reports the **measured** free-space delta where it can read one, and falls back to the apparent sum only when it cannot.
-- A hardlinked file is counted once per path, and there is no fix — Dart's `FileStat` exposes no link count.
+**`StorageRead` keeps the two apart**: `ok`, `partial`, `unreadable`, `absent` and `notConfigured`. "0 B" next to Mods would read as "your mods are gone". A category that wasn't measured isn't drawn in the meter.
 
-## 3. Zero and "could not look" are different states
+- **`partial` means that something couldn't be read**, so the number is a minimum and the section says "at least". The total is then a minimum as well.
+- **The check before an import is stricter** (`ModManagerService._bytesUnder`): it answers null and not a smaller number. A total that misses a folder would allow a copy that fills the disk.
 
-`StorageRead` carries which: `ok`, `partial`, `unreadable`, `absent`, `notConfigured`. The reason this is not a nullable int is that **`0 B` beside Mods reads as "your mods are gone"**, which is a far more alarming statement than "no folder is chosen". A category with no measurement draws no segment at all rather than a zero-width one.
+## 4. Measuring a folder
 
-`partial` means the walk skipped something, so the byte count is a floor and the UI says "at least". One partial category makes the total a floor too.
+**`utils/directory_size.dart` is the one walk for everything that needs a size**, such as snapshots, the space checks before an import or an update, this section, and first run ([`first-run.md`](first-run.md) §5 and §6). The All mods table and this section's Mods each measure the whole library in one go, with `measureLibrarySync` ([`library-screen.md`](library-screen.md#16-the-all-mods-table) §16).
 
-The import preflight treats partial differently and more strictly: `ModManagerService._bytesUnder` returns **null** rather than a smaller number, because a total short by one unreadable folder would approve a copy that then fills the disk.
-
-## 4. The walk
-
-`utils/directory_size.dart` is the one recursive size walk, shared by the snapshot capture, the import preflight, this section, the Library's sizes and first run's ([`first-run.md`](first-run.md) §5 and §6). The All mods table takes every mod's size from one `measureLibrarySync` walk, the one this section's Mods category runs ([`library-screen.md` §16](library-screen.md#16-the-all-mods-table)).
-
-- **Catches per entity.** A folder deleted by a concurrent rescan must not end the walk and have the truncated total reported as fact.
-- **Containment is decided by resolved path, not by entity type.** `followLinks: false` yields a symlink, and on Windows a junction or any other reparse point, as a `Link` and skips it, but a bind mount lists as a plain `Directory` and the walk would descend it. Since mods are activated by linking them into the game folder, descending a folder that leads elsewhere either counts a mod twice or leaves the library; one pointing at an ancestor recurses until something gives. Resolving each directory before descending catches all of them, at one syscall per directory.
-- **Synchronous**, so `Isolate.run` takes it unchanged. A library of a few hundred thousand files is that many `stat` calls, and the async stream makes each one a microtask on the UI isolate.
-- A mod folder that is a link contributes no bytes and is shown as "linked elsewhere", never as `0 B`.
-
-`Isolate.run` cannot be cancelled, so there is deliberately no cancel button. One would need `Isolate.spawn` and a kept kill port.
+- **An error counts for one file or folder**, and doesn't stop the walk. A mod deleted meanwhile would otherwise end it, and half a total would look like the answer.
+- **It never leaves the folder or goes round in circles.** A link is skipped, and each folder's real path is checked before going in. Mods are turned on with links, so following them could count a mod twice. A bind mount on Linux isn't noticed, and its files are counted.
+- **It is synchronous and runs in an isolate.** An async walk would put hundreds of thousands of steps on the UI's isolate. `Isolate.run` can't be stopped, so there is no Cancel.
+- **A mod's folder that is a link counts no bytes** and shows as "Linked elsewhere", never as 0 B.
 
 ## 5. Saved versions come from the manifests
 
-`SnapshotService.totalBytes()` sums the size each snapshot recorded at capture, rather than re-walking. One `readdir` per group plus one small JSON each, against gigabytes this app already measured — and the drill-down's dates, reasons and version labels come free, which a raw walk would have to reconstruct by reading the same manifests anyway.
+**Each snapshot recorded its size when it was made, and those are added up.** Measuring gigabytes again would tell nothing new. The manifests also give the names and the number of versions.
 
-What it trades: `manifest.json` itself is uncounted, and the figure drifts if someone edits `<appData>/backups` by hand.
-A directory without a manifest, which a delete or a capture stopped part-way leaves ([`applying-updates.md`](applying-updates.md) §5), is not a snapshot: it is not in the Saved versions figure, in Manage's list or in a mod's count, so the figure can be lower than what the folder holds.
-Its bytes are still on the volume, and its group still reads as having saved versions. The reclaim (§9) walks whole group directories rather than manifests, so for a mod that no longer exists it counts such a directory and deletes it with the group; for a mod that still exists the group is claimed, and the directory stays until the mod's saved versions are deleted with it.
+- **The manifests themselves aren't counted**, and changing `<appData>/backups` by hand makes the number wrong.
+- **A folder without a manifest isn't a snapshot**, and isn't in this number or in Manage. A delete or a capture that stopped halfway leaves one ([`applying-updates.md`](applying-updates.md) §5). It still takes space, and its mod still reads as having saved versions, since that check looks only at the folders' names. It goes with the mod's saved versions, or with the button of §9 when the mod is gone.
 
-## 6. Free space is a list, not a segment
+## 6. Free space
 
-The library is routinely on a different disk than app data, so there is no single "free" number and it cannot be a part of the same meter. Beside the total, one line when there is one volume ("N free"), one line per volume, labelled by what it holds, when there are more. Two probes answering identically collapse to one line — identity cannot be tested portably from Dart, since `parseDfAvailableBytes` keeps only the byte count, so equal free space is the available approximation and it errs towards one line rather than inventing a distinction. The size of the drive is not shown: `PlatformService` reads free space only.
+**The library is often on another disk than the app's data, so free space isn't a part of the meter.** With one drive there is one line, and with more there is a line for each, named after what is on it.
 
-On Windows the API needs an existing **directory**, so the probe is `<appData>` itself rather than a subfolder that may not have been created yet.
+- **Two places with exactly the same free space count as one drive.** Dart has no way to tell on every system, and one line too few is better than an invented drive.
+- **It is asked of the app data folder, the library and the temp folder.** For the app's data that is `<appData>` itself and not a folder in it, since Windows needs one that exists.
 
-## 7. Freshness
+## 7. When numbers are read again
 
-Opening the section, and returning to the window while it is open, re-reads only the cheap categories — saved versions, downloads, logs, leftovers, free space. **The library walk is not re-run**, because bouncing off the section must not re-walk gigabytes; it sits behind an explicit Rescan, whose button says when the walk finished ("Measured 12 minutes ago", counted again every minute). The section compares the mod folders the walk saw against the mods the library holds, by name, and says "your library has changed since this scan" when either has one the other lacks, rather than quietly showing an old number. A link in the library folder that points nowhere is in the walk and never in the library, so it does not count as a change.
+**Opening the section, or returning to the window while it is open, reads everything again except the library.** Going in and out mustn't measure gigabytes each time. Rescan does that, and says how long ago it was done.
 
-The category providers are **not `autoDispose`**, and that is what makes the section work: pages are keyed `AnimatedSwitcher` children with no keep-alive, so the section's `State` is disposed the moment the user switches away. A container-owned provider is not, so a walk finishes while the user is elsewhere and the answer is waiting on the way back.
+- **The section says when the library has changed since**, by comparing the names of the folders it measured with the mods in the library. A link that leads nowhere doesn't count, as the library never has it.
+- **The numbers outlive the page** (`storageCategoryProvider` isn't `autoDispose`). The section is thrown away when the user switches page, and a walk then still finishes and is there on return.
+- **None of the providers that measure watches `libraryProvider`.** They live as long as the app, so every switch of a mod would start a walk through gigabytes, for a user who may never have opened Storage.
 
-**Nothing watches `libraryProvider`.** Because these providers live for the session, that link would stay live all session: every mod toggle, rename and install anywhere in the app would kick off a multi-gigabyte re-walk for a user standing on the Library page who has never opened Storage.
+## 8. What the buttons delete
 
-## 8. The reclaim
-
-`storage/reclaim_plan.dart` is a pure function over plain records and a clock; `ReclaimService` lists, deletes and reports, and decides nothing. The whole safety argument is therefore testable without arranging real races.
-
-Six targets: completed archives, abandoned partials, temp extractions, legacy images, old logs, and saved-versions groups no mod claims. **The library and the sidecars are absent from the enum**, so no future edit here can reach them. `<appData>/backups` is reachable through the one target, and only for a group whose uid no mod in the library carries.
+**`planReclaim` decides what may go and touches no disk**, so the rules can be tested without setting up a real race. `ReclaimService` lists and deletes. It also finds out what only the disk can tell: which partial downloads are broken or old, which images are still used, and whether the library can be read.
 
 ### What each button takes
 
-A reclaim is always asked for a set of targets, never for everything: the planner plans only the candidates of that set, and the service lists and measures only those stores. Every gate below applies to a target whichever button asks for it.
-
-| Button | Targets |
+| Button | Takes |
 |---|---|
-| Leftovers: Clean up | legacy images, temp extractions |
-| Downloads: Clear | completed archives, abandoned partials |
-| Logs: Clear | old logs |
-| Saved versions: Manage, then Clear versions of mods you no longer have | unclaimed saved-versions groups |
+| Leftovers: Clean up | Images in `mod_images` that no mod uses, since the mod is gone or has its own sidecar, and folders that archives were unpacked to |
+| Downloads: Clear | Finished archives, and partial downloads that are broken or untouched for a week |
+| Logs: Clear | Every log but the running one |
+| Saved versions: Manage, Clear versions of mods you no longer have | Saved versions without a mod (§9) |
 
-Installed mods and Covers & metadata have no button, only an icon that opens the library folder: the sidecars live inside each mod's folder, so both open the same one, and the Covers & metadata tooltip says so. **Covers & metadata has no Clear on purpose.** The sidecar holds a mod's origin tracking and the user's own covers, which cannot be fetched again, and the sidecars are deliberately absent from the enum, so a button there would have nothing it could be allowed to take.
+- **The library and the sidecars aren't in the list of targets** (`ReclaimTarget`), so no button can reach them. Covers & metadata therefore has no Clear: a sidecar has the mod's origin and the user's own covers, which can't be fetched again.
+- **A button touches only its own stores**, and the rules below hold whichever button asks.
+- **Each asks first, and says what goes.** While one runs, the others can't be pressed, since a second would plan with files that the first is deleting.
+- **One notification reports it**, with a line and a reason for each store that was left alone.
+- **Logs keeps nothing but the running log.** The app already keeps only the last 7 by itself, so a Clear that kept some would often do nothing.
 
-Every button asks first, in a confirmation that says what goes and promises no figure. A press that waits shows the working spinner on the button that was pressed, and the other buttons stand still until it ends, since a second sweep would plan against an inventory the first is in the middle of removing. The result is one notification: the space the volume gave back where it could be read, otherwise the sum of file lengths, with a line for each store that was left alone and why (a transfer in progress, an install in progress, a download waiting for an answer, an unreadable library, a mod linked to a missing folder). Each line names only the stores of the pressed button, and a refusal stands in for "nothing to remove" rather than sitting beside it.
+### Dead links are never deleted
 
-The logs row says the last 7 runs are kept, as About does: that is the launch rotation's count (`keptLogFiles`). Clear takes every log file except the running one, and its confirmation says so, because the rotation already keeps 7 and a Clear that left some of them would often have nothing to take.
+**A link in ZZMI's mods folder whose target is missing isn't garbage, and the app never removes it or offers to, here or anywhere.** The library may be on a drive that isn't mounted, and the link works again when it is back. Removing it would lose the fact that the mod was on, for good.
 
-**The game's mods folder is not a target either, and the app never removes a dead link there on its own or offers it for removal, by this or anything else.** A link whose target is missing is not garbage:
-the library may be on a drive that is not mounted, restored from a backup or moved back, and the link works again the moment the folder returns.
-Removing it would silently lose the fact that the mod was on, and nothing would ever put it back.
-Such a link changes only when the user turns on a mod of that name, which replaces it with the mod's own, renames a mod that is on to that name ([`library-screen.md`](library-screen.md) §10), or when it follows a change of the Mod library to a library that has that mod ([`configuration.md`](configuration.md#changing-the-mod-library)).
-The one place such a link is shown is the All mods table, as a Folder missing row with nothing to select or press ([`library-screen.md` §16](library-screen.md#16-the-all-mods-table)).
+Such a link changes only when the user turns on a mod of that name, gives that name to a mod that is on ([`library-screen.md`](library-screen.md) §10), or changes to a library that has that mod ([`configuration.md`](configuration.md#changing-the-mod-library)). The All mods table shows it, as Folder missing.
 
-### The gate
+### Refused while something is running
 
-`DownloadPaths.sweepCompleted` is documented safe at launch and nowhere else, because a completed archive is indistinguishable from one an install is about to consume. On demand the question is whether anything is in flight at all:
+**A finished archive looks the same as one that is about to be installed**, so a button refuses its whole target while anything could need it:
 
-- **The queue** — a job that has finished transferring but has not been installed is still busy. Its archive is under its final name and is exactly what the sweep would take.
-- **`UnpacksInFlight.isBusy`** — a drag-in or file-picker install unpacks with no download job anywhere, so the queue reads idle while an archive is being consumed. Each unpack is registered from its start to its end, one whose size is not known included; the copy that follows is covered by the grace below. A download installing counts as an install in progress for the whole of its install, since it can copy from folders it unpacked long before, and so does one updating, which holds its unpack while the update asks and writes.
-- **A download waiting for an answer** holds its unpacked folders in the temp folder for as long as it waits, so the temp extractions are refused while one waits, with a skip reason of their own ([`downloads.md`](downloads.md) §10).
+| Under way | Refused |
+|---|---|
+| A download that isn't finished with, also one that is waiting to be installed | Finished archives and partial downloads |
+| An archive being unpacked (`UnpacksInFlight`), or a download being installed or updating a mod | Those, and the unpacked folders. An install or update uses its folder until it ends. A dropped archive isn't in the queue, so the queue alone isn't enough |
+| A download waiting for an answer | Those, and the unpacked folders, which it holds as long as it waits ([`downloads.md`](downloads.md) §10) |
 
-**Filtering to "only the files no job will claim" has no correct implementation**, which is why a closed gate refuses the whole target and names it. A download's final name is chosen at the moment it lands, by collision resolution — a job that will become `mod (2).rar` is indistinguishable from one that will become `mod.rar` until it does.
+- **Choosing "only the files that no download needs" can't be done.** A download gets its final name when it lands, so nobody can tell whether `mod (2).rar` will be its.
+- **A partial download looks safe and isn't.** A paused one can be older than a week and about to go on.
+- **This is asked again right before deleting.** A new download is never held up for it: at worst, a file has to be downloaded again.
 
-The same gate covers the partials, which look safe and are not: a paused, resumable `.part` can be exactly as old as the staleness rule allows and be about to resume. If nothing is active, nothing can be resuming.
+### Rules that prevent losing data
 
-The gate is re-read immediately before the phase that depends on it. Nothing blocks `enqueue` for housekeeping — holding up a user's download for this is the worse trade, and the worst case of losing the race is a re-download.
+- **Old images and saved versions go only when the library could be read.** A mod without a sidecar still has its cover in `mod_images`, and saved versions belong to a mod by its `uid`. If the list were empty by mistake, all of them would look like nobody's.
+  - **An unreadable library gives an empty list and no error.** So the app checks that a ZZMI folder is set, and that the library folder is set, exists and can be listed. It then reads the library anew. A folder that passes and is empty is believed, and then everything counts as nobody's.
+  - **A link in the library to a missing folder refuses both.** That mod isn't in the list, and may come back with its drive. Names that start with `.` or `__` don't count.
+- **Of the logs, only files with a log's name go** (`isLogFileName`). Users are sent to that folder, and may have put something of their own in it.
+- **The running log never goes.** On Windows it can't be deleted. On Linux it can, and the app would go on writing into a file that nobody can find.
+- **An unpacked folder goes only when nothing in it was written for an hour.** The folder's own date doesn't tell: it stands still while files are written deeper down. An hour, since a large archive can take that long, and a second copy of the app may be doing it. For a dropped archive this is also the only protection after the unpack, while the user answers its questions and it is copied.
 
-### Rules that are data-loss bugs if missed
+**What is accepted:** a download that starts at just the wrong moment. No button touches the library or ZZMI's mods folder, and for all but saved versions the worst result is another download.
 
-- **Legacy images.** A mod with no sidecar still reaches its cover through `<appData>/mod_images`. Reachability is decided against the library, and `sweepLegacyImages` handed an empty list considers *every* image unreachable — so an unset, missing or unreadable library skips the target entirely rather than running against a list that cannot be trusted.
-- **Saved versions.** The same edge: a group is unclaimed when no mod in the library carries its uid, so an unreadable library would make every group unclaimed and take every saved version the user has. It skips the target on the same condition as the images.
-- **What "readable" means.** The library scan answers an empty list, never an error, when no library folder is set, when it is missing (an unmounted drive), when it exists but cannot be listed, and when no ZZMI folder is set. A cached list may also be an empty one from when the drive was away. So a list is believed only while the library folder is set, exists and can be listed, a ZZMI folder is set, and the library has just been walked again.
-  `ReclaimService` checks the folder itself for both targets, so no caller can run them against an empty answer; the ZZMI folder is checked, and the walk done, where the library is read. A target refused on this ground says so, and its groups and images stay.
-- **A link to a folder that is gone.** A mod whose folder is a link to a drive that is not mounted is shown as "Linked elsewhere" in the walk and is absent from the library list, so its images and saved versions would read as nobody's, and a dead link may come back to life. Both library-decided targets are refused whole, with a reason of their own, while the library folder holds such a link; names the scan skips (starting with `.` or `__`) do not count.
-- **Logs.** Only names `isLogFileName` recognises: the user is invited into that folder to attach a log to a report and may have left something of their own. And **never the running session's file** — on Windows the delete fails; on Linux it succeeds, the sink writes on to an unlinked inode, no space returns until exit, and the user loses the log of the run they are about to report. `planLogReclaim` takes every recognised file except that one, where `planLogRotation` keeps 7 and reserves a slot for a file about to be opened.
+## 9. Saved versions without a mod
 
-### The grace on an extraction directory
+**When a mod is deleted outside the app, or its sidecar is, nothing else can reach its saved versions.** Their dialog opens from the mod, and there is none. The newest version of each mod is always kept, so they would stay and count towards the 5 GB limit forever.
 
-An hour, measured from **the newest write anywhere inside**, never from the directory's own timestamp. A directory's mtime stops changing once its top-level entries exist, while a deep extraction is still writing megabytes underneath — so the outside looks idle exactly when the inside is busiest. An hour rather than minutes because unpacking a multi-gigabyte archive genuinely runs that long, and because nothing locks `<appData>`: a second copy of the app shares it and cannot be asked what it is doing.
+**So a button deletes them, and only that button.** They are the only thing a button deletes that can't be fetched again, and the confirmation says so. A mod that was moved away and is put back after that has lost its history. That is accepted, since it takes three steps on purpose.
 
-### The risk budget
+**Manage lists the saved versions per mod**, the largest first. Twenty are shown and the rest is one row, but every mod that the button would take is always listed.
 
-What licenses accepting a millisecond race instead of building a lock: the sweep never touches `modsPath` or the game's mods folder, never deletes a file it does not recognise, and for everything but an unclaimed saved-versions group its worst outcome is a re-download.
+- **A mod is marked as gone only once the library is read and measured**, since an empty list would mark them all. Without a ZZMI folder, or with a library that can't be listed, they are all marked, and the button refuses.
+- **The button is there unless the library wasn't measured, or every saved version has its mod.** It can still refuse, for the reasons in §8.
 
-## 9. Unclaimed saved versions go with the button, and only with the button
-
-An unclaimed snapshot group — a mod deleted outside the app, a sidecar deleted by hand — is the one thing the sweep deletes that cannot be fetched again. It goes anyway, because nothing else can reach it: the saved-versions dialog opens from the mod's own row, and this mod has no row. Retention protects each group's newest entry forever, so without the button a deleted mod's history would sit in the store for good, counting against the 5 GB budget.
-
-Manage opens the groups in place under the Saved versions row, largest first, each with its mod's name, how many versions it holds and what they take.
-Twenty groups are listed before the rest fold into one "and N more" row, except that every group the button would take is listed however small, so the fold never hides one.
-A group whose uid no mod in the library carries says so, once the library has been read and the Mods category is measured, and the button "Clear versions of mods you no longer have" appears unless the Mods category is unmeasured or the library is read and every group has its mod: with no library to look at, the scan's empty list would tag every group.
-The button is the same one the dead-link rule in §8 can refuse, and the report says why. Its confirmation says that deleted saved versions cannot be fetched again.
-
-It is never swept on a schedule. The user presses the button. A mod moved out of the library and back in after the press has lost its history, and that is accepted: it takes three deliberate steps to arrive there, and a checkbox for it would cost every other user a decision.
-A mod deleted with "Also delete its snapshots" unticked leaves its group unclaimed by design, and the uid stays in the sidecar of the folder in the trash, so a folder put back from the trash has its history back until this button is pressed ([`deleting-mods.md`](deleting-mods.md) §4).
+**Deleting a mod without its snapshots leaves them here on purpose.** The `uid` stays in the folder in the trash, so putting it back brings its history back, until this button is pressed ([`deleting-mods.md`](deleting-mods.md) §4).
 
 ## 10. Largest mods
 
-The five mods that take the most, each with its name, its character ("Unassigned" when it has none), how many saved versions it has, a bar against the largest of the five and its size. **The size is the installed files plus the mod's saved versions**, the two figures the Mods and Saved versions categories already hold, joined by the mod's uid: the number is what leaving the library would give back, and the subtitle says so. A mod with no uid has no saved versions. A mod whose folder is a link shows "Linked elsewhere" where its size would be, never `0 B`, and ranks on its saved versions alone. A mod that takes nothing is not listed.
+**The five mods that take the most: their installed files plus their saved versions**, without covers and metadata.
 
-Pressing a row opens the mod's page in the Library's Characters view, since Settings is a page of its own. The list is absent while there is no measured library to rank.
+- **The two are joined by the `uid`**, so a mod without one has no saved versions.
+- **A linked folder** shows "Linked elsewhere" and counts only its saved versions.
+- **A mod that takes nothing isn't listed**, and without a measured library there is no list.
+- **Pressing one opens its page** in the Library.
