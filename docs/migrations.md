@@ -1,108 +1,84 @@
 # Reading data an older version wrote
 
-**Scope:** every place this app copes with data it did not write in the shape it
-writes today — the per-mod sidecar, `config.json`, and the app-data directories.
-What each individual format *is* belongs to its own doc
-([`metadata-schema.md`](metadata-schema.md),
-[`configuration.md`](configuration.md)); this is the index of what happens to
-the old shapes, and the one rule they all follow.
+What the app does with sidecars, settings and folders in an older shape. What the shapes are now is in [`metadata-schema.md`](metadata-schema.md) and [`configuration.md`](configuration.md).
 
-## There is no `migrations/` folder, and that is a decision
-
-The familiar shape — a numbered directory of scripts, a table recording which
-have run — assumes **one store that advances monotonically**. One database, at
-one version; run 001, 002, 003, write down where you got to.
-
-None of that holds here:
-
-- **The data lives inside the things being managed.** A library is ~80
-  independent `metadata.json` files, one per mod folder, each at whatever
-  version last touched it.
-- **Old data arrives after the upgrade.** A mod folder is copied from a friend,
-  restored from a zip, pulled out of a backup, or dropped in by hand — so a v1
-  sidecar can turn up tomorrow, on a library that "finished migrating" months
-  ago. There is no point at which a migration is *done*, so there is nothing to
-  record having run.
-- **The library may be read-only.** A step that must complete before the app
-  can proceed would make an unwritable folder fatal. Every migration here
-  returns usable values **in memory** whether or not the write lands.
-
-So migrations are **read-side**: the code that reads a format understands every
-shape that format has ever had, and the newer shape is written the next time
-something saves for its own reasons. A folder upgrades when it is touched, and a
-folder nobody touches keeps working.
-
-Three properties follow, and every entry below has all three:
-
-| Property | Why it is forced |
+| To read about | Go to |
 |---|---|
-| **Idempotent** | it runs on every scan, forever — there is no "already done" flag to check |
-| **Offline** | scans happen at launch with no network, so a migration may never make a request |
-| **Non-fatal** | an unwritable folder still has to produce a working mod |
+| Why there is no `migrations/` folder | [The rule](#the-rule-old-data-is-read-not-upgraded) |
+| What is converted | [The migrations](#the-migrations) |
+| What is only accepted as it is | [Tolerances](#tolerances-which-are-not-migrations) |
+| What is cleaned up | [Cleanups](#cleanups) |
+| What can still go wrong | [Known gaps](#known-gaps) |
 
-`ModMetadataRepository.loadOrMigrate()` is where most of them hang, reached from
-`ModManagerService._buildModInfo()` on every scan.
-[`metadata-schema.md` §4](metadata-schema.md#the-migration-hook) has the shape
-in detail, including why two of them are **siblings on opposite branches**
-rather than a pipeline.
+---
+
+## The rule: old data is read, not upgraded
+
+**The code that reads a format understands every shape it ever had.** The scan writes most new shapes right away, and the rest are written at the next save. There are no numbered scripts, and nothing records what has run, since there is no moment at which it is done:
+
+- **Each mod has its own sidecar**, as old as the last version that wrote it.
+- **Old data keeps coming**: a mod from a friend, a zip, or a backup can bring an old sidecar tomorrow.
+- **The library may be read-only.** An upgrade that has to finish first would lock the user out.
+
+So every migration below is:
+
+| It is | Because |
+|---|---|
+| **Safe to repeat** | It runs at every scan, for good |
+| **Offline** | A scan runs at the start, perhaps without a network |
+| **Never fatal** | A mod in a folder that can't be written still has to work, from memory |
+
+Most of them are in `ModMetadataRepository.loadOrMigrate()`, which runs for each mod at each scan. [`metadata-schema.md` §4](metadata-schema.md#the-migration-hook) explains its two branches, for a mod with a sidecar and one without.
 
 ## The migrations
 
-| What | Where | From → to | Notes |
-|---|---|---|---|
-| Character tag in `config.json` and image in `<appData>/mod_images/` → the mod's own sidecar | `loadOrMigrate`, no-sidecar branch | pre-2.0.0 → 2.0.0 | Writes the sidecar, then deletes the legacy image — **in that order**, since the copy is referenced by nothing until the sidecar names it |
-| `source_url` → an `origin` block at `inferred` confidence | `loadOrMigrate`, has-sidecar branch (`OriginBackfill`) | 2.2.2 → 3.0.0 | Writes only when it actually derives something. Pure and filesystem-free, so it is tested on its own ([`origin-tracking.md`](origin-tracking.md#3-the-offline-backfill)). **This is the key's only reader** — nothing writes a `source_url`, and it leaves a file once the block names a mod ([`metadata-schema.md` §4.1](metadata-schema.md#41-a-key-that-is-only-read)) |
-| A mod folder gets a `uid` | `loadOrMigrate`, **both** branches | 2.2.2 → 3.0.0 | The only one that touches every mod: the others fire on evidence, this one on absence. See [`metadata-schema.md`](metadata-schema.md#uid--the-identity-a-rename-cannot-take-away) |
-| Each layer of `origin.downloads` gets a `uid` | `loadOrMigrate`, has-sidecar branch, after the backfill | dev builds only | A folder without a sidecar has no stack. A layer read without a uid, or with one a lower layer already has, is given one. The ingest and the stack operations give one to every layer they add, the backfill's base included, so of the records the app writes only one from a development build before layer uids existed needs this. **Never removed with those readers**: a value not shaped like a minted uid, or a repeated one, is read as none whatever wrote it, and this is what names that layer again. See [`metadata-schema.md`](metadata-schema.md#the-origin-block) |
-| A patch's file roles → relative to the base | `loadOrMigrate`, has-sidecar branch, in the same write as the layer uids; again at the start of every write that moves files | dev builds only | Every patch recording a path takes the role of the lowest patch recording it, so `replaced` means the base has a version of it. Safe on any record the app wrote, since the lowest patch at a path was placed directly over the base. See [`metadata-schema.md`](metadata-schema.md#the-file-record-files-per-download-patch_files-for-the-folder) |
-| `.zzz-mod-manager/replaced/<page id>/` stores → `layers/<uid>/` | `loadOrMigrate`, has-sidecar branch, only when `replaced/` exists, after the layer uids and roles | dev builds only | An entry is moved only when one patch records its path and the entry is that patch's, which makes it the base's version; anything else is dropped and logged, since after a base update one store held the new base's copies of every patch's paths and another the old base's, and nothing in the folder says which. An entry whose target is already held is dropped, so a run that stops part-way is finished by the next scan, and `replaced/` goes once it is empty. A dropped copy makes a later Take out say the file under it was never saved |
-| `save_mods_path` → `zzmi_path` in `config.json` | `ConfigService.zzmiPath` | 2.2.2 → 3.0.0 | With no `zzmi_path`, the ZZMI folder reads as the parent of `save_mods_path`, and the next save writes it. `save_mods_path` is written too, as the links folder worked out from `zzmi_path`, so a downgrade finds its links. A links folder not named `Mods` (in any case) gives way to its parent's `Mods`, so links already in it are not the app's; ZZMI loads only from `Mods` unless `d3dx.ini` is edited by hand ([`configuration.md`](configuration.md#picking-the-zzmi-folder)) |
-| Flat `origin` block + `companions` → the `downloads` stack | `ModOrigin.migrateFlatBlock` | dev builds only | The flat shape never shipped, so this reads sidecars written by development builds and nothing else. No version bump: the next save emits a stack |
+**A user can have these:**
+
+| What | From → to | How |
+|---|---|---|
+| The character in `config.json` and the image in `mod_images/` → a sidecar | builds between 1.0.0 and 2.0.0 → 2.0.0 | For a mod without a sidecar. The old image is deleted only after the sidecar is written, since the copy is worth nothing until the sidecar names it |
+| `source_url` → an `origin` block at `inferred` | 2.2.2 → 3.0.0 | For a mod with a sidecar (`OriginBackfill`, [`origin-tracking.md`](origin-tracking.md#3-the-offline-backfill)). It writes only when it found something. Nothing else reads the key. **A save keeps it until the mod has a `mod_id`**, since it is all that the backfill has to go by ([`metadata-schema.md` §4.1](metadata-schema.md#41-a-key-that-is-only-read)) |
+| Every mod gets a `uid` | 2.2.2 → 3.0.0 | On both branches ([`metadata-schema.md`](metadata-schema.md#uid--the-identity-a-rename-cannot-take-away)) |
+| `save_mods_path` → `zzmi_path` | 2.2.2 → 3.0.0 | Without a `zzmi_path`, the ZZMI folder is the one above `save_mods_path`, and the next save writes it (`ConfigService.zzmiPath`). `save_mods_path` is still written, so that an older app finds its links. A links folder that isn't called `Mods` gives way to the `Mods` next to it, since ZZMI loads only that one unless `d3dx.ini` was edited. The links in the old one are then no longer the app's ([`configuration.md`](configuration.md#picking-the-zzmi-folder)) |
+
+**From development builds only.** These shapes were never released:
+
+| What | How |
+|---|---|
+| A flat `origin` block with `companions` → the `downloads` stack | `ModOrigin.migrateFlatBlock` |
+| Every layer of the stack gets a `uid` | After the backfill. **Keep this one**: a `uid` that is damaged or appears twice is read as none, whatever wrote it, and this names the layer again |
+| A patch's roles → relative to the base | Together with the layer uids, and before every write that moves files. Each patch takes the role of the lowest patch with that path ([`metadata-schema.md`](metadata-schema.md#the-file-record-files-per-download-patch_files-for-the-folder)) |
+| `.zzz-mod-manager/replaced/<the patch's page id>/` → `layers/<the base's uid>/` | Only when `replaced/` exists, and after the two above. A file is moved only when one patch records its path, as `replaced`, and the file is from that patch's folder. It is then the base's version. Any other is dropped and logged, since nothing says which version it is. A Take out later says that the file was never saved. If the conversion stops halfway, the next scan goes on with it |
 
 ## Tolerances, which are not migrations
 
-Each of these lets an old or unknown shape through unchanged, rather than
-converting it. They are listed because they answer the same question — *what
-happens to data this build did not write?* — and because deleting one looks
-harmless.
+**These let an old or unknown shape through as it is.** They are listed because removing one looks harmless and isn't.
 
-| What | Where | Rule |
-|---|---|---|
-| A sidecar with no `schema_version` | `ModMetadata.assumedSchemaVersion` | Assumed **1**, the literal first format — never "current", which would stamp the newest version onto the oldest files |
-| Sidecar keys this build does not know | `ModMetadata.extra` | Carried through reads and writes untouched, so an older build never strips a newer one's data. **2.2.2 does not do this**, which is what makes running 3.0.0 and then downgrading lossy |
-| `ingest.patch_files` | `ModIngest._paths` | Stays a plain `string[]` **permanently**. A build that reads only text there would see no patch files at all and flatten a patch on the next base update |
-| A layer of `origin.downloads` with no `file_name` / `file_uploaded_at` | `ModDownload.fromJson` | Read as none. A file still on its page is named from the page; one deleted from it reads "No longer on its page", or by its `version_label` when one is kept. They are written by the next write that records a file on the layer, an install, update or reinstall or a pick of a different file in the tracking dialog. A re-pick of the file on record that changes nothing else writes nothing, since Save stays off for it, and the update check, which reads the page while the file is still listed, does not write them either, so such a layer keeps none until one of those writes ([`metadata-schema.md`](metadata-schema.md#the-origin-block)) |
-| An unrecognised `InstalledFileRole` | `InstalledFileRole.parse` | Resolves to `replaced`, the one lenient parse in this codebase that resolves *upward*: `added` licenses a delete |
-| A `config.json` key this build does not know, or one it expects and does not find | `ConfigService.loadFromFile` | Every read is `containsKey`-guarded, so absent keys take their defaults and new keys are pure additions. **The one store with no version field** — see the gap below |
-| A sidecar with no `character_member` | `ModManagerService._buildModInfo` | The mod is filed under the whole agent, as every mod written before members existed is. Nothing is written; the user moves it to a member ([`agent-members.md`](agent-members.md) §4) |
-| A `character_member` the mod's agent doesn't list (a roster change, a hand edit) | `storedMember`, from `_buildModInfo` and `replaceUserFields` | Read as none, the whole agent, never an error. The key stays in the file until the next write of the mod's user fields, which drops it. A value that is not a string reads as none too, and the next write of any kind drops it |
-| A mod with no saved character: no sidecar `character_id` and no legacy `mod_character_tags` entry | `ModManagerService._buildModInfo` | Appears under **Unassigned**, where 2.2.2 placed it by guessing a character from its folder name on every scan. Nothing is written. The user files every such mod at once with Settings › Automatic tagging › **Detect tags for all mods**, which saves what it detects, or one at a time by dropping it on a character or through Edit info ([`library-screen.md`](library-screen.md#2-the-character-list)) |
+| What | Rule |
+|---|---|
+| A sidecar without a `schema_version` | It is version **1**, never the current one, which would put the newest number on the oldest file (`ModMetadata.assumedSchemaVersion`) |
+| Keys in a sidecar that this version doesn't know | At the top level they are kept (`ModMetadata.extra`), so an older app doesn't remove what a newer one wrote. **Inside `origin` they are not**, and go at the next save. **2.2.2 does remove them**, so going back to it loses data |
+| `ingest.patch_files` | It stays a list of plain text **for good**. A version that reads only text there would otherwise see no patch files, and lose the patch at the next update of its base |
+| A layer without `file_name` and `file_uploaded_at` | Read as none, until the next install, update, reinstall or pick in the tracking dialog records a file. The name comes from the page as long as the file is on it, and otherwise it reads "No longer on its page", or its `version_label` ([`metadata-schema.md`](metadata-schema.md#the-origin-block)) |
+| An `InstalledFileRole` that isn't known | It is `replaced`, never `added`, since `added` allows a delete |
+| A key in `config.json` that is missing or not known | A missing one keeps what `SharedPreferences` has, or its default when that has nothing. An unknown one is left out at the next save |
+| A sidecar without a `character_member` | The mod is for the whole agent. The user can move it ([`agent-members.md`](agent-members.md) §4) |
+| A `character_member` that the agent doesn't have | Read as the whole agent (`storedMember`). It leaves the file at the next save of what the user can edit. One that isn't text leaves at any save |
+| A mod without a saved character | It is in **Unassigned**. 2.2.2 guessed one from the folder's name at each scan. Settings › Automatic tagging does that for all of them at once and saves it ([`library-screen.md`](library-screen.md#2-the-character-list)) |
 
-## Cleanups, in the same family
+## Cleanups
 
-Not migrations either: they remove data that a migration or a rename left
-unreachable. Grouped here because each one exists for the same underlying
-reason — **app-data keyed by folder name, and a rename outside the app is not an
-event this app can see.**
+**These remove what can't be reached any more.** They are needed because some data goes by a folder's name, and the app can't see a rename outside it.
 
-| What | Where | When |
-|---|---|---|
-| Legacy images no mod can reach | `ModMetadataRepository.sweepLegacyImages` | after every scan |
-| `mod_character_tags` entries for mods that are gone | `ConfigService.cleanupInvalidTags` | after every scan |
-| A `.zzz-mod-manager/layers/` or `replaced/` store arriving inside an imported folder | `LayerStore.discardAll` | at ingest |
+| What | When |
+|---|---|
+| Images in `mod_images/` that no mod uses (`sweepLegacyImages`) | After every scan |
+| Characters in `mod_character_tags` for mods that are gone (`cleanupInvalidTags`) | After every scan |
+| Kept files (`layers/`, `replaced/`) that come along in an imported folder (`LayerStore.discardAll`) | At the import |
 
-Saved versions are **not** in this list, and that is the point of them being
-keyed by `uid`: a rename cannot strand them, so there is nothing to clean up
-([`applying-updates.md`](applying-updates.md#snapshots-live-outside-modspath)).
+A rename doesn't lose saved versions, since they go by `uid` ([`applying-updates.md`](applying-updates.md#snapshots-live-outside-modspath)). Those of deleted mods are for the user to clear ([`disk-usage.md`](disk-usage.md) §9).
 
 ## Known gaps
 
-- **`config.json` has no `schema_version`, and one bad value fails the whole
-  load.** `loadFromFile` decodes the file inside a single `try`, so a value
-  whose *type* changed would throw and the entire config would silently fail to
-  load — resetting the user's library paths rather than migrating them. Nothing
-  has changed type, so this is latent; it is the one store that could not detect
-  that it should migrate.
-- **`favorite_mods` is never pruned**, where `mod_character_tags` is, and
-  `active_mods` is pruned only when a dangling link gives it away. A mod deleted
-  outside the app leaves its entry behind.
+- **A value of the wrong type in an older key of `config.json` ends the reading there**, and the keys after it aren't taken from the file ([`configuration.md`](configuration.md#3-parsing-a-stored-value)). Where the app has no other copy, as in a development build, the next save writes defaults over them. The file has no `schema_version` that could warn of it. **Never change the type of a key.**
+- **`favorite_mods`, `mod_notes`, `mod_keys` and `active_mods` keep mods that were deleted outside the app.** A new mod with the same folder name gets the old star, note and key names. In `active_mods` it does nothing, since a mod is on when its link says so.
