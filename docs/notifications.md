@@ -126,7 +126,7 @@ A bulk action or an install doesn't raise it, since it has a report of its own. 
 
 **The app draws its own cards, since Material's snackbar can't do this.** It shows one message at a time, and an install can have three things to say. It is also part of the page, so a window's dimmed background covers it, and many cards are raised from a window.
 
-**The stack is above the `Navigator`** (`NotificationHost`, in `MaterialApp.builder`), so cards show over windows. That puts it outside the `Overlay` too, so **no `Tooltip` can be used in it**: it throws as soon as a card is raised. The close button has a semantic label.
+**The stack is above the `Navigator`** (`NotificationHost`, in `MaterialApp.builder`), so cards show over windows. The only `Overlay` above it is the one `AppFrame` puts around the whole window.
 
 **Three cards show, and older ones fold into "+N more".** Pressing that shows all of them, and "Show fewer" folds them back. It also folds back by itself when three or fewer are left.
 

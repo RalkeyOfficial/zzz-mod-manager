@@ -23,7 +23,7 @@ Not here: what each tracking state means and what each answer may write ([`origi
 The character view has the character list, the character on screen with their mods, and the details panel for the selected mod. The panel sits beside the mods while that leaves them at least 420px, room for one column of cards, and over them otherwise.
 
 - **The header and the filters scroll away with the mods**, so a window at the minimum size still shows mods. Only the tiles of an agent with members stay (§18).
-- **Everything another surface needs is in a provider**, because the sidebar's pages are disposed on every switch ([`app-architecture.md`](app-architecture.md) §3): the character on screen (`selectedCharacterIdProvider`), the selected mod (`selectedModIdProvider`) and both filters.
+- **Everything another surface needs is in a provider**, because the sidebar's pages are disposed on every switch ([`app-architecture.md`](app-architecture.md) §1): the character on screen (`selectedCharacterIdProvider`), the selected mod (`selectedModIdProvider`) and both filters.
 - **The selection outlives a change of character.** The panel shows only mods of the character on screen, so picking another character closes it and going back opens it again.
 - **Opening, closing or moving the panel must not move the page in the widget tree.** Under a different parent the page would be rebuilt on every press of a card, losing its scroll position and every card's state. The page is always the first child of the same stack, and the panel keeps its own state through a `GlobalKey`.
 

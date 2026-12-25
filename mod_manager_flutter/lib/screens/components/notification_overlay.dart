@@ -20,8 +20,7 @@ import 'progress_track.dart';
 /// bottom.
 ///
 /// **Mounted through `MaterialApp.builder`, above the `Navigator`**, so a card shows over a modal dialog, which is
-/// where a large share of them are raised. The same placement means there is no `Overlay` above this layer, so
-/// nothing in it may use a `Tooltip`.
+/// where a large share of them are raised.
 class NotificationHost extends StatelessWidget {
   const NotificationHost({super.key, required this.child});
 
@@ -1046,8 +1045,8 @@ class _ActionButton extends StatelessWidget {
         ),
         foregroundColor: WidgetStatePropertyAll(color),
         textStyle: WidgetStatePropertyAll(label),
-        // The press; the hover is the fill above. The keyboard focus ring is the border, since this layer has no
-        // Overlay for the theme's ring to be drawn in, and the button must not clip it.
+        // The press; the hover is the fill above. The keyboard focus ring is the border, so it
+        // shows with no Overlay above this layer too, and the button must not clip it.
         backgroundBuilder: buttonFeedback(hover: false),
         side: focusRingOr(ZenithPalette.of(context), null),
       ),
@@ -1059,8 +1058,7 @@ class _ActionButton extends StatelessWidget {
 
 /// The close button, on every card. "Hide" on a Working card, whose result still arrives.
 ///
-/// **A semantic label rather than a `Tooltip`**, which is forced: a tooltip needs an `Overlay` ancestor, and this
-/// layer is a sibling of the `Navigator`.
+/// It has a semantic label rather than a `Tooltip`, which needs an `Overlay` above this layer.
 class _CloseButton extends StatelessWidget {
   const _CloseButton({required this.label, required this.onPressed});
 

@@ -1,274 +1,227 @@
-# App architecture — the layers of `lib/`
+# App architecture: the layers of `lib/`
 
-**Scope:** how `mod_manager_flutter/lib/` is put together — the layer boundaries,
-the service layer, the platform abstraction, and our GameBanana client.
+How `mod_manager_flutter/lib/` is put together, and the parts that every screen uses.
 
-Not in scope: GameBanana's own wire protocol
-([`gamebanana-api.md`](gamebanana-api.md)), or any of the subjects with their own
-doc. This file is the map; the rules that must never be missed are in the
-[`CLAUDE.md`](../mod_manager_flutter/CLAUDE.md) files.
+| To read about | Go to |
+|---|---|
+| Which folder holds what, and where the pages live | [§1](#1-layers) |
+| Text sizes, colours and buttons | [Text](#text), [Colours](#colours), [Buttons](#buttons) |
+| How descriptions are drawn | [§2](#2-markdown-rendering) |
+| The services, the bundled 7-Zip, Linux and Windows | [§3](#3-the-service-layer) |
+| Who owns the library, and when it is read again | [The library](#the-library-is-a-provider-and-the-root-of-everything-about-it) |
+| The code that talks to GameBanana | [§4](#4-the-gamebanana-client-servicesgamebanana-serviceshttp) |
+
+Not here: GameBanana's own API ([`gamebanana-api.md`](gamebanana-api.md)), and everything with a doc of its own ([`README.md`](README.md) lists them). The rules that must never be missed are in [`CLAUDE.md`](../mod_manager_flutter/CLAUDE.md).
 
 ---
 
 ## 1. Layers
 
-- **`main.dart`** — app entry. Initializes `window_manager` with a hidden title bar and wraps the app in a Riverpod `ProviderScope`.
-  `MaterialApp.builder` puts `ZenithTitleBar` (`screens/shell/`, mounted by `AppFrame`) above every page, the first-run screen included, since nothing else can move the window.
-  `MainScreen` is `AppSidebar` + `AnimatedSwitcher` + `AppStatusBar`; the switcher shows the page for the `AppDestination` in `destinationProvider` (characters, all mods, updates, loadouts, browse, settings). Loadouts is `LoadoutsScreen`, the saved loadouts and what applying one changes ([`loadouts.md`](loadouts.md)). Settings holds its own list of sections, Storage and About among them ([`configuration.md`](configuration.md) §5).
-  Characters, All mods and Updates are the Library's three views and one page, `ModsScreen` under one key, so moving between them keeps it ([`library-screen.md`](library-screen.md) §1).
-  **The pages are keyed children with no keep-alive**, so the inactive page's `State` is *disposed* — which is why nothing a page owns may be the only copy of something another surface needs.
-  The library is the case that decided the rule: it belongs to `libraryProvider` (§3), not to the Library page.
-- **`services/`** — all business logic.
-- **`utils/state_providers.dart`** — the **central Riverpod provider registry**.
-  All app state (current page, the character on screen, mods, theme, locale, One at a time) is declared here.
-  Add new global state here, not ad-hoc.
-- **`core/constants.dart`** — `AppConstants`, including `appVersion`, the single
-  source for everything that *says* the version (UI badge, GameBanana User-Agent).
-- **`core/type_scale.dart`** — the app's one type scale, from the v3 design. Unbounded for display and headline roles
-  (40/34/28 at 800, 26/24/20 at 700), Geist for the rest (titles 17/15/14 at 600, body 14/13/12, labels 13/12, and 11/600
-  for a badge or counter), with `bodyMedium` at 13 as running text. `ZenithType` carries what Material has no role for:
-  the tracked-out caps label, Geist Mono for paths and file names, the keycap size, the wordmark and the watermark initials.
-  Every `Text` takes its size from a role on the theme — `bodyMedium` to be read, `bodySmall` for the line explaining it,
-  `labelSmall` for a badge or counter — never a `fontSize:` literal, since a literal is invisible to the scale
-  and a screen written with them drifts from the rest of the app.
-  Theme styles are `inherit: false` and carry the surface's text colour, so text inside a button or chip drops its style
-  and takes the widget's own role rather than overriding its colour.
-  The widget-test harness mounts the app's own theme (`buildAppTheme`, dark, violet), so a layout test at 480px measures the text and the controls the app renders.
-  Markdown has its own scale in `MarkdownScale` (§2), built on the same 13px body.
-  The fonts are bundled as static weights in `assets/fonts/`, with their OFL licences registered by `core/font_licenses.dart`:
-  a variable font's weight axis does not follow `FontWeight`, and the app never fetches a font at runtime.
-- **`core/palette.dart`** and **`core/app_theme.dart`** — every colour the app paints with, and the theme built from it.
-  `ZenithPalette` holds the dark ink and light paper grounds, the four accents, amber for updates, red for missing and
-  destructive, blue for information, the badge pairs and one portrait tile per element. It is a `ThemeExtension`, so a widget
-  needing a colour Material has no slot for reads `ZenithPalette.of(context)` rather than writing a literal.
-  The colours drawn over a mod's cover art are the same on both grounds, since the art under them is: `artworkScrim`, `onArtwork`, `artworkLine` for a badge's border, `artworkTitle` for a heading such as the mature veil's, and the `badgeOverArt` badge built from them.
-  Every primary, default, ghost and icon button draws on itself what the canvas's `ButtonStates` board draws (`core/button_feedback.dart`): its fill and border stay in every state, and its text colour at rest goes over the fill at 8% under the pointer and 16% while pressed, in over 60 ms and out over 150 ms, so a dark-text button darkens and a light-text one lightens in either theme and with any accent. A ghost button's text turns to `text` under the pointer while the overlay keeps its grey (`text2`), as the canvas draws it.
-  The press starts on the pointer's down, not on the button's `pressed` state, which a button in a scrolling list only reaches 100 ms later or at the release. A style with an overlay of its own (`styleFrom(foregroundColor:)` sets one) keeps it and gets none of this, so the two never add up; every call site on the v3 screens, the first-run screen's included, that sets a foreground also sets `overlayColor: Colors.transparent`, so none of them shows Material's ink.
-  A segment of a `SegmentedButton` takes no background builder, since the segmented button passes its segments only part of the style, so its hover and press are Material's highlights in the same colours, the press set so the two stacked make 16%.
-  While pressed the whole button shrinks to 97%, fill and border included, in over 60 ms and out over 150 ms on the canvas's `cubic-bezier(.2,.8,.2,1)`, and not at all with reduced motion. A theme cannot wrap a button in a transform, and Material paints the fill and border from the button's shape, so the shape shrinks: the themes' shape is `pressShape`, which reads how far into the press each button is (kept by `ButtonFeedback`, keyed by the button's set of states) and returns a `PressedBorder`, and the label shrinks inside the feedback layer. A call site whose style sets `shape` passes it through `pressShape`, as `smallButtonStyle` does, or only its label shrinks. Material's own easing of a state change (`animationDuration`) is off, so the press runs on the canvas's timing and a colour change is instant, as on the canvas. The one exception is first run's Get started, whose board (`OnboardingWelcome`) gives it a press of its own (95% in 80 ms, springing back over 350 ms), so its `ButtonFeedback` takes `press: false` and the button moves itself, keeping the overlay and the focus ring.
-  A button whose action waits on disk, network or the game shows it working through `WorkingAction` (`core/button_working.dart`): the action wraps its wait in the `WorkSpan` it is handed, leaving a question asked first outside it. The working state shows once the wait has run 200 ms and stays at least 500 ms, without holding back the result: the 8% overlay, no press, presses ignored, and a spinner turning every 0.8 s (2.4 s with reduced motion) in the label's place, the label still laid out so the width stays, or in the icon's place for a button whose icon is a `WorkingIcon`. Only the button that started a wait shows it: the check buttons are off while any check runs, and the one that started it stays on, showing it, though its caller has turned it off. Once its wait is over and the rest of its action still runs, such as a check writing what it found before its results screen, a button is off rather than at rest and ignoring a press.
-  Wired: Check all for updates (All mods, Updates), the selection bar's Check for updates, Check them now, Launch game (the launcher's start), Delete on a mod's page and details panel (the delete, after its question), and on the History tab Restore (the copy, after its question), Take out (the write, after its question) and Reinstall (the fetch of the mod page, before the update window, which has its own). A button that hands a download to the queue, such as Install and Update in Browse, returns at once and shows none.
-  Keyboard focus draws a 2px accent ring 2px out from the button's edge, the canvas's `:focus-visible`; the gap keeps it visible around a button filled in the accent. It uses the readable accent (`accent`: violet, or the accent darkened for paper) rather than the primary button's fill, so it stays visible on paper whatever the accent. The ring is drawn in the nearest `Overlay`, because a button with a background builder clips to its shape and a border set by the call site would replace a ring drawn as the border. Only the focused button adds it, as an overlay entry painting at the button's place in the overlay (`getTransformTo`), clipped to the boxes of every scroll view the button is in so it never draws over what a view scrolls under. The button can move with nothing telling it (an outer list scrolling, a layout shift, an ancestor's animation), so after every frame while the ring shows its place and clip are measured again and it repaints when they changed; a post-frame callback asks for no frame of its own, so a still screen costs nothing, and a button without focus costs no layer. The entry can outlive its button by a frame, as a menu's focused item does when the menu closes, so the button's place is read from its render object, which is detached once its element is inactive, and never looked up through the element, which throws. A button with no `Overlay` above it, a notification's, draws the ring as its border instead (`focusRingOr`, with `clipBehavior: Clip.none`), and a `SegmentedButton`, which clips its segments, is wrapped in `KeyboardFocusRing`.
-  The ring follows the keyboard only: `KeyboardFocusHighlight`, above the `Navigator`, hides every focus highlight on a pointer press and brings it back on a key other than a modifier alone. A click takes no focus from the button Tab left focused, and Flutter's own highlight mode stays on the keyboard's for a mouse on a desktop, so without it the ring would stay on that button.
-  Rejected: overlays and a ring done through Material's ink. Its pressed highlight fades in over a fixed 200 ms and only from the button's `pressed` state, so a quick click in a list shows nothing.
-  `buildAppTheme` maps it onto the Material colour scheme and sets the component themes (buttons, fields, chips, checkboxes, dialogs, menus) to the design's sizes; on paper the accent is darkened to read, and the primary button takes the canvas's `ButtonStates` fills: violet darkened with white text, ink with paper text for the *Paper* accent, and lime's and teal's own bright accent with ink text. Those fills belong to the primary button alone: on paper the colour scheme's `primary` and `onPrimary`, which older screens use for text and icons, are the readable accent and its text colour, and `error` is the darker `redText`, while the danger fill is the canvas's `#D2392B`.
-  The *Paper* accent fills only the primary button and a selected chip, and keeps violet for everything else the accent marks (configuration.md, Appearance).
-  The switch is `ZenithSwitch` (`screens/components/zenith_switch.dart`), because Material's switch track is a fixed 52×32 and the design's is 38×22.
+| Where | Holds |
+|---|---|
+| `main.dart` | The start of the app and `MainScreen`: the sidebar, the page in view and the status bar |
+| `screens/` | The pages, dialogs and their parts |
+| `services/` | Everything the app does that isn't drawing |
+| `models/` | The data |
+| `utils/state_providers.dart` | The app's state, as Riverpod providers. New state for the whole app goes here |
+| `core/` | Sizes, colours, buttons and constants. `AppConstants.appVersion` is what the app and its requests to GameBanana say as its version |
+
+**The title bar is above every page**, in `MaterialApp.builder` (`AppFrame`), the first-run screen included, since nothing else can move the window ([`desktop-integration.md`](desktop-integration.md)).
+
+**A page is thrown away when the user leaves it.** `destinationProvider` says which page is shown, and nothing keeps the others alive. So a page may never hold the only copy of something that another part needs. The library is the main case ([§3](#the-library-is-a-provider-and-the-root-of-everything-about-it)).
+
+Characters, All mods and Updates are one page with three views, so moving between those keeps it ([`library-screen.md`](library-screen.md) §1).
+
+### Text
+
+**Every text takes its size from the theme, never from a `fontSize:`.** A size written in a screen isn't seen when the scale changes, and the screen slowly drifts away from the rest. `core/type_scale.dart` is the one place with sizes. Markdown has a scale of its own (`MarkdownScale`, [§2](#2-markdown-rendering)), and a badge may be sized to the icon it sits on.
+
+- `bodyMedium` is text to read, `bodySmall` explains it, and `labelSmall` is for a badge or a counter. `ZenithType` has the few styles that Material has no name for, such as file paths and keys.
+- **Text inside a button or chip uses that part's own style.** The theme's styles carry a colour of their own (`inherit: false`), so another one would replace the button's text colour.
+- **The fonts come with the app**, one file per weight. The app never fetches a font, and a variable font doesn't follow `FontWeight`. Each font's licence is registered in `core/font_licenses.dart`.
+- Tests draw with the app's own theme, so a layout test measures the real text.
+
+### Colours
+
+**Every colour comes from `ZenithPalette.of(context)` or the theme's colour scheme, never from a `Color(0x…)`.** `core/palette.dart` defines them, for the dark and the light ground and each accent. `core/app_theme.dart` builds the theme.
+
+- **Colours on top of a mod's picture are the same in both themes** (`artworkScrim`, `onArtwork` and the like), since the picture is.
+- **On the light ground the accent has two forms.** Text, icons and the focus ring use one dark enough to read (`primary` in the colour scheme). The main button has fills of its own, from the `ButtonStates` board.
+- **The Paper accent only fills the main button and a chosen chip**, and is violet everywhere else ([`configuration.md`](configuration.md) §5).
+- **The switch is the app's own** (`ZenithSwitch`), since Material's can't change its size.
+
+### Buttons
+
+**The theme draws hover, press, working and focus for every button**, as the `ButtonStates` board has them (`core/button_feedback.dart`). A screen only has to keep out of the way:
+
+| When a style sets | Also do | Otherwise |
+|---|---|---|
+| A foreground colour, with `styleFrom` | `overlayColor: Colors.transparent` | Material's own ink shows, and the app's feedback doesn't |
+| A `shape` | Pass it through `pressShape`, or use `smallButtonStyle` | Only the label shrinks when pressed, and not the button |
+
+**Why it isn't Material's own ink.** That fades in over 200 ms, and starts from the button's `pressed` state. In a scrolling list this comes 100 ms late or only at the release, so a quick click would show nothing. The app starts at the pointer's press.
+
+**Why the shape shrinks, and not the button.** A theme can't put a transform around a button. Material paints the fill and the border from the shape, so the shape is what the app can scale.
+
+Three kinds of button differ:
+
+- **A `SegmentedButton`** passes only part of a style on to its segments, so it uses Material's highlights in the same colours.
+- **Get started in the first run** has a press of its own on its board, so it turns the shared one off (`press: false`).
+- **A notification's buttons** have a hover fill of their own, so they turn the shared one off (`hover: false`).
+
+#### A button that is waiting
+
+**A button that waits for the disk, the network or the game shows that itself**, through `WorkingAction` (`core/button_working.dart`). Its action wraps the wait in the `WorkSpan` it is given.
+
+- **The spinner takes the place of the label.** On a button whose icon is a `WorkingIcon`, it takes the icon's place and the label stays.
+- **A question comes first, outside the span.** Waiting for the user isn't work.
+- **It shows after 200 ms and then for at least 500 ms**, so that a short wait doesn't flicker. The result isn't held back for it.
+- **Only the button that was pressed shows it.** While a check runs, the other check buttons are off.
+- **When the wait is over and the action still has work to do, the button is off.** One that looks ready and ignores a press would seem broken.
+- **A button that hands its work to the download queue doesn't need it**, since it is done at once.
+
+#### The keyboard's focus ring
+
+**The ring shows only for the keyboard.** A click hides it, and the next key brings it back, unless that is only a modifier such as Shift (`KeyboardFocusHighlight`). Flutter alone doesn't do this for a mouse on a desktop: a click leaves the focus where Tab put it, and the ring would stay there.
+
+**It is drawn in the nearest `Overlay`, on top of the page.** A button with this feedback clips to its own shape, which would cut the ring off, and a screen that sets a border would replace it. A few things follow:
+
+- The ring is clipped to every scroll view that the button is in.
+- A button can move without knowing it, so its place is measured again after each frame while the ring shows. That asks for no extra frames.
+- The ring can outlive its button by a frame, so the place is read from the button's render object. Looking it up through the element throws by then.
+- **A button that may have no `Overlay` above it sets the ring as its own border** (`focusRingOr`, with `clipBehavior: Clip.none`), as a notification's buttons do. A `SegmentedButton` goes in a `KeyboardFocusRing`.
 
 ## 2. Markdown rendering
 
-`utils/markdown_style.dart` is the one definition of how rendered markdown looks
-(`buildMarkdownStyleSheet` plus the `MarkdownScale` tokens it derives from). Every
-description surface goes through `utils/markdown_description.dart`, which builds
-from it — **a second style sheet anywhere is a bug.**
+**`utils/markdown_style.dart` is the only place that says how markdown looks.** Every description is drawn through `utils/markdown_description.dart`, which uses it. A second style sheet anywhere is a bug.
 
-Library quirks it works around, all of which look like mistakes:
+It works around the library in three places that look like mistakes:
 
-- a `hr` builder is **ignored** (the widget overwrites it), so the rule is shaped
-  entirely by `horizontalRuleDecoration`;
-- `fitContent` must be `false` or every block shrink-wraps to its text;
-- a fenced block reuses the inline `code` style — including its chip background —
-  unless a `syntaxHighlighter` cancels it.
+- A builder for `hr` is ignored, so the line is made by `horizontalRuleDecoration` alone.
+- `fitContent` has to be `false`, or every block becomes as narrow as its text.
+- A code block takes over the background of inline `code`, unless it is given a `syntaxHighlighter`.
 
-Vertical rhythm is split in two on purpose: `blockSpacing` is the gap between *any*
-two blocks, while `pPadding` tops paragraphs up to a full blank line apart.
-`<br><br>` (how GameBanana writes a paragraph break) must look like the empty line
-a browser shows, and a run of blank lines keeps its height instead of collapsing —
-markdown would otherwise flatten `<br>`×6 to the same break as `<br>`×2.
+**Empty lines keep their height.** GameBanana's authors write a new paragraph as `<br><br>`, and space things out with more of them. Markdown would make six as tall as two. So there are two sizes: `blockSpacing` between any two blocks, and `pPadding` to bring a paragraph up to a whole empty line.
 
 ## 3. The service layer
 
-- **`ApiService`** (static facade) — lazily initializes and holds the singletons of
-  `ConfigService` and `ModManagerService`, and is what screens call for the
-  config-backed settings (paths, language, sort, the switches) and the activation
-  toggles. **Anything on `ModManagerService` itself is reached through
-  `modManagerServiceProvider`**, never through `ApiService.getModManagerService`:
-  the provider is the one seam a test overrides to hand a widget a library of its
-  own, and a facade call beside it is a second path that override cannot see.
-  A flow that outlives its widget reads the provider through the app's
-  `ProviderContainer` rather than a `WidgetRef`, which throws once the widget is
-  gone. Despite the name it makes **no network calls** — remote work belongs to the
-  GameBanana layer, which is reached through a Riverpod provider instead precisely
-  because a static singleton can't take an injected transport.
-- **`ModManagerService`** — core mod logic: scans the mods folder, creates/removes
-  links, tracks active mods, imports mods, auto-detects characters, reads keybinds.
-- **`ConfigService`** — persistence. **Dual storage**: writes through both
-  `SharedPreferences` and a JSON `config.json`. See
-  [`configuration.md`](configuration.md).
-- **`IniParserService`** — lists the `.ini` files ZZMI loads from a mod folder and parses them into keybinds; `IniFilesStamp` is what tells a scan whether a mod's keys must be parsed again ([`library-screen.md`](library-screen.md) §12), and `readKeybinds` runs both over many folders on a worker isolate (§3).
-- **`ArchiveService`** — extracts `.zip` in-process (`archive` package) and
-  `.rar`/`.7z` by shelling out to 7-Zip: the copy bundled with the app first (below), then a system one.
-  The system lookup is `where 7z` and the Program Files `7-Zip\7z.exe` on Windows, and `7z`, `7za`, `7zr` on PATH, in that order, on Linux.
-  Only the full `7z` reads `.rar`; `7za` and `7zr` are reduced builds that handle `.7z` but not RAR, including the ones Arch's `7zip` package installs.
-Nothing here reloads mods in the running game. That is deliberate and
-[`mod-reload.md`](mod-reload.md) is why.
+| Service | Does |
+|---|---|
+| `ModManagerService` | Everything about mods: reading the library, making and removing links, importing, finding characters, hotkeys |
+| `ConfigService` | The settings ([`configuration.md`](configuration.md)) |
+| `ApiService` | A shortcut to both for the screens: the settings, and turning mods on and off. In spite of its name it makes no requests |
+| `IniParserService` | Lists the `.ini` files that ZZMI loads from a folder, and reads the hotkeys from them ([`library-screen.md`](library-screen.md) §12) |
+| `ArchiveService` | Unpacks archives: `.zip` by itself, and `.rar`, `.7z` and a zip with a password with 7-Zip |
+
+**Reach `ModManagerService` through `modManagerServiceProvider`, never through `ApiService.getModManagerService`.** A test replaces the provider to give a screen a library of its own, and a call around it wouldn't see that. Work that outlives its screen reads the provider from the app's `ProviderContainer`, since a `WidgetRef` throws once its widget is gone.
+
+GameBanana is reached through a provider too, since a static service can't be given a fake connection.
+
+Nothing here tells the running game to reload its mods, and [`mod-reload.md`](mod-reload.md) says why.
 
 ### The bundled 7-Zip
 
-The portable builds ship their own 7-Zip, because without one the `.rar` and `.7z` mods that make up most of GameBanana cannot be installed, and nothing behind a portable build can supply it.
-`ArchiveService._locateBundled7Zip` looks beside `Platform.resolvedExecutable` and in a `tools/` beside it, for each name on `PlatformService.bundledSevenZipNames` (`7zzs`, `7zz` on Linux; `7z.exe`, `7zz.exe` on Windows), before any system copy.
-The AUR package bundles nothing and declares `7zip`, so pacman keeps it current.
-No pub package covers this: `archive` has the 7z codec but not the container and no RAR, `rar` skips Linux and Windows entirely, and `unrar` is RAR-only.
+**The portable builds bring their own 7-Zip.** Most mods on GameBanana are `.rar` or `.7z`, and a portable build can't count on one being installed. The AUR package names `7zip` as a dependency instead, so that pacman keeps it up to date.
 
-- **Never bundle `7za`.** 7-Zip's own readme calls it "reduced formats support", and RAR is among what it drops, so it would be found, run, and decline the one format the bundle exists for.
-  Windows ships the `7z.exe` + `7z.dll` pair from `7z<ver>-x64.exe`, not `7za.exe` from "7-Zip Extra".
-- **Linux ships `7zzs`, the statically linked build.** A portable tarball runs against a libstdc++ it cannot know, which a dynamic binary cannot promise. It is 3.6 MB against `7zz`'s 2.9 MB.
-- **The version is pinned in both workflows** (`build-linux.yml`, `build-windows.yml`), because 7-zip.org serves each build at its own `/a/` URL with no "latest" alias, so a bump is a deliberate act.
-  Both fail the build if the binary cannot report `Rar5`, so the packaging cannot silently regress to shipping an extractor that cannot open a `.rar`.
-- 7-Zip's `License.txt` ships beside it as `tools/7-Zip-License.txt`; it is LGPL.
+**The bundled one is used first** (`ArchiveService._locateBundled7Zip`), from the app's folder or a `tools/` in it. After that comes one on the system: `7z`, `7za`, `7zr` on Linux, and `7z` or `7-Zip\7z.exe` in Program Files on Windows.
 
-Not verified from a built artifact. The Linux fetch has been run by hand and the binary lists `Rar5`; the Windows step and the installer's `[Files]` entries for `tools/` have not run.
+- **Never bundle `7za`.** It is a smaller build that can't read `.rar`, so it would be found, run, and fail on just the files it is there for. The same goes for `7zr`, and for the `7za` in Arch's `7zip` package.
+- **Windows ships `7z.exe` with its `7z.dll`**, from the normal installer.
+- **Linux ships `7zzs`**, which needs no libraries from the system. A portable build doesn't know which ones are there. It is 3.6 MB, against 2.9 MB for `7zz`.
+- **The version is fixed in both workflows** (`build-linux.yml`, `build-windows.yml`), since 7-zip.org has no address for "the latest". Both builds fail when the 7-Zip can't read `.rar` (`Rar5`).
+- **Its licence (LGPL) is next to it**, as `tools/7-Zip-License.txt`.
+
+No Dart package does this: `archive` can't open a `.7z` or a `.rar`, `rar` doesn't work on Linux or Windows, and `unrar` reads only `.rar`.
+
+Not checked in a finished build. The Linux download was run by hand and lists `Rar5`; the Windows step and the installer's part haven't been run.
 
 ### The platform abstraction
 
-The most important architectural decision. `PlatformService` (abstract) defines symlink creation, removal and replacement, reading where a link points and comparing paths as the platform does, listing the dead links in ZZMI's Mods folder, app-data paths, the system description for the log header, free space on a volume, opening folders and URLs, and moving a mod's folder to the system trash (`gio trash` on Linux, `SHFileOperationW` on Windows; [`deleting-mods.md`](deleting-mods.md) §2).
-`PlatformServiceFactory.getInstance()` returns `LinuxPlatformService` (real symlinks) or `WindowsPlatformService` (a directory symlink, or a junction where a symlink is refused). Windows links are made and told apart through the Win32 API (`services/windows/`), never through `cmd`, which would read `&`, `^` or `%` in a folder name as its own syntax.
-Each path goes to Win32 in its long-path form (`\\?\C:\…`, `\\?\UNC\server\share\…`), so a link whose path passes 260 characters can still be made. A symlink's target is the exception where it fits, since the symlink keeps it as the name `dir` and Explorer show. The symlink is tried once more without its unprivileged flag only when Windows refuses that flag (`ERROR_INVALID_PARAMETER`, Windows 10 before build 14972), as dart:io's `Link.create` does, so any other failure is reported with its own error. A junction is the fallback only when the symlink fails for want of rights (`ERROR_PRIVILEGE_NOT_HELD`, Windows without Developer Mode); a symlink that fails for another reason, such as a links folder on exFAT, fails with its own error, since a junction would hide it, and is reported as a plain failure to turn the mod on. A junction leads only to a local folder, so a link to a network share or a mapped network drive is made only as a symlink: where that fallback would be needed, the link is refused rather than left as a dead junction. That refusal is the one link failure the platform service throws (`NetworkLinkRefused`) rather than returns as false, with the old link untouched, so the user is told why: the card's switch, bulk Enable and a library change each say that a mod on a network folder can only be turned on with Windows Developer Mode on.
-A symlink to a mapped network drive leads to the share it is mapped to (`WNetGetConnectionW`), not its letter, since the game, started elevated through the launcher, may not see the user's drive letters; when the share can't be read, the letter is kept and that is logged. Paths compare with a mapped drive's letter read as its share, so such a link still reads as the mod's own while the library path uses the letter. A symlink to a network folder is stored as `\??\UNC\server\share\…`, which Dart's `Link.target` hands back as `UNC\server\share\…`, and reading it gives that back its `\\`. "Open folder" goes through `ShellExecuteW` as well, since `explorer.exe` given a path reads a comma in it as a separator. `WindowsLinkCalls` holds the Win32 calls, so making and replacing a link are tested against a fake on Linux. The Recycle Bin call is `WindowsTrashCalls`, with the same seam. Not yet run on Windows.
+**What the app does differently on Linux and Windows goes behind a method on `PlatformService`.** `PlatformServiceFactory.getInstance()` gives the one for this system. Never test `Platform.isX` in new code: add a method, and write it for both. Only the search for a system 7-Zip, the app data path and the log test it themselves.
 
-**Never branch on `Platform.isX` for these in business logic** — add a method here
-and implement it in both subclasses.
+Among other things, it makes the links that turn mods on (plain symlinks on Linux), compares paths, finds ZZMI and Wine, starts the game ([`launch-game.md`](launch-game.md)), measures free space, opens folders and web pages, and moves mods to the trash ([`deleting-mods.md`](deleting-mods.md) §2).
+
+#### Links on Windows
+
+**A mod is turned on with a symlink, or with a junction when Windows refuses the symlink for want of rights**, which it does without Developer Mode. Any other failure is reported as it is. A symlink that fails on a drive with exFAT, for example, would otherwise be hidden behind a junction.
+
+**A mod on a network folder needs Developer Mode.** A junction can only lead to a local folder, so the link is refused and the old one stays (`NetworkLinkRefused`). It is the only link failure that is thrown and not answered with `false`, so that the user can be told what to do. Every place that turns a mod on says it, and so does a change of library.
+
+- **Links go through Windows' own functions, never through `cmd`**, which would read `&`, `^` or `%` in a folder's name as a command. "Open folder" goes through `ShellExecuteW`, since `explorer.exe` splits a path at a comma.
+- **Paths can be longer than 260 characters** (`longPathForm`). A symlink's target is written plainly where it fits, since that is the text Explorer shows.
+- **A symlink is tried again without its "no admin rights needed" flag only when Windows doesn't know that flag** (Windows 10 before build 14972).
+- **A mod on a mapped drive is linked by its network name and not by the drive's letter.** The game is started with admin rights and may not see the user's letters. When the name can't be read, the letter is used and logged. Paths are compared in the same way, so such a link still counts as the mod's own.
+- **Dart leaves the `\\` off when it reads such a link back**, and the app puts it back.
+
+The calls are in `services/windows/`, behind `WindowsLinkCalls` and `WindowsTrashCalls`, so that the logic can be tested on Linux with a fake. Not yet run on Windows.
 
 ### Pure units beside the services
 
-Each is a pure function so its rule can be tested with no I/O, and each has a doc
-that owns its reasoning:
+**These hold rules, and touch no file or network themselves, so the rules can be tested on their own.** Each has a doc with its reasons.
 
 | Unit | Answers | Doc |
 |---|---|---|
-| `installed_mods_index.dart` | do I already have this remote mod/file? | [origin-tracking](origin-tracking.md) §9 |
-| `origin_status.dart` | what may the card's status slot render? | [origin-tracking](origin-tracking.md) §4 |
-| `origin_summary.dart` | what is already recorded, and how strongly? | [origin-tracking](origin-tracking.md) |
-| `origin_resolution.dart` | which published file is probably yours? | [origin-tracking](origin-tracking.md) |
-| `bulk_resolution.dart` | the same, over a whole library | [origin-tracking](origin-tracking.md) §7 |
-| `update_check.dart` | is there a newer version, and how sure are we? | [update-checks](update-checks.md) |
-| `bulk_update_check.dart` | the same, over `Mod/Multi` | [update-checks](update-checks.md) |
-| `metadata_autofill.dart` | what may an install copy from a mod page? | [metadata-autofill](metadata-autofill.md) |
-| `update_apply/` + `backup/` | how is an update written, and undone? | [applying-updates](applying-updates.md) |
-| `folder_contents.dart` | the one walk of a mod-shaped folder | [applying-updates](applying-updates.md) |
-| `palette_search.dart` | what does a palette query find, and in what order? | [command-palette](command-palette.md) |
+| `installed_mods_index.dart` | Do I already have this mod or file? | [origin-tracking](origin-tracking.md) §9 |
+| `origin_status.dart` | What may a card's status mark show? | [origin-tracking](origin-tracking.md) §4 |
+| `origin_summary.dart` | What is recorded already, and how surely? | [origin-tracking](origin-tracking.md) |
+| `origin_resolution.dart` | Which published file is probably yours? | [origin-tracking](origin-tracking.md) |
+| `bulk_resolution.dart` | The same for a whole library | [origin-tracking](origin-tracking.md) §7 |
+| `update_check.dart` | Is there a newer version, and how sure is that? | [update-checks](update-checks.md) |
+| `bulk_update_check.dart` | The same for a whole library, 50 mods to a request, through functions it is given | [update-checks](update-checks.md) |
+| `metadata_autofill.dart` | What may an install copy from a mod's page? | [metadata-autofill](metadata-autofill.md) |
+| `palette_search.dart` | What does the command palette find, and in what order? | [command-palette](command-palette.md) |
+
+Two parts next to them do touch the disk: `update_apply/` and `backup/` write and undo an update ([applying-updates](applying-updates.md)), and `folder_contents.dart` lists a mod's folder for patch detection and for updates, so that they all compare the same thing. It always leaves out `.zzz-mod-manager/`, since a patch would look complete if the app's own pictures counted as its files.
 
 ### The library is a provider, and the root of everything about it
 
-`libraryProvider` (an `AsyncNotifier` in `state_providers.dart`) owns the scan and holds its result: every mod, once each, flat.
-In a development build the scan skips a mod folder that leads outside the sandbox through a link, and logs a warning ([`dev-sandbox.md`](dev-sandbox.md)).
-**Everything else about the library is derived from it** — `modsProvider` is the plain-list view for readers that cannot await, `installedModsIndexProvider` builds `InstalledModsIndex` over the same read, and the Library's character list (`libraryGroupCountsProvider`, `currentCharacterSkinsProvider`) is derived from it, so it follows a change made on any page.
+**`libraryProvider` reads the library and holds it: every mod, once.** Everything else about the library is worked out from it, so a change made on one page shows on all of them. `modsProvider` is the plain list for code that can't wait, `installedModsIndexProvider` knows what is installed, and the character list is built from it as well.
 
-Three rules follow, and breaking any of them produces a wrong answer rather than an error:
+**Three rules. Breaking one gives a wrong answer and no error:**
 
-- **A screen may not own the library.** The Library page is disposed while the user is anywhere else (§1), so a library kept in its `State` is unrefreshable exactly when installs are happening.
-  A patch destination prompt asking such a list which folders exist is told every one except the mod installed a minute earlier.
-- **Whoever changes the folder invalidates the library**, and never just something derived from it. `ref.invalidate(installedModsIndexProvider)` alone rebuilds the index from the same cached scan, which answers for the library as it was.
-- **A question asked mid-install reads the disk**, not the provider — the archive is being unpacked, so nothing has invalidated anything yet.
-  That is the rule `test/modal_freshness_test.dart` pins, and the two readers of it are the patch destination prompt and the sibling preview.
+- **No screen holds the library.** Its page is gone while the user is in Browse, which is just when mods are installed. A question about where a patch should go would then miss the mod that arrived a minute ago.
+- **Whoever changes the folder invalidates `libraryProvider`**, never only something built from it. `ref.invalidate(installedModsIndexProvider)` alone works everything out again from the old list.
+- **A question asked during an install reads the disk** and not the provider, since nothing has been invalidated yet. That is where a patch goes (`test/modal_freshness_test.dart`), and the sibling preview.
 
-A refresh is not something to design around, the one on every return to the window included.
-Over made-up libraries of 100 files a mod, in a debug-mode test, a scan takes:
+**Reading again is cheap, so don't design around it.** The app does it every time the user returns to the window. Measured on made-up libraries of 100 files a mod, in a debug build:
 
-| Mods | First scan | Later scans | Longest hold on the UI isolate |
+| Mods | First time | After that | Longest hold on the window |
 |---|---|---|---|
 | 100 | 70 ms | 30 ms | 5 ms |
 | 300 | 220 ms | 92 ms | 15 ms |
 | 1000 | 700 ms | 310 ms | 50 ms |
 
-Building the index over it is **under 1 ms**.
+`installedModsIndexProvider` adds less than 1 ms.
 
-**The in-game keys are read on a worker isolate** (`readKeybinds`), every folder's in one go: the listing of each mod's files, their stamps, and the parse of the `.ini` files that changed.
-A first scan parses every `.ini` of the library, and on the UI isolate that holds the window for about 0.4 seconds at 1000 mods.
-
-**An unchanged rescan publishes nothing.** `rescan()` compares what it read with what it holds (`listEquals` over `ModInfo`'s value equality) and keeps the old list when they match, so a rescan that found nothing changed doesn't rebuild the grid.
-`library-screen.md` §4 is what that guard costs when a field escapes it.
-
-**One walk at a time.** At launch the provider is read from two places within a frame of each other — the bulk update check's plan reads it from above the pages, then the Library page mounts and asks for a scan of its own.
-A `rescan()` that finds a scan already running waits for it rather than starting a second walk of the same folder alongside, and waits until it is published — the caller's next act is to read the library, and a rescan that returned early would hand the grid an empty list to draw.
-Then it walks once more, or joins a walk that started after it began waiting: the running walk may have read the folder before the caller's change, as a scan on return to the window does midway through a bulk Enable. A walk that finds nothing changed publishes nothing, so the extra walk costs one scan.
-
-**A scan never overwrites an edit or an invalidate that came in while it was walking.** A rename or a delete (`put`) publishes what it already knows, and an invalidate after an install or an update starts a new read of the folder, so a walk that started before either is the older answer however late it lands.
-It isn't published, failed or not, and another walk reads the folder as it is now, until a walk ends with nothing come in while it ran. That holds for the read an invalidate starts too: an edit made during it is followed by a walk, rather than kept, since the edit's list was built from the library as it was before the invalidate.
-
-`folder_contents.dart` excludes `.zzz-mod-manager/` throughout: a sidecar image
-counted as a shipped resource would make a patch look complete.
+- **Hotkeys are read on another isolate** (`readKeybinds`). The first time, every `.ini` is parsed, and that would freeze the window for about 0.4 seconds at 1000 mods.
+- **A rescan that finds nothing new changes nothing**, so the grid isn't drawn again. It compares whole `ModInfo` values ([`library-screen.md`](library-screen.md) §4).
+- **A `rescan()` never runs next to another scan.** It waits for the one that is running and then scans once more, or joins one that started in the meantime. The running one may have read the folder before the caller's change. `rescan()` returns when the result is there, since that is what the caller reads next.
+- **A scan never overwrites a newer change.** A rename or a delete puts its result in the list directly (`put`), and an install invalidates it, which starts a new scan at once. A scan that was already running then is thrown away, and the folder is read again until nothing has come in between.
+- **A development build skips a mod whose folder leads outside the sandbox**, and logs it ([`dev-sandbox.md`](dev-sandbox.md)).
 
 ## 4. The GameBanana client (`services/gamebanana/`, `services/http/`)
 
-Read-only client for `apiv13` — browse, search, mod detail, category tree. Read
-[`gamebanana-api.md`](gamebanana-api.md) before writing any request.
+**`GameBananaClient` is the only way to ask GameBanana something.** It only reads, and only JSON; downloading a file is [`downloads.md`](downloads.md). Get it from `gameBananaClientProvider` and never make one, since all of them have to share the cache. Read [`gamebanana-api.md`](gamebanana-api.md) before writing a request.
 
-- **`GameBananaClient`** — the only public entry point, reached via
-  `gameBananaClientProvider` (never construct one in a widget: the response cache
-  is meant to be shared). **JSON GETs only** — file downloads belong to
-  [`downloads.md`](downloads.md).
+**One method per endpoint, and nothing else:** `browseMods`, `searchMods`, `topSubs`, `modProfile`, `modsMulti`, `modUpdates` and `categories`. That keeps the work small when the API changes. Two things that look forgotten aren't:
 
-  **One method per endpoint, and no method that isn't an endpoint.** The whole
-  surface is `browseMods`, `searchMods`, `topSubs`, `modProfile`, `modsMulti`,
-  `modUpdates`, `categories` — plus `close`. That is the rule that keeps upkeep
-  proportional when the API changes, and two consequences of it are easy to
-  misread as gaps:
+- **A mod's files come with `modProfile`** (`GbMod.files`, `archivedFiles`). A call of their own would ask twice for the same thing.
+- **A link is turned into an id in `utils/gamebanana_url.dart`**, outside the client. The scan needs that without a connection ([`origin-tracking.md`](origin-tracking.md#3-the-offline-backfill)). A `/dl/<id>` link has the id of a file, so it gives no mod.
 
-  - **There is no file-list call.** GameBanana returns a mod's files *inside* its
-    profile (`_aFiles` / `_aArchivedFiles` → `GbMod.files` and
-    `archivedFiles`), so `modProfile` already carries them. A separate `files()`
-    would be a second request for data we are handed.
-  - **There is no by-url call.** A url becomes an id in
-    `utils/gamebanana_url.dart` — pure, and therefore reachable by the offline
-    origin backfill, which is why it lives there rather than here — and callers
-    pass the id.
-- **`HttpTransport`** (`services/http/`) — **the single seam** between our network
-  code and the outside world for JSON, with `PackageHttpTransport` as the real
-  implementation. Every GameBanana test injects a fake through it and runs with no
-  network; if a test here ever needs connectivity, the seam is in the wrong place.
-  `http.Client` exposes no `badCertificateCallback`, so a blanket SSL
-  bypass can't slip in here.
-  - **`ImageFetcher`** is a **second, tiny** seam beside it rather than a `bytes`
-    method on it: `HttpTransport.body` is a decoded `String` precisely because
-    everything above it is JSON, and widening that interface would put a binary
-    body on the one type every GameBanana test fakes. It is not the file
-    downloader either — a preview image is ~115–310 KB and wants a plain GET with a
-    timeout. `fetch` returns **null** on any failure, because every caller's answer
-    is "skip this image": a gallery one short beats an install that reports failure
-    after the mod is already in place.
-- **`GameBananaEndpoints`** — pure `Uri` builders, kept separate so request shapes
-  can be asserted with no transport. Browse is built on `Mod/Index` (not `Subfeed`,
-  which supports neither filters nor sort). **One builder per method above and no
-  others**, so the two files stay in step and neither accumulates a url for a
-  request nobody makes. `Mod/<id>/DownloadPage` is the one the API offers and this
-  app does not use, and the reason is not batching: it returns just the file lists
-  and the trashed/withheld flags, so it is missing four of the six fields the
-  update comparator reads — and a one-id `Mod/Multi` is both complete and *smaller*
-  (measured: 7.7 KB against 8.1 KB). Its captured response and parse test are kept
-  (`test/gamebanana/gb_parse_test.dart`) — evidence about an undocumented API costs
-  nothing, an unused `Uri` builder does.
-- **`GameBananaResponseCache`** — in-memory, keyed by full `Uri`, TTL from the
-  server's `cache-control: max-age` when one is sent. Only Cloudflare's copy sends one
-  (ten minutes, [`gamebanana-api.md`](gamebanana-api.md) §2), so without it our own
-  10-minute default applies. Injected clock. **A user-initiated refresh has to be
-  able to bypass it** — re-issuing the same request otherwise hands back the
-  byte-identical page for ten minutes, i.e. a refresh control that cannot refresh.
-  Keep the bypass scoped to that explicit action.
-- **`GameBananaErrorMapper`** — status + body → typed `GbException`. Backoff is
-  **reactive** (429/503 only); a 400 is never retried, since it means our url is
-  wrong.
-- **`models/gamebanana/`** — `Gb`-prefixed **wire DTOs**, one type per file. Not
-  domain models; `ModInfo`/`ModMetadata` are ours. `GbMod` is deliberately lenient
-  because Index, ProfilePage and Multi return three different subsets of the same
-  object: `idRow` is the only required field, and **null means "not in this
-  response", never "zero"** (`files == null` is "not requested", `[]` is "none
-  published").
-- **`utils/gamebanana_url.dart`** — pure `source_url` → mod-id parsing, kept
-  outside the client because the offline metadata backfill runs it during a normal
-  scan with no network. A `/dl/<id>` link is a *file* id and correctly yields null.
-- **`content_filter.dart`** — pure (visibility hint, user setting) → show / blur /
-  omit. The API filters nothing itself, so **this is the entire NSFW filter**.
-  Default is `blur`, the only value wrong in neither direction: `show` would
-  un-blur adult content on a corrupt setting, `hide` would silently empty the grid.
-  `ContentFilterMode.parse` degrades anything unrecognised to `blur` for that
-  reason. Applied to already-fetched records, so toggling re-filters without a
-  request — and a page of the grid can therefore add fewer cards than it fetched.
-- **`file_selection.dart`** — preselects a download **only when the mod publishes
-  exactly one file**; anything else returns no default with a reason the UI shows.
-  Not laziness: [`gamebanana-api.md`](gamebanana-api.md) §6 measured that
-  `_sVersion` is routinely null on *every* file with the version written into
-  `_sDescription`, and that a mod's current files are often a main file plus
-  patchers plus demos. There is no orderable version and no reliable "main file"
-  marker, so any multi-file default would be a guess — and guesses may inform,
-  never drive.
+| Part | Does |
+|---|---|
+| `HttpTransport` | The one connection to the network for JSON. Tests replace it and never go online. It is built on `package:http`, which has no way to switch certificate checks off |
+| `ImageFetcher` | Fetches a small picture. It answers `null` on any failure: a gallery with one picture less is better than an install that fails after the mod has arrived |
+| `GameBananaEndpoints` | Builds the addresses, one per method above, so that they can be tested without a connection |
+| `GameBananaResponseCache` | Keeps answers in memory, for as long as the server says, or 10 minutes when it says nothing |
+| `GameBananaErrorMapper` | Turns a status and a body into a `GbException`. Only a 429, a 503 and an empty answer are tried again. A 400 never is, since it means that our address is wrong |
+| `models/gamebanana/` | GameBanana's data as it is sent, with names in `Gb`. `ModInfo` and `ModMetadata` are ours |
+| `content_filter.dart` | Shows, blurs or hides mature mods |
+| `file_selection.dart` | Picks the file to install, when that is certain |
+
+- **`ImageFetcher` is separate from `HttpTransport`** because the latter gives text, and every test fakes it. It isn't the downloader either: a preview is some 115 to 310 KB, and needs only a plain request.
+- **A refresh the user asks for must skip the cache.** Otherwise it gives back the same page for ten minutes. Skip it for that request only.
+- **`GbMod` needs only its id, and `null` means "not in this answer", never "none".** The lists, the mod's page and `Mod/Multi` each send a different part of a mod. `files == null` wasn't asked for, and `[]` is a mod without files.
+- **`Mod/<id>/DownloadPage` isn't used.** It lacks four of the six fields that an update check reads. `Mod/Multi` with one id has them all and is smaller (7.7 KB against 8.1 KB). Its answer is still in `test/gamebanana/gb_parse_test.dart`, as evidence of an API that nobody documents.
+- **`content_filter.dart` is all there is between the user and mature mods**, since the API doesn't filter. A setting that can't be read counts as blur: "show" would uncover pictures, and "hide" would empty the page without a word. It works on what was already fetched, so changing it needs no request, and a page can show fewer mods than it fetched.
+- **An install chooses a file beforehand only when the mod has exactly one that isn't archived.** The version field is usually empty, and a mod's files are often a main file with patches and demos ([`gamebanana-api.md`](gamebanana-api.md) §6). With more than one, any choice would be a guess, and the screen says why there is none. The update dialog has a rule of its own ([`update-checks.md`](update-checks.md)).
