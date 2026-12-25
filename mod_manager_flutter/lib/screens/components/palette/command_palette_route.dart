@@ -25,7 +25,7 @@ final class PaletteSearchChoice extends PaletteChoice {
 }
 
 /// The command palette as a route on the root navigator, as the Downloads panel is: under the title bar, over a scrim
-/// that covers the sidebar and the page, opening and closing at once (`docs/command-palette.md` §1).
+/// that covers the sidebar and the page, opening and closing at once.
 class CommandPaletteRoute extends RawDialogRoute<PaletteChoice?> {
   CommandPaletteRoute(BuildContext context)
     : super(

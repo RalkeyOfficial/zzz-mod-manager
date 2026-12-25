@@ -19,7 +19,7 @@ import 'palette_actions.dart';
 /// The Downloads row of the palette's Pages, which opens the panel rather than a page.
 enum PalettePanel { downloads }
 
-/// [text] with the ranges [words] match drawn in the accent at 600 (`docs/command-palette.md` §3).
+/// [text] with the ranges [words] match drawn in the accent at 600.
 TextSpan paletteHighlighted(BuildContext context, String text, List<String> words) {
   final mark = TextStyle(color: ZenithPalette.of(context).accent, fontWeight: FontWeight.w600);
   final spans = <TextSpan>[];

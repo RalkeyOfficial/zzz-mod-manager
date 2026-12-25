@@ -1,140 +1,184 @@
 # The command palette
 
-**Scope:** the palette that finds characters, mods, tags, pages and actions from anywhere on the main screen, and the search field in the title bar that opens it: how it opens, what it lists and in what order, the keys, what each result runs and which code it shares, what it does while other work runs, and the All mods tag filter it sets. The look is the canvas's (`design/v3/boards/Palette.dc.html`, and the field on `Main.dc.html`); the rules are here.
+The palette on the main screen that finds a character, mod, tag, page or action by typing.
 
-Status: built, checked in widget tests and renders, not yet in the running app or on Windows.
+| To read about | Go to |
+|---|---|
+| Ctrl K, and when it doesn't open | [§1](#1-opening-it) |
+| What it lists, and when nothing is typed or found | [§2](#2-what-it-lists) |
+| What matches, and in what order | [§3](#3-matching-and-ranking) |
+| The keys, and when Space turns a mod on or off | [§4](#4-the-keys) |
+| What a result does | [§5](#5-what-each-result-does) |
+| The actions, and what isn't offered | [§6](#6-the-actions) |
+| During an update, a bulk action, a check or a launch | [§7](#7-while-other-work-runs) |
+| All mods narrowed to one tag | [§8](#8-the-tag-filter) |
+| What hasn't been tried | [§9](#9-not-yet-tried) |
 
-Not in scope: the character list's filter and All mods' search ([`library-screen.md`](library-screen.md) §2, §16), the right-click menu's keys (§5.1 there), and how the title bar handles the window ([`desktop-integration.md`](desktop-integration.md) §4).
+Not here: the character list's filter and All mods' search ([`library-screen.md`](library-screen.md) §2 and §16), and the title bar ([`desktop-integration.md`](desktop-integration.md) §4). The look is in `design/v3/boards/Palette.dc.html`, and the field's in `Main.dc.html`.
+
+The rules for finding and ordering are in `services/palette_search.dart`, and the rest in `screens/components/palette/`.
 
 ---
 
 ## 1. Opening it
 
-- **Ctrl K, or a press on the search field in the middle of the title bar**, which reads "Search mods, characters and actions" with the shortcut as a keycap. Either opens the palette, and closes it when it is open. The field is a pointer target and takes no keyboard focus, as the window buttons beside it take none; the keyboard has Ctrl K.
-- **One handler owns Ctrl K**, the host's `HardwareKeyboard` handler. Flutter hands a key to every `HardwareKeyboard` handler and to the focus tree whatever the handlers answer, so a second binding in the palette's own field would close it and open it again on one press.
-- **Only the main screen hosts it.** The loading spinner and first-run setup have no library to search: the title bar draws no field there and Ctrl K does nothing. First run's intro names the palette ("Everything in Ctrl K") as part of the app it sets up.
-- **It opens over a page, never over a dialog, the right-click menu, a popover or the Downloads panel**, by Ctrl K or by the field. A dialog owns the keyboard, Edit info's description binds Ctrl K to "insert link" and its key recorder records it, and an action run from under a dialog would change a library the dialog's question is still about. While the palette is open, Ctrl K and the field close it only when nothing is over it, such as the member clash popup a Space press opened.
-- **A drop-down on the page is the exception**: Group by, Browse's chips and Browse's character picker are not routes, so Ctrl K opens the palette over one, and the drop-down closes at the first click, as it does on any click outside it. Only routes keep the palette shut: dialogs, the right-click menu, popovers, Settings' selects and the Downloads panel.
-- **It is a route on the root navigator**, as the Downloads panel is, so it sits under the title bar like every dialog, and the window can still be dragged, maximised and closed. Its scrim (`downloadsScrim`) covers the sidebar and the page. It opens and closes at once, with no transition, as the app's menus do.
-- **It closes before a result runs**, and the host runs the result from its own place under the page, so a dialog the result opens lands on the page and a notification it raises outlives the palette. Space on a mod row is the one thing done with the palette open (§4).
+**Ctrl K or a press on the search field in the title bar opens it, and closes it again.** The field takes no keyboard focus, as the window buttons next to it don't.
+
+- **Only the main screen has it.** During loading and first-run setup there is no library to search, so the title bar has no field and Ctrl K does nothing.
+- **It opens over a page, and not over a dialog, the right-click menu, a popover, a select in Settings or the Downloads panel.** A dialog owns the keyboard: in Edit info, Ctrl K inserts a link in the description and can be recorded as a key. An action could also change the library while a dialog asks about it.
+- **An open drop-down on a page doesn't stop it** (Group by, and Browse's chips and character picker), since those aren't routes. The drop-down closes at the first click.
+- **While something is over the palette**, such as the member clash popup, Ctrl K and the field don't close it.
+- **It lies under the title bar like every dialog**, so the window can still be moved and closed.
+
+**The palette closes before a result runs.** The host runs it from under the page, so a dialog that it opens lands on the page, and a notification outlives the palette. Only Space on a mod works while it stays open (§4).
+
+**One handler owns Ctrl K**, the host's `HardwareKeyboard` handler. Flutter gives a key to those handlers and to the focused field, whatever either answers. A second binding in the palette's own field would close it and open it again with one press.
 
 ## 2. What it lists
 
-The groups come in a fixed order, and a group with nothing in it is not drawn: Characters, Mods, Tags, Pages, Actions. A group shows at most Characters 5, Mods 8, Tags 3, Pages 7 and Actions 8 rows, and the list scrolls when the window is too short for them.
+**The groups always have the same order**, and an empty one isn't shown:
 
-| Group | Searched | Row | Enter |
+| Group | At most | Searched by | Enter |
 |---|---|---|---|
-| Characters | every row of the Library's character list, with or without mods and whatever Hide empty and the list's chips say: the roster, the four built-in categories and Unassigned. By the name the list shows, the agent's own names and aliases, and its members' names and aliases, as the list's filter matches them | the tile, the name, and the list's own "N mods · N active" or "No mods yet" | the Library on that row, as a click on the row does |
-| Mods | every mod in the library, by its name, the character it is filed under as the Library names it ("Ellen Joe", "Sunbringer · Eldreda"), and its tags | its cover or its character's dotted ground, its name, its character with "· <tag>" after it when a word of the query matched only a tag; Active when it is on, Update when this session's check found a newer file | the mod's page |
-| Tags | the library's tags, each once whatever its letter case | a tag icon, the tag, "N mods" | All mods narrowed to the tag (§8) |
-| Pages | the sidebar's pages (Characters, All mods, Updates, Loadouts, Browse, Downloads, Settings), and a Settings section by its whole row ("Settings · Storage"), listed only when a word of the query names the section, so "settings" alone lists the Settings page | the sidebar's icon, the label | goes there as the sidebar's row does; Downloads opens its panel |
-| Actions | §6 | an icon, the sentence | runs it |
+| Characters | 5 | The name in the list, the agent's own names and aliases, and those of its members. Every row of the character list counts, also one that Hide empty or a chip hides | The Library on that character |
+| Mods | 8 | The mod's name, its character as the Library names it ("Sunbringer · Eldreda"), and its tags | The mod's page |
+| Tags | 3 | The tag. Each is there once, whatever its case | All mods, narrowed to the tag (§8) |
+| Pages | 7 | The sidebar's pages, and Settings' sections | That page |
+| Actions | 8 | The action's sentence (§6) | Runs it |
 
-**It searches what a user knows a thing by**: a character's name, a mod's name, a tag, a page. Descriptions, authors, file names and keys are left out: a mod's page and the All mods table show them, and the author is known only once the session holds the mod's page. A member's alias finds the agent's row but not the mods filed under the member, whose line shows the member's name.
+- **It searches what a user knows a thing by.** Descriptions, authors, file names and keys aren't searched. The author is known only once the session has the mod's page.
+- **A member's alias finds the agent**, but not the member's mods, whose line has the member's name.
+- **A Settings section is searched by its whole row**, such as "Settings · Storage", but listed only when a word names the section. So "settings" gives just the Settings page.
+- **When a word matches only a tag, the mod's row shows that tag.**
+- **A mod's row shows only Active and Update**, since those are what the palette's keys act on. Update means that a check in this session found a newer file.
 
-**A mod row says only what the palette's keys act on.** Active is what Space changes and Update is what "Update N mods" acts on; Which file?, Not tracked and the rest of the status badge stay on the card and the mod's page. Update is the card's "Newer file" in the canvas's shorter word, and like it shows only after a check this session.
+**With nothing typed**, it lists up to three favourite mods (those that are on first, then A to Z), all pages, and the general actions that can run now. It keeps no history. That would be one more thing to store and to clean up, for mods that the favourites and two letters already find.
 
-**With nothing typed**, it lists up to three favourite mods under Favorites, those that are on first and then A to Z, every page, and the global actions that can run now. It keeps no history: recent items would be a new thing to store and to clean up as mods go, for a list that the favourites and a two-letter query already reach.
+**With nothing found**, it offers to search GameBanana for the text. Browse opens on that search, with its chips and sort as they were, and a pasted mod link shows that mod. It is offered only then, since next to real results it would bury them, and not after a `>` (§3).
 
-**With nothing found**, it says "No results for “<query>”", suggests a character, a mod's name, a tag or an action, and offers one row, "Search GameBanana for “<query>”", which opens Browse's grid searching for that text with its chips and sort as they were. A pasted mod link shows that mod, as it does in Browse's own box. The row is there only when nothing else matched, since beside real results it would bury them.
-
-**Before the library's first read**, characters show without their counts, which would all read "No mods yet", Mods and Tags are empty, and the actions that need the library are absent.
+**Before the library is read**, characters have no counts, and mods, tags and the actions that need the library are absent.
 
 ## 3. Matching and ranking
 
-- **Every word of the query must match** somewhere in the entry, in any order, so "maid winter" finds Winter Maid Uniform. Case is ignored; accents are not folded.
-- **A word matches where a word of the text starts**: when it equals the text, starts its first word, or starts one of its later words, in that order of preference. A word is a run of letters and digits, in any script: every other character (a space, `-`, `+`, `"`, `[`, `★` and the rest) ends one. Words also split where a lower-case letter or a digit meets an upper-case letter or a letter meets a digit, so "maid" finds `EllenMaidOutfit` and `Ellen+Maid`. The query splits the same way, so "[nsfw]" finds `[NSFW] Ellen Maid`.
-- **Nothing matches inside a word, and nothing is fuzzy.** "ell" sits inside eight roster names (Belle, Norma Hollowell, Seth Lowell and five more) where the user means Ellen, and a subsequence match turns every short query into noise over a roster of nearly seventy and a library of hundreds, with highlighted letters that are not the ones typed.
-- **A match in a mod's name beats one in its character's line, which beats one in a tag**, and for a character its name beats its own aliases, which beat its members' names. A mod called "Ellen Swimsuit" filed under someone else ranks above Ellen's own mods for "ell".
-- **Ties break on what the user cares about**: characters with mods before those without, then in the character list's order; mods that are on, then those with an update, then favourites, then by name; tags by how many mods carry them, then A to Z; pages in the sidebar's order; actions as §6 lists them.
-- **The order is fixed while the query stands.** It is worked out when the query changes and when the library's set of mods, their names, characters, members or tags change, never when a mod is turned on or off. Badges and counts read live, so turning a mod on with Space never moves a row from under the cursor. A typed change puts the current row on the first row. When the list is worked out again because the library changed under a standing query, the current row stays on its entry if it is still listed, and goes to the first row otherwise. A row the current row lands on by itself was reached by no arrow key, so Space types a space again there. Either way the list scrolls to keep the current row in view, so Enter never runs a row out of sight.
-- **A query that starts with `>` lists only the global actions**, filtered by what follows, and the footer says "Actions only".
-- **The matched letters are drawn in the accent, at 600**, in every line a row draws.
+**Every word that was typed has to match the start of a word**, in any order, so "maid winter" finds Winter Maid Uniform. Upper and lower case are the same. Accents aren't.
+
+- **A word is a run of letters and digits**, in any script. It also ends where a small letter or a digit meets a capital, and where a letter meets a digit. So "maid" finds `EllenMaidOutfit` and `Ellen+Maid`.
+- **The query is split in the same way**, so "[nsfw]" finds `[NSFW] Ellen Maid`.
+- **Nothing matches inside a word, and nothing is fuzzy.** "ell" is inside eight names of the roster, such as Belle and Seth Lowell, where the user means Ellen. Fuzzy matching makes every short query noise.
+
+**What comes first in a group** goes by the best place that each word matches (`_score`):
+
+1. **The field.** For a mod: its name, then its character, then a tag. So "Ellen Swimsuit" filed under someone else comes before Ellen's own mods for "ell". For a character: the name in the list, then its own names and aliases, then its members'.
+2. **The place in the field:** the whole text, then its first word, then a later word.
+3. **For equal matches**, the order in the table below.
+
+| Group | Order |
+|---|---|
+| Characters | With mods first, then as in the character list |
+| Mods | On, then with an update, then favourites, then by name |
+| Tags | The most mods first, then A to Z |
+| Pages | As in the sidebar |
+| Actions | As in §6 |
+
+**With several words, their places are added up.** So "maid seed" puts a mod called Maid that is filed under Seed before one called Summer Maid Seed that is filed under someone else. A name of several words, typed in full, doesn't count as the whole text, since each word is matched by itself.
+
+**The order stands still until the query changes, or the library's mods, names, characters, members or tags do.** Turning a mod on or off changes its badge but never moves a row, so Space can't move a row away from under the user.
+
+- **After typing, the first row is the current one.** After a change in the library, the current row stays if it is still listed. Otherwise the first row is current, and Space types a space again (§4).
+- **An arrow key, typing or a change in the library scrolls the current row into view**, so Enter doesn't run a row that moved out of sight.
+
+**A query that starts with `>` lists only the general actions**, and the text after it searches them.
 
 ## 4. The keys
 
 | Key | Does |
 |---|---|
-| Up, Down | move the current row, skipping the group labels, wrapping past either end and keeping the row in view |
-| Enter | the current row's Enter (§5), then closes. With no row, nothing |
-| Space | on a mod row reached with Up or Down, turns the mod on or off and leaves the palette open. Anywhere else, types a space |
-| Escape, Ctrl K | close, whatever is typed |
-| Tab, Shift+Tab | stay in the field |
-| A click on a row | its Enter. The pointer over a row paints it and does not move the current row |
-| A click elsewhere in the palette | nothing: the keys stay with the field |
+| Up, Down | Moves the current row, and wraps at both ends |
+| Enter | Runs the current row and closes (§5) |
+| Space | On a mod's row that was reached with Up or Down: turns the mod on or off, and the palette stays open. Anywhere else: types a space |
+| Escape, Ctrl K | Closes, whatever is typed |
+| Tab, Shift+Tab | Nothing: the field keeps the focus |
+| A click on a row | The same as Enter on it. Pointing at a row doesn't make it current |
+| A click elsewhere in the palette | Nothing: the keys stay with the field |
 
-**Space turns a mod on or off only after an arrow key, and only on a mod row.** The field is a text field, and a query such as "winter maid" needs its space. An arrow key takes the list in hand; typing, deleting or pasting gives the field back. The footer shows the Space hint only while Space would act, and calls Enter "Run" while an action is current. Holding Space acts once.
+**Space acts only after an arrow key**, since a query such as "winter maid" needs its space. Typing, deleting or pasting gives Space back to the field. The footer shows the hint only while Space would act, and holding it acts once.
 
-Rejected: Space as a toggle at all times, as the canvas's footer reads, which makes a two-word query impossible. Also rejected: another key for the toggle (Ctrl+Enter, Shift+Enter), a second chord for "do it and stay" that nothing on the canvas draws.
+**It is a press of the mod's own switch**, with everything that comes with that: One at a time, waiting for a write, the F10 reminder, and the member clash popup, which opens over the palette ([`agent-members.md`](agent-members.md) §6.1).
 
-**A toggle is a press of the mod's switch** (§5), with everything a switch press does: One at a time, the member clash popup when turning it on would switch off a mod that covers another member ([`agent-members.md`](agent-members.md) §6.1), opened over the palette, the wait for a write on that mod, the F10 reminder while the game runs, and a report only when it fails.
+Rejected: Space that always toggles, as the board's footer reads, since two words could then not be typed. Also another key for it, such as Ctrl+Enter: that would be a second way to do something and stay, which nothing on the board shows.
 
-## 5. What each result does, and what it goes through
+## 5. What each result does
 
-Every result runs code another control already runs; the palette has no flow of its own.
+**Every result runs code that another control already runs.** The palette has no flow of its own.
 
-- **A character**: the Library's Characters view on that row, counted as the user's own pick (`characterPickedByUserProvider`), so a drop then files under that character as after a click on the row. A mod's page left open is closed. The character list's chips are left as they are. An agent with members opens on the tab used last, as a click on the row does, even when a member's name found it.
-- **A mod**: its page, on Overview (`showModPage`, which Settings' Storage section also uses). Over the Library view on screen when the app is on one, over Characters otherwise, with the mod's character on screen and the mod selected, so Back lands on the mod with its details panel open. For an agent with members, the mod's own tab opens when the tab on screen doesn't show it, as `showModInCharacters` does.
-- **Space on a mod**: the switch's own press (`pressModSwitch`), which the card, the details panel, a mod's page and the right-click menu call.
-- **A tag**: All mods with no search, no chip but All, no folded group and no mod's page, narrowed to the tag (`openAllModsFiltered`).
-- **A page**: the sidebar's own rule (`goToLibraryView`): a Library view picked while on the Library closes a mod's page, and picked from another page returns to whatever the Library showed. Loadouts and Browse switch the page. Settings opens on its first section and a section's row on that section (`openSettings`, which a notification's Open Settings and a mod's History tab also call). Downloads opens the panel (`downloadsPanelRequestProvider`).
-- **Search GameBanana for "…"**: Browse's grid with that text as its search (`marketplaceQueryProvider`, `toGrid`), and Browse's search box shows it.
+- **A character** opens in the Library like a click on its row (`characterPickedByUserProvider`), so files that are dropped next go to that character. An open mod's page closes, and the list's chips stay. An agent with members opens on the tab used last, also when a member's name found it.
+- **A mod** opens on its page's Overview (`showModPage`), over the Library view that is on screen, or over Characters from another page. Back lands on the mod, selected. For an agent with members, the mod's own tab opens when the one on screen doesn't show it.
+- **Space on a mod** is `pressModSwitch`, as for a card.
+- **A tag** opens All mods with only that tag set: no search, no other chip, no folded group (`openAllModsFiltered`).
+- **A page** follows the sidebar's rule (`goToLibraryView`). Picking a Library view while on the Library closes a mod's page. From another page it returns to what the Library showed. A Settings section opens Settings there (`openSettings`), and Downloads opens its panel.
+- **Search GameBanana** opens Browse's grid with the text in its search box (`marketplaceQueryProvider`, `toGrid`).
 
 ## 6. The actions
 
-An action is listed only when it can run now, and runs what its button runs. It checks again when it runs, since the list stands still while the query does (§3), and does nothing when it no longer applies.
+**An action is listed only when it can run now, and asks again when it runs.** The list stands still while the query does (§3), so by then it may no longer apply, and it then does nothing.
 
-**For the character the query names.** When the Characters group holds exactly one row, found by its own name or one of its own aliases, that character's actions follow in the Actions group, so a change to someone's mods is offered only when the query names one character. A member's name finds the agent but offers none, and so does a query that names a member beside the agent ("sunbringer eldreda"): "every mod for Sunbringer" reaches past the member typed. Not in `>` mode, which has no character row. In this order:
+### For one character
 
-| Action | Listed when | Runs |
-|---|---|---|
-| Turn on <mod> for <short name> | one of the character's mods that is off is a row of the Mods group, and no bulk action runs; <mod> is the first such row | turns that mod on (`setModOn`), the switch's flow with the state named, so a press after the mod is already on does nothing |
-| Find <full name> mods on GameBanana | the row is an agent, not a category or Unassigned | what the character header's Find mods does (`showBrowseFor`): Browse's grid on that agent, with the search cleared and the sort kept ([`library-screen.md`](library-screen.md) §3) |
-| Turn off every mod for <short name> | the character has a mod that is on, every such mod is a row of the Mods group, and no bulk action or switch press is under way | the selection bar's Disable over those mods (`bulkDisable`, run through `runBulkAction`) |
-
-The first names the mod it turns on, so Enter on it is the user's choice and not a guess acted on, and it is never the row the palette lands on: the character's row is above it. Every mod the last one turns off is a row above it with its Active badge, as All mods' bulk actions reach only the rows that are shown ([`loadouts.md`](loadouts.md) §5.4): a character with more mods on than the Mods group shows gets no such row. It turns off only the mods that were those rows, those that are on when it runs, so a mod of the character turned on since the list was made, which was never a row, stays on.
-
-**Global**, in this order:
+**These come first, when the query finds just one character, and finds it by its own name or alias.** A member's name offers none, also next to the agent's ("sunbringer eldreda"), since "every mod for Sunbringer" would reach past that member. In this order:
 
 | Action | Listed when | Runs |
 |---|---|---|
-| Check all for updates | no check runs and some mod can be checked | the header button's whole-library check (`LibraryActionsHost.checkForUpdates`) |
-| Update N mods | some mod has a newer file to install and is not already in an update run | the Update N button's list (`openUpdateList`); the list's own Update is the press that starts the run ([`update-runs.md`](update-runs.md) §3) |
-| Launch game | no launch is starting | the sidebar's Launch game (`launchGame`) |
-| Show favorite mods | some mod is a favourite | All mods on Favorites (`openAllModsFiltered`) |
-| Show mods that can't be checked | some mod needs attention | All mods on Can't be checked (`openAllModsFiltered`) |
+| Turn on <mod> for <short name> | A mod of the character that is off is listed under Mods, and no bulk action runs. It is the first such mod | `setModOn`: a mod that is on by then stays on |
+| Find <full name> mods on GameBanana | It is an agent, not a category or Unassigned | Find mods, as in the character's header (`showBrowseFor`, [`library-screen.md`](library-screen.md) §3), but always on Everything for an agent with members |
+| Turn off every mod for <short name> | The character has a mod on, all of those are listed under Mods, and no bulk action or switch press is under way | The selection bar's Disable (`bulkDisable` through `runBulkAction`) |
 
-**No verb acts on a mod but the switch.** Favourite, Edit info, Open in file explorer, Check for updates, Reinstall, Update tracking, Make this a patch for…, Remove patch and Delete belong to a mod's page, its panel and its right-click menu: a row for every verb of every mod would bury the results, and Delete would sit one Enter from a loose match.
+- **The short name is "Ellen", and the full one "Ellen Joe".**
+- **Turn on names its mod, and is never the first row**, so Enter is the user's choice and not a guess.
+- **Turn off reaches only the mods that were listed**, as All mods' bulk actions reach only rows that are shown. A character with more mods on than Mods can show doesn't get it. A mod that was turned on since and wasn't listed stays on.
 
-**Not offered:**
+### General
 
-- Applying a loadout. Apply shows the whole setup it makes before the press and has no Undo ([`loadouts.md`](loadouts.md) §5.4, §5.5), and a row can show neither; the Loadouts page is one Enter away under Pages. Loadouts are not searched by name either: the page that lists them is where Apply is.
-- Turning off every mod in the library, which one Enter on a loose query would do with no Undo where All mods asks for the mods to be ticked first.
-- Showing the mods with a newer file, which is the Updates page, under Pages.
+| Action | Listed when | Runs |
+|---|---|---|
+| Check all for updates | No check runs, and some mod can be checked | The header's check (`LibraryActionsHost.checkForUpdates`) |
+| Update N mods | Some mod has a newer file to install, and isn't in an update run. A mod can have the Update badge without a file to install | The Update N button's list, where Update starts the run (`openUpdateList`, [`update-runs.md`](update-runs.md) §3) |
+| Launch game | No launch is starting | `launchGame` |
+| Show favorite mods | Some mod is a favourite | All mods on Favorites |
+| Show mods that can't be checked | Some mod needs attention | All mods on Can't be checked |
+
+### Not offered
+
+- **Anything for one mod but its switch**, such as Edit info or Delete. A row for each would bury the results, and Delete would be one Enter from a loose match.
+- **Applying a loadout.** Apply shows the whole setup before the press and has no Undo ([`loadouts.md`](loadouts.md) §5.4 and §5.5), and a row can show neither. Loadouts aren't searched by name either, and their page is listed under Pages.
+- **Turning off every mod in the library**, for the same reason: one Enter, with no Undo.
+- **The mods with a newer file.** That is the Updates page.
 
 ## 7. While other work runs
 
-- **A write on a mod** (an update, a reinstall, a restore, an install into it): Space on that mod waits for the write and then lands, as the switch's press does, and its Active badge changes when it lands. "Turn off every mod for <name>" leaves a mod being written as it is and names it, as the selection bar's Disable does. "Update N mods" counts the mods not already in a run, and its list adds those.
-- **A bulk action from the All mods selection bar or a loadout's Apply**: Space on a mod row reached with an arrow key does nothing, types nothing and keeps the list in hand, and its hint is hidden, as the switches are greyed out, and "Turn on <mod> for <name>" is not listed.
-- **A bulk action or a switch press still landing**: "Turn off every mod for <name>" is not listed, and is refused if one started after the list was made. A Space press while another press lands waits its turn, as a second click on a switch does. A press that waits, behind a write or an earlier press, and then needs the member clash popup is dropped when the palette has closed meanwhile: nothing changes, as with the Library's own press when its page is gone.
-- **A check for updates**: Check all for updates is not listed, and Update badges appear as the verdicts land.
-- **A launch starting**: Launch game is not listed, and the sidebar's button is off while a start from the palette runs, as a check button is off while another check runs.
-- **A failure** of anything the palette ran is a notification drawn above the palette and the page, since notifications sit above the navigator.
+| Under way | What the palette does |
+|---|---|
+| **A write on a mod**, such as an update | Space waits for the write, as the switch does. "Turn off every mod" leaves that mod as it is and names it. "Update N mods" doesn't count mods that are in a run |
+| **A bulk action or a loadout's Apply** | Space on a mod's row reached with an arrow key does nothing, and types nothing. Neither "Turn on" nor "Turn off every mod" is listed |
+| **A switch press that hasn't landed** | "Turn off every mod" isn't listed, and is refused if the press came after the list. Another Space waits its turn |
+| **A check for updates** | Check all isn't listed. Update badges appear as results come in |
+| **A launch** | Launch game isn't listed, and the sidebar's button is off |
+
+- **A press that waited and then needs the member clash popup is dropped when the palette has closed**, as the Library drops it when its page is gone.
+- **When something fails, the notification is drawn above the palette.**
 
 ## 8. The tag filter
 
-All mods can be narrowed to one tag. The palette's Tags group sets it, and so does pressing a tag on a mod's details panel or page; while it is on, a selected chip "Tag: <name>" with an × stands after the search box, and pressing it clears the tag. "Show all" on an empty table clears it too, and so does anything that opens All mods on a filter (`openAllModsFiltered`), which the palette's tag row then sets again.
+**All mods can be narrowed to one tag**, from the palette or by pressing a tag on a mod's details panel or page. A chip with the tag shows it, and pressing the chip clears it. So do "Show all" on an empty table, and anything that opens All mods on a filter.
 
-- It composes with the search, the chips and the grouping, and the chips' counts stay the whole table's.
-- A tag is free text the user or a GameBanana page wrote, compared trimmed and without regard to case. Each tag is shown in the spelling Edit info's suggestions show, the first one met, from one count shared with them (`libraryTagCounts`).
-- A Folder missing row has no tags, so a tag hides it.
-- The bulk actions reach only the rows shown, as under any filter.
+- **It works together with the search, the chips and the grouping.** The chips keep counting the whole table.
+- **Tags are compared without case and outer spaces.** A tag is shown in the first spelling met, as Edit info suggests it (`libraryTagCounts`).
+- **A Folder missing row has no tags**, so a tag hides it.
+- **Bulk actions reach only the rows that are shown.**
 
-Rejected: matching tags in the All mods search box. "Maid" would also find every mod with "maid" in its name, so the rows would not be the mods carrying the tag.
+Rejected: finding tags in All mods' search box. "Maid" would then also find mods with "maid" in their name, and not just the mods with that tag.
 
-## 9. Facts that are easy to get wrong
+## 9. Not yet tried
 
-- The contextual actions name the character's short name ("Ellen"); the character's row and Find on GameBanana name the full one ("Ellen Joe").
-- The order is fixed while the query stands; badges and counts are not.
-- The palette's own field binds nothing to Ctrl K.
-- Not yet run on Windows: Ctrl K, and Space not being typed once the palette has handled it. Not yet run with a Ukrainian keyboard layout active: Ctrl K is matched by its logical key.
+- **On Windows:** Ctrl K, and that Space isn't typed after the palette used it.
+- **With a Ukrainian keyboard layout:** Ctrl K is matched by its logical key.
+- **In the running app:** the palette was checked in widget tests and renders.
