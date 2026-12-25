@@ -62,7 +62,7 @@ String xxmiLauncherIn(String launcherFolder) => p.join(launcherFolder, 'Resource
 ///
 /// Case is ignored because ZZMI under Wine sees a case-insensitive disk while
 /// Linux does not. An exact `Mods` wins when both spellings exist. Synchronous,
-/// since `ConfigService` works it out while loading (`docs/shader-fixes.md` §1).
+/// since `ConfigService` works it out while loading (`docs/configuration.md`, Picking the ZZMI folder).
 String linksFolderIn(String zzmiRoot) {
   final root = p.normalize(zzmiRoot);
   final exact = p.join(root, 'Mods');
