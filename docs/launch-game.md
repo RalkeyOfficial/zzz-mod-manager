@@ -1,195 +1,250 @@
 # Launch game
 
-The sidebar's **Launch game** button starts the game through the XXMI Launcher, so a user who has just turned mods on doesn't have to find the launcher themselves. It sits in the ZZMI card, under the reminder to press F10 after changes. The app never presses F10 itself ([`mod-reload.md`](mod-reload.md)).
+How the sidebar's **Launch game** button starts the game with mods, on Windows and on Linux.
+
+| To read about | Go to |
+|---|---|
+| Which program it starts | [What it starts](#what-it-starts), [Arguments](#arguments) |
+| Starting it on Windows | [Windows](#windows) |
+| Wine, Proton and umu-launcher | [Linux](#linux) |
+| The game's window opens and closes at once | [When the game closes itself under umu](#when-the-game-closes-itself-under-umu) |
+| Why the screen stays on during the game | [Keeping the screen awake](#keeping-the-screen-awake) |
+| What the user is told | [What the button reports](#what-the-button-reports) |
+| Knowing that the game runs | [Whether the game is running](#whether-the-game-is-running) |
+| What isn't built or tried | [Not done](#not-done) |
+
+Not here: F10, which the user presses in the game ([`mod-reload.md`](mod-reload.md)), and how the first run finds these settings ([`first-run.md`](first-run.md) §4).
+
+---
 
 ## What it starts
 
-The XXMI Launcher, never the game's own exe. XXMI is what injects ZZMI into the game, so a game started any other way runs without mods.
+**The button starts the XXMI Launcher, never the game itself.** XXMI is what puts ZZMI into the game. Started in any other way, the game has no mods.
 
-The launcher sits next to ZZMI in every XXMI install: `<XXMI>/ZZMI` is the ZZMI folder and `<XXMI>/Resources/Bin/XXMI Launcher.exe` is the launcher. So with nothing chosen, the button starts the `XXMI Launcher.exe` beside the configured ZZMI folder (`xxmiLauncherBeside` in `services/shader_fixes/zzmi_layout.dart`). The folder names are matched in exact case, since XXMI's own installer writes them.
+**With nothing chosen, it is the launcher next to the ZZMI folder.** An XXMI install normally has this layout: `<XXMI>/ZZMI`, and `<XXMI>/Resources/Bin/XXMI Launcher.exe` (`xxmiLauncherBeside`). The names are matched in exact case, since XXMI's installer writes them.
 
-**Settings › Launching › XXMI Launcher** shows the file that will start and can choose another, stored as `launch_target` ([`configuration.md`](configuration.md)). Reset clears it and goes back to the launcher beside ZZMI. A chosen file that has gone is reported as gone; the button never falls back to the other one behind the user's back.
+- **The user can choose another file**, in Settings › Launching › XXMI Launcher (`launch_target`), and Reset goes back. When the chosen file is gone, the button says so. It never starts the other one instead.
+- **With no launcher at all, the button asks for one**, saves the answer and starts the game. The user doesn't have to visit Settings first.
+- **The path is used exactly as it was picked**, with its links and without tidying it up. XXMI finds its settings from the path it was started with, and some setups run it through a link in the game folder.
 
-A chosen path is kept exactly as picked: never resolved through a symlink and never normalised. XXMI finds its config and its importer folders from the path it was started with, and a setup that runs XXMI through a link inside the game folder depends on that path reaching it unchanged.
-
-The first press, with nothing chosen and no launcher beside ZZMI, opens a file picker. The answer is saved and the game starts at once, so choosing is part of launching rather than a separate trip to Settings.
-
-The app doesn't look for Heroic, Lutris, Steam or Bottles entries, and doesn't read the game folder from XXMI's config. Each of those would be a second copy of a setup the user already has, and every one of them ends in the same call: XXMI's exe with its arguments, in the game's Wine prefix. The app makes that call itself.
+**The button doesn't use the entries for the game in Heroic, Lutris, Steam or Bottles**, and the app doesn't read the game's folder from XXMI's settings. That would be a second copy of what the user has set up already. All of them end in the same call, XXMI with its arguments in the game's prefix, and the app makes that call itself.
 
 ## Arguments
 
-**Launch arguments** in Settings is one free text field, stored as `launch_arguments`. With the key absent it reads as `--nogui --xxmi ZZMI` (`AppConstants.defaultLaunchArguments`), so a user who never edited it follows any later change to the default. Reset removes the key.
+**Launch arguments in Settings is one line of text** (`launch_arguments`), and is `--nogui --xxmi ZZMI` until the user changes it ([`configuration.md`](configuration.md#launching-the-game)). It is saved on Enter or when the field loses the focus, and the button uses what is in the field, saved or not.
 
-- `--nogui` starts the game without XXMI's window, and XXMI exits a few seconds after the game is running.
-- `--xxmi ZZMI` picks the Zenless Zone Zero importer. XXMI also saves it as its active importer.
-- An empty field is kept as empty and opens XXMI's own window, from which the user starts the game.
-- An argument XXMI doesn't know is passed on to the game.
-- XXMI exits with code 0 whatever happened, so its exit code says nothing and is never waited on.
-- An XXMI update that is due shows XXMI's own dialog before the game starts. That is XXMI's flow and the app stays out of it.
+- `--nogui` starts the game without XXMI's window. XXMI closes a few seconds after the game is up.
+- `--xxmi ZZMI` picks Zenless Zone Zero. XXMI remembers it as its choice.
+- With no arguments, XXMI's own window opens, and the user starts the game from there.
+- XXMI passes an argument it doesn't know on to the game.
 
-The field saves on Enter or when it loses focus. The value on screen is what the button uses, even before it is saved.
+Two things to know about XXMI: its exit code is 0 whatever happens, so it says nothing. And when it has an update, it asks about that first, in a window of its own.
 
 ## Windows
 
-The launcher is started with `ShellExecuteW`, with the arguments in `lpParameters` and the exe's own folder as the working directory. That is what a double-click does, which matters here:
+**The launcher is started with `ShellExecuteW`, as a double-click does it**, from its own folder.
 
-- XXMI's manifest asks for administrator rights, so `Process.start` (CreateProcess) fails with error 740. `ShellExecuteW` shows the UAC prompt instead.
-- The path is handed over as it is. A command line through `cmd /c start` would read `&`, `^` and `%` in a folder name such as `R&D`.
+- XXMI asks for administrator rights. `Process.start` fails on that with error 740, and `ShellExecuteW` shows Windows' question.
+- The path isn't part of a command line. With `cmd /c start`, a folder named `R&D` would break it.
 
-Windows refuses nothing by type: a `.lnk` or a `.bat` the user chose starts the way a double-click starts it, with the arguments passed along.
+Any type of file can be chosen. A `.lnk` or a `.bat` starts as with a double-click, and gets the arguments.
 
 ## Linux
 
-XXMI is a Windows program, so the app runs it under Wine or Proton. XXMI starts the game inside its own prefix, so that has to be the prefix the game is installed and set up in. These settings say how, all shown only where `PlatformService.launchesThroughWine` is true:
+**XXMI is a Windows program, so it needs Wine or Proton. It starts the game in its own prefix, so that has to be the prefix the game is installed in.**
 
-- **Use umu-launcher** (`wine_use_umu`): on by default, with where `umu-run` was found beneath it, or a warning when a Proton runner is chosen and it isn't installed. It only matters to a Proton runner, and is shown whichever runner is chosen.
-- **Proton** (`wine_runner`): a select of the builds on the machine, named the way Steam, Heroic and Lutris name them (`dwproton-11.0-5`), since people remember which version they use and not where it lives. System Wine is first, and a folder button beside it picks a build in a place the list doesn't look, which then joins the list. What is stored is the build's file, whose name says which kind it is. In the menu, Proton-GE, Proton-Cachy and DWProton builds carry a Recommended badge, by the folder-name rule in [`first-run.md`](first-run.md) §4 (Recommended builds); the list keeps its order.
-- **Wine prefix** (`wine_prefix`): a folder. Empty means the runner's own default prefix. Settings warns, without refusing, when the folder holds neither `drive_c` nor `pfx/drive_c`: a wrong prefix starts XXMI in a fresh Wine install where the game isn't, and nothing else would say so. For Wine, it also warns about a Proton prefix folder, with `drive_c` only under a real `pfx/`: Wine would build a new prefix at the top of the folder, so the prefix to choose is that `pfx` folder. The folder is checked again each time Settings opens, so a prefix a runner has filled since loses its warning.
+Three settings say how. They show where `PlatformService.launchesThroughWine` is true:
 
-| Runner setting | Program started | Arguments before the exe | Environment added |
-|---|---|---|---|
-| empty | `wine`, from PATH | | `WINEPREFIX` when a prefix is set |
-| a file named `proton`, umu off | that `proton` script | `waitforexitandrun` | `STEAM_COMPAT_DATA_PATH` (the prefix), `STEAM_COMPAT_CLIENT_INSTALL_PATH=~/.steam/steam`, `STEAM_COMPAT_INSTALL_PATH` (the exe's folder), `SteamAppId=0` and `SteamGameId=0` |
-| a file named `proton`, umu on | `umu-run` | | `PROTONPATH` (the folder holding `proton`), `GAMEID=umu-zenlesszonezero`, `WINEPREFIX` when set |
-| any other file | that file, as a wine binary | | `WINEPREFIX` when set |
-
-The menu is filled by `findWineRunners` (`services/wine_runners.dart`), looked for again each time Settings opens:
-
-| Kind | Where | Source shown |
+| Setting | Key | Is |
 |---|---|---|
-| Proton (`<build>/proton`) | `compatibilitytools.d` in `~/.local/share/Steam`, `~/.steam/root`, `~/.steam/steam` and Flatpak Steam's data folder | Steam |
-| Proton | `steamapps/common/Proton*` in every library `libraryfolders.vdf` lists | Steam |
-| Proton | `/usr/share/steam/compatibilitytools.d`, where distro packages install it | System |
-| Proton | `~/.config/heroic/tools/proton` and Flatpak Heroic's | Heroic |
-| Proton | `~/.local/share/lutris/runners/proton` | Lutris |
-| Wine (`<build>/bin/wine`) | `~/.config/heroic/tools/wine` and Flatpak Heroic's, `~/.local/share/lutris/runners/wine`, `~/.local/share/bottles/runners` | Heroic, Lutris, Bottles |
+| **Use umu-launcher** | `wine_use_umu` | On by default. Only matters to a Proton |
+| **Proton** | `wine_runner` | The build to run it with ([the list](#the-list-of-builds)) |
+| **Wine prefix** | `wine_prefix` | The game's prefix ([its layouts](#the-prefix)) |
 
-Flatpak Heroic downloads the same release builds as native Heroic, and they run on the host. The runners of Bottles from Flathub are left out: they rely on libraries the Bottles runtime supplies, so they may not run on a bare host. A build reached by two paths, as `~/.steam/root` usually links to `~/.local/share/Steam`, is listed once. The list is Proton first, then Wine, each in name order with version numbers compared as numbers. A stored runner the scan didn't find is still listed, named by its build folder.
+### What is run
 
-The arguments are always `["<exe>", ...the launch arguments]`, the working directory is the exe's own folder (`Resources/Bin`, as XXMI's own shortcut uses), and the app's environment is inherited.
+| The build | Program | Before the exe | Environment |
+|---|---|---|---|
+| Not chosen | `wine`, from PATH | | `WINEPREFIX`, when there is a prefix |
+| A Proton, umu on | `umu-run` | | `PROTONPATH` (the folder with `proton`), `GAMEID=umu-zenlesszonezero`, and `WINEPREFIX` when there is a prefix |
+| A Proton, umu off | its `proton` script | `waitforexitandrun` | `STEAM_COMPAT_DATA_PATH` (the prefix), `STEAM_COMPAT_CLIENT_INSTALL_PATH=~/.steam/steam`, `STEAM_COMPAT_INSTALL_PATH` (the exe's folder), `SteamAppId=0`, `SteamGameId=0` |
+| Any other file | that file, as a Wine | | `WINEPREFIX`, when there is a prefix |
 
-Proton runs through umu-run by default. umu-run starts it inside the Steam Linux Runtime container its build asks for, sniper for Proton 10 and steamrt4 for Proton 11, so the game gets the libraries the build is made for rather than the system's. That is how Steam runs Proton, what Heroic and Lutris do by default, and the only setup GE-Proton supports.
+A file is a Proton when it is named `proton`. After the exe come the launch arguments. It runs in the exe's own folder, as XXMI's own shortcut does, with the app's environment.
 
-The game id umu-run is given, `umu-zenlesszonezero`, is what lets the game start. Under umu, GE-Proton and the builds based on it start the game through `umu.exe` instead of Proton's `steam.exe`, and the game's anti-cheat (`mhypbase`) crashes on that a second after starting, with XXMI's hooks already in place. The id makes umu-protonfixes apply its fix for the game: `UMU_USE_STEAM=1`, which goes back to `steam.exe`, along with `WINE_DISABLE_VULKAN_OPWR=1` and the game's drive. With it the game runs with mods. The fix ships in GE-Proton 10, dwproton, Proton-CachyOS and UMU-Proton; GE-Proton 7 and 8 don't have it.
+**Use the same Wine or Proton as the game's own launcher.** A prefix is upgraded to whatever ran in it last.
 
-umu-run has to be installed: `umu-launcher` on Arch, the packages from its GitHub releases elsewhere. Its first run needs internet and downloads the runtime into `~/.local/share/umu`, about 195 MB for sniper and 165 MB for steamrt4. Every run after that asks Valve's server for a runtime update and waits for one that is out, and runs offline once a runtime is there. Inside the container only the home folder, `/mnt`, `/media`, `/run/media`, `/opt` and `/srv` are visible, so a game or a mods library anywhere else, such as `/games`, is missing there, and links into it most likely load nothing. That last part is not yet tried.
+### Proton through umu-run
 
-Switched off, Proton starts directly, with the command Heroic runs when UMU is disabled for a game: nothing to install, no network and every folder visible, but on the system's libraries. It always starts the game through `steam.exe`, so it doesn't need the game's fix. Started directly from the app is not yet confirmed.
+**This is the default, since a Proton build is made for the libraries in Steam's runtime and not for the system's.** umu-run starts it in that container: sniper (`steamrt3`) for Proton 10, and `steamrt4` for Proton 11. Steam runs Proton that way, Heroic and Lutris do by default, and GE-Proton supports nothing else.
 
-Started directly, Proton builds that bundle protonfixes, as GE-Proton, dwproton and CachyOS's do, need a game id. Without `UMU_ID`, `SteamAppId` or `SteamGameId`, protonfixes reads the last run of digits out of `STEAM_COMPAT_DATA_PATH`, and a prefix path with no digits, such as Heroic's `Prefixes/HoyoPlay`, raises an error that stops Proton before XXMI starts. The id passed is `0`, as Heroic passes it: no game-specific fixes.
+**The id `umu-zenlesszonezero` is what lets the game start.** Under umu, GE-Proton and builds like it start the game through `umu.exe` in place of Proton's `steam.exe`, and the game's anti-cheat (`mhypbase`) crashes on that after a second. With the id, umu-protonfixes applies its fix for this game: `UMU_USE_STEAM=1`, which goes back to `steam.exe`, with `WINE_DISABLE_VULKAN_OPWR=1` and the game's drive. GE-Proton 10, dwproton, Proton-CachyOS and UMU-Proton have the fix. GE-Proton 7 and 8 don't.
 
-Started directly, Proton has no default prefix and expects a Steam compat-data folder, with the prefix in its `pfx/` child. Prefixes umu has run in, which by default includes Heroic's for Proton games, have a `pfx` link back to the folder itself; Steam's, and Heroic's with UMU off, have a real `pfx/`. Both work. A plain prefix, with `drive_c` and no `pfx`, as Wine and Lutris make it, would get a second prefix built inside it, so Settings warns about that layout while umu is off, and the button refuses to start Proton directly with no prefix at all. umu-run takes either layout. It has a default prefix of its own, `~/Games/umu/umu-zenlesszonezero`, but the game isn't set up there, so the game's prefix still has to be chosen. When umu-run, wine or the proton script can't be run, the start fails and the button says which program it couldn't run.
+- **umu-run has to be installed**: `umu-launcher` on Arch, or a package from its GitHub releases.
+- **Its first run needs internet.** It downloads the runtime to `~/.local/share/umu`, about 195 MB for sniper or 165 MB for steamrt4. Later runs ask for an update and wait for it, and work offline as well.
+- **The container sees only some folders:** home, `/mnt`, `/media`, `/run/media`, `/opt` and `/srv`. A game or a library anywhere else, such as in `/games`, is missing there. Mods linked into it most likely don't load, which hasn't been tried.
 
-A prefix is upgraded to whatever Wine or Proton version last ran in it. Starting XXMI with a different runner than the game's own launcher uses will do that to the game's prefix, so the runner should be the same one.
+### Proton started directly
 
-The launch arguments are split into words without a shell:
+**With umu off, Proton starts with the command Heroic uses without umu.** Nothing has to be installed or downloaded and every folder is visible, but it runs on the system's libraries. It always uses `steam.exe`, so it doesn't need the fix. Not yet confirmed from the app.
 
-- whitespace separates words;
-- `'…'` is literal;
-- inside `"…"`, only `\"` and `\\` are escapes;
-- outside quotes, a backslash escapes the next character;
-- `""` is one empty word, and an unclosed quote runs to the end;
-- there is no `$` expansion.
+**It needs a game id, and the app passes `0`**, as Heroic does, which means no fix for a game. GE-Proton, dwproton and CachyOS's build contain protonfixes. Without `UMU_ID`, `SteamAppId` or `SteamGameId`, that takes the last digits in the prefix's path for the id. A path without digits, such as Heroic's `Prefixes/HoyoPlay`, then stops Proton before XXMI starts.
 
-A chosen file that isn't an `.exe` is the way out for a setup these settings can't express, such as gamescope or a Flatpak runner. An executable script runs directly from its own folder with the split arguments and no Wine environment. A `.desktop` file is refused, because `gio launch` can't pass arguments and they would be silently dropped. So are `.bat`, `.cmd`, `.lnk` and `.msi`, whatever their mode: an NTFS or exFAT mount, which a dual-booting player is likely to have, marks every file executable. A file without the execute bit is refused too.
+### The prefix
+
+**An empty prefix means the runner's own.** Wine and umu-run have one, though the game isn't in umu's (`~/Games/umu/umu-zenlesszonezero`). Proton started directly has none, so without a prefix the button refuses to start it.
+
+A prefix folder comes in three layouts, and a runner given the wrong one builds a new prefix without the game in it:
+
+| Layout | Made by | Wine | umu-run | Proton directly |
+|---|---|---|---|---|
+| `drive_c`, no `pfx` | Wine, Lutris, and Heroic for a Wine game | ✅ | ✅ | ❌ |
+| `drive_c`, with `pfx` linking back to the folder | umu, and so Heroic by default for a Proton game | ✅ | ✅ | ✅ |
+| Only a real `pfx/`, with `drive_c` in it | Steam, and Heroic without umu | ❌ choose the `pfx` folder | ✅ | ✅ |
+
+**Settings warns about a ❌, and about a folder with neither, but doesn't refuse it.** Nothing else would tell the user. It looks again each time Settings opens.
+
+### The list of builds
+
+**The list names builds as Steam, Heroic and Lutris do** (`dwproton-11.0-5`), since people remember the version and not the folder. System Wine is first, then the Protons, then the Wines, each by name with numbers compared as numbers. The folder button picks a build from anywhere else, which is then in the list too. A chosen build that isn't found stays in the list.
+
+`findWineRunners` (`services/wine_runners.dart`) looks each time Settings opens:
+
+| Kind | Where |
+|---|---|
+| Proton (`<build>/proton`) | Steam's `compatibilitytools.d`, in `~/.local/share/Steam`, `~/.steam/root`, `~/.steam/steam` and Flatpak Steam's folder |
+| | `steamapps/common/Proton*` in every Steam library (`libraryfolders.vdf`) |
+| | `/usr/share/steam/compatibilitytools.d`, for a distribution's packages |
+| | `~/.config/heroic/tools/proton`, also of Flatpak Heroic, and `~/.local/share/lutris/runners/proton` |
+| Wine (`<build>/bin/wine`) | `~/.config/heroic/tools/wine`, also of Flatpak Heroic, `~/.local/share/lutris/runners/wine` and `~/.local/share/bottles/runners` |
+
+- **A build that is found by two paths is listed once.** `~/.steam/root` usually links to `~/.local/share/Steam`.
+- **Flatpak Heroic's builds are the same as the normal ones** and run outside it. Those of Bottles from Flathub are left out, since they may need libraries that only its Flatpak has.
+- **Some builds are marked Recommended** ([`first-run.md`](first-run.md) §4).
+
+### How the arguments are split
+
+**The text is split into words by the app, without a shell** (`splitCommandArguments`). Nothing is expanded, `$` included.
+
+- Spaces separate words.
+- `'…'` is taken as it is.
+- In `"…"`, only `\"` and `\\` are special. `""` is an empty word.
+- Outside quotes, a backslash takes the next character as it is.
+- A quote that isn't closed runs to the end.
+
+### A script instead of the launcher
+
+**A setup that these settings can't describe, such as gamescope or a Flatpak, can be a script.** Choose it as the launcher. It has to be executable, runs in its own folder, and gets the arguments but nothing about Wine.
+
+**Refused, for anything but an `.exe`:** a file that isn't executable, and `.bat`, `.cmd`, `.lnk`, `.msi` and `.desktop`. The Windows ones go by name because a disk shared with Windows marks every file as executable. A `.desktop` file can't be given arguments, and they would be lost without a word.
 
 ## When the game closes itself under umu
 
-The symptom: through umu-run the game's window opens and closes about a second later, while Proton started directly runs it. `driverError.log` in the game folder reads `initDriver Failed: Error [4,643,0]`.
+**Symptom:** through umu-run, the game's window opens and closes about a second later. Proton started directly works. `driverError.log` in the game's folder says `initDriver Failed: Error [4,643,0]`.
 
-The game's anti-cheat, `mhypbase`, looks up a name on the network as it starts. When the lookup works, it runs without its kernel driver, as it does under Proton started directly. When the lookup fails, it loads its kernel driver `HoYoKProtect.sys`, which Wine can't load (`ZwLoadDriver failed to create driver …\HoYoProtect: c0000355` in a Proton log), and the game exits.
+**Cause: names can't be looked up inside umu's container.** The game's anti-cheat, `mhypbase`, looks up a name on the network when it starts. When that works, it runs without its kernel driver. When it doesn't, it loads the driver (`HoYoKProtect.sys`), Wine can't (`ZwLoadDriver failed to create driver …\HoYoProtect: c0000355` in a Proton log), and the game exits.
 
-Name lookups that work on the desktop can fail inside the Steam Linux Runtime container umu-run starts Proton in:
+**DNS can work on the desktop and not in the container**, for two reasons:
 
-- The container's glibc asks the nameservers in `/etc/resolv.conf` itself. It has no `nss-resolve`, through which most desktop distributions ask systemd-resolved, so the host's own lookups say nothing about the container's.
-- glibc uses only the first three `nameserver` lines.
+- The container asks the servers in `/etc/resolv.conf` itself. Most desktops ask systemd-resolved (`nss-resolve`), which the container doesn't have, so what works outside says nothing about inside.
+- It uses only the first three `nameserver` lines.
 
-So DNS inside the container is dead when the first three nameservers in `/etc/resolv.conf` don't answer. Two ways seen together on one machine: a systemd-resolved drop-in with `DNS=127.0.0.1` and `DNSStubListener=no`, left behind by a DNS filter that is no longer installed, so nothing listens there; and a VPN, Mullvad, that blocks the router's DNS on the local network. With the stub listener off, `/etc/resolv.conf` lists resolved's servers in an order that can change: with that same drop-in in place, a restart of systemd-resolved moved the VPN's `8.8.8.8` from fourth to second, and lookups worked again. So one setup can work one day and fail the next. The container's version makes no difference: sniper and steamrt4 both fail, in every version tried.
+So it breaks when the first three servers don't answer. On one machine that came from two things together: a systemd-resolved drop-in with `DNS=127.0.0.1` and `DNSStubListener=no`, left by a DNS filter that was gone, and a VPN (Mullvad) that blocks the router's DNS. Without the stub listener, resolved's servers are listed in an order that can change, so the same setup can work one day and fail the next. Restarting systemd-resolved once moved a working server from fourth to second, and lookups worked again with nothing fixed. The runtime's version makes no difference.
 
-The check, with `steamrt3` in place of `steamrt4` for a Proton 10 build:
+**To check it by hand** (`steamrt3` for a Proton 10 build):
 
 ```
 ~/.local/share/umu/steamrt4/_v2-entry-point --verb=waitforexitandrun -- getent hosts sdk.hoyoverse.com
 ```
 
-It prints addresses when DNS works inside the container and nothing when it doesn't. The way out is either to make the first nameservers in `/etc/resolv.conf` answer, which for systemd-resolved means its stub listener on `127.0.0.53`, or to switch umu off in Settings.
+It prints addresses when DNS works in the container, and nothing when it doesn't.
 
-Launch game runs this check itself every time it starts the game through umu-run. It runs beside the game, once the game has started, so it never delays or stops the launch, and it takes about 0.4 seconds once the runtime is downloaded. When the lookup finds no name, getent's exit code 2, or takes longer than 20 seconds, a warning says DNS doesn't work inside umu-launcher, that the game's anti-cheat will close the game, and to fix the system's DNS or turn umu-launcher off in Settings. The warning stays until it is closed, since the user is looking at the game when it arrives. A lookup that works shows nothing. The 20 seconds leave room for a first nameserver that doesn't answer, which glibc waits 5 seconds on for each query.
+**To fix it**, make the first servers in `/etc/resolv.conf` answer, which with systemd-resolved means turning its stub listener on `127.0.0.53` on, or turn umu off in Settings.
 
-The runtime is the one umu runs the Proton build in: the `require_tool_appid` in the `toolmanifest.vdf` beside the build's `proton` script, with umu's own table (`RUNTIME_VERSIONS` in its `umu_runtime.py`) naming the folder, such as `1628350` for `steamrt3` and `4183110` for `steamrt4`. umu's data folder is found the way umu finds it: `$UMU_FOLDERS_PATH/umu`, else `$XDG_DATA_HOME/umu` (`$HOST_XDG_DATA_HOME` inside a Flatpak), else `~/.local/share/umu`.
+### The app's own check
 
-Nothing is shown, and the check is skipped or gives no verdict, when the build has no manifest or names a runtime umu doesn't know, when the runtime's `_v2-entry-point` isn't there yet, as on umu's first run while it downloads the runtime, or when the container can't start or fails with any other exit code. Wine, Proton started directly and a chosen script are never checked. Every verdict is logged with the runtime and getent's exit code.
+**The app runs that command at every start through umu-run, and warns when it fails.** The warning says what is wrong and what to do, and stays until it is closed, since the user is looking at the game.
 
-Not the cause, each tested by a launch that still failed: the game id umu-run is given, `umu-0` and Steam's `umu-4162040` alike; the fix's `WINE_DISABLE_VULKAN_OPWR=1`; the `lsteamclient=d` override umu adds; the variables the container sets; its `os-release`. `UMU_NO_RUNTIME=1` doesn't take Proton out of the container, so a failure with it set doesn't rule the container out.
+- **It never delays or stops the game.** It runs after the game has started, and takes about 0.4 seconds.
+- **It counts as failed when getent finds no name (exit code 2) or takes over 20 seconds.** The container waits 5 seconds for a server that doesn't answer, again for each query, so a slow setup needs that time.
+- **Anything else says nothing**: a build without a manifest or with a runtime that umu doesn't know, a runtime that isn't there yet, as on umu's first run, or a container that doesn't start. The result is in the log.
 
-Not known: which name the anti-cheat looks up, and so whether a DNS filter that blocks HoYoverse's domains stops the game under Proton started directly too. That is not yet tried.
+**Which runtime it is** comes from `require_tool_appid` in the build's `toolmanifest.vdf`, by the table that umu itself has (`RUNTIME_VERSIONS` in `umu_runtime.py`), such as `1628350` for `steamrt3` and `4183110` for `steamrt4`. umu's folder is `$UMU_FOLDERS_PATH/umu`, else `$XDG_DATA_HOME/umu` (`$HOST_XDG_DATA_HOME` in a Flatpak), else `~/.local/share/umu`.
+
+### What it isn't
+
+Each of these was tried, and the game still closed: the ids `umu-0` and `umu-4162040`, `WINE_DISABLE_VULKAN_OPWR=1`, umu's `lsteamclient=d`, the container's variables, and its `os-release`. `UMU_NO_RUNTIME=1` doesn't take Proton out of the container, so failing with it proves nothing.
+
+Not known: which name the anti-cheat looks up. A DNS filter that blocks HoYoverse might therefore stop the game without umu as well.
 
 ## Keeping the screen awake
 
-On Linux, a game started from the button keeps the screen on, and keeps the computer from going to sleep on its own, for as long as the game runs, even after the app is closed. A desktop decides the user is idle from the keyboard, mouse and touch alone, so during controller play the screen would turn off, and Plasma's default of sleeping after 15 minutes on AC would put the computer to sleep mid-game. Sleep the user asks for, from the menu or by closing a laptop's lid, still works.
+**On Linux, a game started from the button keeps the screen on and the computer from falling asleep by itself, for as long as it runs, even when the app is closed.** A desktop looks only at the keyboard, mouse and touch, so with a controller it thinks nobody is there. Plasma would sleep after 15 minutes. Sleep that the user asks for, by the menu or the lid, still works.
 
-Each desktop reads a different lock, so the app starts three programs, each holding one (`awakeLocks` in `services/platform_service_linux.dart`):
+**Every desktop looks at a different lock, so the app starts three programs that hold one each** (`awakeLocks`):
 
-| Program | Lock | Read by |
-|---|---|---|
-| `systemd-inhibit --what=idle --who=Zenith --why="Playing Zenless Zone Zero"` | logind's `idle` | Plasma, for the screen only; Hyprland's hypridle, which then runs none of its idle actions, sleep included |
-| `gnome-session-inhibit --app-id Zenith --reason "Playing Zenless Zone Zero" --inhibit idle` | GNOME's session `idle` | GNOME, for both: gsd-power drops its sleep timer while the session may not go idle. GNOME reads no logind lock |
-| `kde-inhibit --power --screenSaver` | `org.freedesktop.PowerManagement.Inhibit` and `org.freedesktop.ScreenSaver.Inhibit` | Plasma's power manager: the power lock is the one its automatic sleep checks, and the screen lock covers a Plasma without logind. Plasma lists it as "Running Script" with `sh` as the reason, since `kde-inhibit` sets its own label |
+| Program | Works on |
+|---|---|
+| `systemd-inhibit --what=idle` | Plasma, for the screen only, and Hyprland's hypridle, for everything |
+| `gnome-session-inhibit --inhibit idle` | GNOME, for the screen and sleep. It doesn't look at logind's lock |
+| `kde-inhibit --power --screenSaver` | Plasma. Its automatic sleep looks only at the power lock, and the screen lock is for a Plasma without logind. Plasma shows it as "Running Script", since `kde-inhibit` picks that name itself |
 
-A program that isn't installed is skipped, and a lock no running desktop reads holds nothing. `gnome-session-inhibit` with no GNOME session exits at once.
+A program that isn't installed is skipped, and a lock that no desktop looks at does nothing.
 
-Plasma's power manager splits the two: a logind `idle` lock and the screensaver lock stop only dimming, turning off and locking the screen, and its automatic sleep checks a separate lock, which the power lock or a logind `sleep` lock sets.
+**They run next to the game, not around it.** Around it, a missing umu-run would fail inside the lock program, and the button couldn't say what went wrong. `systemd-inhibit` doesn't even start its command when it can't reach logind.
 
-The programs start after the game, beside it rather than around it, so no lock can change the launch. Wrapped around the game, a missing umu-run would fail inside the lock program, out of the app's sight, and the button couldn't say which program it couldn't run. A `systemd-inhibit` that can't reach logind also exits without starting its command at all. The programs are detached like the game, so closing the app doesn't end them.
+### When the lock ends
 
-Each program runs the same watcher (`awakeScript`), a fixed `sh -c` script that receives the runner's process id and the wineserver's path as arguments, so no path is ever pasted into its text. It checks every 5 seconds whether the runner's process is still there, then waits for the prefix's `wineserver -w` where there is one, and the lock ends with it. Wine returns when XXMI exits, a few seconds into the game, and so does Proton started directly: `waitforexitandrun` waits for the prefix before it starts XXMI, not after. The game keeps running in the prefix, and `wineserver -w` returns once the last program in it has exited, so anything else running in that prefix, such as a launcher in the tray, keeps the lock too. umu-run lasts as long as the game, so the watcher waits only for it. A chosen script is watched the same way, and its lock lasts as long as the script: a script that runs Wine itself and returns when XXMI does keeps the lock only for those first seconds.
+**Each program runs a small script (`awakeScript`) that waits for the game to end.** It looks every 5 seconds whether the runner is still there, and then waits for the prefix with `wineserver -w`.
 
-| Runner | wineserver waited on | Prefix it serves |
-|---|---|---|
-| empty | `wineserver`, from PATH | `WINEPREFIX` when a prefix is set |
-| any other wine file | the `wineserver` beside it, else the one on PATH | `WINEPREFIX` when a prefix is set |
-| a file named `proton`, umu off | `files/bin/wineserver` in the Proton build, else the one on PATH | `<prefix>/pfx` |
-| a file named `proton`, umu on, or a script | none | |
+**The second wait is needed because Wine and a direct Proton end when XXMI does**, a few seconds into the game. Proton's `waitforexitandrun` waits for the prefix before it starts XXMI, not after. `wineserver -w` ends with the last program in the prefix, so a launcher in the tray keeps the lock too. umu-run stays as long as the game, so there the first wait is enough.
 
-`wineserver -w` waits only on the prefix's server lock file, so a wineserver of another version works, and it returns at once when no server is running. That is why the one on PATH stands in for a runner with none beside it, such as a wrapper script or a link to a build kept elsewhere. A lock ends up to 5 seconds after the game, plus the few seconds Wine keeps an empty prefix's server.
+| The build | Waits for |
+|---|---|
+| A Wine | the `wineserver` next to it |
+| A Proton, umu off | `files/bin/wineserver` in the build, for `<prefix>/pfx` |
+| Not chosen, or when the one above isn't there | `wineserver` from PATH. Any version works, since it only waits for a lock file |
+| A Proton, umu on, or a script | nothing more. A script that ends with XXMI so loses its lock early |
 
-Measured on Plasma 6.8, through umu-run with dwproton 11: XXMI exits within 9 seconds of the launch while umu-run and the game run on, and Plasma counts both its screen and its automatic sleep as blocked from about 5 seconds after the locks are taken, the delay before it takes a new lock into account. When the game closes, umu-run, the watchers and every lock are gone within one 5-second poll; 3 seconds in the run measured. What other desktops read comes from their source and is not tried, and neither is Wine or Proton started directly.
+The runner's process id and the `wineserver` are given to the script as arguments, never pasted into its text.
 
-Not used:
-- A lock the app holds over D-Bus itself, which is how Heroic does it through Electron: it ends when the app closes, and the game is meant to outlive the app.
-- logind's `sleep` lock, which every desktop's automatic sleep would meet: logind then also refuses sleep the user asks for, from the menu or a laptop's lid.
-- KWin's game controller plugin, which counts controller input as activity. Whenever it decides no app is using the controller, it also makes the controller a mouse and keyboard on the desktop, and it decides that from the controller's `/dev/input/event*` device, while the game under Proton reads `/dev/hidraw*`.
+**Measured** on Plasma 6.8 with umu-run and dwproton 11: XXMI ends within 9 seconds and the game goes on. Plasma counts the locks after about 5 seconds, and all of them are gone within 5 seconds after the game. The other desktops come from reading their source, and neither they nor Wine or a direct Proton have been tried.
+
+### Rejected
+
+- **A lock that the app holds itself**, over D-Bus as Heroic does: it ends when the app is closed, and the game should outlive the app.
+- **logind's `sleep` lock**, which would stop every desktop's automatic sleep: logind then also refuses sleep that the user asks for.
+- **KWin's game controller plugin**, which counts the controller as activity: when it thinks no app uses the controller, it makes it a mouse and keyboard. It would think so here, since it looks at `/dev/input/event*` and the game under Proton reads `/dev/hidraw*`.
 
 ## What the button reports
 
-`PlatformService.launchGame` answers with a `LaunchOutcome`, and the button reports only a failure: a game that starts is its own feedback ([`notifications.md`](notifications.md)).
-While the launcher is being started the button shows it working, once the start has taken 200 ms, and ignores a press, so a slow Proton start can't be started twice. The question for a launcher before it and the container's check after it are not part of that.
-One start at a time from either door: the command palette's Launch game ([`command-palette.md`](command-palette.md) §6) runs the same `launchGame`, which does nothing while another start is under way (`launchStartingProvider`), and the sidebar's button is off while a start from the palette runs.
+**Only a failure is reported.** A game that starts speaks for itself.
 
-| Outcome | Shown |
+| `LaunchOutcome` | The user is told |
 |---|---|
-| `started` | nothing |
-| `notFound` | error: the launcher is gone, with its path |
-| `unsupported` | error: can't start this file, and what to choose instead |
-| `runnerMissing` | error: couldn't run Wine or Proton, with the program it tried |
-| `prefixRequired` | error: Proton started directly needs a prefix, and where to choose one |
-| `failed` | error: couldn't start the game, with the file name |
+| `started` | Nothing, except the warning about [DNS under umu](#the-apps-own-check) |
+| `notFound` | The launcher is gone, with its path |
+| `unsupported` | This file can't be started, and what to choose instead |
+| `runnerMissing` | Which program couldn't be run |
+| `prefixRequired` | Proton without umu needs a prefix |
+| `failed` | The game couldn't be started |
 
-A game started through umu-run also has its container checked for name lookups, and when they fail a warning that stays until closed follows a moment after the start ([When the game closes itself under umu](#when-the-game-closes-itself-under-umu)). `LaunchResult.containerDns` carries that verdict, and the button waits for it only after the launch is done.
-
-The process is started detached and never waited on: the app has no business holding the game's lifetime, and closing the app must not take the game with it.
+- **One start at a time** (`launchStartingProvider`), from the button or from the command palette ([`command-palette.md`](command-palette.md) §6). A slow Proton so can't be started twice.
+- **The button shows that it is working** while the launcher starts, and not while it asks for a file or checks DNS.
+- **The app never waits for the game**, and closing the app doesn't close it.
 
 ## Whether the game is running
 
-`PlatformService.isGameRunning` answers whether a process of the game exists, and the F10 reminder asks it when a mod is switched ([`notifications.md`](notifications.md) §1).
-The game is a process of `ZenlessZoneZero.exe`, under Wine and Proton as on Windows. The match is on that file name and never on `zzz`, which also appears in the app's own `zzz-mod-manager` folder and process.
-Linux reads `/proc/<pid>/cmdline` and takes a process whose first or second argument is a path ending in that file name, the program itself or the file Wine was given. A program that only mentions the file, such as `less ZenlessZoneZero.exe.log`, or a search for its bare name, doesn't count. Windows asks `tasklist` for that image name and looks for a row that starts with it.
-A failed look reads as not running, since the answer only gates a reminder. It is asked once per switch press and is never polled.
-Linux is measured by its matcher alone: the process's command line under Proton has not been read from a running game.
+**`PlatformService.isGameRunning` looks for a process of `ZenlessZoneZero.exe`**, which it is under Wine too. The F10 reminder asks it when a mod is switched ([`notifications.md`](notifications.md) §1), and nothing asks it over and over.
+
+- **Never look for `zzz`**, which is also in the app's own name.
+- **Linux** reads `/proc/<pid>/cmdline` and wants a path that ends in that name as the first or second argument. `less ZenlessZoneZero.exe.log` doesn't count. Not yet compared with a running game.
+- **Windows** asks `tasklist`.
+- **When it can't look, the answer is no.** It only decides about a reminder.
 
 ## Not done
 
-- Tracking the game from the press until it closes, so Launch game can be off while it runs and a launch that quits within seconds can be reported, with the runner's output going to a file in the app-data folder rather than a pipe the app holds, since closing the app must not kill the game.
-- Not yet run on Windows. A declined UAC prompt most likely reports `failed`.
-- No lock on Windows. Whether the game holds one itself is not checked.
-- No lock where the idle daemon honours only Wayland's idle-inhibit protocol, such as sway's swayidle: that protocol needs a window of the app's own. XFCE, Cinnamon, MATE and others get one only where one of the three programs is installed and the desktop reads its lock.
+- **Following the game until it closes.** Launch game could then be off while it runs, and a game that quits within seconds could be reported. The runner's output would go to a file and not to a pipe that the app holds, since closing the app must not end the game.
+- **Not yet run on Windows.** When the user says no to the question for rights, it most likely reports `failed`.
+- **No lock on Windows.** Whether the game has one of its own isn't checked.
+- **No lock on a desktop that only knows Wayland's idle-inhibit**, such as sway with swayidle: that needs a window of the app. XFCE, Cinnamon, MATE and others have one only when they look at one of the three.
