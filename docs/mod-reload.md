@@ -1,87 +1,49 @@
 # Reloading mods in the running game
 
-**The app does not do this. Press F10 in the game.**
+**The app doesn't do this. The user presses F10 in the game.** A version that did was built, measured and removed. This doc says why, so that nobody builds it again.
 
-This file exists so the feature is not built a third time. It was built, it
-never worked, and this is what was measured before it was removed.
-
-> Scope: why pressing F10 for the user is not attempted. Creating and removing
-> the links a reload would pick up is
-> [`app-architecture.md`](app-architecture.md).
+Not here: the links that a reload picks up ([`app-architecture.md`](app-architecture.md)).
 
 ---
 
-## 1. There is no signal file
+## 1. Only a key press reloads mods
 
-3DMigoto does not watch its mods folder. Nothing written there — no
-`.reload_signal`, no `.mod_timestamp`, no touched file — makes it re-read
-anything. The only trigger is the `reload_fixes` hotkey, which XXMI ships bound
-as:
+**3DMigoto doesn't watch its mods folder.** No file that is written there makes it read the mods again. Only its hotkey does, which XXMI ships as:
 
 ```ini
 reload_fixes = no_modifiers VK_F10
 ```
 
-So the whole feature reduces to one act: get an F10 keypress into the game's own
-window.
+So reloading for the user means getting an F10 press into the game's window.
 
 ## 2. What was measured
 
-On KDE Wayland (CachyOS), with the game running under Proton and **KWin itself
-asked which window had keyboard focus** — via a KWin script over D-Bus, because
-every X-side answer turned out to be unreliable:
+**A key press from another program doesn't reach the game reliably.** Measured on KDE Wayland (CachyOS) with the game under Proton. KWin itself was asked which window had the keyboard, with a script over D-Bus, since every answer from the X side was unreliable:
 
 | Step | Result |
 |---|---|
-| `xdotool` finds the game window, on Wayland too | **works** — the game is an XWayland client either way |
-| `xdotool windowactivate` gives it real keyboard focus | **works** — KWin confirms the active window changed |
-| `xdotool key F10` (XTEST) with that focus confirmed | **never arrives** — 0 of 6+ presses |
-| `xdotool key --window <id> F10` (XSendEvent) | never arrives |
-| `ydotool` (`/dev/uinput`, via `ydotoold`) with that focus confirmed | arrives **sometimes** |
-| a **physical** F10 with that same programmatic focus | works every time |
+| `xdotool` finds the game's window | Works, also on Wayland, since the game runs through XWayland |
+| `xdotool windowactivate` gives it the keyboard | Works, KWin confirms it |
+| `xdotool key F10` (XTEST), with the keyboard confirmed | Never arrives, 0 of 6 or more presses |
+| `xdotool key --window <id> F10` (XSendEvent) | Never arrives |
+| `ydotool` (`/dev/uinput`, through `ydotoold`), with the keyboard confirmed | Arrives **sometimes** |
+| A real F10 press, in the same state | Works every time |
 
-Two bugs were found and fixed along the way, and neither was sufficient:
+So the difference is between a sent key and a real one. Which window has the keyboard isn't the problem, since that was confirmed.
 
-- **`KEY_F10` is event code 68; the code sent was 67, which is `KEY_F9`.**
-  `ydotool` speaks event codes, not keysym names. So even a correctly configured
-  Wayland machine pressed the wrong key — indistinguishable, from outside, from
-  the key not arriving.
-- **A failed window search fell through to a blind `xdotool key F10`** and
-  returned success. The window holding focus when someone clicks *Reload* is the
-  mod manager, so the key went into this app; and a blind press cannot fail, so
-  it could only ever be reported as success. Every press, on every machine, said
-  *"Mods reloaded — F10 was sent to the running game"*.
+**`ydotool` takes event codes and not key names**: `KEY_F10` is 68, and 67 is F9. A wrong code looks just like a key that doesn't arrive. With the right code, and the game's window found and in front, a press still doesn't arrive reliably.
 
-With both fixed, the app still did not land a press reliably. A physical key in
-the identical state always works, so the gap is between an injected key and a
-real one — not focus, which was verified.
+## 3. Why it isn't worth more work
 
-## 3. Why it was not worth continuing
+**It would save one key press.** To see whether a mod changed, the user has to look at the game, and then F10 works. The price would be:
 
-To see whether a mod changed you have to look at the game. Once you are looking
-at the game it has focus, and F10 is under your finger. The feature buys **one
-keystroke**, and charges for it with:
+- two extra programs (`xdotool`, and `ydotool` on Wayland), a background service (`ydotoold`), and access to `/dev/uinput`;
+- the game's window coming to the front at every change of a mod, since a key only reaches the window with the keyboard;
+- a message that can't be checked. With the settings that ZZMI ships with (`hunting = 0`, `show_warnings = 0`, `[Logging] calls = 0`), a reload writes and shows nothing. The app could only say that a key was sent, never that the mods were reloaded.
 
-- two external tools (`xdotool`, plus `ydotool` on Wayland);
-- a background daemon (`ydotoold`) and access to `/dev/uinput`;
-- focus stealing on every mod toggle, since a key only reaches a focused window;
-- a success message that cannot be verified — with the shipped ZZMI defaults
-  (`hunting = 0`, `show_warnings = 0`, `[Logging] calls = 0`) a reload writes
-  nothing and prints nothing, so nothing outside the game can confirm one.
+## 4. If it is ever built again
 
-That last point is the structural one. Even a working implementation could only
-honestly claim *a key was sent*, never *mods were reloaded*.
+**First check whether a sent key can reach a game under Proton at all** on the desktop it is for. In §2 it can't reliably, and nothing else matters until it does. Then:
 
-## 4. If it is ever rebuilt
-
-Two things it must not do, both of which the removed version did:
-
-- **Never press a key that was not aimed at a located window.** A blind press
-  goes to the mod manager and reports success.
-- **Never claim a reload.** The strongest true claim is that a key was
-  delivered.
-
-And one thing to check first: whether an injected key can reach a Proton game at
-all on the target compositor. That is the question the table in §2 answers with
-"not reliably", and it is the one that decides whether anything else is worth
-writing.
+- **Never press a key without a window that was found for it.** The window with the keyboard is then the mod manager itself, and such a press can't fail, so it would always be reported as done.
+- **Never say that the mods were reloaded.** At most, a key was sent.
