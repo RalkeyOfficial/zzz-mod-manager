@@ -1,120 +1,139 @@
 # Loadouts
 
-A loadout is a saved setup of which mods are on, applied with one press. This doc owns what a loadout stores, what saving and applying do to the library, how a loadout is changed without applying it, and what happens to mods that are gone, being written or clashing.
+A loadout is a saved setup of which mods are on, applied with one press. This doc has what a loadout stores, what saving and applying do, and what happens to mods that are gone, being written or clashing.
 
-Status: built, checked in widget tests and renders, not yet in the running app or on Windows. The board is `LoadoutsSnapshot` in [`design/v3/`](../design/v3/) ("option B, save and apply only"), with Add to loadout in the `AllMods` board's selection bar. The `Loadouts` board ("option A, edit in place") is kept as the alternative and is not built.
+| To read about | Go to |
+|---|---|
+| Why it exists, and what it is | [§1](#1-why), [§2](#2-what-a-loadout-is) |
+| What was left out on purpose | [§2.1](#21-rejected), [§9](#9-left-out) |
+| How it is stored | [§3](#3-storage) |
+| Saving, and its Undo | [§4](#4-saving) |
+| Applying: order, One at a time, mods that can't be applied | [§5](#5-applying) |
+| Taking a character out, and Add to loadout | [§6](#6-changing-a-loadout-without-applying-it) |
+| When a loadout reads Applied | [§7](#7-what-a-loadout-reads-as) |
+| Copies of one folder, and two ticked mods that clash | [§8](#8-copies-and-clashes) |
+
+The look is in [`design/v3/`](../design/v3/): the `LoadoutsSnapshot` board, and the `AllMods` board for Add to loadout. The `Loadouts` board is an alternative that wasn't built (§2.1).
+
+Checked in widget tests and renders, not yet in the running app or on Windows.
+
+---
 
 ## 1. Why
 
-A user keeps themed sets of mods, a summer set or a Halloween set, and switches between them now and then. Switching by hand means visiting every character. A loadout makes it one press. First run already names the feature ("1 click, whole squad", [`first-run.md`](first-run.md)).
+**A user has themed sets of mods, and now and then switches from one to another.** By hand that means a visit to every character. A loadout makes it one press.
 
 ## 2. What a loadout is
 
-A loadout is a name and a set of mods: exactly the mods that were on when it was saved. **Applying it makes that set the whole setup**: its mods are turned on and every other mod is turned off. A character with none of its mods in the set goes to the default look.
+**A loadout is a name and a set of mods: the ones that were on when it was saved. Applying it makes that set the whole setup.** Its mods go on and all others go off. A character without a mod in the set gets the default look.
 
-- **Vanilla is built in**: a loadout with nothing in it, so applying it turns every mod off. Making it by hand would mean turning every mod off first, which is the chore it saves. It is not stored in `loadouts.json`, is always last in the list, has a translated name, and can't be renamed, duplicated, saved into, deleted or added to; it is not in Add to loadout's menu. Otherwise it applies and reads Applied like any other loadout.
-- **Characters are not stored.** Which character and member a mod belongs to is read from the library when the page is drawn, so a mod refiled after saving shows under its new character. A character with none of its mods in the set is not in the loadout.
-- **An agent with members** keeps one mod per member in a loadout where One at a time is on ([`agent-members.md`](agent-members.md) §6).
+- **Vanilla is built in.** It has no mods, so applying it turns everything off. To make it yourself you would first have to do just that. It isn't in the file, is always last in the list, and can't be renamed, copied, saved into, deleted or added to.
+- **Characters aren't stored as such.** Where a mod is shown comes from the library, so a mod that was moved to another character shows there.
+- **An agent with members** has one mod per member in it where One at a time is on ([`agent-members.md`](agent-members.md) §6).
 
 ### 2.1 Rejected
 
-- **Editing a loadout in a picker** (the `Loadouts` board): a per-character list of mods with tick boxes, radio rows per member under One at a time, and a mod for the whole agent replacing each member's own. That repeats the Library, which already shows the mods' pictures and switches and enforces those rules, in a smaller box that would have to enforce them a second time. A loadout is changed by applying it, switching mods in the Library and saving it again (§4), plus the two small edits of §6.
-- **"Characters not in this loadout: leave them as they are"**, as a setting or the only behaviour. Going from Halloween to Summer would leave on every Halloween mod of a character Summer doesn't include, and the only way out is applying a full setup in between. With the whole setup, the result of Apply never depends on what was on before. What is lost is a partial loadout applied on top of what is on (a "Streaming" set that only turns a few mods off). If that is wanted, it can come back as a setting on each loadout without changing anything else here.
-- **A loadout built on another** ("Summer is Everyday plus these 8 characters"), which would keep the shared characters in one place. More to build and to explain; kept for later if the cost below proves real.
+- **Editing a loadout in a list with tick boxes** (the `Loadouts` board). The Library already does this, with pictures, and the rules of One at a time would have to be built twice. To change a loadout, apply it, switch mods in the Library, and save again. §6 has two small edits that don't need that.
+- **Leaving characters alone that aren't in the loadout.** Going from Halloween to Summer would leave Halloween mods on wherever Summer has none. Now the result never depends on what was on before. It does mean that a loadout can't be put on top of what is on. That could still come as a setting per loadout.
+- **A loadout based on another** ("Summer is Everyday plus these 8"). It is more to build and to explain.
 
-**The cost accepted:** each loadout keeps its own copy of the characters it shares with others. Changing what a character normally wears doesn't reach a loadout saved before; applying that loadout brings the older pick back until it is saved again, and the save window shows that change before it is written.
+**The price: each loadout has its own copy of what it shares with others.** Give a character another everyday mod, and a loadout from before that brings the old one back until it is saved again. The save window shows that change before it is made.
 
-## 3. Storage and identity
+## 3. Storage
 
-- **A mod is stored by its `uid`** ([`metadata-schema.md`](metadata-schema.md)), which survives a rename, an update, a reinstall, a restore and a round trip through the system trash. The folder name does not, which is why the `config.json` maps keyed by folder name are not the model here.
-- **Each entry also keeps the mod's name, character and member as they were at saving.** They are read only when the mod is not in the library, so a gone mod can still be named on its character's row (§5.3).
-- **A mod without a `uid`** (its sidecar could not be written) cannot be saved into a loadout. The save window names it as left out, and Add to loadout (§6) names it in a warning and adds the rest.
-- **The file is `<appData>/loadouts.json`**, with its own `schema_version`, written like `config.json`: a temporary file flushed and renamed over it ([`configuration.md`](configuration.md)). It is a separate file because one value of the wrong type in `config.json` fails the whole load ([`migrations.md`](migrations.md)), and a loadout must not be able to cost the user their settings.
-- **A `loadouts.json` that cannot be read is never overwritten.** The page says it can't be read, and saving, renaming and deleting are refused until it can, so a write never replaces loadouts the app failed to read.
-- The Rename to Zenith phase moves the whole app-data folder, `loadouts.json` with it.
+- **A mod is stored by its `uid`** ([`metadata-schema.md`](metadata-schema.md)). That stays the same when it is renamed, updated, reinstalled, restored, or put back from the trash. A folder's name doesn't.
+- **Its name, character and member are stored as well**, as they were at the save. They are for a mod that is no longer in the library, so it can still be named. The name also picks between copies (§8).
+- **A mod without a `uid`** (its sidecar couldn't be written) can't be in a loadout. The save window and Add to loadout name it and go on with the rest.
+- **The file is `<appData>/loadouts.json`**, with its own `schema_version`, and is written like `config.json` ([`configuration.md`](configuration.md)). It is apart from that file, since one wrong value there can make the whole file fail ([`migrations.md`](migrations.md)).
+- **A `loadouts.json` that can't be read is never written over.** The page says so, and every change is refused until it can be read.
 
 ## 4. Saving
 
-"Save what's on as a loadout" makes a new loadout, and "Save what's on into Summer" replaces Summer's set. Both record every mod that is on, in every character and category, Unassigned included. Saving never changes the game.
+**A save takes every mod that is on, in every character and category, Unassigned included.** It makes a new loadout or replaces the set of an existing one, and never changes the game.
 
-- **The save window shows what changes** for each character before anything is written: what goes into the loadout and what leaves it. Characters whose mods already match are counted, not listed.
-- **A save always takes in characters that weren't in the loadout.** With Apply setting the whole setup, a save that left out a character with mods on would make applying right after the save turn those mods off.
-- **A mod being written** (an update, a reinstall, a restore, a patch put in or taken out) is saved as it will be when its write ends: a write turns a mod off and back on, so reading it mid-write would drop it.
-- **Neither save can be pressed before the library's first scan, while a bulk action runs, Apply included, or while a switch press is in flight**, since a save then would store an empty or half-applied setup.
-- A name must not be empty or match another loadout's, ignoring case: Add to loadout (§6) picks a loadout by name. Vanilla's name is not checked against, since it is translated and is never a choice in that menu.
-- **Saving into a loadout has Undo**, on the notification that confirms it: a mistaken save would lose the loadout's set with no way back. The set it replaced is kept in memory until that notification goes, and nowhere else. A save that would store exactly what the loadout holds, each mod under the name and character it was saved with, in any order, writes nothing and offers no Undo. A newer save into the loadout, or a character taken out of it, replaces that set, so it takes the earlier notification away. An Add to loadout (§6) that adds or swaps out a mod, and deleting the loadout, drop the set too, and take that notification away with it. Renaming it keeps both. Saving a new loadout needs none, since deleting it undoes it.
+- **The save window shows first what goes in and what goes out**, per character. Characters that stay the same are only counted.
+- **Characters that weren't in the loadout yet are always taken in.** Otherwise applying it right after the save would turn their mods off.
+- **A mod that is being written is saved as it will be afterwards.** An update turns its mod off for a while, and the save would miss it.
+- **Neither save can be pressed before the library's first scan, during a bulk action (Apply included), or while a switch press is busy.** The setup is empty or half done then.
+- **A name can't be empty, or that of another loadout**, whatever the capitals, since Add to loadout's menu shows only names. Vanilla's name is free, as it isn't in that menu.
+
+### Undo
+
+**Saving into a loadout can be undone from its notification**, since the old set would otherwise be lost. A new loadout has no Undo: deleting it does the same.
+
+- **The old set is kept in memory, until that notification goes.**
+- **A save that changes nothing writes nothing**, and has no Undo. The names and characters stored with the mods count as a change.
+- **Any later change to the set takes the notification away**: another save, a character taken out, or an Add to loadout that changes something. So does deleting the loadout. Renaming it doesn't.
 
 ## 5. Applying
 
-Apply makes the loadout's set the whole setup. It plans on the library as it is at the press, and the page shows every change before the press (§5.4).
+**Apply makes the loadout's set the whole setup.** It works from the library as it is at the press.
 
 ### 5.1 Order and what is touched
 
-- **Every mod that goes off is turned off first, then every mod that goes on is turned on.** Two mods with different shader files at the same path can't be swapped the other way round: the dry run of turning the second on refuses while the first is on ([`library-screen.md`](library-screen.md) §10).
-- **Only mods go off.** A dead link is never touched ([`library-screen.md`](library-screen.md) §16): `deactivateMod` leaves any link that isn't the mod's own. A Folder missing row stays as it is.
-- **Mods are turned on through `ApiService.enableMod`**, dry run first, as every enable from the Library is.
+- **First every mod that has to go off is turned off, and then every mod that has to go on is turned on.** A mod of the set that is on already isn't touched. Two mods with different shader files in the same place can't be swapped the other way round, since the second is refused while the first is on ([`library-screen.md`](library-screen.md) §10).
+- **Turning the others off leaves dead links alone**, and every link that isn't the mod's own ([`library-screen.md`](library-screen.md) §16). Turning a mod on replaces a dead link of its name, as its switch does.
+- **Each mod goes on as from the Library**, with the same checks (`ApiService.enableMod`).
 
 ### 5.2 One at a time and members
 
-**Apply puts back what was saved, One at a time or not.** One at a time decides what a press turns off when it turns a mod on ([`library-screen.md`](library-screen.md) §10); Apply decides nothing, it sets a state the user saved. So the mods of the set are turned on without One at a time switching any of them off, and two of a character's mods that were on together when saved are on together again, even if One at a time was turned on for that character since. The user saved them that way; leaving both off, or picking one, would break the one promise a loadout makes.
+**Apply puts back what was saved, whatever One at a time says.** That setting decides what else goes off when the user turns a mod on. Apply decides nothing: the user saved this set. So two mods of one character that were on together are on together again, also when One at a time has been turned on for that character since.
 
-- **The member clash popup is never asked**, for the same reason: every mod outside the set goes off anyway, as the page showed before the press.
-- **Mods that can't be on together on disk are the exception.** Two mods with different shader files at the same path can't both be on: the dry run refuses the second, as it would refuse its switch. It is skipped and reported as bulk Enable reports it, with the shader files and the mod that holds them.
+- **The question about members isn't asked**, for the same reason ([`agent-members.md`](agent-members.md) §6).
+- **Mods that can't be on together on the disk are the exception**: different shader files in the same place. The second is refused and reported, with the files and the mod that has them.
 
 ### 5.3 Mods that can't be applied
 
-- **A mod that is not in the library** (deleted, its folder moved away, or on a drive that isn't mounted) is skipped and named in a warning. It stays in the loadout: a folder put back from the trash keeps its `uid`, and a drive mounted again brings the mod back. The user removes it from a loadout by taking out its character (§6) or saving again.
-- **A mod being written that should go on** is skipped and named, as bulk Enable does: linking a folder halfway through its write would load half a mod.
-- **A mod being written that should go off** is handed to its write, which leaves it off when it ends, as One at a time does when a press turns off a mod being written ([`library-screen.md`](library-screen.md) §10). The off side reaches mods the user didn't name one by one, so it follows the rule for a mod turned off as a side effect rather than bulk Disable's skip.
+- **A mod that isn't in the library** is skipped and named in a warning. **It stays in the loadout**, since it may come back from the trash or with its drive. To take it out, save again or take out its character (§6).
+- **A mod of the set that is being written, and that its write will leave off,** is skipped and named, as with Enable for many mods. Turning it on would load half a mod. One that its write turns on again needs nothing.
+- **A mod that is being written and should go off** is left off by its write when that ends. That goes for each one outside the set, also when it reads off, since a write turns its mod off for a while and on again at the end.
 
-### 5.4 The whole setup is shown before the press
+### 5.4 Everything is shown before the press
 
-All mods' bulk actions act only on ticked rows that are shown ([`library-screen.md`](library-screen.md) §16), so the user has seen every mod a press changes. Apply also reaches mods of characters that aren't in the loadout. The page lists them, so nothing Apply changes is off screen: the header counts every mod that goes on and off, and the characters outside the loadout whose mods go off are listed with those mods.
-The rows Apply changes come first, then the characters outside the loadout, then the loadout's rows that stay as they are, each in the character list's order: a loadout of many characters would otherwise push a lone change, such as one UI mod, below the fold.
+**The page lists every mod that Apply would switch, also of characters outside the loadout.** A bulk action in All mods changes only rows that the user ticked and can see. Apply goes further, so the page has to show it. The changes come first, or a single one would be lost at the end of a long list.
 
 ### 5.5 Running it
 
-- **Apply is a bulk action, run the way All mods' bulk actions are** ([`library-screen.md`](library-screen.md) §16). It sets the same running flag, so it does not start, and its button is greyed out, while a switch press is in flight or another bulk action runs. The switches are greyed out until it ends, and the flows that wait for a bulk action to end (`bulkActionEnded`) wait for it too. It reads the app's container rather than the page's `ref`, so leaving the Loadouts page mid-run still reports and rescans.
-- **Apply has no Undo.** Going back would mean keeping the setup it replaced, which is a loadout the user didn't save. The page shows every change before the press (§5.4), and a setup worth keeping is saved first.
-- **It reports what failed and nothing that worked** ([`notifications.md`](notifications.md)): a Working card with progress while it runs, and the card turned into an error naming any mod it couldn't turn on or off. A mod whose shader files or link are refused is reported as bulk Enable reports it, and the mods not in the library and the mods skipped while their folders are being written each get a warning of their own. Like every bulk action it raises no F10 reminder; the sidebar's ZZMI card already says to press F10 after changes.
-- The library is read again when it ends.
+- **Apply is a bulk action like those of All mods** ([`library-screen.md`](library-screen.md) §16). It can't be pressed while another one or a switch press is busy, and the switches of the mods are disabled until it ends. It keeps running, and still reports, after the user leaves the page. Work that would turn on or move a mod by itself waits for it (`bulkActionEnded`).
+- **It can't be pressed before the library's first scan, or when it would change nothing.**
+- **It has no Undo.** That would need a loadout of the setup before, which the user didn't save. The page shows every change first.
+- **It reports what failed, and not what worked** ([`notifications.md`](notifications.md)). It names the mods that couldn't be switched, that were refused, that are gone, and that were skipped because they were being written (§5.3).
 
 ## 6. Changing a loadout without applying it
 
-Two small edits don't need the apply, change and save round:
+**Taking a character out** removes its mods from the set, so applying gives that character the default look. For an agent with members, that is the whole agent. It asks nothing first, so it has an Undo like that of a save (§4).
 
-- **Taking a character out** removes that character's mods from the set, so applying the loadout puts that character on the default look. For an agent with members it takes out the whole agent. It has Undo on its notification, kept the way a save's is (§4), since it asks nothing first and a misclick would lose that character's mods in the loadout.
-- **Add to loadout**, in All mods' selection bar, adds the ticked mods to a loadout picked from a menu. It follows bulk Enable's rules, since the loadout's page isn't on screen to show what it changes:
-  - where One at a time is on for a mod's character, the loadout's mods that clash with it leave the set, as turning it on would turn them off;
-  - two ticked mods that clash with each other are both left out, with a warning like bulk Enable's;
-  - a mod whose adding would take out a mod that covers other members (a mod for the whole agent over a member's own, or the reverse) is left out, with a warning like bulk Enable's member warning, since the member clash popup is never asked mid-action ([`agent-members.md`](agent-members.md) §6.2);
-  - a mod already in the loadout is left as it is.
+**Add to loadout**, in All mods' selection bar, adds the ticked mods to a loadout from a menu. It turns nothing on or off. The loadout isn't on screen, so it follows the rules of Enable for many mods, with the loadout's set in the place of what is on:
 
-  The menu lists the stored loadouts in the page's order.
-  With none stored, the button is disabled and says why.
-  While `loadouts.json` can't be read the button stays pressable, and the press names the file (§3).
-  The button is greyed out while a bulk action runs, Apply included, or a switch press is in flight, as the bar's other actions are.
-  It reports its success, since the loadout isn't on screen.
-  A mod One at a time swapped out of the loadout is named, each reason a mod was left out gets its own warning, and a press whose mods are all in the loadout already says so.
+| A ticked mod | What happens |
+|---|---|
+| Clashes under One at a time with a mod in the loadout | Goes in, and the other goes out, and is named |
+| Clashes under One at a time with another ticked mod | Both stay out, with a warning (§8 has one exception) |
+| Would take out a mod that covers other members | Stays out, with a warning ([`agent-members.md`](agent-members.md) §6.2) |
+| Is in the loadout already | Stays as it is. When that goes for all of them, a note says so |
 
-Renaming, duplicating and deleting a loadout are in its menu. Deleting asks first, naming the loadout.
-After a delete, the loadout below it is shown, or Vanilla after the last.
+- **It reports what it did, also when all went well**, since the user can't see the loadout.
+- **Without a saved loadout the button is disabled**, and says why. Vanilla doesn't count. **With a `loadouts.json` that can't be read it can be pressed**, and then names the file (§3).
+- **It is greyed out during a bulk action or a switch press**, like the other buttons there.
+
+**Renaming, duplicating and deleting** are in the loadout's menu. Deleting asks first, and then shows the loadout below it, or Vanilla.
 
 ## 7. What a loadout reads as
 
-- **Applied** shows on every loadout whose set is exactly what is on now, leaving out mods that are not in the library. It is worked out, never stored: turning one mod on or off by hand takes it away, and applying the loadout again brings it back. Two loadouts with the same set both read Applied.
-- **The list's summary** counts the characters and mods in the loadout, and nothing else. The board's "8 change" is left out: it counts characters outside the loadout too, so "7 characters · 10 mods · 8 change" reads as 8 of 7. What Apply would change is in the loadout's header, and Applied already marks the one that matches.
+- **Applied shows on every loadout whose set is what is on now**, leaving out mods that aren't in the library. It is worked out each time and not stored. So switching a mod by hand takes it away, and two loadouts with the same set both have it.
+- **The list counts a loadout's characters and mods, and nothing else.** The board also has "8 change" there. That counts characters outside the loadout too, so "7 characters · 10 mods · 8 change" would read as 8 of 7. The loadout's own page has that number.
 
-## 8. What the build settled
+## 8. Copies and clashes
 
-- **Folders that share a `uid`**, as a folder copied in a file manager does: the one whose folder name is the name the entry was saved under stands for the entry, otherwise the first in library order (`standInsOf`). The other copies count as outside the set, so Apply turns them off. A save keeps one entry per `uid`, the first copy that is on, and the save window names the other copies that are on as left out.
-- **Apply hands every mod being written that the loadout doesn't hold to its write**, whether it reads on or off. A write turns its mod off while it runs and back on as it ends, so a mod that reads off mid-write may still be on once its write ends.
-- **Add to loadout and a mod already in the set:** a ticked mod that clashes under One at a time with a mod of the set swaps that mod out (§6). When two ticked mods clash and one of them is in the set already, that one stays in it and only the other is left out.
-- **Ticked copies of one folder:** one goes into the loadout, the first in library order of the copies the add doesn't leave out, since a set holds a `uid` once. A copy left out keeps no other copy out, and only the copy that goes in swaps the loadout's mods out.
-- **Apply can't be pressed before the library's first scan, or while it would turn nothing on or off.**
+**A folder copied in a file manager has the same `uid` as the first, and a loadout has a `uid` once.**
 
-## 9. Out of scope
+- **The copy with the folder name that was saved is the loadout's**, and otherwise the first in the library (`standInsOf`). The others are outside the set, so Apply turns them off.
+- **A save takes the first copy that is on.** The save window names the others that are on as left out.
+- **Add to loadout takes the first copy that its rules allow.** Only that one can put mods out of the loadout.
 
-- Applying a loadout from the command palette: not offered, since Apply shows the whole setup before the press and has no Undo; the palette reaches the Loadouts page ([`command-palette.md`](command-palette.md) §6).
-- A loadout applied on top of what is on, and loadouts built on another (§2.1).
-- Exporting a loadout or sharing one with another user.
+**Two ticked mods that clash, with one of them in the loadout already:** that one stays, and only the other is left out.
+
+## 9. Left out
+
+- **Applying from the command palette** ([`command-palette.md`](command-palette.md) §6): Apply shows everything before the press, and has no Undo.
+- **Exporting or sharing a loadout.**
