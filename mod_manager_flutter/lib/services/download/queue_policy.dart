@@ -459,7 +459,7 @@ bool offersTryAgain(DownloadJob job, List<DownloadJob> jobs) =>
     !(job.isUpdate &&
         jobs.any((other) => isLiveUpdate(other) && other.update!.folders.any(job.update!.folders.contains)));
 
-/// What the Downloads panel's Updating heading offers for the run as a whole (`docs/update-runs.md` §10).
+/// What the Downloads panel's Updating heading offers for the run as a whole (`docs/update-runs.md` §7).
 /// Cancel all with more than one update job that has not ended and that Cancel all has not reached already, a job waiting on a question counted,
 /// or while the run is halted; Continue while it is halted.
 /// The heading is drawn whenever it offers one, with no row under it when every job it counts waits on a question.

@@ -318,7 +318,7 @@ class _GroupLabel extends StatelessWidget {
       );
 }
 
-/// The Updating group's heading, with the run's own controls at its right as ghost buttons (`docs/update-runs.md` §10, [updateRunControls]):
+/// The Updating group's heading, with the run's own controls at its right as ghost buttons (`docs/update-runs.md` §7, [updateRunControls]):
 /// Cancel all while more than one update job has not ended and Cancel all has not reached, a question counted, and on a halted run however many it holds;
 /// Continue beside it while the run is halted.
 class _UpdatingHeading extends ConsumerWidget {

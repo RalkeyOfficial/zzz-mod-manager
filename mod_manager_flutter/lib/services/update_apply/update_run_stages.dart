@@ -812,7 +812,7 @@ bool _unplaceablePatch(({List<UpdateQuestion> questions, UpdatePreview? preview}
 /// Skip, at [job]'s question: the mod the question is about writes nothing, for [reason], and the job's other mods go on.
 /// Its row reads skipped at once.
 /// A question about the archive (its password) and the folders question, which the job's first mod's preview drives, skip the whole job.
-/// A question about the job's last mod left ends the job, each mod skipped with its own reason (`docs/update-runs.md` §7).
+/// A question about the job's last mod left ends the job, each mod skipped with its own reason (`docs/update-runs.md` §6).
 /// Nothing changes when the job no longer waits on that question, and the result is false.
 Future<bool> skipUpdateQuestion(
   ProviderContainer container,

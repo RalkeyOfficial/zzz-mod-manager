@@ -1,514 +1,597 @@
 # Update runs
 
-**Scope:** how several mods are updated at once, and one mod in the same way, as a run that goes on in the background: its phases, the surfaces that show it, what it asks and what it does without asking, how many things happen at once and why, what Undo, Skip, Try again and Remove from the list mean, and how the code is laid out.
-What an update does to a folder is [`applying-updates.md`](applying-updates.md), whose mechanism a run uses unchanged. How an archive is fetched and queued is [`downloads.md`](downloads.md), and what the notification stack is is [`notifications.md`](notifications.md).
+How updates are downloaded and written in the background, for many mods at once or just one: what happens in what order, what the app asks, what goes on at the same time and why, and what Undo, Skip, Try again and Cancel do.
 
-**Every update and every reinstall runs as described here.**
-The picture is the board "Updating mods" (`design/v3/boards/UpdateRunToasts.dc.html`, `design/v3/renders/UpdateRunToasts*.png`); where this note and the board differ, §2, §5 and §10 say which wins and why.
-[§14](#14-decisions-settled-and-decisions-not-yet-confirmed) lists what the user decided and what is only recommended.
+| To read about | Go to |
+|---|---|
+| What a run is, and its steps | §1, §2 |
+| Why nothing is confirmed per mod | §3 |
+| How many things happen at once, and the measurement behind it | §4 |
+| Rows, cards and the badge | §5, §10 |
+| Questions to the user | §6 |
+| Failures, Try again, Skip, Cancel | §7 |
+| Undo | §8 |
+| The code | §11 |
+| What the user decided, and what isn't confirmed | §14 |
+| What has never been checked | §15 |
+
+Not here: what an update does to a folder ([`applying-updates.md`](applying-updates.md)), how a file is fetched and queued ([`downloads.md`](downloads.md)), and the notification stack ([`notifications.md`](notifications.md)). The board is `design/v3/boards/UpdateRunToasts.dc.html`. Where it and this doc differ, this doc wins and says why.
 
 ## 1. What a run is
 
-A run is the set of download jobs that one press of Update N, or one mod's Update or Reinstall, puts in the download queue. It has no object of its own: the jobs are the run, and every surface reads the jobs.
-There is no modal window anywhere in it. Pressing Update N closes the list, as one mod's Update closes its window and Reinstall its card, and the work shows on the Updates page's rows, in the Downloads panel, on the sidebar's Downloads badge and as notification cards, and goes on while the user moves between pages or leaves the app alone.
+**A run is the download jobs that one press puts in the queue**: Update N, one mod's Update, or Reinstall. It has no object of its own. The jobs are the run, and every surface reads the jobs.
 
-The queue already has what a run needs: a Downloads panel with Needs your attention, In progress and Finished groups, a badge, a deck of Working cards, an `updating` state, a `waiting` state that holds an unpacked archive and frees the install slot, and the split of an install into prepare, answer and finish ([`downloads.md`](downloads.md) §8, §10). A run is a second user of that split.
+**It works in the background.** The press closes its window, and the work goes on while the user does something else.
 
-A run does not start by itself. It starts from a press, with the user's picks, which makes it an update the user is present for in the sense that matters: the user chose each mod and each file, and read the footer that says what an update does ([§3](#3-consent)). Updating with nobody having asked stays refused ([`applying-updates.md`](applying-updates.md) §7).
+**It never starts by itself.** The user chose each mod and each file ([§3](#3-consent)). Updating without anyone asking stays refused ([`applying-updates.md`](applying-updates.md) §7).
 
-A layer of a mod (a base, or a patch on top of it) is in at most one job of a run at a time, and a job writes one or more folders:
+A layer of a mod, its base or a patch on top, is in at most one job at a time. A job can write more than one folder:
 
-- **One mod, one file:** the ordinary job.
-- **Mods that share an archive** (the picks have the same GameBanana file id): one job with one download, one unpack and one write per folder, in order. Two transfers of one file would share a `.part` and corrupt it, so they cannot be two jobs ([`downloads.md`](downloads.md) §7).
-- **A base and a patch of one folder** in one press: two jobs, one per layer, and the second does not start its write until the first has ended, since both write the same folder. A folder has one write pipeline at a time.
+- **One mod, one file** is the ordinary job.
+- **Mods that share an archive** are one job, with one download, one unpack and one write per folder. Two transfers of one file would share a `.part` and corrupt it ([`downloads.md`](downloads.md) §7).
+- **A base and a patch of one folder** are two jobs. The second waits for the first, since both write the same folder.
 
 ## 2. The phases, and what each means in the app
 
-The board draws six phases. The app has real steps behind each, and where the board shows more precision than the app has, the app wins.
+| Phase | Job state | What is happening |
+|---|---|---|
+| Waiting | `queued` | In line for a download, or held back ([§4.1](#41-the-model)). |
+| Downloading | `running` | Bytes are arriving. There is no rate for the first second, so it reads "Connecting..." until there is one. |
+| Checking | `downloaded`, then `updating` with the step `unpacking`, then `unpacked` | The archive is unpacked and compared with the folder, and then waits for its turn to be written. |
+| Needs you | `waiting` | Only the user can answer what was found ([§6](#6-questions)). |
+| Installing | `updating` with the step `writing` | The mod is turned off, its folder is saved as a snapshot and emptied but for the sidecar, the new files are copied in, a recorded patch is put back, and the mod is turned on again if it was on. Then old snapshots are pruned and the new origin is recorded. |
+| Finished | `done` | `updated`, `patchAdded`, `reinstalled`, `skipped` or `undone`. The last two stay in the list as rows ([§9](#9-what-stays-in-the-list)). |
 
-| Phase on the board | Job state | What is happening | What is shown |
-|---|---|---|---|
-| Waiting | `queued` | The job is in line for a download slot, or held back by the lookahead cap ([§4.1](#41-the-model)). | "Waiting to update" on the row, "Waiting to reinstall" for a reinstall. On the panel "<size> · downloads next" for the first in line and "N ahead of it" for the rest. No bar. |
-| Downloading | `running` | Bytes are arriving, with a real rate from a 5 second window. | A mini bar, "Downloading", "79 of 233 MB · 4.1 MB/s". The rate is empty for the first second, so the row reads "Connecting..." until the estimator has a figure. The rate is per job. |
-| Unpacking | `downloaded`, then `updating` with the step `unpacking` | Two steps in a row that report no progress: the unpack (listing, space check, `7z` or zip, md5) and the preview (the folder it goes into and the archive's folders are read, the layout is replayed, the patch scan runs). | An indeterminate state and "Checking what is in the file". Not a bar: one that pretended to know how far along it is would be worse than not saying ([`downloads.md`](downloads.md) §9). |
-| Needs you | `waiting` | The prepare found something only the user can answer ([§6](#6-questions)). The job holds its unpacked folders and has left the unpack and install lanes. | "Needs you" with Answer. |
-| Installing | `updating` with the step `writing` | The write: the mod is turned off if it was on, the old folder is saved as a snapshot, everything but the sidecar is deleted, the new files are copied, a recorded patch is put back, the new origin is recorded, the mod is turned on again if it was on, and old snapshots are pruned. | A sweep, not a percentage. Under it the sub-step that is true: "saving the old file as a snapshot", "replacing the files", and "linking it in" only for a mod that was on. |
-| Updated, Patch added | `done` with the outcome `updated`, `patchAdded` or, for a reinstall, `reinstalled` | The write ended. | "Updated", "Patch added" or "Reinstalled", with Undo while Undo is offered ([§8](#8-undo)). |
+**No surface claims progress the app doesn't have.** The board shows a percentage for Installing, but the write copies a folder and reports nothing until it ends. So the app shows a moving bar and names the step that is true, which the applier reports as it passes: saving the snapshot, replacing the files, linking. Checking has no bar either.
 
-**The write has no progress, and the percentage on the board's "Installing" is a simulation.** The write is one call that copies a folder and reports nothing until it ends. The sub-steps come from one small additive callback on the applier, called as it passes the snapshot, the clear-and-copy and the reactivation; the bar is a sweep that stays a sweep while the steps change under it.
-"Linking it in" is drawn only for a mod that was on: a mod that was off has nothing to link, and a line naming a step that did not happen is a false line. The board shows the step for every mod, including one that is off, because its demo steps follow the percentage; that is a simplification of the board, and the app's rule wins.
-
-**Unpacking is one state on the board and two real steps.** The row says one thing for both, "Checking what is in the file"; no row ever claims which of the two it is in.
-
-A job's states are the queue's existing ones: `queued`, `running`, `paused`, `downloaded`, `waiting`, `installing`, `updating`, `done` and `failed`. An update job uses `queued`, `running`, `downloaded`, `waiting`, `updating`, `done` and `failed`; `installing` is a Browse install's state. **An update job is not pausable** ([§14](#14-decisions-settled-and-decisions-not-yet-confirmed), item 12): the queue's `pausable` is false for a job whose intent is `callerHandles` or `update`, and Pause is not offered on an update row. The outcome of a finished job has `updated`, `reinstalled`, `patchAdded`, `skipped` and `undone`, since a skipped update and an undone one stay in the list as rows ([§9](#9-what-stays-in-the-list)).
-Between the unpack and the write, an update job is `updating` with the step `unpacked`: unpacked and previewed, waiting for the install lane. The row says "Checking what is in the file" for it, as for `unpacking` and for an archive landed and not yet unpacked. The write's sub-step is on the job (`DownloadJob.writing`, the mod it is writing and the step), reported by the write stage through `DownloadQueue.reportWriteStep`, and the Updates row shows it only on the mod being written.
+- **"Linking it in" shows only for a mod that was on.** The board shows it for every mod, but a mod that is off has nothing to link.
+- **The write's step is on the job** (`DownloadJob.writing`), and only the mod being written shows it.
+- **An update can't be paused**, only cancelled (§14, item 12).
 
 ## 3. Consent
 
-**A run applies each update without asking about it first.** Pressing Update N, or one mod's Update, the file the user picked for each mod and the footer text are the consent, and for a repair the Reinstall card is. This is decided ([§14](#14-decisions-settled-and-decisions-not-yet-confirmed)): there is no per-mod confirmation window.
+**A run applies each update without asking about it first.** The press, the file picked for each mod and the text beside the button are the consent. For a repair, the Reinstall card is.
 
-What a per-mod confirmation would say does not disappear. It goes to one of three places:
+What a confirmation per mod would say goes to one of three places:
 
-| What a confirmation would say | Where it goes | Does the run stop and ask? |
-|---|---|---|
-| The layout is unknown (nothing is recorded about how the mod was installed and the archive has more than one folder) or changed (something is recorded and the archive no longer matches it). | The folders question ([§6](#6-questions)). | **Yes.** The write cannot proceed without the answer. |
-| The archive expands to no folders. | A failed row ([§10](#10-states-the-board-does-not-draw)). | No. It is a failure, not a question: there is nothing to pick. |
-| The download is shaped like a patch. | The patch question. | **Yes.** A patch written by the wipe leaves a folder holding only the patch ([§6](#6-questions)). |
-| A patch is in this folder and nothing records which files are its, so the wipe takes it. | A small question: update anyway (the saved copy keeps it) or skip. | **Yes.** It is the one loss no rule pays for, and the folder looks complete afterwards. |
-| The archive is locked. | The password question. | **Yes.** |
-| The snapshot, "everything in the folder is replaced", the hand edits and the keys the user rebound that the author's `.ini` replaces. | The footer of the Update N list, and the same words above the buttons of the one-mod Update window: "Each update keeps the file you have now as a snapshot, then replaces the folder's contents", and a second sentence saying that hand edits and rebound keys are replaced by the author's. A patch layer's Update in that window empties nothing, so it has its own line there: the folder is kept as a snapshot and the patch's new version goes in place of the old one. The Reinstall card says the same for Reinstall ([`applying-updates.md`](applying-updates.md) §6). | No. The press is the consent, as it is for Reinstall. |
-| Folders of the archive the write leaves out ("the archive also contains X, which won't be installed"). | A line on the finished row. | No. |
-| The members of a sibling group, with their refusals. | See [§9](#9-what-stays-in-the-list). | No. |
-| After the write: hotkeys that changed, the folders of the file not installed, the mod left off because another was turned on. | Lines on the finished row ([§5](#5-the-surfaces)). | No. |
-| "The old version is the way back". | Undo on the finished row, and the History tab. | No. |
+| What it would say | Where it goes |
+|---|---|
+| The archive is locked, its folders don't tell which is the mod, it is shaped like a patch, or the folder holds a patch nothing records | **A question**, which stops that job ([§6](#6-questions)) |
+| A snapshot is saved, everything in the folder is replaced, hand edits and rebound keys included | The text beside the Update button, or on the Reinstall card. A patch's update empties nothing, so it has its own line. |
+| Which hotkeys changed, which folders of the archive weren't installed | The finished row ([§5](#5-the-surfaces)) |
+| The old version is the way back | Undo on the finished row, and History |
 
-**Why no confirmation is acceptable.** The argument against unattended writes is that none of the accepted losses announce themselves, and a recovery nobody knows to reach for is not a substitute for having seen the change ([`applying-updates.md`](applying-updates.md) §7). A run answers that in three ways. Every case that can hurt a folder in a way the snapshot does not announce still stops and asks. The rebound keys, which only a confirmation would otherwise show, are shown on the finished row, where the user finds out before the game. And Undo sits on that row.
-It is still the user's act: the user pressed a button that names the number of mods, picked a file for each, and the snapshot is unconditional. Automatic updating, with no press, stays refused.
+**Why that is enough.** The argument against writing unattended is that the losses don't announce themselves ([`applying-updates.md`](applying-updates.md) §7). Here every case that can hurt a folder without the user noticing still stops and asks. Changed hotkeys show on the finished row, before the user finds out in the game. Undo sits on that same row, and the snapshot is always made.
 
-**A run the user does not watch needs safeguards the attended path got from the user's presence.** Those are listed in [§4.4](#44-what-must-be-true-before-a-run-goes-unwatched).
+A run nobody watches needs more safeguards than a write in front of the user. They are [§4.4](#44-what-must-be-true-before-a-run-goes-unwatched).
 
 ## 4. How many things happen at once
 
 ### 4.1 The model
 
-A run is a pipeline of four stages, and each stage has its own limit, held as a constant in `queue_policy.dart` next to `kDownloadConcurrency`, as pure functions. There is no setting.
+**Three downloads, one unpack and one install at a time.** The numbers are constants in `queue_policy.dart`, with no setting.
 
-| Stage | Limit | What it covers |
+| Stage | Limit | What it means |
 |---|---|---|
-| Download | **D = 3** update jobs `running` at once, in a pool of their own | The transfer. Browse downloads keep the queue's own cap of two, so the worst case is five connections; six while the named base, whose foreground download bypasses the cap ([`downloads.md`](downloads.md) §7), runs beside a run. |
-| Lookahead | **L = at most 3 archives or 1 GiB** ahead of the install, **always admitting at least one** | What the downloads may run ahead of the installs. See the definition below. |
-| Unpack | **U = 1** at a time, and **at most one unpacked archive waiting** while an install runs | The unpack and the preview. With U = 1 and one waiting, the temp folder holds about two archives whatever the size of the run. |
-| Install | **I = 1**, one chain for a run's writes and Browse installs | The write: snapshot, wipe, copy, put the patch back, link, record, and the prune of that write. |
+| Download | **D = 3** | Update jobs downloading at once, in a pool of their own. Browse downloads keep their own two, so five connections at most, or six while a named base downloads ([`downloads.md`](downloads.md) §7). |
+| Lookahead | **L = 3 archives or 1 GiB** | How far downloads may run ahead of the installs. One job is always admitted. |
+| Unpack | **U = 1**, and one unpacked archive waiting | So the temp folder holds about two archives, however long the run. |
+| Install | **I = 1** | One chain for the writes of runs and of Browse installs. |
 
-D, L, U and I are the four numbers a changed verdict changes ([§4.5](#45-what-would-change-it)).
-U and I are honoured by the policy functions, but `DownloadQueueHost` runs one loop per lane and awaits each job, so both are 1 whatever the constants say; raising either is a change to the host, with tests for two at once.
+U and I can't be raised by changing the constant: `DownloadQueueHost` runs one loop per lane and awaits each job.
 
-**What the install chain serialises today** is a run's writes, every update's and every reinstall's included, and Browse installs, and nothing else. A restore, a patch put in or taken out, a reorder of a mod's patches from the tracking dialog, Edit info, the library's own imports and the base a patch names (on the chain only inside a Browse install's finish, off it for a dropped patch) write a mods folder off the chain, each with its own prune where it has one; a Browse install never prunes. Between a run's write and those, what protects a folder is the skip of a folder marked as being written (below), and whether prune needs a mutex is still open.
+**What the install chain doesn't cover.** A restore, a patch put in or taken out, a reorder of patches, Edit info, the library's own imports and a dropped patch's base write mod folders outside it. What protects a folder between those and a run is the skip described below. Whether prune needs a mutex is open.
 
-**Order.** The jobs start smallest first and largest last, by the file size the file lists on GameBanana, so the first mods are updated within seconds and a 1.2 GB file does not hold up the rest. The files of one press are all in line before any starts (`enqueueUpdates`), so the order holds whatever order the picks came in. A transfer that stalls ends at the stall timeout (never a total duration, [`downloads.md`](downloads.md) §5) and its job goes to the end of the line, so a degraded node costs only the job on it. The rows on the Updates page keep their order; only the order of work changes.
-- **A stall sends a job to the end of the line once.** Its partial stays to resume from. A second stall of the same job fails it, as a transfer failure with Try again, rather than cycling a dead file through the line for as long as the run lasts. Try again sends a job to the end of the line too, and gives it its own stall to spare: being retried and having stalled are two flags (`deferred`, `stalled`).
-- **A file that lists no size counts as 0** in the order and under the byte cap. Every file seen in the sampling of `gamebanana-api.md` §8 lists one.
-- **The lookahead takes the line in order and stops at the first job it refuses**, rather than looking past it. The line is smallest first, so the only jobs behind a refused one that could fit are the ones sent to the end of it, a stalled or retried job; stopping keeps those from passing a large file, which then runs alone once nothing is ahead. A job held by its folder's pipeline (below) is passed over without stopping the line.
-- **The unpack and install lanes take a job that has waited on a question first**, then the smaller, then the one asked for first. Between an update's write and a Browse install on the shared chain, one that waited goes first, then the one asked for first.
+#### Order
 
-**What L counts.** An archive is ahead of the install from the moment its download starts until its install ends or its job is skipped, failed or removed. That covers a download still arriving, a landed archive, one being unpacked, an unpacked one waiting for the install, and one waiting on a question. L counts those jobs by number (at most 3) and by the size each file lists on GameBanana (at most 1 GiB together, 1024³ bytes, the job being admitted included), and a job is admitted to download only while both hold. A job held by its folder's pipeline is not counted (below). **One job is always admitted when none is ahead**, so a 1.2 GB file, which is over the byte cap on its own, runs once nothing else is ahead. "Nothing ahead" includes questions: a single unanswered question, even on a 5 MB job, keeps the 1.2 GB file out until it is answered or skipped, and since the line stops at the first job it refuses, every job sent to the end of the line waits behind it too; smaller files in front of it go on.
-A job held by its folder's pipeline counts under L only while it waits on a question (a question keeps its place, §6); landed or unpacked and held, it does not. So once a pick has joined an earlier job's file, that job can wait for the answer to a question on a later job of the joined mod's folder before its download is admitted. The count of 3 and the download pool D = 3 coincide: when the installs lag, the downloads stop at three archives ahead, and the pool is never the limit that matters. The pure-policy tests (`test/download/queue_policy_test.dart`) pin the definition, including the always-admit-one rule and a 1.2 GB file after smaller ones.
+**Smallest file first**, by the size GameBanana lists, so the first mods are done within seconds and a 1.2 GB file doesn't hold up the rest. The files of one press are all in line before any starts (`enqueueUpdates`). A file that lists no size counts as 0.
 
-**What the picture looks like.** Five mods of 20, 40, 80, 200 and 300 MB. The first three start downloading together (140 MB, three ahead). The 20 MB archive lands first and is unpacked while the other two arrive; its install starts while the 40 MB archive is unpacked and waits and the 80 MB one is still downloading. The 200 MB download starts only when the 20 MB install has ended and a place has opened, and the 300 MB one when the next has. At every moment at most three archives are between the start of their download and the end of their install, and one mod is installing. A 1.2 GB file in the same run is the last to be admitted and runs alone. The user sees one mod installing at a time and the others in their earlier phases.
+- **A stalled download goes to the end of the line once**, keeping its partial file. A second stall fails it, since a dead file would otherwise go round for as long as the run lasts. Try again also sends a job to the end, and gives it a stall to spare: `deferred` and `stalled` are two flags.
+- **The lookahead stops at the first job it refuses.** Behind it only stalled or retried jobs could still fit, and stopping keeps those from passing a large file for ever.
+- **The unpack and install lanes take a job that has waited on a question first**, then the smaller, then the one asked for first. Between an update and a Browse install, size doesn't count.
 
-**Rules no limit changes.** A layer is in one job at a time, and a second press for a layer already in a run adds nothing. **The run serialises each folder itself**: a folder has one write pipeline at a time, and the second job of a folder does not start its finish until the first has ended. A mod whose folder is marked as being written by something else (a restore, Edit info, a patch) is skipped at its write, with a reason on its row, and is not waited for, so an update never lands over a restore pressed while it queued. `whileWritingMod` is that mark and nothing more: a counter and a set of folder ids, read by the History buttons, the switch, the bulk actions and the update check. It blocks no second writer, and not every writer of a folder is shown to use it, so it cannot be the run's serialisation. A job that stops at a question leaves the unpack and install lanes and goes back in line ahead of the jobs that have not waited.
-- **The pipeline is held from the download**, by the order the jobs were asked for: a job whose folder an earlier job of the run has not ended is passed over in line, holding no place, and is not unpacked or written either. A press asks for its bases before its patches (`enqueueUpdates`), so a base and its patch picked together are written base first, the patch's download starting once the base has ended. That costs the overlap of the patch's download with the base's write, and buys a pipeline that cannot deadlock.
-  - Rejected: holding the pipeline only at the unpack or the write. The smaller patch would be admitted first, land, count under the lookahead and wait for its base; a 900 MB base and a 150 MB patch are then over 1 GiB together and the base is refused for good, and three such pairs fill the count cap the same way.
-  - Rejected: not counting held jobs under the lookahead as the only rule. It lets every patch of a long run download ahead of its base, unbounded.
-- **A held job takes no place.** A later job of a folder can still be past the line when an earlier one comes back: a pick of an earlier job's file joining it. Such a job, landed or unpacked and waiting for its folder, counts neither under the lookahead nor as the one unpacked archive allowed to wait, since it cannot go on until the earlier job has and would otherwise hold the places that job needs. The earlier job is then unpacked and written first. Held jobs arise only from that act of the user, so what they hold is bounded by it.
-  Try again brings no earlier job back this way: a job tried again keeps its place in the order asked for, so it is not offered while another update job of one of its folders has not ended (§7). The patch job of a failed base therefore ends first, as when a base is picked in a later press (§9), and the base write puts a recorded patch back.
-  A join lets the earlier job be unpacked and previewed while a later job of its folder is being written: its preview reads a folder mid-write. That is safe only because the install chain is one (I = 1), so the earlier job's own write starts after the later one has ended and previews the folder again then; an install limit above one must keep a folder's jobs from overlapping its unpack as well.
-- **The skip is checked per folder, immediately before each folder's write**, and once by the host before the write stage starts, since the mark is set by a write rather than held by a lock. A job of several folders writes the ones that are free and leaves a marked one out with its reason, even one marked while an earlier folder of the same job was being written; a job whose every folder is marked is skipped.
-- **One job per file.** A pick for a file an update job is still fetching, or that has landed and not been unpacked or waited on a question, joins that job. A pick for a file whose job has been unpacked or has waited, or that a Browse download is fetching, adds nothing: it could not join an unpack already made, and two transfers of one file share a `.part`.
-  Only updates join each other: a reinstall joins no job and no update joins a reinstall, so a reinstall of one member of an archive and an update of another are never one job, and the second of them adds nothing, as for a file another download holds. Joined, the job's kind would decide for both: the update would be refused for the reinstall's missing group preview, or the reinstall skipped as already updated.
-- **What came of each mod.** A job that writes several folders ends with a result per mod: written, skipped with its reason, refused with its reason, or failed with its failure. A pick that joined by its file but that the archive's group does not list (nothing records a group, a repair, a patch layer) is refused, never dropped. The job's own outcome is failed when a mod failed, else updated when one was written, else refused or skipped; a row reads its own mod's result.
+#### What the lookahead counts
+
+**An archive is ahead from the start of its download until its install ends**, or its job is skipped, failed or removed. That includes one waiting on a question. A download starts only while at most three are ahead, itself included, and their listed sizes come to at most 1 GiB (1024³ bytes).
+
+- **One job is always admitted when nothing is ahead**, so a 1.2 GB file runs alone at the end.
+- **One unanswered question keeps such a file out**, however small its own job, and everything sent to the end of the line waits behind it.
+- **A job waiting for its folder isn't counted** (below), unless it waits on a question.
+
+For five mods of 20, 40, 80, 200 and 300 MB: the first three download together. The 20 MB one lands first and is unpacked and installed while the others arrive. The 200 MB download starts once that install has ended, and the 300 MB one after the next. `test/download/queue_policy_test.dart` pins the definition.
+
+#### One write at a time per folder
+
+**A folder's jobs run one after the other, from the download on.** A job whose folder has an earlier job still going is passed over in line and takes no place. A press asks for its bases before its patches, so a base and a patch picked together are written base first.
+
+- This costs the patch's download overlapping the base's write, and buys an order that can't deadlock.
+- Rejected: holding the folder only from the unpack or the write. The smaller patch would download first and wait for its base. A 900 MB base and a 150 MB patch are over 1 GiB together, so the base would never be admitted.
+- Rejected: only leaving held jobs out of the lookahead. Every patch of a long run would then download ahead of its base, without a limit.
+- **A held job takes no place, even landed or unpacked.** This happens when a pick joins the file of an earlier job. The earlier job needs the places the held one would take.
+- That earlier job may then be previewed while a later job writes its folder. It is safe only because I = 1: its own write starts later and previews again. With more than one install, the folder has to be held from the unpack too.
+
+**A folder something else is writing is skipped, never waited for**, with the reason on its row. So an update can't land over a restore pressed while it queued.
+
+- `whileWritingMod` is only a mark: a counter and a set of folder ids. It blocks no second writer, and not every writer is known to use it, so a run can't rely on it for its own order.
+- The mark is checked for each folder immediately before its write, and once before the write stage. A job of several folders writes the free ones and leaves the marked ones out.
+
+#### One job per file
+
+**A pick joins the update job that is already fetching its file**, or that has landed and not been unpacked or waited on a question. A pick for a file further along, or that a Browse download is fetching, adds nothing.
+
+- **An update and a reinstall never join**, since the job's kind would decide for both: the update would be refused, or the reinstall skipped as already updated.
+- **A job of several folders has a result per mod**: written, skipped, refused or failed. A pick the archive's group doesn't list is refused, never dropped silently. The job as a whole is failed when any mod failed, else updated when any was written.
 
 ### 4.2 What is chosen, and what it rests on
 
-The default is the hybrid of the model above: three update downloads and a bounded lookahead, one unpack at a time with one waiting, and one install chain. The user decided the mechanism (parameters held as constants, no setting) and confirmed these values, with the measurement of [§4.5](#45-what-would-change-it) as the evidence ([§14](#14-decisions-settled-and-decisions-not-yet-confirmed), F).
+**The network is the only slow and unpredictable stage, and only downloading different files at once gets around a slow server.** So downloads overlap and writes don't. The user confirmed the values (§14, F).
 
-**The premises the model rests on.** The run has no per-mod confirmation, so the user is not the serial resource and the argument that one update at a time costs nothing, because a human answers each one in turn, does not apply. The only waits for the user are the questions of §6. The install service is not a singleton that has been shown unsafe to interleave: `downloads.md` §8 states that two installs would race on the `7z` run and on the mods folder, and for writes into existing folders that is stated and not shown ([§4.3](#43-stage-by-stage-what-the-code-allows-today)).
+- **GameBanana's servers differ a lot.** A healthy one gave 12 to 22 MB/s and a degraded one 0.08 to 0.83 MB/s, which is up to 25 minutes for 1.24 GB. One server's speed swung tenfold within minutes. Four connections to one file on a degraded server got only about 2 MB/s.
+- **A retry may land on another server or not.** The choice was fixed per file in one session and not in a later one.
+- **Several transfers at once were never refused.** At three, four and six at once there was no 429 and no 5xx. Together they moved at most about 20 MB/s, and never less than the best of them alone. GameBanana publishes no limit, so these are samples.
+- **The write is small.** In a run of ten mods on an SSD it took about 1% of the download time ([§4.5](#45-what-would-change-it)).
+- **More unpacks or installs would buy little.** Installing is bound by the disk, and a zip is unpacked on one thread and wholly in memory. The median archive is 21.9 MB, p90 95.7 MB, p99 358.9 MB and the largest 1244.7 MB.
+- **One install bounds the damage.** A killed app or a full disk leaves at most one folder half written.
 
-**Rejected alternatives.** One update at a time with only the next download overlapping the install keeps the network idle behind a degraded node, which is the one case where concurrency across different files pays. Several installs at once for different folders multiplies the half-written folders left by a close or a full disk, buys little on one disk, and rests on stages that are not shown safe. A user setting for the numbers adds a test and maintenance burden for values measured on one machine only.
+Rejected:
 
-**The evidence**, from the code, from the sampling of GameBanana in `gamebanana-api.md` §8, and from the measurement of [§4.5](#45-what-would-change-it) on one Linux machine:
-- **The only slow and unpredictable stage is the network.** A healthy GameBanana node served 14 to 22 MB/s in one session, and in another 12 to 17 MB/s to one stream in its transfer test and up to 18 MB/s in its node probe. Four range connections to one file on a degraded node recovered only about 2 MB/s: more connections to one file do not help. Node assignment was deterministic per file in one session and not in a later one, where each of six files was served by two or three nodes across requests, so a retry may land on another node and may not. A degraded node served 0.08 to 0.83 MB/s, up to about 25 minutes for 1.24 GB, and a node's speed swung tenfold within minutes. Only concurrency across different files reliably routes around one bad node, and the queue's slots exist for that.
-- **Three and six concurrent transfers of different files are measured on one Linux machine, through a VPN**, and nothing on Windows. Every response was 200, or 206 on a resume, with no 429, no 5xx and no refusal at three, four or six at once. Together they moved no more than about 20 MB/s and never less than the best of the same files alone, while each healthy stream lost rate beside the others. GameBanana publishes no limit; an earlier session's eight concurrent download starts all returned 206 and thirty concurrent API requests all returned 200. The figures are samples, not settled properties of the service.
-- **The write is a small part of a run on an SSD.** In the measured 10-mod run the writes took about 1% of the download time, 22% over the downloads not on degraded nodes alone, and no job's write reached half its own download. The unpack and install lanes never made a job wait; the lookahead held six downloads back until an earlier job's write ended, about 14 s over the run ([§4.5](#45-what-would-change-it)).
-- **Install is disk-bound, and zip decode is single-threaded on the UI isolate**, so more installs and more unpacks buy little on one disk and multiply RAM and disk peaks. The sampled median archive is 21.9 MB, p90 95.7 MB and p99 358.9 MB, with a maximum of 1244.7 MB, so overlap matters for the large files and for degraded nodes.
-- **Blast radius when unattended.** A killed app or a full disk leaves one half-written folder per install running, with nobody watching. One install at a time bounds that to one mod, and the safeguards of §4.4 are what make that one recoverable. Parallel installs would multiply what those safeguards bound: snapshots refused for space, unpacks counted against each other, writes the close guard waits for.
-- **Practice elsewhere, not verified here.** Package managers are reported to download in parallel and install in one locked transaction, and Vortex to allow concurrent installs of different mods. None of it is evidence about GameBanana, or that installs of different mod folders are unsafe.
+- **One update at a time, downloading only the next one ahead**: it leaves the network idle behind a slow server, the one case where overlap pays.
+- **Several installs at once**: more half-written folders after a crash, little gain on one disk, and not shown safe ([§4.3](#43-stage-by-stage-what-the-code-allows-today)).
+- **A setting**: more to test and maintain, for values measured on one machine.
 
 ### 4.3 Stage by stage: what the code allows today
 
-"Different folders" means two updates of two different mod folders.
+This is for anyone who wants to raise a limit. "At once" means two updates of two different mod folders.
 
-**Safe to run concurrently today, by the code:**
+**Safe at once:**
 
-| Stage | Why | Where |
-|---|---|---|
-| Download | Two transfers already run at once. The space check counts every transfer in flight. Only the cap, and the rule that an update's download bypasses it on the way in (`DownloadIntent.callerHandles`, `bypassesCap`), change. | `services/download/queue_policy.dart`, `download_service.dart` (`_requireSpaceFor`) |
-| Unpack of a 7z or rar | Each call makes its own `zzz_archive_extract_*` directory and runs its own `7z` process (`Process.run`). | `services/archive_service.dart` |
-| Preview | Read-only on the unpacked folders and the installed folder. | `UpdateApplier.preview`, `readFolderContents` |
-| Snapshot capture | A unique directory per call and one group per mod uid; the sidecar write behind `uids.ensure` is locked per folder. A snapshot that will not fit is refused before it copies, with both figures as a typed value (`SpaceShortfall`), and a capture that fails part-way deletes the directory it made; a directory without a manifest is not listed, and a delete removes the manifest first. | `services/backup/snapshot_service.dart` (`take`, `_createSnapshotDir`, `_read`), `mod_uid.dart`, `lockSidecar` |
-| The unpack's space check | It adds what every other unpack in flight still has to write, and the check and its registration run one at a time. An unpacked folder that waits is on the volume already, so the free space it reads has it taken off. | `services/unpacks_in_flight.dart`, `archive_service.dart` (`_spaceShortfall`) |
-| `config.json` | Written to a temporary file and renamed over the old one, one save at a time, the last state asked for winning. | `services/config_service.dart` (`_saveToFile`) |
-| Closing the app | Waits, at most 30 seconds, for the writes in flight that `whileWritingMod`, the library's imports, the record and prune after an update, a restore or a patch removal, an install's fill of the mod page's metadata, Update it's character change and the record that marks a new folder as a patch register, and never for downloads or questions. From the press on, no new write starts (`WritesInFlight.closing`), except a step of one already running. | `services/writes_in_flight.dart`, `main.dart` |
-| Wipe and copy | Inside that mod's own folder only; one sequential stream per update (`copyDirectory` awaits each file). | `UpdateApplier._wipe`, `utils/directory_copy.dart` |
-| The per-folder write mark and the rescan | `whileWritingMod` counts writes per folder id, so writes on different folders at once are counted separately; it blocks nothing ([§4.1](#41-the-model)). A rescan during a scan joins it and walks once more; an update check skips a folder whose write count moved. | `utils/state_providers.dart` |
-| The shader record | Its read-modify-write is serialised, and a shader file the app did not place is never overwritten. | `ShaderFixesService._serialised` |
-| Prune | By reading: a double delete degrades to a logged warning (`delete` checks `exists` and catches), and a snapshot mid-copy has no manifest yet, so prune does not see it and cannot delete it. A mutex on the chain, as `ShaderFixesService._serialised` is, costs a few lines. | `SnapshotService.prune`, `retention.dart` |
+| Stage | Why |
+|---|---|
+| Download | The space check counts every transfer in flight (`_requireSpaceFor`). |
+| Unpacking a 7z or rar | Each has its own folder and its own `7z` process. |
+| The unpack's space check | It counts what the other unpacks still have to write, one check at a time (`unpacks_in_flight.dart`). |
+| Preview | It only reads. |
+| Taking a snapshot | One group per mod. A failed one deletes what it made, and one without a manifest isn't listed (`snapshot_service.dart`). |
+| Emptying and copying | Inside that mod's own folder. |
+| The write mark and the rescan | Counted per folder. A rescan during a scan joins it and walks once more. |
+| The shader record | Its read and write are one step (`ShaderFixesService._serialised`). |
+| `config.json` | One save at a time, written aside and renamed. |
 
-**Not safe, or not shown:**
+**Not safe, or not shown to be:**
 
-| Stage | What is true | Where |
-|---|---|---|
-| Unpack of a zip | The whole archive is read into memory (`readAsBytes`) and decoded on the UI isolate (`ZipDecoder().decodeBytes`); there is no isolate or `compute` in the file. A second zip unpack gains no CPU and doubles the RAM. | `archive_service.dart` (`_extractZip`) |
-| Closing past the bound | A write still running 30 seconds after the close is killed part-way, and the number killed is the number of installs running. Once closing begins the queue claims no install, no update write and no update unpack; it reads the closing flag itself, so a claim made from inside a tracked write is held back too. | `main.dart`, `DownloadQueue.claimNextForHost` |
-| Installs of different folders through `ModManagerService` | `downloads.md` §8 states that two installs interleaving would race on the `7z` run and on the mods folder. It is stated and not shown for writes into existing folders; the stages above are folder-local and disjoint. What is not shown: the links in the game's mods folder and One at a time's turn-offs with two writes at once, the size budget of prune, which does not see a snapshot still being copied (the budget may be over by that snapshot's whole size until the next prune), and the library rescan landing on the right final list. | `services/mod_manager_service.dart` (`activateMod`, `deactivateMod`), `SnapshotService.prune` |
-| Windows | The queue, the transfer beneath it, and a deactivate against a file the game holds open have never been run there. | `docs/downloads.md` §7, `docs/applying-updates.md` §7 ("Known gaps") |
+| Stage | What is true |
+|---|---|
+| Unpacking a zip | It is read whole into memory and decoded on the UI isolate. A second one gains no speed and doubles the memory. |
+| Two installs in different folders | [`downloads.md`](downloads.md) §8 says they would race. That is stated, not shown. Unknown are the links in ZZMI's mods folder and One at a time's turn-offs with two writes at once, and the rescan ending on the right list. |
+| Prune beside a snapshot being taken | By reading, it can't delete one being copied, since that has no manifest yet. But the 5 GB budget doesn't see it, so it can be over by that snapshot until the next prune. |
+| Closing the app | A write still going 30 seconds after the close is killed. With more installs, more are killed. |
+| Windows | Neither the queue nor turning off a mod whose files the game holds open has ever been run there. |
 
-Disk per active update is about twice the mod's size beyond the library: the archive in `<appData>/downloads` until it is consumed, the unpacked archive in the temp folder, a snapshot of the old folder in `<appData>/backups`, and the new files in the folder while the wipe has freed the old ones. They can be three volumes.
+An update needs about twice the mod's size beyond the library, on up to three volumes: the archive in `<appData>/downloads`, the unpacked files in the temp folder and the snapshot in `<appData>/backups`.
 
-Tests that would show the unshown: two `UpdateApplier.apply` calls at once on two folders in one temp library (`test/support/temp_library.dart`), asserting both folders, both snapshots, both sidecars and the shader record; `prune()` started while a `take` of another mod is copying; two `activateMod` calls on different mods of one character with One at a time on; overlapping `whileWritingMod` calls (`test/support/held_write.dart`). A passing set is the licence for an install limit above one, and it still needs a Windows session.
+**What would show two installs to be safe**, and it still needs a Windows session:
+
+- two `UpdateApplier.apply` calls at once, checking both folders, snapshots, sidecars and the shader record;
+- `prune()` while another mod's snapshot is being taken;
+- two `activateMod` calls for one character with One at a time on;
+- overlapping `whileWritingMod` calls.
 
 ### 4.4 What must be true before a run goes unwatched
 
-A hands-off run is what makes each of these matter. Items 1 to 4 and 6 guard every write, outside the run ([§4.3](#43-stage-by-stage-what-the-code-allows-today)). Item 5 is the run's own: its state, Continue and Cancel all on the Downloads panel's Updating heading, Continue on its Error card, and the "Stopped: <reason>" of the jobs it holds on the Updates row, the panel row and the deck card.
+Items 1 to 4 and 6 guard every write in the app. Item 5 is the run's own.
 
-1. **A snapshot space check.** A write that cannot be given a snapshot does not start, refused with both figures as a typed value (`SpaceShortfall`). A run's row and its card show both figures; the named base keeps its own failure text.
-2. **A failed capture deletes the directory it made**, so no partial snapshot can be the newest of its mod.
-3. **The unpack's space check counts the unpacks in flight**, not one unpack alone. The unpacked folders waiting (the one for the install and the ones that wait on a question) are not counted, because their bytes are on the volume already and the free space the check reads has them taken off; the run needs nothing more for them than to unpack through `ArchiveService.extractArchive`.
-4. **A close guard.** Closing waits, bounded, for the write in flight, and never for downloads or questions. `downloads.md` §10 decided there is no "close anyway?" for a download, since closing loses only bytes that resume; a write killed part-way loses a folder.
-5. **A halt on a disk-wide failure, reported on return.** A failure that every later job would share stops the run: not enough free space at the download, the unpack or the snapshot, a snapshot that cannot be taken, or a write that broke. Jobs not yet written stay where they are, in line, landed or unpacked, with why they wait in place of their wait, and the run offers Continue and Cancel all; one Error card stays until it is closed or the halt ends, when the failure card of the mod that stopped the run takes its place, and the rows say what stopped. A failure of one mod's own (its file was removed, a password nobody gave) does not stop the others.
-   - What halts: a download refused for space or one that could not write to disk; an unpack refused for space; a snapshot refused for space (`SpaceShortfall`) or one that could not be taken; a write that broke and was put back, unless a file in use or one that may not be changed broke it, which is that mod's own; a write that could not be put back, whatever broke it; a record that could not be saved after the files went in; and a write stage that threw, since how far it got is not known. A stall, a removed file, a locked archive, an archive that is not one, a layout that cannot be reconciled and a sidecar found held open before the write are one mod's own.
-   - The halt is set on every job of the run that has not ended (`DownloadJob.halt`), and each stage's gate reads it: a halted job is not admitted to download, unpacked or written. A transfer or an unpack already under way finishes and waits at the next gate, so nothing is cut off part-way. A job added while the run is halted, or tried again during it, is held by the same halt; a job takes its halt off when it ends, so one tried again after the halt is over is held by nothing. Continue clears the halt from every job of the list, ended ones included, and so does Cancel all, which ends the run it held.
-6. **An atomic `config.json` write**: written to a temporary file in the same folder and renamed over the old one, and serialised.
+1. **No snapshot, no write.** A snapshot that won't fit refuses the write, with both figures (`SpaceShortfall`).
+2. **A failed snapshot deletes what it made**, so a partial one can't be a mod's newest.
+3. **The unpack's space check counts the other unpacks in flight.** Unpacked folders that wait are on the disk already, so the free space it reads has them taken off.
+4. **Closing the app waits for the write in flight**, at most 30 seconds, and never for downloads or questions. An interrupted download resumes; a write killed part-way loses a folder. From the press on, no new write starts (`WritesInFlight.closing`).
+5. **A failure every later job would share stops the run.** See below.
+6. **`config.json` is written aside and renamed over the old one.**
+
+**What stops the run:**
+
+- too little space at the download, the unpack or the snapshot, or a download that can't write to the disk;
+- a snapshot that can't be taken;
+- a write that broke, even when the old files were put back, unless a file in use or one that may not be changed broke it;
+- a write that couldn't be put back, whatever broke it;
+- a record that couldn't be saved after the files went in;
+- a write stage that threw, since how far it got isn't known.
+
+Everything else is one mod's own and stops nothing: a stall, a file removed from GameBanana, a locked archive, one that isn't an archive, folders that can't be matched, a sidecar held open before the write.
+
+**How a stop works.** It is set on every job of the run that hasn't ended (`DownloadJob.halt`), and each stage checks it before taking a job. A transfer or an unpack already going finishes and waits at the next stage. A job added or retried meanwhile is held too. Continue and Cancel all both lift it.
 
 ### 4.5 What would change it
 
-- Install time at least half the download time on an SSD, together with a clean test of two installs of different folders and a kill test: allow two installs for different folder ids, each folder keeping its own pipeline.
-- One download stream far below the user's line: four update downloads.
-- Three concurrent transfers throttled: back to two.
-- Zip decode moved off the UI isolate: a second unpack lane.
-- A Windows session that finds installs bound by something other than the disk (antivirus scanning is the suspect, and it is not measured): more install parallelism.
-- Contention on a spinning disk: confirms one install.
+| If this turns out true | Then |
+|---|---|
+| Installing takes at least half the download time on an SSD, and two installs pass the tests of §4.3 and a kill test | Two installs, for different folders |
+| One download stream is far below the user's line | Four downloads |
+| Three transfers at once are throttled | Back to two |
+| Zips are unpacked off the UI isolate | A second unpack |
+| On Windows, installs are bound by something other than the disk, such as antivirus scanning | More installs at once |
+| A spinning disk struggles | One install is right |
 
-A change of D or L is a change of a constant; a change of U or I is a change to the host first ([§4.1](#41-the-model)).
+**A fourth download needs L raised too.** A running download counts as ahead, so with L = 3 there are never more than three.
 
-**The measurement** is a timer on each stage of a real run (download, unpack and preview, snapshot, wipe and copy, link and prune, and the seconds a job waited for the previous stage), and a test of concurrent transfers of different files. The app logs each stage's seconds (`update stage ended`, `logging.md`), so any real run is a further measurement.
+**The app logs how long each stage took** (`update stage ended`, [`logging.md`](logging.md)), so any real run is a new measurement.
 
-**What was run**, on 2026-11-29, on one Linux machine: two NVMe SSDs with btrfs, 16 threads, 60 GB of RAM, Wi-Fi through a WireGuard VPN. No HDD and no Windows.
-- **Concurrent transfers**, outside the app: six files of six mods, 71 to 107 MB. Every response was 200, or 206 on a resume, with no 429, no 5xx and no refusal at three, four or six at once. One stream ran at 12 to 17 MB/s from a healthy node, at 5.3 and 8.1 MB/s in two tries from a middling one (one file on `filecache52`), and at 0.25 to 0.8 MB/s from a degraded one. Three streams at once moved 10.6, 20.1 and 19.5 MB/s together in three rounds, and six moved 14.7 MB/s. Together they never went above about 20 MB/s and never below the best of the same files alone, but each healthy stream lost rate beside the others (one file 14.8 MB/s alone, 5.2 in a trio). The line measured 32 MB/s for one stream to another host and about 35 MB/s for three (an estimate), so the ceiling of about 20 MB/s is either GameBanana's per client or the VPN path's, and this machine cannot tell which.
-- **A 10-mod Update N run in the app**, a profile build with every data and temp folder on the NVMe btrfs. The new files were 12.6 to 324 MB, about 970 MB together. Nothing was asked, nothing halted and no space warning showed, and the first three download slots went to the three smallest files. From the press to the last job ended took 1022 s (17 minutes), the last 8.4 of them one 93 MB file at about 0.1 MB/s; four of nine downloads landed on degraded nodes, at 0.1 to 0.3 MB/s. One download failed after 35.7 s with no HTTP response, and its Try again, after the run, wrote the mod in 39 s.
-- **The stages' seconds**, over the ten jobs: download 1905.5 s, unpack and preview 14.0 s, write 18.4 s, so the writes took about 1% of the download time. Over the five downloads not on degraded nodes alone, at 2.8 to 21 MB/s, they took 22% (12.4 s against 57.1 s). The highest ratio of one job was 41%, an 8.3 s write of 452 files after a 20.3 s download, and no job's write reached half its download. Both lane waits were 0 for every job: the unpack and install lanes never made a job wait.
-- **A wait no stage line records**: the lookahead's. Six downloads (Ju Fufu 1.75 s, Velina 1.69, Juicier 3.27, AliceTOPS 1.50, Zhu Yuan 3.82, Mindscape 2.24; about 14 s in all) started only when an earlier job's write ended, while a download slot was free, since L counts an archive until its install ends. A job's clock starts when its download does, so the wait shows only as each download's start (its end less its seconds) against the end of the write before it.
-- **A span no stage line covers**: from `waited_for_install` to the write's first step, the write stage reads the folder and previews the archive again before its clock starts. Worked out from the lines on either side, it was 0.05 to 0.43 s per job.
+**What was measured**, on 2026-11-29: one Linux machine with two NVMe SSDs on btrfs, 16 threads, 60 GB of RAM, and Wi-Fi through a WireGuard VPN.
 
-Not verified: the files were in the page cache on btrfs, where a copy may be reflinked, and a 778 MB snapshot took 0.40 s. On ext4, NTFS, a cold cache or an HDD the snapshot and the copy can be several times slower.
+- **Transfers at once**, outside the app, six files of 71 to 107 MB. One stream ran at 12 to 17 MB/s from a healthy server, 5.3 and 8.1 from a middling one and 0.25 to 0.8 from a degraded one. Three together moved 10.6, 20.1 and 19.5 MB/s in three rounds, and six moved 14.7. Each healthy stream lost speed beside the others: one file went from 14.8 MB/s alone to 5.2 among three.
+- **The ceiling of about 20 MB/s is GameBanana's per client or the VPN's.** The line itself did 32 MB/s for one stream to another host, so this machine can't tell which.
+- **A run of ten mods in the app**, a profile build, about 970 MB together. It took 1022 s, the last 8.4 minutes of them one 93 MB file at about 0.1 MB/s. Four of nine downloads landed on degraded servers. One failed without a response, and its Try again wrote the mod in 39 s.
+- **By stage**: downloads 1905.5 s, unpacks and previews 14.0 s, writes 18.4 s. Counting only the five downloads from good servers, writes were 22% of the download time. The highest for one job was 41%: 8.3 s for 452 files after a 20.3 s download.
+- **No job waited for the unpack or install lane.** The lookahead held six downloads back, about 14 s in all. No log line records that wait: it shows only as a download starting when an earlier write ends.
+- **One span isn't logged**: the write stage reads and previews the folder again before its clock starts, 0.05 to 0.43 s per job.
 
-**What it changes: no limit.** The write is far below half the download time on this SSD, and two installs need the clean test of two installs and a kill test besides, which do not exist. One healthy stream ran at 40 to 50% of the line, which can be read as the "one stream far below the line" above; but its remedy, a fourth download, is what the ceiling rules out, since three together moved no more than about 20 MB/s on this path. Whether three transfers are throttled is not settled, since a ceiling per client at GameBanana is not ruled out; what holds is that three together never moved less than the best of the same files alone, so going back to two would not do better. Zip decode is still on the UI isolate, and there is no Windows session and no spinning disk. So D = 3, L = 3 archives or 1 GiB, U = 1 and I = 1 stay, and the user confirmed them ([§14](#14-decisions-settled-and-decisions-not-yet-confirmed), F). Two installs at once stay a follow-up that needs Windows and the conditions above.
+These writes came from a warm cache on btrfs, where a copy may share blocks: a 778 MB snapshot took 0.40 s. On ext4, NTFS, a cold cache or a hard disk they can be several times slower.
+
+**It changes no limit.** Writes are far below half the download time. A fourth download is ruled out by the ceiling, and going back to two wouldn't help, since three were never slower than the best one alone. The remaining conditions haven't been met.
 
 ### 4.6 What the limits do to the surfaces
 
-Up to three rows read Downloading at once, each with its own mini bar and its own rate (with several transfers sharing a link each figure is lower and their sum is the link; the rate is shown per row only). The panel group's heading says "Updating", never "one download at a time". A waiting row reads "downloads next" for the first in line and "N ahead of it" for the rest, and a job held by the lookahead cap says what it waits for ([§10](#10-states-the-board-does-not-draw)). The deck's front card is the job that is furthest along (installing, then unpacking, then the furthest-along download, then the first queued, ties by run order, and last the jobs a halt holds, wherever they stopped) and "N more updating" counts the others, so the card reads the same for any limit. The board's front card ranks installing, then downloading, then the first active job and has no unpacking step; the order here wins, since an unpacking job is further along than a download.
-A stalled transfer frees its slot and its job goes to the end of the line.
+- **Each downloading row has its own speed.** With three at once each is lower, and their sum is the line.
+- **A waiting row says what it waits for**: its turn, an install, or the user's answers ([§10](#10-states-the-board-does-not-draw)).
+- **The front card is the job furthest along**: installing, then unpacking, then the furthest download, then the first in line, and last the jobs a stop holds. The board ranks downloading above unpacking; the app doesn't, since an unpacking job is further along.
 
 ## 5. The surfaces
 
-Every surface reads the jobs; none holds a copy.
+**Every surface reads the jobs, and none holds a copy.** What the Updates page shows for each status is [`library-screen.md`](library-screen.md) §17, and the Downloads panel is [`downloads.md`](downloads.md) §9 to §14.
 
-**The Updates page row.** The Update and Ignore buttons give way to a status cell while the mod is in a run: a mini bar and the phase, and Answer, Try again or Undo beside the phase where one applies, as the board draws (the board's "Retry" is the app's "Try again"). A mod that is not in a run keeps its Update and Ignore. The page also lists the run's finished jobs ([§9](#9-what-stays-in-the-list)).
+**The Downloads panel.** Needs your attention has each question and each failed update, so a failed update isn't in Finished, where a failed download is. Updating has the live jobs in the order of work. Finished has the ended ones, with Undo.
 
-**The Downloads panel.** Needs your attention holds each question and each failed update with its two buttons, as the board draws; an update question's are Answer and Skip update (Skip reinstall on a reinstall's, whose question reads in a reinstall's words), a failure's Try again and Remove from the list (the app's words for the board's "Retry" and "Remove"), Try again on a transfer failure only ([§7](#7-failure-try-again-skip-remove-from-the-list-cancel)). A failed update row is in Needs your attention and not in Finished, which is where a failed download is. An Updating group holds the live jobs in the order of work, with Cancel all and, on a halted run, Continue at its heading's right ([§10](#10-states-the-board-does-not-draw)); while it offers either, the heading is drawn even with no row under it, every job it counts waiting on a question in Needs your attention. Finished holds the jobs that ended, with Undo. The footer line while any update row is present reads "Each update keeps the file it replaces as a snapshot."; with none, the panel's footer is the downloads one. A waiting row is dimmed, with its size.
+**The sidebar.** The Downloads row's amber count is for jobs that need an answer, and its red one for failures. The board puts both in one amber count; the app's rule wins ([`downloads.md`](downloads.md) §14). The Updates row's count drops the moment a write removes a mod's update mark.
 
-**The sidebar badge.** The Downloads row's amber pill counts the jobs that need an answer, as it counts waiting installs; the count of live jobs in plain mono and the red pill for failures follow the rules of `downloads.md` §14 unchanged, with update jobs counted among the live and failed ones. The Updates row's count follows the verdicts and drops the moment a write removes a mod's mark. The board counts questions and failures together in one amber pill; the app keeps amber for the jobs waiting on an answer and the red pill for failures, and that rule wins.
+### Cards
 
-**The notification deck and cards.** Update jobs deal a Working card each into a deck of their own, so a run and a Browse download are two slots. The front card is the job that is furthest along (§4.6), titled "Updating <mod>", or "Reinstalling <mod>" for a reinstall, with the step as its body ("Downloading · 79 of 233 MB", "Unpacking", "Installing · replacing the files") and a 3px bar along its bottom edge for a download and for the write; "N more updating" is its last line. **What is said about several jobs together takes a reinstall's words when every one of them is a reinstall** (`onlyReinstalls`): this line, the panel's heading and footer, the halt card and the Needs you card. One update among them gives it an update's words. A job leaves the deck on its own, as a download does. Every job that has not ended has its card, in line or held by a halt included, and the deck is outside the stack's backstop of 20 cards: its Working cards are neither counted nor dropped, so a run of any length keeps its front card and every card behind it, and the Done, failure and halt cards beside it are not dropped to make room for them ([`notifications.md`](notifications.md) §7). A card the user hides belongs to its job: that job is dealt no card again while it stays at work, and the other jobs keep theirs.
-A finished update's Done cards are counted on one card: "<mod> updated" with a portrait for one, "3 mods updated" for several, with the names under it and the action Show, which opens the Downloads panel. An update whose file went on top of its mod as a patch replaced no file, so it is not counted there: it has a Done card of its own kind, "Patch added to <mod>" over "Your files stay, and you can take the patch out again from History.", counted as "Patch added to 2 mods" with the same Show. A reinstall wrote the file the mod already held, so it is not counted there either: its Done card is "<mod> reinstalled" over "The folder as it was is kept as a snapshot.", counted as "2 mods reinstalled" with the same Show. Which counted card a written mod is told on is one rule (`updateDoneRepeatOf`), the one its Undo counts down. A failure is a card of its own, "Couldn't update <mod>" or "Couldn't reinstall <mod>", with Try again for a transfer failure where the row offers it, as the board's failure card has Retry, and Open Downloads, where the failed row offers the same Try again and Remove from the list. A question is the one Needs you card for every waiting update and install, with Answer (which opens the oldest question's window) and Open Downloads ([§6](#6-questions)). A failure card goes once its job is no longer failed, tried again from any surface or removed from the list, and a card with Try again goes once the rule no longer offers it, as when a second press of Update for that mod or a patch of its folder adds a job; the panel's failed row still shows the failure. So no card is left with a Try again that does nothing. A halt ([§4.4](#44-what-must-be-true-before-a-run-goes-unwatched)) is one Error card in place of the failure card of the one mod whose failure halted the run, with Continue and Open Downloads or How to fix it ([§10](#10-states-the-board-does-not-draw)). It stays until it is closed or the halt ends; when the halt ends and the user has not closed the card, that mod's own failure card takes its place, with Try again where the rule offers it. The card's own Continue is not the user closing it, so pressing it brings that failure card in too, with or without the stack's animations; a card the user closed, by its close button or its Open Downloads, is not brought back.
+**One deck holds a Working card per job**, separate from the Browse downloads' deck.
 
-**Three show and the rest fold.** The stack shows three slots and folds the rest into "+N more", oldest first ([`notifications.md`](notifications.md) §5). The deck is one slot, the Needs you card is one, the merged finished card is one, the merged patch-added and reinstalled cards are one each, and each failure is one, so a long run never fills the three by itself. The board folds the finished card first; the stack's own rule, oldest first, stands, since a merged finished card is raised newest each time and sits at the newest end, and a question or an error, which stay until closed, are the ones that can pile up.
+- **Every job that hasn't ended has a card, however long the run.** The deck is outside the stack's limit of 20, so its cards are never dropped and don't push others out ([`notifications.md`](notifications.md) §7).
+- **A card the user hides stays hidden for that job.** The other jobs keep theirs.
+- **Words about several jobs say "reinstall" only when all of them are reinstalls** (`onlyReinstalls`).
 
-**What each surface says about the finished row.** The row and the panel's Finished line say, in this order and only what is true: the outcome ("Updated"; "Reinstalled" for a reinstall; "Patch added" on the row and "Patch added on top" on the panel's line; or "Skipped · patch added to <mod>" for a file put into another mod), "the 2026-08-12 file is a snapshot", the number of hotkeys that changed ("2 hotkeys changed", opening a small list of each key as it was and as it is now, a key the new version dropped reading "removed"), and the folders of the archive no folder took ("not installed from the file: Previews"). The hotkey line is the only place the accepted loss of rebound keys becomes visible before the game.
-The snapshot line names the upload date of the file the mod held, read from the mark the write removed, and "the old file" when that date is not known; a patch put on top replaced no file, so its row has no snapshot line. A file put into another mod as a patch has the same hotkeys line for the folder it went into, under "Skipped · patch added to <mod>", which names that mod, and its hotkey list is titled with it. The left-out line is the job's: the Updates row of each written mod says it, and the panel says it once under a job's lines rather than under each.
-Both surfaces read these from the job's report through one helper (`UpdateFinishedFacts`, `screens/components/update_finished_detail.dart`) and draw them with one widget, the Updates row right-aligned under its status and the panel under its line. A press of Undo that did nothing keeps them on both surfaces, under "Couldn't undo" and why.
-"left off: another was turned on", for a mod One at a time turned off during its write, is not drawn: the write's result does not say whether the mod was on before it, and a line naming a step that did not happen is a false line (§2).
+**Finished mods are counted on one card**, "3 mods updated", whose Show opens the Downloads panel. A patch put on top and a reinstall each have a counted card of their own, since "updated" would be wrong for both: a patch replaced no file, and a reinstall wrote the same one. `updateDoneRepeatOf` decides which card a mod is on, for the write and for its Undo.
+
+**A failure has its own card**, with Try again where the rule offers it ([§7](#7-failure-try-again-skip-remove-from-the-list-cancel)).
+
+- It goes once its job is no longer failed. One with Try again also goes once the rule no longer offers it, so no card has a button that does nothing. The panel's row still shows the failure.
+- When a shared archive's download fails, each mod has a card, and Try again on any of them retries the whole job.
+
+**All questions share one Needs you card**, for updates and installs together.
+
+**A stopped run has one card, "Updates stopped"**, in place of the failure card of the mod that stopped it. It names the mod and why, and stays until the user closes it or the stop ends.
+
+- When the stop ends and the user hasn't closed it, that mod's own failure card takes its place. Pressing the card's Continue isn't closing it. The host has to know that from the press: with reduced motion the card is already gone when it looks.
+- Every other failed mod of that job keeps its own card.
+
+**A long run takes few of the stack's slots**, since the deck, the questions and each kind of finished card are one slot each. The board folds the finished card first. The app keeps the stack's rule, oldest first ([`notifications.md`](notifications.md) §5): questions and errors are the ones that stay and can pile up.
+
+### The finished row
+
+**It says what the write did, and only what is true** (`UpdateFinishedFacts`), the same on the Updates page and in the panel:
+
+- **The outcome.**
+- **The snapshot it saved**, by the upload date of the old file, read from the mark the write removed. A patch put on top replaced no file, so it has no such line.
+- **How many hotkeys changed**, opening a list of each one before and after. It is the only place the user finds out before the game does. For a file put into another mod it covers that mod's folder, and names it.
+- **The folders of the archive nothing took.** This is worked out for the whole job, and the panel says it once. Worked out per mod, it would name a folder another mod of the job did take.
+
+A mod that One at a time turned off during its write isn't mentioned: the write doesn't know whether the mod was on before, and the line could be false.
 
 ## 6. Questions
 
-A question is a decision the prepare cannot make. There are five.
+**A question is a decision only the user can make.** Nothing has been written while it waits: the folder is untouched, the mod stays on, and it isn't marked as being written.
 
-| Question | Found by | Asked in |
-|---|---|---|
-| The archive's password | The unpack's own listing, before anything is written. | The archive password dialog ([`downloads.md`](downloads.md) §12), asked again when the password did not open the archive. |
-| The layout is unknown (no recorded layout and more than one folder in the archive) or changed (a recorded layout the archive no longer matches). | The layout replay in the preview (`planUpdateLayout`). | The folders window in its Update context: what the mod has now, the archive's folders with hints, nothing ticked; the button names the mod. |
-| The download is shaped like a patch. | The patch scan of the incoming folders. | The patch window in its Update context. |
-| A patch is in the folder and nothing records which files are its. | The recorded patch files against the folder. | A small question: update anyway, which removes the patch from the folder while the saved copy keeps it, or skip. |
-| A change at the write (below). | The write's own re-read. | The question it has become. |
+| Question | Asked in |
+|---|---|
+| The archive's password | The password window ([`downloads.md`](downloads.md) §12), again after a wrong one |
+| Which of the archive's folders is the mod: nothing is recorded and there are several, or the record no longer matches | The folders window |
+| Where a download shaped like a patch goes | The patch window |
+| The folder holds a patch nothing records, which the update would remove | A small window, or Update anyway on the panel's row |
 
-**The patch question.** A patch-shaped download for a mod's base layer cannot go through the update's write, which clears the folder: `UpdateApplier._write` calls `_wipe` with no branch on whether the download is patch-shaped, so a patch-shaped file written as a base update leaves a folder that holds only the patch's files (and the recorded patch put back, which `test/update_applier_patch_shaped_wipe_test.dart` pins). A run never writes a patch-shaped file by the wipe path. The window's two answers write it as a layer by placement (`applyPatchInto`, as a patch installed into a mod is written):
-- **Put it on top of <the mod this update is for>**, preselected, "Your files stay and the patch goes on top, so you can take it out again from History."
-- **Add it to a different mod you have**, with a library search and a ranked list, nothing picked, "The files it replaces are kept, so you can take the patch out again."
+The same questions can come up again at the write ([below](#staleness-at-the-write)).
 
-The preselected first answer departs from the rule that a suggestion is never preselected ([`patch-destinations.md`](patch-destinations.md) §3). The mod is not a guess: the user picked this file for this mod, so it is evidence, not a ranking. This is not yet confirmed by the user ([§14](#14-decisions-settled-and-decisions-not-yet-confirmed)).
-After "Patch added" the base layer would still list the same file as newer, since its recorded file is the old one; the run records a dismissal on the base layer, the value Ignore writes for that check (`UpdateCheck.dismissableUpTo`: the date of the newest of the newer files the check lists), so the row does not offer the update again. The value is read from the check when the press is made and carried on the job (`UpdateMod.dismissUpTo`), so a file list handed to the job that is not the check's own cannot dismiss more than Ignore would. It does not use `dismissalAfterTaking`, which writes the newest listed date only when a file newer than the one taken exists and returns null when the taken file is the newest listed, which is the common case here and would offer the same file again. The dismissal also silences any other file listed that is not newer than the newest, until something later is published.
-The new patch layer is recorded as any write of a layer is: its page, its file at `exact`, the files it placed, and `dismissalAfterTaking` for the files listed above the pick, so a pick below the newest is not offered the newer file through the patch layer either.
-`test/update_check_test.dart` ("a patch an update put on top of its own mod") settles what the verdicts of [`update-checks.md`](update-checks.md) §2 and §4 then say: the placed file is never offered to the base, since another layer of the folder records it; nothing the check listed is offered again; and a base file published after the dismissal is offered.
-A patch added to a different mod writes a second folder: it is marked as being written for its duration, it records the layer on top, and that mod's session verdict is dropped, since it named the folder's old layers. The original mod is not written and keeps its update mark and its verdict, as a skip does: its row reads "Skipped · patch added to <mod>", with Update and Ignore beside it, and no dismissal is written on it.
-When the different mod is another mod of the same job, the placement does not stand in for that mod's own update: a mod whose own file was written keeps "Updated" whatever the placement came to, and one whose own update was skipped stays skipped, keeps its verdict and its update mark, and has the patch on top.
-**A folder takes one placement per job.** Two mods of one job place different folders of the archive, since the collision guard refuses two mods that claim one folder, and both are patches of the same page, so a second placement into a folder would stack a second patch of that page over the first, half of one archive over the other half, and its snapshot would end the first mod's Undo (§8) while its row still offers it. So a placement into a folder that an earlier placement of the job put its patch into, or that any earlier write of the job left broken, writes nothing: its mod is skipped as "<mod> was already changed by this update", keeps its update mark and its verdict, has no detail lines and no Undo, and keeps Update and Ignore beside it. "Put it on top of Ellen" and "add it to Ellen" both go into Ellen's folder and are the same case.
-When the folder is the skipped mod's own, its row and its panel line name whose write changed it instead (`UpdateModResult.changedBy`, [§14](#14-decisions-settled-and-decisions-not-yet-confirmed)): "Miyabi's patch went into this folder first", "Miyabi's patch left this folder part-way" for a placement that stopped part-way, and "this folder was left part-way by this update" for the folder's own write. Placements run in the job's order, the mod the job is for first, so the first placement keeps its Undo. A base write that ended, the update and its patch, does not stop a placement into its folder, and neither does a write that changed nothing: one that broke and was put back, a placement refused for its layout, for a mod no longer there or for a snapshot with no room.
-A placement that finds nothing in the folder it goes into to match, or two places for a file (the install's `wrongMod` and `brokenMod` refusals), writes nothing, and the mod the update was for fails with "This file can't be written into this mod. Nothing was changed." (`UpdateModEnd.failed`, of the kind `refused`).
-A patch-shaped file whose layout maps more than one of the archive's folders onto the mod is not asked about, since no answer could place it: the write refuses that mod with the same words (`UpdateModEnd.refused`), and nothing is written for it.
+**A reinstall asks the same questions in its own words.** Everywhere else too, a reinstall says "reinstall" where an update would say "update".
 
-**The folders question** is the folders window in its Update context, the window an install's several folders open too. An update fills one mod that already exists: the ticked folders replace what the mod has, together, and the mod keeps its name, its character and whether it is on. It shows what the mod has now (its folder, its first `.ini` and how many other files, the date of the file it holds, its size), and each folder of the archive with what it holds and its size. Nothing is ticked: a folder named like the mod's folder or a folder its record names is hinted "Same name as your folder", one named like the file "Named like the file", and one of images alone "Looks like preview images", and a hint ticks nothing. The button names the mod, "Update Pastel Burnice", and the decline, Skip this update, is the row's Skip: it ends the job, while the window's close button leaves the question waiting. A reinstall's job asks the same window, its subtitle "reinstall of <mod>" with "Reinstall <mod>" and Skip this reinstall, and the named base asks it in an update's words.
+### How questions queue
 
-**How questions queue.** A job that finds a question stops, keeps what it found, leaves the unpack and install lanes, and shows as Needs you. Several questions queue in the order they were found, and each one's Answer opens its own window; one window is open at a time, and after an answer the next is offered, not forced: the Needs you card counts down and its Answer opens the next. Answering runs the questions after it in the same sitting, as an install does: Pick folders is followed by the patch scan of that selection. The answer goes back in line for the lanes ahead of the jobs that have not waited, and a question the job comes back with within 20 seconds opens at once; one it finds later waits like any other, since a window opening long after the press would land over whatever the user went on to do. Those 20 seconds hold nothing back: the other questions can be answered meanwhile, and a question that comes back while another window is open waits for its own Answer. Closing a window without an answer leaves the question waiting; only Skip ends it.
-An answer or a Skip counts only for the question its window was opened for (`UpdateWait.asking`): when that question was skipped or answered while the window was open, from its row or the panel, the answer or the Skip is dropped and nothing is said or logged.
-A window opens only if its question still waits once what it shows has been read. For an update's question the one-window rule holds the window and not those reads, so the Answer of another update question pressed meanwhile opens its window. An install's question holds the rule from its press, its reads included, so an update's Answer pressed while an install's question is being read opens nothing, and that question waits for another Answer. The patch question also checks the rule before it ranks the library, so one pressed while another window is open reads nothing. The panel row's Update anyway opens no window, so its answer is stored even while another question's window is open.
-An update's question is in hand from its press until its answer or its Skip is stored (a set keyed by the job and `UpdateWait.asking`, let go however the press ends: the window closed, an answer, a Skip, a read that throws, the job ending meanwhile). While it is, another press for the same question does nothing and says nothing: a second Answer, the Needs you card's Answer, Update anyway, or an earlier answer's same sitting reaching it. So a window the user closed is not opened again by an earlier press whose reads ended later, and a question whose Skip is still being stored opens no window. A press for another question goes through as above.
-An answer is kept with the job's unpack, per mod (`UpdateRunKept.answers`), so the preview made again at the next unpack or at the write does not ask it again; a question the job did not have when it was answered (a verdict changed at the write) is still asked.
-**A question is about one mod.** The wait names the mod (`UpdateWait.modId`), so only that mod's Updates row reads "Needs you · Answer" and the job's other mods read "Waiting to update". Skip on it skips that mod alone and the job goes on with the others, back through the unpack lane; that mod's row reads skipped at once, with its reason, and its Update and Ignore return. Skip on the password, which is about the archive, and on the folders question, which the job's first mod decides and whose preview drives the job, skips the whole job. Skip on a question about the job's last mod left ends the job there, each mod skipped with its own reason, so a mod skipped earlier as gone still says so. Only the user's own Skip is logged as a declined question; a skip for a reason the answer found is not.
-A reinstall's questions are the same windows in a reinstall's words: "Reinstall <mod>" and Skip this reinstall on the folders window, the patch window titled for the file rather than an update, and Reinstall anyway and Skip reinstall on the unrecorded patch.
-Before a question's window opens, and before the unpack, the job reads again whether its mods' updates were ignored or written by something else meanwhile, or for a reinstall whether its file changed (§10, "Skip reasons"): such a mod asks nothing, its archive's password included, and a job with no mod left is skipped before it is unpacked. Its download is not stopped: the queue does not read sidecars, so a mod ignored while its file downloads still downloads.
-The merged Needs you card's Answer opens the oldest question's window. Its Open Downloads button stays. An install's already-installed question has no window, so Answer on it opens the Downloads panel instead.
+**A job that finds a question leaves the lanes and lets the others go on.** Questions wait in the order they were found. One window is open at a time, and the next one is offered on the Needs you card, never forced.
 
-**A question can arrive while nobody is looking.** The downloads and unpacks run ahead of the installs, so a patch, a folders or a password question can be found on a mod far down the run, minutes after the user stopped watching. A waiting question holds its archive (a password) or its unpacked folders in the temp folder, and **it keeps its place under the lookahead cap**: it counts as downloaded and not installed. It does not hold the unpack lane or the one unpacked archive allowed to wait for the install, so the mods behind it go on, except a later job of its own folder, which waits for it in line ([§4.1](#41-the-model)). A single question already holds back a file larger than the byte cap (§4.1, "What L counts"). The consequence is a bound: with the cap full of questions (three, or 1 GiB) no further download starts, the installs already unpacked finish, and the run waits for the user's answers with the Needs you card saying how many are waiting. The questions are bounded by the cap and never accumulate without limit, and the user finds at most that many on return.
+- **Closing a window leaves its question waiting.** Only Skip ends it.
+- **After an answer the job goes ahead of those that haven't waited.** If it finds another question within 20 seconds, that window opens at once. Later than that it waits like any other: a window opening minutes after the answer would land over whatever the user went on to do.
+- **An answer counts only for the question its window was opened for** (`UpdateWait.asking`, a number the queue gives each stop). If that one was answered or skipped elsewhere meanwhile, the answer is dropped.
+- **A question in hand can't be opened twice.** From its press until its answer or Skip is stored, another press for it does nothing.
+- **A window opens only if its question still waits once what it shows has been read.** An install's question blocks other windows during that reading, and an update's doesn't.
+- **An answer is kept with the unpacked files, per mod** (`UpdateRunKept.answers`), so a later preview doesn't ask it again. A new question is still asked.
 
-**What state a mod is in while its question waits.** Nothing has been written. The mod's folder is untouched, its link is in place, and it is not marked as being written, since the mark is made at the write. The unpacked folders sit in the temp folder, which is memory on a tmpfs, and the unpack's space check does not add them, since their bytes are already off the free space it reads ([§4.4](#44-what-must-be-true-before-a-run-goes-unwatched)).
+**A question is about one mod** (`UpdateWait.modId`). In a job of several, only that mod's row reads Needs you, and Skip skips only that mod. When no other mod is left the job ends, and each mod keeps its own reason. Skip on the password or the folders question ends the whole job: the password is about the archive, and the folders question is about the job's first mod, whose preview decides for all. Only the user's own Skip is logged as declining.
 
-**Staleness at the write.** The preview was made at the unpack, and a question, or the wait for the install lane, may take hours. At the write the job re-reads the mod by its uid and previews against the folder as it is now: a rename, a restore or a deletion can have landed in between. A changed verdict is a new question; a folder that is gone is "the mod is no longer there" on its row, and nothing is written.
+**Before a question opens, and before the unpack, the job checks whether the update was ignored or written meanwhile** ([§10](#skip-reasons)). Such a mod is skipped and asks nothing. Its download isn't stopped, since the queue reads no sidecars.
 
-**A restart.** The queue is not persisted, so a restart loses every pending answer, every unpacked folder and the record of what a closed run had finished, and the session's verdicts, so the Updates page reads "not checked" until a check. The only residue is a `.part`, which resumes if the file is asked for again within 7 days. A run killed during a write is the case the close guard exists for ([§4.4](#44-what-must-be-true-before-a-run-goes-unwatched)); a run journal that would let a relaunch tell a half-written folder from a finished one is not designed here.
+Answer on the Needs you card opens the oldest question. For an install's "already installed" question it opens the Downloads panel, since answering from the card would install without the user reading that row.
+
+### The patch question
+
+**A file shaped like a patch is never written as a base update.** That write empties the folder first, so only the patch's files would be left (`test/update_applier_patch_shaped_wipe_test.dart`). Both answers place it as a patch layer instead (`applyPatchInto`):
+
+- **Put it on top of this mod.** It is preselected, although a suggestion normally never is ([`patch-destinations.md`](patch-destinations.md) §3): the user picked this file for this mod, so it isn't a guess.
+- **Add it to a different mod you have**, with nothing picked.
+
+**On top of its own mod**, the base's record still names the old file, so the next check would offer the same file again. So the write also records on the base what Ignore would (`UpdateCheck.dismissableUpTo`).
+
+- The value is taken from the check at the press (`UpdateMod.dismissUpTo`), so it can't dismiss more than Ignore would.
+- `dismissalAfterTaking` doesn't work here: it returns null when the newest file is the one taken, which is the usual case.
+- The patch layer records its own `dismissalAfterTaking`, like any layer written.
+- `test/update_check_test.dart` covers what is offered after: not this file and nothing the check listed, but any base file published later.
+
+**Into a different mod**, the other folder gets the layer and loses its verdict, which was about its old layers. The original mod is skipped, keeps its update and has nothing dismissed: a dismissal there would silence an update the user never took. If the other mod is in the same job, its own result stands.
+
+**A folder takes one placement per job**, the first in the job's order. A second patch from the same page would cover half of the first and end the first one's Undo. So the later one writes nothing, and its mod is skipped and keeps its update. The same goes for a folder the job left broken. When it is the skipped mod's own folder, its row names whose write changed it (`UpdateModResult.changedBy`); otherwise it would read as if its own update went in.
+
+**What can't be placed is refused, and nothing is written:**
+
+- The folder has nothing the patch matches, or two places for one file. The mod the update was for fails.
+- More than one of the archive's folders belongs in the mod. That isn't asked, since no answer could solve it, and placing only the first would drop the rest silently.
+
+### The folders question
+
+**Nothing is ticked for the user.** Folders have hints, such as having the mod's name or holding only images, but a hint ticks nothing: that would be a guess that writes. The ticked folders together replace what the mod has. An install's folders window ticks nothing either.
+
+### While nobody is looking
+
+**A waiting question keeps its place under the lookahead**, but doesn't hold the unpack lane. The mods behind it go on, except a later job of its own folder. With three questions waiting, or 1 GiB, no new download starts, so the user never finds more than that on return.
+
+### Staleness at the write
+
+**At the write, the job reads the mod again and previews against the folder as it is now**, since hours may have passed. A changed answer is a new question. A folder that is gone is skipped, and nothing is written.
+
+### A restart
+
+**The queue isn't saved, so a restart loses it**: the answers and the finished rows. A `.part` stays, and resumes if the file is asked for again within 7 days. Unpacked folders and finished archives are cleaned up later ([`downloads.md`](downloads.md) §10). Telling a half-written folder from a finished one after a crash would need a journal, which isn't designed.
 
 ## 7. Failure, Try again, Skip, Remove from the list, Cancel
 
-**One mod failing does not stop the others.** A failed job has its own reason, its own row and its own card, and the run goes on. The exception is a disk-wide failure, which halts the run ([§4.4](#44-what-must-be-true-before-a-run-goes-unwatched), item 5): the next job would fail the same way, and a nearly full disk is how a folder is left half written.
+**One mod failing doesn't stop the others**, unless every later job would fail the same way ([§4.4](#44-what-must-be-true-before-a-run-goes-unwatched)).
 
-| Control | Means | Offered |
+| Control | What it does | Where |
 |---|---|---|
-| Try again | Fetch the file again, at the end of the line, with its own stall to spare. A press during a halt is held by it. | On a transfer failure only, and not for a file GameBanana no longer has (404 or 410), on the panel's failed row, the Updates row and the failure card, one rule deciding all three (`offersTryAgain`). After any failure past the download, the unpack's included, the bytes arrived and a second download changes nothing. Not while another job fetches the same file, and not while another update job of one of its folders has not ended, earlier or later, one Cancel all reached included: a job tried again keeps its place in the order asked for, and the folder's pipeline waits only on earlier jobs, so it would unpack and preview the folder a later job is writing. That covers its own layer, which a second press of Update for that mod may already hold. |
-| Remove from the list | Take a failed row off the list. Nothing is undone; it is already over. | On a failed row. |
-| Skip (update) | Write nothing and leave the mod's update mark, so the row says "Skipped, still on the 2026-07-15 file" and an Update button returns. It is not Ignore, which writes a dismissal and is the user's explicit act on the Updates page and in the update window ([`update-checks.md`](update-checks.md) §4). | On a question. A Skip that ends the job deletes what the job kept; a Skip of one mod while the job's others go on keeps the unpack for them ([§6](#6-questions)). |
-| Cancel | A queued job leaves the line. A downloading job is cancelled and its partial deleted. A job that is unpacking or writing is not cancellable. | On the Downloads panel's row of a job the queue can stop, as Cancel, or Remove from queue for a queued one. The Updates row has none: the board draws none there, and the user kept Cancel on the panel only. |
-| Cancel all | Does the above for every cancellable job in the run, all in one change so nothing is picked up on the way, and ends the run's halt. A job unpacked and waiting for the install lane, and one waiting on a question, are cancellable: what they hold is deleted and they leave. An unpack in flight is let finish and what it unpacked is deleted when it lands, never written; a write in flight finishes, its Downloads panel row reading "Installing · will finish" until it says how it ended, and a failure of either halts nothing. Either keeps its layer until its stage ends, so a press for its mod adds nothing, its Note saying the mod is already in Downloads, and Update N lists the mod again once the job has gone. Either also holds its file until it settles, so a press of that same file for another mod adds nothing and its Note says the file is in another download. | A ghost button at the right of the panel's Updating heading, with more than one job of the run that has not ended and that Cancel all has not reached already, a job waiting on a question counted, and on a halted run however many jobs it holds. The heading is drawn for it even when every such job waits on a question and the group lists no row. |
-| Continue | Start the jobs a halt left queued, once the user has made room. A job added or tried again during the halt is one of them. | On a halted run: beside Cancel all on the Updating heading, drawn even when every job the halt holds waits on a question, and on the "Updates stopped" card. |
+| Try again | Fetches the file again, at the end of the line | Failed downloads only: the panel's row, the Updates row, the card |
+| Remove from the list | Takes the failed row away; nothing is undone | The panel's failed row |
+| Skip | Writes nothing and leaves the update offered. It isn't Ignore, which the user does on purpose ([`update-checks.md`](update-checks.md) §4). When it ends the job, the archive and the unpacked files are deleted; otherwise they stay for the job's other mods | A question |
+| Cancel | Takes a job out of the line, or stops its download and deletes the partial file | The panel's row |
+| Cancel all | Cancels every job it can and ends a stop | The panel's Updating heading, with more than one live job or on a stopped run |
+| Continue | Starts the jobs a stop holds | The Updating heading and the "Updates stopped" card |
 
-**Closing the app** stops the run: downloads keep their `.part`, waiting jobs lose their answers, and the write in flight is waited for, bounded, by the close guard ([§4.4](#44-what-must-be-true-before-a-run-goes-unwatched)).
+**Try again follows one rule**, `offersTryAgain`, which every surface and the queue's own `retry` read:
+
+- **Only when the download itself failed.** After that the file has arrived, and fetching it again changes nothing.
+- **Not when GameBanana no longer has the file** (404 or 410). The app reads the mod's page again instead (`rereadGoneFilePage`), so the next Update offers what is there now.
+- **Also after too little space or a rate limit** (429), since without the button the user would have to find the file again.
+- **Not while another job fetches the same file.**
+- **Not while another job of one of its folders hasn't ended**, earlier or later. A retried job keeps its place in the order asked for, so it would preview a folder a later job is writing.
+
+**Continue doesn't restart the job that stopped the run.** That job has ended, and its download may be what filled the disk. It has its own Try again if the rule offers one.
+
+**Cancel all does it in one step**, so no job is picked up on the way.
+
+- Jobs that are unpacked and waiting, or waiting on a question, are cancelled and what they hold is deleted.
+- **An unpack or a write in progress finishes.** The unpacked files are then deleted, and a write is kept. A failure of either stops nothing.
+- **Such a job keeps its mod and its file until it ends** (`stopOnSettle`). Without that, Update N would offer the mod while its write still lands, and the row would lose that write's Undo. A new download of the file could be deleted by the old job's cleanup.
+
+**The heading's count and its list differ on purpose.** The count includes jobs waiting on a question, since Cancel all stops them, and leaves out those it already reached. The list does the opposite: questions are drawn under Needs your attention, and a reached job is still working.
+
+Closing the app ends the run; what it waits for is [§4.4](#44-what-must-be-true-before-a-run-goes-unwatched).
 
 ## 8. Undo
 
-Undo is on a finished row (the Updates page and the panel); it is not on the card itself. It asks nothing: the change it takes back is on the row, and it saves the folder as a snapshot first, so undoing is itself undoable from History.
+**Undo is on the finished row, and asks nothing**: the change is right there, and it saves a snapshot first, so an Undo can itself be undone from History.
 
-- **A base update's Undo is a restore of the snapshot the write took** (`restoreSnapshotFiles`, the write of History's Restore without its rescan, followed by the press's own rescan, whose failure only leaves the library to be read again): the mod's current folder is saved as a snapshot first; the old files are copied back, the sidecar included, and what was added since is removed, "a file added by hand since the snapshot goes too". The record goes back to the old file, so the mod's tracking is as it was. The write removes the folder's update mark, so the job keeps the mark it removed (`UpdateReport.removedMarks`) and puts it back on Undo, after the rescan the restore starts.
-- **A patch the run added as a new layer above the folder's own is taken out** (`preparePatchRemoval`, `writePatchRemoval`, the write of History's Take out, in `services/mod_rollback.dart`), since the folder keeps the version under each file the patch replaced in `.zzz-mod-manager/layers/<uid>/`, and the layer the run added is the one taken out, by its `uid`, even beside another patch from the same page. Take out takes its own snapshot first, leaves the rest of the folder as it is, a file added by hand included, and drops the folder's verdict. A patch put on top of the mod's own folder also wrote the dismissal Ignore would have on the mod's layer (§6), so Take out puts that layer's dismissal back to what it held at the press (`UpdateMod.heldDismissedUntil`), and the mark the write kept comes back as for a base update. A Take out that stops part-way, some files left where they were, still drops the layer's record and the folder's verdict, so it puts the dismissal and the mark back too, and the row reads "Couldn't undo" as stopped part-way. A patch put into another mod is the original mod's skip, and its Undo is on that mod's row and takes the patch out of the folder it went into; the original mod kept its mark throughout.
-- **The same holds for every patch the question puts on top** (`AppliedUpdate.newLayer`): one placed over an earlier patch of the same page goes on as a layer of its own above it, so Take out removes the new one by its `uid` and the earlier one is back as it was; one placed into a folder with no layer recorded sits on an unnamed base the write gave the folder first ([`origin-tracking.md`](origin-tracking.md) §10), so Take out removes the patch and leaves that base.
-- **A patch layer's new version is restored from its snapshot,** since Take out would remove the layer, the earlier version with it.
-- **A sibling group** has one Undo per folder and no "undo all", since each folder has its own snapshot. A written mod of a job that failed for another of its mods has its Undo too, on its row and on its line under the panel's failed row.
-- **A mod switched off and on meanwhile:** the restore deactivates and reactivates as the update did and leaves the on or off state as it is.
+**There are two kinds**, the same writes as History's Restore and Take out (`services/mod_rollback.dart`):
 
-**When Undo is offered.** One rule decides it, a pure function every surface and the press read (`updateUndoProblem`, `services/update_apply/update_undo.dart`), through one provider per mod (`updateUndoProvider`). Undo is offered only while all of these hold, and the row reads plain "Updated" (or "Patch added", or its skip) without it otherwise; History is then the way back:
-- the job is still in the list, and the mod's write is not undone already;
-- nothing writes the folder now (`modWritesInProgressProvider`);
-- the folder is in the library under the same id and holds the same mod: its uid is the uid the job's snapshot was filed under, and a folder with no uid fails;
-- the folder's write counter (`modWritesStartedProvider`) is where the job's write left it. Each write of a folder takes the count as it starts, its own included (`whileWritingModCounted`), and keeps it with that write (`AppliedUpdate.writesStarted`), so a later write of the same folder by the same job, a patch placed into a folder the job has already written, does not stand in for the earlier one. A write that another write was running beside as it started has no count and leaves no Undo, so a write the job overlapped can never be undone over;
-- the job's snapshot is still kept and is the newest of the folder: no other snapshot is as new or newer, a tie included;
-- the folder's snapshots have been read and are not being read again. While they are not read, or a write has just asked for them to be read again, Undo is not offered: the rule fails closed.
+- **A restore of the snapshot**, for a base update, a reinstall, and a new version of a patch. It puts the old files and the old record back, and removes what was added since. Taking a patch's new version out instead would remove the old version with it.
+- **Taking the patch out**, for every patch the run put on top as a new layer. It removes that layer by its `uid` and leaves the rest of the folder alone, so an earlier patch from the same page is back as it was. It also puts the dismissal of §6 back to what it was at the press (`UpdateMod.heldDismissedUntil`).
 
-This is the safety rule: a restore removes files added since, so a restore after something else wrote would silently erase that. The counter catches every write that goes through `whileWritingMod`, an Ignore, a marking, a character change by dropping a card on a row of the character list and Settings' Automatic tagging included; the snapshot clause catches a write that took a snapshot without it.
-**The press reads the rule again**, under the folder's own mark (`whileWritingMod`, which closing the app waits for), from the disk rather than the cached lists: whether the folder exists, its uid from its own sidecar, so a folder replaced under the same name in a file manager has another uid or none, its snapshots listed again, and the counter less the press's own count. Only then does it take the mod from the library and read its origin from disk, which Take out plans against. The mark is set by the press and blocks nothing, as everywhere (§4.1), so a write started after this check runs beside the restore, which has saved the folder first.
+Further:
 
-**Undo unavailable or failing.** Its unavailable state is drawn as the plain row. A press that finds the rule no longer holds, or whose write fails, does nothing more and reads "Couldn't undo" with why, in the danger colour on the Updates row and the panel's line, the detail of what the write did staying under it: the folder was renamed or removed, the snapshot was pruned, the folder changed since the update, the folder could not be read (so nothing was changed), it could not be saved as a snapshot first (so nothing was changed), the patch's files were gone already and its record could not be removed (so no file moved), files from an earlier change to the patch order could not be put back (so nothing was changed, and the mod is left off), or it stopped part-way and the folder is not as it was. A throw while the press reads is the "could not be read" reason, a throw while it writes is part-way, and a rescan that fails after a restore that worked only leaves the library to be read again. A press that finds another write running on the folder stores nothing: the row simply loses Undo while that write runs, as the rule says, and once it ends the counter has moved. Only the failure is said, and only on the row; no card is raised, since the user is looking at the row they pressed. A press moves the folder's counter, so after a failed press Undo is not offered again, and History is the way.
-**After Undo** the mod's row reads "Undone", "back on the 2026-08-12 file", with Update and Ignore beside it, since its mark is back; the mark comes back only when no check has stored a newer verdict for the mod since. A patch put into another mod reads "Undone", "the patch came out of <mod>" after Take out, or "<mod> is back as it was" after a restore, since the mod the update was for never changed. The job's row stays, and a finished job whose every write is undone is `JobOutcome.undone`. The merged "3 mods updated" card counts down to "2 mods updated" (`NotificationCenter.countDown`, [`notifications.md`](notifications.md) §7), and the "Patch added to 2 mods" card the same for a patch taken out; the run's line counts an undone mod out of "2 of 3 updated".
+- **The update is offered again after an Undo.** The job kept the mark its write removed (`UpdateReport.removedMarks`) and puts it back, unless a check has stored a newer verdict since.
+- **A job of several mods has one Undo per folder**, and none for all. That includes the written mods of a job that failed for another one.
+- **A patch put into another mod** has its Undo on the row of the mod it was meant for.
+- **The mod stays on or off as it is.**
+- Finished cards count an undone mod off (`NotificationCenter.countDown`).
+
+### When Undo is offered
+
+**Only while nothing else has written the folder since.** A restore removes files added later, so after another write it would erase that work without a word. Then History is the way back.
+
+One rule decides (`updateUndoProblem`, through `updateUndoProvider`), and all of these have to hold:
+
+- the job is still in the list, and the mod isn't undone yet;
+- nothing is writing the folder now;
+- the folder is in the library under the same id, with the uid its snapshot was filed under;
+- the folder's write counter (`modWritesStartedProvider`) is where the job's write left it;
+- the job's snapshot is still there and is the folder's newest, with no other as new;
+- the folder's snapshots have been read. While they are being read, Undo isn't offered.
+
+**Every write takes the counter as it starts and keeps it** (`whileWritingModCounted`). Read when the stage ends, it would hide another write in between. With one count per folder, a later write of the same job would overwrite it. A write that started while another was running has no count, and so no Undo.
+
+The counter catches every write that goes through `whileWritingMod`. The snapshot rule catches one that took a snapshot without it.
+
+### The press
+
+**The press checks the rule again**, from the disk and not from the cached lists: the folder, its uid, its snapshots. It marks the folder as being written before it reads, so no write slips in between, and takes its own mark off the counter.
+
+**A press that can't go through reads "Couldn't undo", with why.** What the write did stays under it, so a changed hotkey is still visible.
+
+- No card is raised, since the user is looking at the row.
+- The press moved the counter, so Undo isn't offered again. History is the way.
+- If another write is running on the folder, nothing is said and the row only loses Undo. A stored reason would stay long after that write has ended.
+- A patch taken out only part-way still loses its record, so its update is offered again too, and the row says it stopped part-way.
+- A rescan that fails after a restore that worked isn't a failure: the library is read again later.
+
+After an Undo, a patch that went into another mod says it came out of that mod, never that this mod is back on its old file: this mod never changed.
 
 ## 9. What stays in the list
 
-**The Updates row outlives its verdict.** The Newer files list is the mods whose check says there is a newer file, and a successful write removes that mark, so the row would leave the moment it reads "Updated · Undo". The page lists the run's jobs as rows in addition to the verdicts, until the user clears the finished ones. A skipped mod keeps its verdict and so its row. The sidebar's Updates count follows the verdicts and drops at once.
+**A finished row stays until Clear finished or a restart.** A row that left by itself would take the only record of a failure, and the only Undo, with it. A cancelled job leaves; a skipped or undone one stays.
 
-**Finished rows stay** until Clear finished or a restart, on the panel and on the page, since a row that left on its own would take the only record of a failure and the only Undo with it. A cancelled job leaves, as a cancelled download does; a skipped update and an undone one stay.
+- **The Updates page keeps an updated mod's row** even though its update mark is gone. The sidebar's count drops at once.
+- **Clear finished leaves failed updates.** Only Remove from the list takes those.
+- **The Updates page's "2 of 3 updated" and its Clear finished leave reinstalls out.** A reinstall has a row there only when its mod also has an update, so the count could describe a row that isn't there. The panel lists and clears it.
 
-**Update N while a run is going** is allowed. The list counts the mods that are not already in the run and adds them to the line; a mod whose unpack or write Cancel all let finish is in the run until that stage ends and its job has gone ([§7](#7-failure-try-again-skip-remove-from-the-list-cancel)). The button is never disabled by a run.
-A pick that adds nothing raises one Note per reason, naming the mods (`UpdateNotAdded`): its layer is already in the run ("1 update not added: it is already in Downloads"), its file is in another download it cannot join, or its mod left the library between the list and the press. Reinstall's Note says "Reinstall not added" with the same two reasons. The consent is logged for the picks whose mod is still in the library, with the number left out for having left it.
-A later press's jobs come after the earlier press's in the order asked for, so a folder's pipeline (§4.1) writes a patch picked in the earlier press before a base picked in the later one, the reverse of a single press's bases first. The base write puts the recorded patch back, so the folder comes out the same.
+### Pressing Update during a run
 
-**A sibling group.** Picks that share an archive are one job. The run writes exactly the mods the user picked; a group member the user did not pick is not written and stays marked. A refusal is that mod's row with its reason: it is not what that folder is built on, its folders no longer match, or two mods claim one folder. A picked member already on the picked file is skipped as already updated rather than refused ([§10](#10-states-the-board-does-not-draw), "Skip reasons"), and a member written along with another mod of its archive is skipped at its own turn as already updated along with that mod.
-The group is read whenever the mod a job is for has one, a job of that mod alone included, so the collision guard refuses a pick whose new release collapsed two members' folders into one rather than writing both mods' files into the pressed one ([`applying-updates.md`](applying-updates.md) §4). The guard needs only the members' records, so only the job's own other mods are previewed: a job of one mod reads the library's records and previews no other member's folder. A reinstall and a companion's write do not look for the group.
+**It adds to the run.** Update N counts only the mods not in it yet, and one mod's Update can still be pressed.
 
-**One mod and Reinstall are a run of one.** The one-mod Update window, which the Updates row's Update, Browse's Update ready and the mod page's Update all open, is a picker whose button enqueues one job and closes, through the press Update N uses (`pressUpdates`): the press is logged as the consent, and a layer already in the run adds nothing, with the same Note. The window keeps its file rows, Ignore with Undo and the app's pick selected, and the standard facts stand above its buttons, a patch layer's in a line of their own.
-An update the user had ignored is still installable from the window ([`update-checks.md`](update-checks.md) §6): the dismissal the layer held at the press is not read as an Ignore made meanwhile, by the verdict or the sidecar, so only one written or raised after the press skips the job (§10). The window's own Ignore writes the sidecar without a rescan, so its press holds what the window wrote for that layer rather than the library's older copy: a layer ignored and then updated in the same window is written, not skipped as ignored meanwhile.
-Reinstall keeps its card, which is the consent for its standard facts, and enqueues a job of the kind `reinstall` (through `updateEnqueueOf`, as a press does) that stops only for what the card could not say.
-Its job carries no published list, so nothing it writes records a dismissal of its own, a patch it places on top included, and its base write keeps the dismissal the layer holds (`keepDismissal`), since it passes nothing over. While it waits, a reinstall whose layer's record comes to name another file than at the press, a restore or an update landed meanwhile, is skipped as "its file changed after Reinstall was pressed" rather than written over it.
-A reinstall reads as one wherever an update's words would say "update": "Reinstalling <mod>" on its deck card, "Waiting to reinstall" on its row, its questions, "Couldn't reinstall" on its row and its card, and "Reinstalled" on its row, its panel line and a Done card of its own. Its panel line when it fails gives only the reason, as an update's does. The run's line on the Updates page counts update jobs alone, so a reinstall is neither counted there nor taken by that line's Clear finished; the panel lists and clears it. The board's "1 mod" variant is the same picture with one row. One path keeps a window of its own: the named base (`fetchNamedBase`), the base an install's patch names, which runs inside the install's finish with that install's window in front of the user, and the base Make this a patch for… installs, which the user asked for a moment before; it keeps its wait window, its password and folders questions and its foreground download until it can wait on a job.
+- **A pick that adds nothing says why**, one Note per reason (`UpdateNotAdded`): already in the run, its file in another download, or its mod no longer in the library. One shared reason would be wrong for the most common case, a second press.
+- **A later press comes after the earlier one**, even a base after its patch. The base's write puts the recorded patch back, so the folder comes out the same.
+
+### Mods that share an archive
+
+**The run writes only the mods the user picked.** Others from the same archive keep their update. A picked mod is refused when the file isn't what its folder is built on, when its folders no longer match, or when two mods claim one folder. One already on the picked file is skipped, not refused.
+
+**The archive's whole group is checked even for a single mod.** A new release can put two mods' folders into one, and without the check the pressed mod would get both mods' files ([`applying-updates.md`](applying-updates.md) §4). It needs only the records, so the other mods' folders aren't read. A reinstall and a companion's write skip this check.
+
+### One mod's Update, and Reinstall
+
+**Both are a run of one**, through the same press as Update N.
+
+- **An ignored update can still be installed from the update window.** The press carries the dismissal the layer held (`heldDismissedUntil`), so only an Ignore made *after* it skips the job. The window's own Ignore writes without a rescan, so its press uses what the window wrote and not the library's older copy.
+- **A reinstall dismisses nothing.** Its job has no list of published files, and its write keeps the dismissal the layer has (`keepDismissal`). Otherwise, reinstalling a mod with an update waiting would ignore that update, or clear an Ignore the user made.
+- **A reinstall whose layer now names another file is skipped.** Writing the pressed file would undo a restore or an update that landed while it waited.
+
+**The named base is the one download that isn't a job of a run** (`fetchNamedBase`): the base that a patch being installed names, or that Make this a patch for… installs. The user is waiting for it, so it has its own window and downloads in the foreground, past the download cap.
 
 ## 10. States the board does not draw
 
-Each is specified here in the board's idiom: a row status in the status cell's colour for its kind, a panel row in the Needs your attention group (amber) or the Finished group, a card of the kind named, the same two-button shape.
+- **An unrecorded patch.** The question says that updating removes the patch from the folder, and not only that a saved copy has it.
+- **An archive with no mod folder in it.** A failure, not a question: there is nothing to pick.
+- **An unpack that fails.** The archive is kept and the row says where, so the user can unpack it by hand.
+- **A write stopped before it changed anything**: no snapshot could be made, the sidecar is open elsewhere, a patch's folder can't be read whole, or an earlier reorder of the mod's patches still can't be finished. The row says nothing was changed. In the last case it says the mod is left off ([`applying-updates.md` §5](applying-updates.md#every-layers-own-version-is-kept-in-the-folder)).
+- **A write that breaks.** The old files are put back at once ([`applying-updates.md`](applying-updates.md#a-write-that-breaks-is-rolled-back)). Only when that fails too is the mod left broken and off, with Restore on its row and card. Once the mod is whole again by any route, nothing calls it broken any more (`DownloadQueue.markMended`).
+- **The files went in and the record didn't.** The run stops, and the mod keeps its update.
+- **How to fix it** opens [`cant-save-a-mod.md`](cant-save-a-mod.md) for what the user has to clear: a full drive, a file open elsewhere, a sidecar that can't be changed, a record that wasn't saved. A card holds two buttons, so it takes the place of Open Downloads there.
+- **A stopped run.** Each held row names the mod that stopped it. The reason alone would read as the row's own. When a write stage threw, that is the mod it was writing; when the whole job failed, the job's first mod.
+- **A job held by the lookahead** says whether it waits for an install or for the user's answers. The second is when every job ahead of it waits on a question, so nothing moves until the user answers.
+- **A shared archive** is one row in the panel. Once it has ended, it has a line per mod, with that mod's result and Undo.
 
-- **The archive's password.** Needs you, "The archive asks for a password. Authors usually put it in the mod description." with Enter password and Open mod page; after a wrong one "That password didn't open the archive." Row: "Needs you · Answer".
-- **An unrecorded patch.** Needs you, "This folder holds a patch as well, and nothing records which files came from it. Updating removes the patch from the folder, and the saved copy keeps it." with Update anyway and Skip update. The update wipes the folder, so the patch leaves the live mod with the old version; the sentence says so rather than only that a copy has it. Card: the merged Needs you card.
-- **An archive that expands to no folders** (`UpdateLayoutProblem.nothingToInstall`). A failed row, "The file has no mod folder in it. Nothing was changed.", with Remove from the list; no Try again, since the file is what it is.
-- **A failure after the download.** "Couldn't unpack the file. It is kept in <folder>." (the archive stays, as an install's does) and "Couldn't save the old file as a snapshot. Nothing was changed.", each a failed row with Remove from the list and an Error card, and no Try again. Three more stop a write before it changes anything and halt nothing, since they are about one folder: "The file Zenith keeps about this mod is open in another program or can't be changed. Nothing was changed." ([`applying-updates.md`](applying-updates.md) §6, step 5), "Files from an earlier change to the patch order couldn't be put back. Nothing was changed, and the mod is left off." for a reorder of that mod's patches that stopped part-way and still can't be finished ([`applying-updates.md` §5](applying-updates.md#every-layers-own-version-is-kept-in-the-folder)), and "The mod folder couldn't be read whole. Nothing was changed." for a patch placement that could not list the folder or its stores. The transfer reasons are the existing ones: stopped responding at 70 of 233 MB, couldn't reach GameBanana, not enough space (with both figures), the file was removed from GameBanana.
-- **A write that breaks.** The old files are put back at once (`_rollBack`, [`applying-updates.md`](applying-updates.md#a-write-that-breaks-is-rolled-back)), so the mod is on or off as it was. The row says why and that the old version is back: "The drive is full. The old version is back, so nothing changed." Only when putting back fails too does the mod stay broken and off. Its row and card then say so, say what to do, and have Restore, which finishes the job. Once the mod is whole again, by that Restore, by History or by a later write, no row, card or halt calls it broken any more (`DownloadQueue.markMended`): the row reads as one put back and the failure card goes.
-- **The files are in and the record is not.** "The files are in, but Zenith couldn't save that. History has the files from before." The run halts, and the mod keeps its update mark. A patch put into another mod names that mod.
-- **How to fix it.** A full drive, at the download or the write, a file that is open in another program, a sidecar that can't be changed and a record that wasn't saved are the user's to clear, so the failed panel row and the card have How to fix it, which opens [`cant-save-a-mod.md`](cant-save-a-mod.md) in the browser. It takes Open Downloads' place on the "Updates stopped" card and beside Try again, since a card carries two actions.
-- **A halted run.** The rows it holds, queued, landed or unpacked, read "Waiting: there wasn't enough room on the drive for Ellen. Free some space, then press Continue in Downloads." in place of their wait, naming the mod that failed and never its reason alone, which would read as the row's own, a job pressed or tried again during the halt included; the panel's Updating heading gains Continue and Cancel all; one Error card, "Updates stopped", says which mod and why, with Continue and Open Downloads or How to fix it (Restore first for a mod left broken), and stays until it is closed or the halt ends; when the halt ends and the user has not closed it, that mod's own failure card takes its place (§5). The job whose failure halted the run has ended and is not one Continue starts: a transfer failure has its own Try again. The mod is the one whose failure halted the run: the mod whose snapshot or copy failed; when a write stage threw, the mod it was writing (`DownloadJob.writing`, the job's first when no folder had reported a step), a later mod of a shared archive's job included; and the job's first mod for a failure that covers the whole job, a transfer or an unpack refused for space. The card stands in for that one mod's failure card, and every other failed mod of the job has its own "Couldn't update <mod>" card, with the same reason when the failure covered the whole job.
-- **Skip reasons**, each a Skipped row with its reason in place of "still on the 2026-07-15 file": "being changed by a restore", "no longer in the library", "ignored meanwhile", "already updated", "already updated along with <mod>", "its folder was renamed", "patch added to <mod>" (the file went into another mod as a patch, [§6](#6-questions)), "<mod> was already changed by this update" (the folder the file was going into as a patch already holds an earlier placement of the job, or a write of the job left it part-way, §6), which on the row of the mod whose own folder it is reads "<mod>'s patch went into this folder first", "<mod>'s patch left this folder part-way" or "this folder was left part-way by this update", and for a reinstall "its file changed after Reinstall was pressed". The write re-reads each mod's verdict and its sidecar first, against what the press saw (the file the layer's record named and the dismissal it held): ignored meanwhile is a verdict that dismisses the layer while the sidecar no longer holds the dismissal the press was made over, or a sidecar dismissal written or raised since the press that reaches the picked file's date, so a dismissal the user pressed Update over, in the one-mod window, is not read as one; already updated is a layer whose record names the picked file, or names another file than at the press (a record that named none and names one now included) while the verdict neither offers the update nor dismisses it (a newer file written by an earlier job for the layer or by Update it, so a job does not write the older file over it), and "along with <mod>" names the mod of another job of the run that wrote it. A layer whose record has not changed is written even with no verdict, since a base written earlier in the run drops the folder's whole verdict, its patch layer's included. A write by something else that starts after the write stage began reading, and so after the reads above, skips that folder as being changed, checked again at each folder's turn by the mod's write counter (`modWritesStartedProvider`), so an Ignore that lands between the read and the write is not erased by the write's own record.
-A reinstall reads none of the update's reasons, since it writes the file the layer holds: it is skipped only when the layer's record names another file than at the press.
-- **Where a skip's reason is read.** No skip raises a card. The Downloads panel's Finished line reads each mod's own skip reason: a job of one mod says it on its line, and a job of several has a line for each mod under its own (below, "A shared archive"), the skip of a second or later mod and a skip inside a job that also wrote another mod included; a job that failed for one of its mods has the same lines under its row in Needs your attention. The Updates page lists a mod only while a verdict or the mark a run's write removed offers its update, so its row shows "still on the <date> file", "being changed", "patch added to <mod>" and "<mod> was already changed by this update" with its own-folder forms, which keep their verdict, and "along with <mod>", whose row the other job's removed mark keeps. A mod skipped at its question while its job goes on shows its reason at once, before the job ends, and keeps it however the job ends: its row stays skipped by the user when the stage fails, when the stage skips the job, when every folder is busy at the write, and when the stage finds the mod already updated or ignored meanwhile, and no failure card names it. An Ignore or another job's write of the layer takes the verdict, so "ignored meanwhile" and plain "already updated" reach the row only after a restore that brought back a sidecar dismissing or naming the picked file, since a restore leaves the session's verdict as it is. A mod gone from the library has no row, and a renamed one's row is under its new folder, which no job names.
-- **A sibling group's refusals**, each a failed row: "not what this folder is built on", "its folders no longer match", "<mod> and <mod> claim one folder". A picked member whose layer is already current is skipped as "already updated", not refused ([§9](#9-what-stays-in-the-list)).
-- **A shared archive.** One panel row, with the archive's file, and under it "Updating 3 mods from this file"; each mod's Updates row reads its own phase. Once the job has ended, each mod has a line of its own under the row, "Miyabi: Skipped · its folder was being changed", with that mod's detail (§5) and its own Undo (§8). While the job is at work the row has no line per mod.
-- **A job held by the lookahead cap.** The panel row, in the dimmed Waiting style, reads "<size> · waits for an install to finish" while any job ahead of it is moving, and "<size> · waits for your answers" when every job ahead of it is waiting on a question and nothing will free a place until the user answers. Both are told apart from "downloads next".
-- **Undo unavailable or failing.** [§8](#8-undo).
-- **Cancel all.** A ghost button at the right of the Updating group's heading, "Cancel all", shown with more than one live job (one waiting on a question counted, one Cancel all already reached not) and on a halted run, the heading drawn for it with no row under it when every such job waits on a question. A write in flight is named "will finish" on its Downloads panel row, where the row names its phase, "Installing · will finish", once Cancel all has reached it; the Updates row and the deck card keep "Installing".
-- **A space warning.** Before a run starts, when what the picks may need exceeds the free space, the Update N footer says so in the amber notice style, "These updates may not fit: 2.1 GB needed, 1.4 GB free.", or "This update may not fit" with one pick. It is a warning and does not disable the button, since exact numbers are not known before the unpack, where the real checks refuse.
-  The need is a snapshot of every picked folder, since each update keeps one and retention keeps each mod's newest, plus the archives the lookahead lets wait at once, since each archive is deleted after its unpack: the three largest picked files, at most 1 GiB together or the largest file when it alone is more, the lookahead's own constants (§4.1). Picks of one file count it once.
-  The free space is that of the app's data folder, which holds `downloads/`, where the archives land, and `backups/`, where the snapshots go: both terms of the sum land there. The unpack's temp folder and the library can be on other volumes and are not read. The free space and the listed folders' sizes are read once as the list opens (`update_space.dart`, the platform's free-space probe the transfer, unpack and snapshot checks use, and the shared directory walk on one worker isolate); until they are in, the footer says nothing and the list is usable, and a pick changes the sum without reading again. With no library set, or the free space unknown, nothing is said.
-- **The run's own line.** "2 of 3 updated" over the Updates page's list while the run holds update jobs, and Clear finished beside it once one of them has ended. A reinstall is not counted on it and its Clear finished leaves one ([§9](#9-what-stays-in-the-list)).
-- **Copy and layout** the board does not draw: a speed placeholder in the first second, narrow widths (the status cell drops under the file line below 760px, as the row's buttons do), the light theme and Ukrainian lengths.
+### Skip reasons
+
+**Every skip says why.** The write first compares the mod's verdict and sidecar with what the press saw:
+
+| Reason | When |
+|---|---|
+| Skipped by the user | Skip on its question |
+| Ignored meanwhile | A dismissal written or raised since the press covers the picked file |
+| Already updated | The layer now names the picked file, or names another file than at the press and nothing offers the update any more. So an older file isn't written over a newer one. |
+| Already updated along with another mod | Another job of the run wrote it |
+| Being changed | Something else is writing the folder, or wrote it after the stage read it |
+| No longer in the library, or renamed | Its uid is gone, or under another folder name |
+| Patch added to another mod | The user's answer (§6) |
+| Already changed by this update | The one-placement rule (§6) |
+| Its file changed | A reinstall whose layer names another file than at the press. For a reinstall this replaces Ignored meanwhile and Already updated; the other reasons apply to it too. |
+
+**A layer whose record hasn't changed is written even without a verdict**: a base written earlier in the run drops the verdict of the whole folder, its patch's included.
+
+**Where a reason is read.** No skip raises a card. The Downloads panel always has it, on a line per mod. The Updates page has it only while the mod is still listed there: an ignored, updated, removed or renamed mod has left that list. A mod skipped at its own question keeps that reason, whatever happens to the rest of its job.
+
+### The space warning
+
+**The Update N list warns when the picks may not fit.** It disables nothing, since the exact need isn't known before the unpack, where the real checks are.
+
+- **The need** is a snapshot of every picked folder, plus the archives that can wait at once: the three largest files up to 1 GiB, or the largest alone if it is bigger. Those are the lookahead's own constants. A file shared by several picks counts once.
+- **The free space** is that of the app's data folder, where both land. The temp folder and the library may be on other drives and aren't read, which is why it says "may".
+- It is read once, as the list opens (`update_space.dart`). Until then, or if it can't be read, nothing is said.
+- One mod's Update and Reinstall have no warning: their one file is checked a moment later.
 
 ## 11. Architecture
 
-**The state is the queue's list of jobs**, with the intent `DownloadIntent.update` (not `callerHandles`, no cap bypass) carrying an update task (below). Derived providers read it: the job of a mod (`updateJobOfModProvider`), which gives the Updates row its job and its mod's own result, and whether a mod's write can be undone (`updateUndoProvider`, §8). The panel, the deck, the badge, the Needs you card, the run's line and the Updating heading's buttons read the jobs themselves.
+**The state is the queue's list of jobs**, with the intent `DownloadIntent.update`. Its task (`UpdateTask`, `services/download/update_job.dart`) has the mods it writes, what each layer's record held at the press, and the published files. Failures, skip reasons and questions are typed values. Their words are in one place, `screens/components/update_run_words.dart`, which also decides a job's phase (`updatePhaseOf`).
 
-**The work is done by `DownloadQueueHost`**, mounted above the page switcher and below the `Navigator`, which drains installs, owns the cards and opens questions from its own context; it runs the update drain beside the install drain. Work that outlives a press is owned by the host and providers, never a page.
+**The work is done by `DownloadQueueHost`**, above the page switcher and below the `Navigator`. Nothing that outlives a press belongs to a page.
 
-**The same three-part split as an install**, with the first part in its own lane:
-1. `prepareUpdate` (`services/update_apply/update_prepare.dart`), in the unpack lane: unpack, preview (the folder and the job's other mods of the archive's group), and return what has to be answered as a value, never asking. A password or a choice of the archive's folders stops it and it is called again with the answer; the rest (a patch-shaped download and a patch nothing records, `questionsBeforeWrite`) are found together once the preview exists. With `unpacked:` it previews a kept unpack again without unpacking it, which is the re-preview at the write.
-2. The answer, from the row, the panel or the card: the window opens from the host's context and answers through `answerUpdate`; closing keeps the job waiting; Skip declines.
-3. `writeUpdate` (`update_write.dart`), in the install lane: write a base into the ticked folders or place a patch layer, under `whileWritingMod`, with the snapshot, wipe, copy, the patch put back, the record, the prune, the keybind diff and one rescan, and return an `UpdateReport` holding what happened to each folder, the outcome it adds up to and the update marks it removed. It asks its `skipWhen` about each folder immediately before that folder's write, which is the run's per-folder skip, and the sub-steps of §2 come from the applier's `onStep`. A patch write removes no marks and leaves the folder's verdict to the caller; the run's write stage drops it and keeps it in the report as the mark the write removed, as a base write keeps its own, so the Updates row reads the same before and after.
-None of them takes a `BuildContext`. They take the app's `ProviderContainer` and say nothing in words: what a failure is called belongs to the caller. The named base calls `prepareUpdate` from its own window (`fetchNamedBase`); the install that fetches it writes its new folder itself (`importPatchOverBase`), and Make this a patch's calls `writeUpdate` behind a Working card for the folder that exists (`writeFetchedBase`). Make this a patch's other answer places a mod into another through `placePatchLayer`, the write `placeUpdateAsPatch` runs, which hands back whether its record was written; the run's own placement does not read it.
+**An update has three parts**, like an install:
 
-**The run's code:**
-- **The press.** `pressUpdates` (`screens/components/update_press.dart`), which `LibraryActions.updateMods` and the one-mod Update window both call, turns each pick of a mod still in the library into an `UpdateEnqueue` (`updateEnqueueOf`: the mod's folder id, its uid and the layer the check named, the picked file and the published list, which is empty for the kind `reinstall`) and hands the whole press to the queue in one call (`enqueuePress`, which Reinstall calls with its one job of the kind `reinstall`). The queue answers each file's job or why it added none (`enqueueUpdates`, `UpdateNotAdded`), and `enqueuePress` raises a Note per reason, the picks that left the library counted as one. The press is logged as the consent (`update.run`) for the picks whose mod is still in the library, with the number of the others (`not_in_library`), and Reinstall's card as its own (`update.reinstall`). A mod's layer is always a `DownloadKey`, never null for the base, so a second press for the same layer is the same layer (`UpdateMod.sameLayerAs`) and adds nothing. The list and the button read `modsToUpdateProvider`, the mods with a file to install whose layer is not in a job that has not ended, one Cancel all reached included until its stage settles (`layersInRun`).
-- **The jobs.** `DownloadIntent.update` and its `UpdateTask` (`services/download/update_job.dart`): the mods it writes, each a folder id, a layer, and the name and uid it had, the file its layer's record named (`heldFileId`) and the dismissal that record held (`heldDismissedUntil`, the one-mod window's own write when it wrote one for the layer, `UpdatePick.heldDismissal`) when the press was made, the one it is for first and the other picks of the same archive after it; the published list, empty for a reinstall; the kind, which `UpdateTask.isReinstall` and `DownloadJob.isReinstall` read. The picked file is the job's own file. The job carries its question (`updateWait`, with the mod it is about), whether it has waited, whether it was sent to the end of the line and whether it has stalled, whether Cancel all reached it mid-stage (`stopOnSettle`), its skip reason, the halt holding it, the part of its write that has started (`writing`), the write's report and what came of each of its mods (`modResults`). The failures, skip reasons and questions are typed values; their words are in one place on screen (`screens/components/update_run_words.dart`), shared by the row, the panel and the cards.
-- **The lanes.** D, L, U and I are constants in `queue_policy.dart` with pure functions for each (`updateAdmissions`, `lookaheadAdmits`, `updateLine`, `nextUpdateToUnpack`, `nextForInstallChain`, `folderPipelineFree`, `isHeldByPipeline`). One walk of the line says why each queued job is not started, its folder, the lookahead or the full pool (`updateHolds`), and both the admissions and a queued row's words read it, so a row never says "downloads next" for a job the lookahead holds. The queue claims through them: `claimNextUpdateUnpack` for the unpack lane, and `claimNextForHost` for the install chain, which hands out a Browse install or an update's write. Every settle of a stage admits what a place freed.
-- **The queue's operations.** `enqueueUpdates` (one press, bases first, the second press for a layer refused, picks of one file joined), `settleUpdate` (a stage's result, what came of each mod, and the halt), `answerUpdate` (the seam the question windows answer through), `skipUpdate` (the user's Skip, or with a reason the answer found), `markUndone` and `markUndoFailed` (per mod: Undo took the mod's write back, or a press of it did nothing and why), `continueUpdates` and `cancelAllUpdates`, which the Updating heading's buttons and the halt card's Continue call, and `retry`; `clearFinished` leaves a failed update, which only `remove` takes, and the Updates page's (`updatesOnly`) leaves the reinstalls too. `DownloadJob.cancellable` is the one rule for what Cancel can stop, read by `cancel`, Cancel all and the row's buttons; `offersTryAgain` is the one rule for Try again, read by `retry`, the panel's row, the Updates row and the failure card, and `failedInTransfer` the one test for a failure whose bytes never arrived, which it and the Updates row's "Download failed" read; `updateRunControls` says when the heading has Cancel all and Continue. `isLiveUpdate`, a run's job that has not ended, is what the halt, the layers held, Try again, the Updating group and its heading's count start from: the group leaves out the jobs waiting on a question, which the heading counts since Cancel all stops them, and the heading leaves out the jobs Cancel all already reached, which the group lists since their stage still runs. A job Cancel all reached mid-stage (`stopOnSettle`), an unpack or a write, keeps its layers for `layerInRun` and `layersInRun` until it settles, so its mod stays out of Update N for those seconds, and its file for `activeJobForFile`, since an unpack reads the archive and its settle deletes the archive by the name a new transfer of the file would land as.
-- **The host's drain.** `DownloadQueueHost` runs the unpack lane beside the install chain, through two seams, `updatePreparer` and `updateWriter`, whose production stages are `prepareUpdateJob` and `writeUpdateJob` (`services/update_apply/update_run_stages.dart`). The write stage checks that the unpacked folders are still there before anything is turned off and again just before the write, reads the mod again by its folder and uid with its origin from disk, and then skips or asks as §6 "Staleness at the write" and §10 "Skip reasons" say: a mod no longer in the library is skipped as gone, one whose uid is now under another name as renamed. Both stages stop at a patch-shaped download or a patch nothing records for every mod the write would take, each picked mod of a shared archive from its own preview, and both read the archive's sibling group whenever the job's first mod has one, the job is not a reinstall and the write is not a companion's (§9). The group is planned from the library's records (`planSiblingUpdates`), which is all the collision guard needs, and only the job's other mods are previewed (`UpdateRequest.siblingsToPreview`): a job of one mod reads every sidecar once per stage (`ApiService.getMods`) and previews no other member's folder. A failure while it is still only reading is the job's own and halts nothing; a throw from the write itself halts the run.
-- **What an ended job leaves on disk.** Its unpacked folders go when it ends, through `ArchiveService.deleteExtraction`, from the one list the stage's kept state gives (`HoldsUnpack`). Its archive goes too, whether it ended before its unpack (gone, renamed, refused, no library folder) or after, and so does one whose unpack was refused for lack of space, a failure that offers no Try again. The one archive kept is one the unpack failed on for any other reason (`UpdateFailureKind.unpackFailed`: a corrupt archive, no 7-Zip for a rar or 7z, a permission error), so the user can still unpack it by hand. A locked archive is not a failure: it is kept while its password question waits, and goes with Skip.
-- **The timings.** The queue logs each update job's download, its waits for the unpack and the install lanes, and its unpack and preview; the write stage logs the write and each of its steps (snapshot, wipe and copy, link and prune), and only for a write that started: one where some folder reported its first step, whether it then ended or threw. A skip, a question at the write and a write whose every folder was left out at its turn are not timed as one. They are `update stage ended` lines under the `update` tag, the measurement §4.5 asks for.
-- **The questions the host asks.** The row's Answer, the panel row's own button and the Needs you card's Answer reach `DownloadQueueHost` through `downloadQuestionsProvider`, as an install's do.
-  The password is asked in the archive password window and given back with `answerUpdate(password:)`, held for the one unpack it is given for.
-  The folders are picked in the folders window in its update context (`pickUpdateFolders`, which the named base asks too), from the archive's folders and the reason the layout asks, which the stage keeps with the unpack while the job waits (`UpdateRunKept.foldersQuestion`), and given back as `withPickedFolders`, so the archive is not unpacked twice.
-  A patch-shaped download is answered in the patch window in its update context (`showUpdatePatchModal`), from what the stage keeps with the question (`UpdatePatchFinding`: the archive folders the layout maps onto the mod and what its `.ini` asks for that it does not carry) and the library ranked by those folders' names as a dropped patch's window ranks it (`preparePatchQuestion`), and given back as `PlaceAsPatch(intoModId)`.
-  A patch nothing records is answered in a small window (`showUnrecordedPatchDialog`), or with the panel row's Update anyway directly, as `UpdateAnyway`.
-  Each answer is kept per mod (`UpdateRunKept.withAnswer`), and the stages leave out the question it answers (`_answers`). Skip is `skipUpdateQuestion`, and a mod skipped while the job goes on is held as its result alone (`DownloadJob.modResults`), which the row and the stages both read. `answerUpdate` and `skipUpdate` refuse an answer given to any other stop than the one the job waits on (`UpdateWait.asking`, §6).
-  Answer on a question whose mod has left the library, or whose update was ignored or written meanwhile (`modsLeftOut`, which also holds the mods skipped one at a time), opens nothing and skips that mod with the reason, the job's first mod as "no longer in the library" or "its folder was renamed", and the job's other mods as sharing a file that was not written.
-- **The patch branch of the write** (§6). A mod answered with `PlaceAsPatch` is not a target of the base write: after the bases, the write stage places its file into the folder it names (`placeUpdateAsPatch`, `update_write.dart`), through `UpdateApplier.applyPatchInto` under `whileWritingMod` of that folder, and records the layer with `withAppliedPatch` (`PatchIdentity`) and, for the mod's own folder, the base layer's dismissal. Before each placement it skips a folder the job has already changed by a placement or left part-way (§6, `UpdateSkipReason.changedByThisUpdate`); for a folder the job's base write wrote it checks for a write by something else against the count that write took as it started, so the job's own write is not read as someone else's and a write between the two is; for any other folder, against the counter as the stage began. A job whose every written mod was placed this way ends as `patchAdded`; a patch put into another mod is the original mod's skip, `UpdateSkipReason.patchAddedElsewhere` with `UpdateModResult.patchedInto`, and a job none of whose mods was written still carries the report of that placement (`UpdateStageSkipped.report`), so the job keeps its snapshot and the files it placed for Undo.
-- **The surfaces.** The Updates page's row, the Downloads panel's Needs your attention, Updating and Finished groups, the sidebar badge and the cards read the jobs, as §5 says; how each is drawn is in [`library-screen.md`](library-screen.md) §17, [`downloads.md`](downloads.md) §9, §10, §13 and §14, and [`notifications.md`](notifications.md) §6. A job's phase is decided in one place (`updatePhaseOf`, `screens/components/update_run_words.dart`), with one rule for "Connecting..." (until the transfer is connected and its rate has a figure) and the halt read once, and each surface puts that phase into its own words there. The host tells a job's result once it has seen the job end, read a moment after the change that ended it, since a settle ends the job and then attaches what came of each mod in two steps.
+1. **`prepareUpdate`** (`update_prepare.dart`), in the unpack lane, unpacks and previews. It returns what has to be asked and never asks. With `unpacked:` it previews again without unpacking.
+2. **The answer** (`answerUpdate`), from a window the host opens.
+3. **`writeUpdate`** (`update_write.dart`), in the install lane, writes and returns an `UpdateReport`. It asks `skipWhen` about each folder just before writing it.
 
-**The report** (`UpdateReport`, read off a job through `DownloadJob.updateReport`) is on the finished job: what each folder's write did (files written, dropped and restored, keybind changes, its snapshot, the folder's write counter as it started), which of those writes are placements and for which mod (`placed`), the marks the write removed, the folders of the archive no written folder took (`leftOut`: those the layouts of the mods written, by the wipe or as a placement, leave out and none of them took; a mod skipped, refused or failed takes nothing), and for each mod of the job what Undo takes back (`undo`, an `UpdateUndoRecord` in `services/update_apply/update_undo.dart`: the folder, the snapshot, that write's count, and the patch layer to take out with the dismissal to put back, or none for a restore). The run's write stage fills `placed`, `undo` and `leftOut`; the named base's report leaves them empty. It is session state, like the verdicts.
-**Undo's press** is `undoUpdate` (`screens/components/update_undo_action.dart`), which the Updates row and the panel both call: it reads the rule again under the folder's mark, runs the restore or Take out (`services/mod_rollback.dart`, the same writes History's Restore and Take out run), puts the mark back, marks the mod undone in the queue and counts the card down, and logs `update undone` or `update not undone` with the reason under the `update` tag.
+None of them takes a `BuildContext` or says anything in words.
 
-**Seams for tests.** A stage seam, as `ArchiveInstaller` and `InstallQuestionAsker` are for installs, so the host's sequencing is tested without 7z, a mods folder or the network (`test/update_run_host_test.dart`). The lane policy is a pure function with tests for D in 1 to 4, the lookahead cap (including the always-admit-one rule), U and I, in `test/download/queue_policy_test.dart`. The queue's operations are in `test/download/update_run_queue_test.dart`. `prepareUpdate`, `writeUpdate` and the run's two stages run against real temp libraries (`test/update_run_stages_test.dart`), as `update_applier_test.dart` does.
+| Part | Where |
+|---|---|
+| The press: Update N, one mod's Update and Reinstall | `pressUpdates`, `enqueuePress` (`update_press.dart`) |
+| The mods Update N offers | `modsToUpdateProvider` |
+| The limits, and why a job is held | `queue_policy.dart`: `updateAdmissions`, `updateHolds`, `nextUpdateToUnpack`, `nextForInstallChain` |
+| The queue's operations | `enqueueUpdates`, `settleUpdate`, `answerUpdate`, `skipUpdate`, `markUndone`, `markUndoFailed`, `continueUpdates`, `cancelAllUpdates` |
+| What each control may do | `DownloadJob.cancellable`, `offersTryAgain`, `updateRunControls` |
+| The two stages the host drives | `prepareUpdateJob`, `writeUpdateJob` (`update_run_stages.dart`) |
+| Opening questions | `downloadQuestionsProvider` |
+| Undo | `undoUpdate` (`update_undo_action.dart`), the rule in `update_undo.dart` |
+| The write itself | `UpdateApplier` |
 
-**What the run is built on.** `UpdateApplier` (preview, `applyBaseThenPatch`, `applyPatchInto`, snapshots, the patch put back) and the files beside it (`update_layout`, `sibling_group`, `update_write_route`, `update_target`, `keybind_changes`, `dropped_files`) are the run's mechanism, with a step callback on the write. The route decision (`updateWriteRoute`) is read at the press and again at the write.
-`UpdateModal`, `LibraryActions.updateMods`, `ModUpdateDialog` and `reinstall_dialog.dart` are pickers and consent cards: `updateMods`, each Update button and Reinstall enqueue through the press (`update_press.dart`, which holds `UpdatePick` and `updateEnqueueOf`).
-The patch window and the folders window each have an install and an update context (`patch_modal.dart`, `folders_modal.dart`), opened by `askPatchInstall`, `resolveImportSelection` and `pickUpdateFolders`.
-`download_with_progress.dart` and `ProgressModal` serve the named base alone, its foreground download and wait window: `fetchNamedBase` (`named_base_flow.dart`) is the download, the password and the folders, and `writeFetchedBase` the write under a mod and its failure card.
+Rules the code relies on:
+
+- **The admissions and the words on a waiting row read the same walk of the line** (`updateHolds`), so a row can't say "downloads next" for a job that is held back.
+- **A layer is always a `DownloadKey`, never null for the base**, so a second press for a layer is recognised (`UpdateMod.sameLayerAs`).
+- **The press is logged as the consent** (`update.run`, `update.reinstall`), with the number of picks left out.
+- **A failure while the write stage is still reading is that job's own.** A throw from the write stops the run.
+- **The placement of a patch checks for other writes against the count the job's own write took**, so its own write isn't mistaken for someone else's.
+- **A job that only placed a patch in another mod still carries the report**, since Undo needs its snapshot and files (`UpdateStageSkipped.report`).
+- **The host reads a job's result a moment after it ended**, since ending the job and attaching each mod's result are two steps.
+- **A run's report also has what Undo needs** (`undo`, an `UpdateUndoRecord` per mod), which placements it made and which folders were left out. A named base's doesn't.
+
+**What an ended job leaves on disk.** Its unpacked files and its archive are both deleted, with one exception: an archive that couldn't be unpacked is kept. A refusal for lack of space isn't that case, and its archive goes.
+
+**Tests.** The host is tested with stand-in stages (`updatePreparer`, `updateWriter`; `test/update_run_host_test.dart`), the limits as pure functions (`test/download/queue_policy_test.dart`), the queue's operations in `test/download/update_run_queue_test.dart`, and the stages against real temp libraries (`test/update_run_stages_test.dart`).
 
 ## 14. Decisions settled and decisions not yet confirmed
 
 ### Settled by the user
 
-A. **A run applies updates without a per-mod confirmation.** The press of Update N, the picked files and the footer text are the consent. The standard facts (a snapshot, the replaced contents, hand edits and rebound keys) are in the Update N and one-mod Update footers. The loss cases stop and ask (an unrecorded patch, a patch-shaped file, an unknown or changed layout, an archive password). The hotkey changes show on the finished row.
-B. **Concurrency is built as parameters held as constants, with no setting.** A measured run may change a constant ([§4.5](#45-what-would-change-it)); what the numbers are is F below.
-C. **The update-run slices start now and the tracking window (`TrackingModal`) waits.** It is independent of them.
-D. **The update deck keeps a Working card per job and is outside the notification stack's backstop**, so a long run drops none of its cards and the cards beside it are not dropped for them ([§5](#5-the-surfaces)).
-E. **Cancel of one job is on the Downloads panel's rows only**, as Cancel and Remove from queue on the rows of jobs the queue can stop. The board draws no Cancel on the Updates row, and none is added there ([§7](#7-failure-try-again-skip-remove-from-the-list-cancel)).
-F. **The concurrency values** of [§4.1](#41-the-model): three update downloads in a pool of their own, a lookahead of at most three archives or 1 GiB (always admitting one), one unpack at a time with one unpacked archive waiting, one install chain for a run's writes and Browse installs, smallest first with a stalled file to the end, and a waiting question keeping its place under the cap. Confirmed with the measurement of [§4.5](#45-what-would-change-it) as the evidence; two installs at once stay a follow-up that needs Windows.
+A. **No confirmation per mod** ([§3](#3-consent)). The cases that lose something still ask.
+B. **The limits are constants, with no setting.** A measured run may change one ([§4.5](#45-what-would-change-it)).
+C. **The tracking dialog is independent of update runs.**
+D. **Every job keeps its Working card**, outside the stack's limit ([§5](#5-the-surfaces)).
+E. **Cancel for one job is only in the Downloads panel**, not on the Updates row, as the board draws it.
+F. **The values of [§4.1](#41-the-model)**, confirmed with the measurement of [§4.5](#45-what-would-change-it). Two installs at once stay a follow-up that needs Windows.
 
 ### Taken from the recommendation, not yet confirmed by the user
 
-1. **The patch question's default:** "Put it on top of this mod" preselected (the board's), nothing preselected in the other list, and a dismissal recorded on the base layer so the patch's file is not offered again ([§6](#6-questions)).
-2. **What Undo does and for how long:** Take out for a patch the run added as a new layer above the folder's own, and a snapshot restore for every other write, per mod, only while the job's snapshot is the newest and nothing else has written to the mod, and only while the row is in the list ([§8](#8-undo)).
-3. **Needs you on the notification stack:** one merged card with an added Answer action, against the board's card per question ([§6](#6-questions)).
-4. **One mod and Reinstall as a run of one**, everything except the named base ([§9](#9-what-stays-in-the-list)).
-5. **An unrecorded patch stays a question**, with Update anyway and Skip.
-6. **Update N while a run is going** is allowed, adds to the line and counts only mods not already in it.
-7. **What Skip means:** it leaves the update mark, the row says so for the session and an Update button returns; it is not Ignore.
-8. **Closing the app during a write:** closing waits, bounded, for a write in flight, and never for downloads or questions ([§4.4](#44-what-must-be-true-before-a-run-goes-unwatched)).
-9. **How long finished rows stay:** until Clear finished or a restart, on the panel and on the page.
-10. **Sibling members the user did not pick** are not written by the run and stay marked.
-11. **A halt on a disk-wide failure**, with Continue and Cancel all, reported by one Error card that stays ([§4.4](#44-what-must-be-true-before-a-run-goes-unwatched)).
-12. **Update jobs are not pausable in the first build.** A download the user started from Browse can be paused; an update run has Cancel, and Pause is added only if wanted. The queue's `pausable` is false for the update intent ([§2](#2-the-phases-and-what-each-means-in-the-app)).
+1. "Put it on top of this mod" is preselected, and records a dismissal on the base ([§6](#the-patch-question)).
+2. What Undo does and when it is offered ([§8](#8-undo)).
+3. One Needs you card for all questions, where the board has one each ([§5](#cards)).
+4. One mod's Update and Reinstall are a run of one, and the named base isn't ([§9](#9-what-stays-in-the-list)).
+5. An unrecorded patch is a question.
+6. Update N can be pressed during a run.
+7. Skip leaves the update offered, and isn't Ignore.
+8. Closing the app waits for a write, with a limit ([§4.4](#44-what-must-be-true-before-a-run-goes-unwatched)).
+9. Finished rows stay until Clear finished or a restart.
+10. Mods of a shared archive that weren't picked aren't written.
+11. A failure every job would share stops the run, with Continue and Cancel all.
+12. Updates can't be paused. Pause is added only if it is wanted.
 
-### Other choices, none confirmed by the user
+Everything else in this doc was decided while building it, and the user hasn't confirmed it either.
 
-Each rule is described in full where it applies. A rejected alternative is kept here only where the rule would otherwise look arbitrary.
+### The patch window during an install
 
-**The engine.** The stall rule, a file that lists no size counting as 0, the lookahead stopping at the first job it refuses and the lanes' order ([§4.1](#41-the-model) "Order"); the folder pipeline held from the download with a press's bases first, a held job taking no place, the skip checked per folder, one job per file and a result for each mod ([§4.1](#41-the-model) "Rules no limit changes"); what halts, a job added or tried again during a halt held by it, and Cancel all ending it ([§4.4](#44-what-must-be-true-before-a-run-goes-unwatched) item 5); what Cancel all can stop ([§7](#7-failure-try-again-skip-remove-from-the-list-cancel)). A job the halt holds at a gate is last in the order of work, after the jobs still moving.
+These choices are the install's and not a run's, and the board draws none of them:
 
-**The surfaces.**
-- Update jobs deal their cards into a deck of their own, the panel's Updating heading drops "one download at a time", and the states the board does not draw are specified in §10 in the board's idiom.
-- No Clear finished takes a failed update; only Remove from the list does. The run's line and its Clear finished leave reinstalls out: a reinstall has an Updates row only when its mod also has an update mark, so counting it would read "1 of 1 updated" over a list with no row for it.
-- An ended job that wrote nothing shows Update and Ignore beside its status. A mod whose verdict stops offering the update by something other than the run leaves the Updates page's list, its job still on the panel.
-- A skip raises no card. A pick that adds nothing raises one Note per reason, naming the mods (§9), since a single "in another download" would give the wrong reason for the commonest case, a second press of one layer.
-- The deck's bar is empty for a job not started or held, and a sweep for the unpack; a held job's panel row is drawn as a queued one.
-- The counted "N mods updated" card keeps Show, the one exception to the stack's rule that a counted card drops its actions; counted down to one, it keeps "1 mod updated" with the mod's name as its body.
-- A patch put on top of its own mod and a reinstall each have a Done card of their own (§5), since "N mods updated" cannot say per mod which was a patch or a repair.
-- The halt's card stands in only for the failure card of the mod whose failure halted the run, with Continue first and Open Downloads or How to fix it second, and goes when the halt ends. That failure card then takes its place unless the user closed the halt's card (§5). The card's own Continue is not the user closing it: a check of whether the card is still on screen would, under reduced motion, find it closed by its own Continue and raise nothing.
-- A failure card goes once its job is no longer failed, and a card with Try again goes once the rule no longer offers it, while the failed row stays; a card raised without Try again stays, and a Browse download's failure card, which the host does not hold, keeps the Try again it was raised with. Where the rule offers it, every failure card of a shared file's failed transfer has Try again, which tries the whole job.
-- The stall reads "GameBanana stopped sending the file. Nothing was changed.", with Try again a button beside it. The password window's no reads Skip update, and its Open mod page opens the page of the layer the update is for.
-- "Will finish" is on the write's Downloads panel row alone, once Cancel all has reached it; an unpack Cancel all reached keeps "Unpacking", since it is deleted within seconds rather than finished.
-- The Updating heading and its group differ on purpose: the heading counts a job waiting on a question, which Cancel all stops, and the group leaves it to Needs your attention rather than draw it twice; the group lists a job Cancel all reached, whose stage still runs, and the heading does not count it.
-
-**The questions.**
-- A question found at the write is asked like the same question found at the unpack. A picked mod of a shared archive whose own preview is patch-shaped, or whose folder holds a patch nothing records, stops the job as that question about that mod rather than being refused alone.
-- A question names its mod (`UpdateWait.modId`) and its answers live with the unpack, per mod (`UpdateRunKept.answers`), apart from an install's `InstallWait`.
-- Skip on a question about one mod of a shared archive skips that mod alone, so no mod is skipped that nobody was asked about, and that mod reads skipped at once (§6).
-- An answer is tied to its question by a number the queue gives each stop (`UpdateWait.asking`), since two waits built alike could compare equal.
-- Same sitting means within 20 seconds: with no bound, a window could open minutes after the answer over whatever the user went on to do.
-- The ignored-or-updated-meanwhile check also runs before the unpack and before a question's window; the download itself is not stopped, since the queue reads no sidecars (§6).
-- Answer on a folders question whose mod left the library skips the job as gone or renamed (§11).
-- The Needs you card's Answer on an install's already-installed question opens the Downloads panel, since answering it from the card would install without the user reading its row.
-- The unrecorded-patch window is titled "<mod> holds a patch as well", with "Nothing records which files came from the patch, so updating removes it from the folder. The saved copy keeps it." under it; the panel row answers Update anyway itself.
-- The folders window ticks nothing in its install context too, as the board's caption says, since ticking the folders that hold a `.ini` would be a guess that ticks. Its Don't install ends the download.
-- The patch window's install context chooses "Add it to a mod you already have" when the library has a mod, nothing picked in it. "Install it as a new mod, with the mod it patches" holds the board's search box, linked rows and file menu inside the card, with no row and no file picked where the board picks its linked row and a file, and its Install stays disabled until a mod and a file are picked, since a patch is installed only over its base. A row that can't take the patch is greyed with its reason, a refused pick shows its reason under the list, and a picked mod holding a patch from the same page says so; the board draws none of these.
-- The rows' hints say "Same author" where both authors are known and "Same character" only on a row with nothing else to say; neither reorders the list ([`patch-destinations.md`](patch-destinations.md) §3).
-
-**The patch branch.**
-- A patch put into another mod is the original mod's skip, "Skipped · patch added to <mod>", keeping its update mark with no dismissal, and no card says so, since no mod of the job was written and the row names it. A dismissal on the original mod would silence an update the user never took for that mod.
-- The new patch layer records `dismissalAfterTaking` like any written layer, beside the base's dismissal (§6).
-- A layout that maps more than one archive folder onto the mod refuses the placement, and such a mod is not asked the patch question but refused at the write (§6). Placing the first folder alone would drop the others without saying so, and no question could offer more than Skip.
-- A folder takes one placement per job, and the job's order decides which, the mod the job is for first; no answer takes precedence over another, "put it on top" included (§6). A second placement would stack another patch of the page over the first and end the first mod's Undo, and the question cannot refuse it, since the other mod's answer may come later.
-- A mod skipped because the job already changed its own folder names the mod whose write did, "Miyabi's patch went into this folder first" or "Miyabi's patch left this folder part-way", and other mods' rows keep "<mod> was already changed by this update", which on the folder's own mod's row would read as if its own update went in.
-- A file put into another mod shows that folder's changed hotkeys on the row of the mod it was for, the one place a rebound key in the other folder shows, and after Undo reads that the patch came out of that mod, never "back on the old file", since the mod it was for never changed.
-
-**What the write reads again.**
-- The skip at the write reads the verdict and the sidecar against what the press saw, and a write by something else since the stage began reading skips that folder as being changed (§10, "Skip reasons").
-- The press carries the dismissal the layer held (`heldDismissedUntil`), and the write reads an Ignore only when the dismissal is no longer that one, so an update the user had ignored is installed from the one-mod window and one ignored after the press is skipped. The one-mod window's press holds the dismissal the window itself wrote for the pressed layer, since its Ignore writes the sidecar without a rescan.
-- A reinstall that waited is skipped when its layer's record names another file than at the press, "its file changed after Reinstall was pressed": writing the pressed file regardless would undo a restore or an update that landed while it waited, and "already updated" is wrong for a restore of an older file.
-
-**Undo and the finished detail.**
-- Undo asks nothing: the user pressed it on the row that shows the change, so History's confirmation would ask the same question again.
-- Take out is the Undo of every patch the run put on top as a new layer, one over an earlier patch of the same page and one in a folder that had no record included, since each is a layer of its own named by its `uid`. A patch layer's new version is restored from its snapshot: Take out of it would remove the earlier version too.
-- Take out of a patch put on top of the mod's own folder puts the mod's layer's dismissal back to what it held at the press; the dismissal the placement wrote would keep the next check quiet about the update the returned mark offers.
-- The counter is taken by each write as it starts and kept with that write, and a write another write was running beside at that moment has no Undo. Read once the stage ends, it would hide a write by something else between a folder's write and the end of the job, and one count per folder is overwritten by a later write of the same folder by the same job.
-- The press's own mark is set before the rule is read again, and the rule's counter is read less that mark's count, so no write can start in a gap between the read and the mark.
-- A tie in snapshot times is not the newest, and unread snapshots, or snapshots being read again, offer no Undo.
-- A press that did nothing reads "Couldn't undo" with why on the row and raises no card, and a press moves the counter, so Undo is not offered again after it. A press that finds another write running on the folder stores no "Couldn't undo": that write already moved the counter, so the rule takes Undo away while it runs and after, and a stored reason would stay on the row long after that write has ended.
-- "Couldn't undo" is in the danger colour on both surfaces, and the detail of what the write did stays under it, so a mod whose keys did change keeps its hotkey list.
-- The mark Undo puts back does not replace a verdict a check stored since the update, which would offer a file the newer check no longer lists; the restore leaves the session's verdict as it is. History's does too (§10), except one with no update to offer that was about another file than the one put back: it is dropped, since it would hide that file's update.
-- After Undo the Updates row reads "Undone" over a second line, "back on the 2026-08-12 file", where the board draws one string, since the row's status cell is a label with its reason under it everywhere else (a skip, a failure); the panel's line says both in one, "Undone · back on the 2026-08-12 file".
-- A written mod of a failed job has its Undo, and the failed row in Needs your attention lists each mod of a job of several, so a written folder of a failed job is not left to History alone.
-- "not installed from the file: Previews" names the archive's folders that no written folder took, for the whole job, and the panel says it once for a job of several mods. Each mod's own preview's unused folders would name a sibling folder another mod of the same job took.
-
-**One mod and Reinstall.**
-- The one-mod window says the standard facts in the Update N footer's own words, as a line above its buttons, since the footer's left side holds Ignore. A patch layer's Update in that window has a line of its own, since it places the patch's new version and empties nothing; a folder whose window offers both layers says both lines.
-- Its Update stays pressable for a layer already in the run; the press adds nothing and the Note says so, as Update N's does, so the window need not watch the queue.
-- The note under the file list about the archive's other mods says that this Update writes only this mod and that updating them together from the Updates page downloads the file once.
-- A press of one mod still reads the archive's sibling group, so a pick whose new release collapsed two members' folders into one is refused rather than letting the pressed mod's folder take both members' files, and previews only the job's own mods, since the guard needs the members' records and not their folders. Previewing every member for a job of one would read a folder per member at both stages, the write's inside the serialised install chain, for nothing the job writes. Still paid: one read of every sidecar per stage, since membership is known only from the records and the cached scan can miss a member that landed since.
-- A reinstall's job carries no published list, and its base write keeps the dismissal its layer holds (`keepDismissal`). Through the check's published list, `dismissalAfterTaking` would Ignore every newer file of a mod reinstalled while an update is pending, though the card never showed them, a patch it places on top included; and a base dismissal written from the empty list would clear an Ignore the user wrote.
-- A reinstall joins no job and no update joins it; the second press adds nothing and says its file is in another download. Joined by file alone, the job's kind would decide for both mods, and either the update would be refused or the reinstall skipped as already updated.
-- A reinstall says "reinstall" wherever an update's word would be: the deck card, the row's wait, its questions and their Skip, the folders window's subtitle and its decline, "Skip this reinstall", which ends the job as the row's Skip does, and its failure.
-- The named base's question step reads "Waiting for your answer", the panel's words for any question.
-- The named base keeps its foreground download, which bypasses the download cap, and its wait window, and has no confirmation and no result window: its failure is a card, and the install's own result says the rest. `retry` refuses its download, which no surface offers Try again for.
-
-**Try again, Cancel all and Continue.**
-- Try again is one rule (`offersTryAgain`) that every surface and the queue's `retry` read, so no card offers a press the queue refuses (§7). A download refused for space offers it too, as a Browse download's failed row does, and so does a rate limit (429), whose reason says to wait a few minutes first: without the button the file would have to be found again. A file GameBanana no longer has (404 or 410) does not. The same request gets the same answer. Zenith reads the mod's page again instead, without a word: the mod's update check runs again and Browse drops the page it held (`rereadGoneFilePage`), so the next Update or Install offers what is there now.
-- Try again of an update waits for every other update job of its folders, earlier or later, since the job keeps its place in the order asked for: refusing only while a later job unpacks or writes would hold for the instant the button is drawn and not for the download it starts, which a later job still in line can overtake.
-- Continue starts the jobs the halt held, not the job whose failure halted the run: that job has ended, a transfer failure among them has its own Try again, and its download may be what filled the disk.
-- Cancel all is also on a halted run of one job, where it is the way to end the halt without Continue, and a job Cancel all already reached does not count towards the two, since it can stop nothing.
-- A job Cancel all let finish, an unpack as well as a write, keeps its layer and its file until its stage ends (§7). A freed layer would offer the mod in Update N while the write still lands, its second job standing on the row over the recorded write with that write's Undo out of reach; a freed file would let a new transfer land as the archive the old unpack reads and its settle deletes by name.
-
-**The space warning.**
-- It reads the free space of the app's data folder, where the archives and the snapshots both land, once as the list opens, and says nothing until it is read or when it is unknown. It adds a snapshot of every picked folder, since every update keeps a snapshot that retention does not prune, and the archives the lookahead lets wait at once, since each archive is deleted after its unpack: the three largest picked files up to 1 GiB, or the largest alone when it is more, from the lookahead's constants. Picks of one file count it once. With one pick it reads "This update may not fit". The library's volume holds neither the archives nor the snapshots, and a warning that only says "may" does not read each volume or read again on each pick.
-- The one-mod Update window and Reinstall's card have no space warning: their one file is checked at the download and the snapshot a moment later.
+- With a mod in the library, it starts on "Add it to a mod you already have", with nothing picked.
+- "Install it as a new mod, with the mod it patches" can't be confirmed until both that mod and one of its files are picked, since a patch is installed only over its base. The board has both picked already.
+- A mod that can't take the patch is greyed with its reason.
+- Hints such as "Same author" never reorder the list ([`patch-destinations.md`](patch-destinations.md) §3).
 
 ## 15. Not verified
 
-- The close guard in the running app, on Linux and on Windows: that the window stays open while a write finishes and closes when it ends. Its logic is tested; the window is not.
-- A patch an update put on top, against a live GameBanana page and in the running app: what the base and the patch layer are then offered is tested only on a written page (`test/update_check_test.dart`).
-- That `SnapshotService.prune` is safe against a capture in flight in another group, that two updates on different folders race on nothing in `ModManagerService`, and that links and One at a time's turn-offs come out right with two writes at once ([§4.3](#43-stage-by-stage-what-the-code-allows-today)).
-- Anything on Windows: the queue, a deactivate against a held file, and any concurrency. Three, four and six concurrent transfers of different files are measured on one Linux machine only, through a VPN ([§4.5](#45-what-would-change-it)).
-- The measurement of [§4.5](#45-what-would-change-it) on an HDD, on Windows, with a cold cache, on a file system other than btrfs, and on a machine without a VPN. Whether the ceiling of about 20 MB/s on three transfers together is GameBanana's or the VPN path's.
-- The concurrency numbers rest on samples of GameBanana from a few sessions (`gamebanana-api.md` §8) and one measured run, not on settled properties of the service.
-- In the running app, a run has been seen once: a 10-mod Update N on Linux with nothing asked and nothing halted, its rows, cards and one Try again ([§4.5](#45-what-would-change-it)). It unpacked two rar archives with 7-Zip and eight zips, so a 7z in a run is shown only by the stage tests' one locked 7z. The questions and their windows, a halt, Cancel all, Continue, the space warning, Undo, one mod's Update and Reinstall have run only in queue, stage and widget tests, the surfaces rendered and compared with the board.
-- Undo: the rule's clause for a write overlapping the job's own is tested on `whileWritingModCounted` alone, and no test holds a write between the write stage's skip check and a folder's write, which only a race reaches. A rescan that throws after a restore that worked is not tested, since the library's rescan catches its own failures.
-- The space warning's reading has run against a temp folder with a stand-in free-space probe, never against `df` or Windows' probe.
-- A reinstall's job has run through both stages against a real temp library (`test/update_run_stages_test.dart`), not through the host's lanes with real stages. The named base has run only in widget tests against a scripted transport.
+**In the running app, one run has been seen**: ten mods on Linux, with nothing asked and nothing stopped, and one Try again ([§4.5](#45-what-would-change-it)). Everything else has run only in tests: the questions, a stopped run, Cancel all, Continue, the space warning, Undo, and one mod's Update and Reinstall.
+
+Not checked at all:
+
+- **Anything on Windows**: the queue, turning off a mod whose files are held open, and more than one transfer at once.
+- **The app's window staying open while a write finishes**, on Linux or Windows. The logic behind it is tested.
+- **A patch put on top, against GameBanana's real pages**: what is offered afterwards is tested only on a made-up one.
+- **Two writes at once** ([§4.3](#43-stage-by-stage-what-the-code-allows-today)), and prune beside a snapshot being taken.
+- **The measurement on other machines**: a hard disk, a cold cache, a file system other than btrfs, or no VPN. GameBanana's behaviour rests on samples from a few sessions.
+- **A write that lands between the write stage's check and a folder's write.** Only a race reaches it.
+- **The space warning against a real free-space reading.** Its tests use a stand-in.
+- **A reinstall through the host with its real stages**, and the named base outside widget tests.
+- **A 7z in a run**, except one locked archive in the tests.
