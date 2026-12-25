@@ -112,7 +112,7 @@ Diagnostics — full rules in [`logging.md`](../docs/logging.md)
 - Never `print` or `debugPrint`. `final _log = Logger('<tag>')` at the top of the file; `avoid_print` is on and `test/no_prints_test.dart` catches the other one.
 - Message says what happened, fields say what it happened to. No interpolated values in the message, and an exception goes in `error:`, never in the string.
 - Never pre-censor a path — redaction runs at the sink, on the rendered line.
-- Mutations are itemised, reads are summarised: a symlink logs a line, a 71-mod scan logs one.
+- Mutations are itemised, reads are not: a symlink logs a line, a 71-mod scan at most one.
 
 Timeouts
 - Download timeouts are stall timeouts, never a total duration. A legitimate transfer over a degraded CDN node runs ~25 minutes and must be allowed to.

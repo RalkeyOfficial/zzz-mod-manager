@@ -1,56 +1,41 @@
 # Logging
 
-**What the app records about its own behaviour** — the levels, the source tags,
-what each area logs, the file and its rotation, and the one guarantee the file
-carries about the person who ran it.
+What the app writes in its log, how to write a line, and what the log keeps to itself.
 
-Not in scope: what the app tells the *user*, which is
-[`notifications.md`](notifications.md) — though every notification is also
-logged, from one hook, so the two meet in §6. The Settings key itself belongs to
-[`configuration.md`](configuration.md).
+| To read about | Go to |
+|---|---|
+| What a log line must be good for | [§1](#1-what-it-is-for) |
+| Which level, which message, which tag | [§2](#2-levels), [§3](#3-writing-a-line), [§4](#4-tags) |
+| How the user's name stays out | [§5](#5-what-is-taken-out) |
+| What not to log | [§6](#6-how-much) |
+| The files, and how a log starts | [§7](#7-the-file) |
+| Lines from an isolate | [§8](#8-isolates) |
+| The switch and the buttons in About | [§9](#9-settings) |
+| The files of the code | [§10](#10-where-it-lives) |
+
+Not here: what the app tells the user ([`notifications.md`](notifications.md)).
 
 ---
 
-## 1. Why there is one at all
+## 1. What it is for
 
-There wasn't. There were 223 `print` calls, 150 of them in Ukrainian, with no
-timestamp, no level and no way to filter — and **nothing at all** in the
-GameBanana client or the download path, which is where failures actually happen.
-There was also no global error handling, so a crash left no trace anywhere.
-
-The motivating case: GameBanana answered a valid request with `200` and an empty
-body, the client cached that for ten minutes, and the only evidence was
-
-```
-GameBanana request failed (generic): GbFormatException: Response was not valid JSON: Unexpected end of input
-```
-
-No url, no status, no body length, no way to tell an empty body from a malformed
-one. Any one of the four would have named the cause instantly. **The test of this
-whole system is that the same failure is now a one-line diagnosis**, and there is
-a test asserting exactly that (`gamebanana_client_test.dart`, "an empty 200 is
-diagnosable from the file alone").
+**A failure must be clear from the file alone**, since that is what comes with a bug report. For example, GameBanana once answered `200` with an empty body. "Response was not valid JSON" says nothing about that. The url, the status and the length of the body do. `gamebanana_client_test.dart` checks this one ("an empty 200 is diagnosable from the file alone").
 
 ## 2. Levels
 
-| Level | Means | Rule of thumb |
-|---|---|---|
-| `debug` | Narration of an attempt | Useful while reproducing, noise otherwise |
-| `info` | Something a reader reconstructing the session wants | A download finished, a snapshot taken, a confirmation given |
-| `warning` | A problem the app **handled** | A retry, a fallback, a skipped file; the operation still completed |
-| `error` | An operation **did not happen** | Usually paired with something the user was told |
-| `critical` | The app has no answer | An uncaught exception; a snapshot that failed *before* an overwrite |
+| Level | Means |
+|---|---|
+| `debug` | A step of an attempt. Useful to someone who repeats a problem |
+| `info` | Something that belongs in the story of the session: a download finished, a snapshot was made, the user confirmed |
+| `warning` | A problem that the app **handled**: a retry, a fallback, a file it skipped |
+| `error` | Something **didn't happen**. The user was usually told |
+| `critical` | The app has no answer: an error nobody caught, a failed start, or a snapshot that failed |
 
-The distinction that matters in practice is **warning vs error**: anything a user
-would describe as "it didn't work" is `error` or above, because that is what
-somebody reading a log for a bug report greps for first.
+- **Whatever a user would call "it didn't work" is `error` or worse**, since that is what a reader searches for first.
+- **A failed snapshot is `critical`** because nothing may be written without one. One refused for lack of space is a `warning`.
+- **`error` and `critical` are written to the disk at once.** The rest waits in a buffer, or a scan of the library would be held up by its own log.
 
-`critical` has exactly one non-crash site — `SnapshotService.take` failing (a refusal for space is a `warning`) — because the applier's contract is that nothing is written without a snapshot first, and that is the moment the contract breaks.
-
-`error` and `critical` flush the file immediately. Everything else is buffered:
-flushing per line would make a library scan I/O-bound.
-
-## 3. Call sites
+## 3. Writing a line
 
 ```dart
 final _log = Logger('gamebanana.client');   // one per file, at the top
@@ -60,215 +45,136 @@ _log.warning('retrying', fields: {'reason': 'empty_body', 'attempt': 1});
 _log.error('extraction failed', error: e, stack: s, fields: {'archive': name});
 ```
 
-Three rules:
+- **The message says what happened, and the fields say to what.** So `'retrying'` with `attempt=1`, and not `'retrying attempt 1'`. That way a message can be searched for.
+- **An exception goes in `error:`**, never in the text. How it looks is decided in one place.
+- **Never shorten a path yourself.** The log does that for every line (§5), and needs the real one for it.
 
-- **The message says what happened; the fields say what it happened to.** No
-  interpolated values in the message — `'retrying'` with `attempt=1`, never
-  `'retrying attempt 1'`. The same split as a notification's title and body, and
-  what keeps the file greppable and its columns aligned.
-- **Never interpolate an exception.** Pass it as `error:` so the formatter decides
-  how an exception renders, once, instead of at 200 call sites.
-- **Never pre-censor a path.** Redaction happens at the sink (§5); shortening a
-  path at the call site hides the real one from the only code that knows how to
-  shorten it properly.
+**`Logger` is synchronous, and works anywhere**, without a `ref` or a `BuildContext`. The hooks for crashes can't wait for anything.
 
-`Logger` is synchronous and reachable with no `ref` and no `BuildContext` — `FlutterError.onError` is a sync callback and `PlatformDispatcher.onError` must *return a bool*, so a logger that had to be awaited could not be used for crashes.
-An uninitialised `Log` is a working `Log`: it writes to the terminal at `warning` and above, so a unit test needs no setup.
-The test suite's `flutter_test_config.dart` narrows that to a test that fails: a test's warnings and errors print beside its failure and nowhere else, since many tests fail something on purpose.
+**Without `Log.install` it writes to the terminal, from `warning` up**, so a test needs no set-up. In the app's own suite, `flutter_test_config.dart` shows a test's lines only when that test fails, since many fail something on purpose.
 
 ## 4. Tags
 
-Dotted, one per file, chosen by **what owns the decision being reported** rather
-than which file noticed it.
+**A tag is the area that owns what is reported**, and not the file that noticed it.
 
-| Tag | Owns |
+| Tag | What it logs |
 |---|---|
-| `app` | Startup, the header, first run, a failed initialisation, closing while writes are in flight |
-| `system` | The machine description (§7) |
-| `gamebanana.client` | Requests, responses, retries, cache, parse failures |
-| `download` | Resume decisions, collisions, a stall and a refusal for space (`transfer stalled` and `refused for space`, warnings naming the file, since a first stall of an update job ends nothing), and every download that failed, Browse's and an update run's (`download failed`, an error, with the cause, the OS error behind a network or write failure included, as its error); an update run's failure that halts the run is the halt's line instead (`update run halted`, an error, under `update`) |
-| `download.pump` / `download.worker` | The isolate arm, and lines relayed from inside it (§8) |
-| `archive` | Extraction, 7-Zip, unsafe entries |
-| `install` | A Browse download's install: its questions, Turn on after installing and the Downloads panel's Turn on, the mod page a card's Install fetches. Also the Character Skins tree a mod's character and member are read by, when it can't be fetched (`character skins tree not loaded`, a warning), for whatever reads it: a card's Install, the tracking dialog's fill, Edit info, Find mods and a mod page's crumb |
-| `update` | The update dialog's own steps, such as a failed scan for a sibling group; the press that starts an update run (`update run pressed`); an update run's jobs, their halt (an error, with the failure that stopped the run as its error) and the seconds each stage took (`update stage ended`); Undo on a finished row, `update undone` with the mod, the folder and whether it was a restore or a Take out, and `update not undone` with the reason and, when something threw, the error |
-| `update.apply` | The applier's phases |
-| `update.check` | The startup update check failing |
-| `update.app` | The About page's check for a newer release of the app ([`app-updates.md`](app-updates.md)) |
-| `update.reinstall` | The reinstall flow |
-| `snapshot` | Capture, restore, retention |
-| `metadata` | Sidecars, origins, autofill |
-| `origin` | Origin records: assuming a mod current, the download-name lookup, the providers that read origins |
-| `sidecar` | Reading and writing a mod's `.download.json` sidecar |
-| `patch.store` | The patch store |
-| `shaders` | The shader-fix service |
-| `storage` | The disk-usage scan and reclaiming space |
-| `mods` | Library-level actions |
-| `loadouts` | Reading and writing `loadouts.json` (a file that can't be read, and a write refused over it or failed, warnings with the path); every change to the stored loadouts, a save, a rename, a duplicate, a delete, a character taken out, mods added and an Undo; what Add to loadout planned, with its counts; and Apply's outcome, with a warning for a mod it couldn't switch and for a mod being written it couldn't take off before handing it to its write |
-| `ini` | Parsing, and the key editor refusing a file that is not UTF-8 (the files it writes are `fileops`) |
-| `config` | The app's own settings and reading an older build's `config.json` |
-| `platform` | Symlinks, browser, folders, the system description |
-| `fileops` | **Every mutation of the filesystem**, whoever made it |
-| `ui.notify` | Every notification raised |
-| `ui.confirm` | Every answer to a destructive prompt |
-| `log` | The logger talking about itself |
+| `app` | The start and the header, first run, and closing while something is written |
+| `system` | The description of the computer (§7) |
+| `gamebanana.client` | Requests, answers, retries, the cache, answers that can't be read |
+| `download` | Resuming, names that are taken, and a failed download with its cause (`download failed`). One that stops an update run is `update run halted` under `update` instead. `transfer stalled` and `refused for space` are warnings, since a first stall doesn't end an update |
+| `download.pump`, `download.worker` | The isolate that downloads, and lines from inside it (§8) |
+| `archive` | Unpacking, 7-Zip, unsafe names |
+| `install` | Installing from Browse, with its questions and Turn on. Also `character skins tree not loaded`, whoever needed the tree |
+| `update` | The update dialog, and an update run: the press (`update run pressed`), what stopped it (`update run halted`, an error with the cause), how long each stage took (`update stage ended`), and Undo (`update undone`, `update not undone`) |
+| `update.apply` | Writing into a mod's folder: an update, with the clearing of the folder before it, a dropped folder, another order of patches |
+| `update.check` | The check at the start that failed |
+| `update.app` | The check for a new version of the app ([`app-updates.md`](app-updates.md)) |
+| `update.reinstall` | Reinstalling |
+| `snapshot` | Making, restoring and deleting snapshots |
+| `metadata` | Sidecars, origins, filling in from GameBanana |
+| `origin` | Marking a mod as current, looking up a download's name |
+| `sidecar` | An `origin` block whose download has another role than its place says |
+| `patch.make`, `patch.store` | Making a patch, and the kept patch files |
+| `shaders` | Shader files in ZZMI's folder |
+| `storage` | Measuring and cleaning up, for Settings' Storage |
+| `mods` | What is done with mods in the library |
+| `loadouts` | `loadouts.json`, also when it can't be read or written, every change to a loadout, and what Apply and Add to loadout did |
+| `ini` | Reading `.ini` files, and one that the key editor refuses |
+| `config` | The settings, and an older `config.json` |
+| `platform` | Starting the game and the checks before it, opening the browser and folders, the trash, and what is found on the system (Wine, Proton, ZZMI) |
+| `fileops` | **Changes to the user's folders, whoever makes them**: links, renames, deletes, mods brought in, shader files, keys written, patch files |
+| `ui.notify`, `ui.confirm` | Every notification, and the answers to questions (§6) |
+| `flutter`, `isolate`, `zone` | Errors that nobody caught, by where they came out |
+| `log` | The log itself |
 
-`fileops` deliberately cuts across the others: symlinks are the central act of
-this app, and "what did it do to my folders" has to be one filter rather than
-four.
+**`fileops` cuts across the others on purpose**, to answer "what did it do to my folders". It isn't complete: the clearing of a folder for an update is under `update.apply`, saved versions are under `snapshot`, and what Settings' Storage deletes is under `storage`.
 
-## 5. Redaction — the guarantee, and its limits
+## 5. What is taken out
 
-**The account name of the machine does not appear in the file.**
+**The user's account name isn't in the log.** Every folder of the app has it in its path, and Dart puts that path in the text of an exception. So call sites can't be trusted with this. `LogRouter` makes the line, takes the name out, and only then hands it on, so the file, the terminal and the text for the clipboard all get the same.
 
-That is not achieved by careful call sites and could not be: every app-owned path
-contains the name, and Dart bakes the offending path into
-`FileSystemException.toString()`, so a call site passing only an exception leaks
-it. Instead `LogRouter` renders the line, applies `redact()`, and only then hands
-it to any sink. One function, one call, and **no sink can bypass it** — which is
-also why the clipboard text and the in-memory buffer are censored by the same
-guarantee rather than a second implementation.
+**In this order** (`LogRedactor`):
 
-Rules, in order: the home directory becomes `~`; then any `/home/<name>`,
-`/Users/<name>` or `<drive>:\Users\<name>` becomes `~` — including other
-people's, since a log can carry a path from another machine; then the bare
-account name becomes `<user>`.
+1. The home folder becomes `~`.
+2. So does any `/home/<name>`, `/Users/<name>` or `<drive>:\Users\<name>`, also of someone else.
+3. The account name by itself becomes `<user>`. **Not when it has fewer than three characters**: "pi" is in "copying" and "pipe". The header then says `username_token=skipped`.
 
-**A name shorter than three characters turns off that last rule.** An account
-called `pi` appears inside "copying", "pinned", "pipe"; replacing all of them
-would destroy the log to protect two characters. The header says
-`username_token=skipped` when this applies, so a reader chasing a suspected leak
-finds out at the top instead of guessing.
+A path stays useful that way: `~/.local/share/…/downloads/x.rar`.
 
-Placeholders are `~` and `<user>`, never `***`: `~/.local/share/…/downloads/x.rar`
-is exactly as diagnostic as the original, and a redaction that destroys the
-diagnostic has failed at the thing it was protecting.
+**Other names stay in**: a mod's folder, a GameBanana name, a drive's label. Whoever publishes a log should read it first.
 
-**What it does not promise.** A mod folder someone named after themselves, a
-GameBanana display name, a drive label — all still there. Anyone publishing a log
-should still read it. Saying so is better than implying a guarantee this cannot
-make.
+**Three things must never be logged:**
 
-Three things must therefore **never be logged**: an environment dump, `PlatformService.osUserName` itself, and an archive's password.
-Redaction cannot recognise a password, so the guard is at the call: the argument list that carries one is never logged, a `ProcessException` from that call is logged by its message and error code only, since its text prints the command line, and a line about it says `password: true` rather than what it was ([`downloads.md`](downloads.md) §12).
+- **An archive's password.** The log can't recognise one, so the call has to keep it out. The arguments with it aren't logged. Of a `ProcessException` from that call only the message and the code are, since its text has the whole command. A line says only `password: true` ([`downloads.md`](downloads.md) §12).
+- **`PlatformService.osUserName`.**
+- **The environment variables as a whole.**
 
-## 6. Volume — the rules that keep it readable
+## 6. How much
 
-A log nobody can read is a log nobody reads.
+**A log that nobody can read is a log that nobody reads.**
 
-- **Mutations are itemised; reads are summarised.** A symlink or a copy gets a
-  line each. A 71-mod library scan gets one summary line, never 71.
-- **Filesystem queries are never logged.** `isModLink` alone runs once per mod
-  per scan.
-- **Download progress is never logged.** It fires twice a second; one legitimate
-  25-minute transfer would be 3,000 lines.
-- **Per-item loops become counts.** A drop of eight archives logs the batch.
-- **The body of a response is never logged** — its length always, and 120
-  characters of its head on a parse failure.
+- **Each change gets a line, and reading gets at most one.** Every link made or removed is a line. A scan of 71 mods is never 71.
+- **Questions to the file system aren't logged.** `isModLink` runs for each mod at every scan.
+- **Progress isn't logged.** A download reports it twice a second, which can be 3,000 lines.
+- **A loop over many items logs its count**, and not a line per item that something else logs already. For eight dropped archives, that is one line beside those that `archive` writes for each.
+- **The body of an answer isn't logged**, only its length, and its first 120 characters when it can't be read.
 
-Notifications are logged from a single hook in `NotificationCenter.show`, so every card the user sees is in the file, and no call site has to remember.
-The hook records the card, not its cause: the failure behind a card is the owning area's own line (§4), such as `download failed` or `update run halted`.
-The text is already localized, so a Ukrainian UI writes Ukrainian there — correct, because the point is to record what was on screen.
+**Every notification is logged, by one hook** (`NotificationCenter.show`), in the language that the user saw. That line is only what the card said. The cause is in a line of the area itself, such as `download failed`.
 
-Confirmations are logged where each answer is *consumed*, through
-`logConfirmation` — an update applied, a mod deleted, a patch destination chosen.
-**A decline is logged as loudly as an accept**, because an action that did not
-happen leaves no other trace, and "I pressed the button and nothing happened" is
-usually a prompt that was dismissed.
+**Log the answer to a question where it is used** (`logConfirmation`). **And a no as well as a yes**, since something that didn't happen leaves no other trace. "I pressed the button and nothing happened" is often a question that was closed. Not every question does this yet: deleting a mod logs only the yes, and restoring a saved version logs neither.
 
 ## 7. The file
 
-`<appData>/logs/zzz-mod-manager_<yyyy-MM-dd_HH-mm-ss>.log`, **one per launch,
-the newest seven kept**. Names sort chronologically, and ordering comes from the
-name rather than the modification time — the running session rewrites its own
-mtime, and a sync tool rewrites everyone's.
+**Each start of the app writes its own file, and the newest seven are kept**: `<appData>/logs/zzz-mod-manager_<yyyy-MM-dd_HH-mm-ss>.log`.
 
-Pruning happens **at open, not at exit**: a process that crashes never reaches
-exit, and a crash is when the directory most needs pruning. A file whose name
-this app does not recognise is never deleted and never counted — the folder is
-one the user is invited to open, and deleting a note they left there would be a
-data-loss bug.
-
-One session is capped at 16 MB. Past that the sink stops and says so; it does
-**not** roll into a second file, because a runaway session that rotated would
-evict all seven previous runs and destroy the history that answers "when did this
-start?". Losing the tail of the broken run is the cheaper loss.
-
-A failed write disables the file and reports once on the terminal. The logger may
-never take down the app it is trying to report a failure for — including the
-asynchronous failures an `IOSink` reports on `done` rather than at the write,
-which is how a disk filling mid-session would otherwise drop the rest of the
-session silently.
+- **The name decides which is oldest**, not the file's date, which a sync program may change.
+- **Old files go when a new one is opened**, not at the end. An app that crashes never gets there.
+- **A file with another name is never deleted or counted.** Users are sent to this folder, and may keep something of their own in it.
+- **One run writes at most 16 MB**, and then stops, which it says in the terminal and in the lines that Copy takes. A second file would push out the older runs, and those tell when a problem started.
+- **When writing fails, the file is given up, with one warning in the terminal.** The log must never take the app down. A disk that fills up later is noticed too: that error comes through `IOSink.done`, not from the write.
 
 ### The header
 
-Two blocks, and the split is deliberate. The synchronous half — app version, the mode it was built in (`release`, `profile` or `debug`), OS, Dart, locale, CPU count, the log's own path, what redaction is in force — is written the moment the file opens and costs nothing.
-The rest spawns processes: distro, display server, desktop, and every external tool with its version and where it was found.
-That runs **unawaited after `runApp`**, because a `where 7z` walking a cold Windows `PATH` is a visible pause, and paying for a diagnostic with the startup it exists to protect is the wrong trade.
+**The first lines cost nothing**: the app's version, the build (`release`, `profile` or `debug`), the system, Dart, the language, the number of processors, the log's own path, and what is taken out.
 
-A missing tool is a `warning`, so a machine with no extractor says on its own
-that archive imports cannot work. **Only tools the app actually runs are
-probed.** A `missing` warning for a tool the app never runs reads like a cause and is not one.
+**The rest comes a moment later, after the app is on screen**: the distribution, the desktop, and 7-Zip with its version and place. Finding those starts other programs, and on Windows the user would notice the wait.
 
-## 8. Worker isolates
+**A missing 7-Zip is a `warning`**, so a log shows by itself why archives can't be unpacked. Only an installed one is looked for: an app that comes with its own says `missing` too, and can still unpack. **Never look for a program that the app doesn't run**, since a warning about it would look like the cause.
 
-The download worker shares no memory with the main isolate: it cannot reach `Log.router`,
-and it must not open the file itself — a second writer would interleave halfway
-through lines. Its diagnostics travel as data over the tagged wire protocol it
-already has (`_kLog`), and are logged on arrival.
+## 8. Isolates
 
-The timestamp is taken **in the worker**. Delivery is delayed by exactly the
-event-loop congestion the isolate exists to escape, so stamping on arrival would
-misattribute a stall to when it was noticed rather than when it happened. Worker
-lines can therefore interleave out of order, which is another reason every line
-leads with a full sortable timestamp.
+**An isolate can't reach the log, and mustn't open the file**: two writers would mix their lines. It sends its lines as data, and they are logged when they arrive.
 
-The worker that reads the in-game keys (`readKeybinds`) follows the same rule: it returns its records with its answer, and they are logged then, with the time they were made.
+- **The one that reads a mod's keys** (`readKeybinds`) returns its lines with its answer, with the time they were made. So they can be out of order in the file.
+- **The download worker** sends them as they come (`_kLog`). They get the time at which they arrive, which can be late when the app is busy. The worker's own time is sent along, but isn't used.
 
 ## 9. Settings
 
-The log's settings are in Settings > **About**, in its *For bug reports* group: the on/off switch (*Write a log file*), *Logs* with *Open log folder*, and *System info* with *Copy*. *App data* beside them opens the app's data folder, which holds the `logs/` folder. The group says how many runs are kept, from the same `keptLogFiles` seven that §7 describes. A folder that does not open is reported with its path and the likely reasons for that folder: for the logs, that nothing has been written there yet or the file manager did not start; for the app data, that the folder is gone or the file manager did not start.
+**In Settings › About, under For bug reports**: the switch for the log file, Open log folder, and Copy for the system info.
 
-**On by default.** A log reaches nothing and costs kilobytes, and is worthless if it happened to be switched off on the run that broke — the opposite call from the startup update check, which reaches the network unasked and is therefore opt-in.
-
-**There is no level setting**, and that is a decision: letting the verbosity be
-tuned means the one report you needed detail from is the one where it was turned
-down. The file always gets everything; the terminal is the quieter one.
-
-**Turning it off closes the file and leaves it on disk.** Deleting somebody's logs
-as a side effect of a toggle would throw away the thing they may be about to
-attach to a report. Turning it on opens a *new* file with its own header, rather
-than appending to one whose header describes a run that already ended.
-
-The switch is read from `config.json` **directly** at bootstrap, because
-`SharedPreferences` does not exist until the first frame — long after the first
-lines worth keeping. Any failure to read it means yes: a missing or corrupt
-config is the state a first run and a broken install share, and both are exactly
-when somebody wants the log.
-
-*Open log folder* opens the folder rather than the newest file: the run that broke is picked out of all seven. *Copy* puts `diagnosticsText()` on the clipboard, built from the in-memory ring buffer, not by reading the file: it works with the file switched off, cannot be slow, and the lines are already redacted. The System info row's one-line summary ("2.2.2 · Linux · ZZMI found · 61 mods") is only a glance at what the copy is about; the copy is the version, the system and the recent log lines.
+- **It is on by default.** A log costs little and goes nowhere, and is no use if it was off when something broke.
+- **There is no setting for the level**, on purpose. The one time that details are needed would be the time they were turned off. The file gets everything. The terminal gets less, from `info` up in a release build.
+- **Turning it off keeps the file**, since the user may be about to send it. Turning it on starts a new one, with its own header.
+- **The switch is read straight from `config.json`** at the start, since the settings load only after the first lines worth keeping. When that can't be read, the log is on: a first run and a broken install are when it is needed.
+- **Open log folder opens the folder** and not the newest file. The run that broke may be an older one.
+- **Copy takes the version, the system and the last 200 lines, from memory** (`diagnosticsText`). So it works with the file off as well, and the name is out of it already.
 
 ## 10. Where it lives
 
-| File | Owns |
+| File in `services/log/` | What it has |
 |---|---|
-| `services/log/log_level.dart` | The five levels and what each means |
-| `services/log/log_record.dart` | One event, as data |
-| `services/log/log_format.dart` | The two renderings — file and terminal |
-| `services/log/log_redaction.dart` | §5, pure |
-| `services/log/log_rotation.dart` | Which files survive, pure |
-| `services/log/log_sinks.dart` | Terminal, file, and the memory ring |
-| `services/log/logger.dart` | `Logger`, `LogRouter`, the static `Log` |
-| `services/log/log_setup.dart` | The production router, the error hooks, the header |
-| `services/log/system_report.dart` | The machine description and its parsers, pure |
-| `services/log/system_probe.dart` | Gathering it |
-| `services/log/confirmations.dart` | `logConfirmation` |
-| `utils/process_probe.dart` | Running a command with a timeout that actually kills it |
+| `logger.dart` | `Logger`, `LogRouter` and `Log` |
+| `log_level.dart`, `log_record.dart` | The levels, and one line as data |
+| `log_format.dart` | How a line looks in the file and in the terminal |
+| `log_redaction.dart` | §5 |
+| `log_rotation.dart` | Which files stay |
+| `log_sinks.dart` | The terminal, the file and the lines in memory |
+| `log_setup.dart` | The app's own router, the hooks for errors, the header |
+| `system_probe.dart`, `system_report.dart` | Finding and describing the computer |
+| `confirmations.dart` | `logConfirmation` |
 
-`test/no_prints_test.dart` is the ratchet: `avoid_print` is enabled but does not
-catch `debugPrint`, which is worse for a logger — it throttles at ~12.8 KB/s and
-*defers* the overflow, so lines arrive reordered or not at all during exactly the
-burst worth reading.
+`utils/process_probe.dart` runs a program with a time limit that really ends it.
 
-**Nothing inside the logger may log.** `PathHelper`, the redactor and the
-settings read all run *during* logger construction; a log call from any of them
-would recurse through a router that does not exist yet.
+- **`test/no_prints_test.dart` refuses `print` and `debugPrint`.** The lint `avoid_print` misses the second, which is worse: above some 12.8 KB/s it holds lines back, so they come late, in another order or not at all.
+- **Nothing that builds the log may log**: `PathHelper`, the redactor, and reading the switch. The log isn't there yet, so it would call itself.

@@ -41,7 +41,7 @@ class Logger {
   const Logger(this.source);
 
   /// Dotted, and from the list in `docs/logging.md` — `gamebanana.client`,
-  /// `download.queue`, `update.apply`. One per file, declared at the top.
+  /// `download.pump`, `update.apply`. One per file, declared at the top.
   final String source;
 
   void debug(String message, {Map<String, Object?>? fields}) =>

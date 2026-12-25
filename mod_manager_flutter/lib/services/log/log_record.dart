@@ -29,7 +29,7 @@ class LogRecord {
   final DateTime time;
   final LogLevel level;
 
-  /// The area this came from, dotted: `gamebanana.client`, `download.queue`,
+  /// The area this came from, dotted: `gamebanana.client`, `download.pump`,
   /// `update.apply`. See `docs/logging.md` for the list and the rule for
   /// picking one.
   final String source;
