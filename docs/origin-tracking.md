@@ -355,7 +355,7 @@ A layer keeps its key through an update. The key changes only when a base is nam
 
 ### It lives inside `origin`, and that is what keeps it additive
 
-**`downloads` is a key inside `origin`, and `origin` stays an object.** An older build then keeps it as an unknown key. An array would make that build read no origin at all, and the mod would silently become untracked ([`metadata-schema.md`](metadata-schema.md#modinfoorigin-is-read-only-and-why-that-was-allowed)).
+**`downloads` is a key inside `origin`, and `origin` stays an object.** Anything that expects an object there reads an array as no origin at all, and the mod would silently become untracked ([`metadata-schema.md`](metadata-schema.md#the-origin-block)).
 
 **Two stacks with the same layers in another order aren't equal**, since the order means something, and a rescan has to notice it.
 

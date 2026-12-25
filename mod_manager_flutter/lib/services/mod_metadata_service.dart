@@ -61,9 +61,7 @@ class ModMetadataService {
 
   /// Whether this folder has a sidecar at all, without parsing it.
   ///
-  /// The question "has this mod been migrated?" — which is not the same as
-  /// "does it have metadata": a sidecar that cannot be parsed still means the
-  /// migration branch will not run again for it.
+  /// One that cannot be parsed counts too, although [read] answers null for it and the next scan replaces it.
   Future<bool> hasSidecar(String modFolderPath) =>
       File(metadataFile(modFolderPath)).exists();
 
