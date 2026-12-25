@@ -8,7 +8,7 @@ import 'package:mod_manager_flutter/screens/components/mod_details_panel.dart';
 import 'support/library_override.dart';
 import 'support/localized_harness.dart';
 
-/// The details panel folds a long description to three lines, with More and Less (`docs/library-screen.md` §12).
+/// The details panel folds a long description to three lines, with More and Less.
 void main() {
   const description = 'Winter version of the maid uniform, with a long coat, a white hairpin and three stocking '
       'colours.\n\nPair it with the white hairpin: the black one clips through the hood when the coat is up.\n\n'
