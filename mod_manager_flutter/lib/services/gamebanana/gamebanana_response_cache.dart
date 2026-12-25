@@ -2,10 +2,9 @@
 ///
 /// The server's own `max-age` is honoured whenever it sends one — when it tells
 /// us how long a response stays good, that is both cheaper and more honest than
-/// guessing. **apiv13 sends no `cache-control` at all** (apiv11 sent
-/// `public, max-age=600`), so in practice [defaultTtl] is what applies, and the
-/// ten minutes it carries is our own choice — inherited from what apiv11 used to
-/// advertise, for want of a better-informed number.
+/// guessing. Only Cloudflare's copy of a response sends one, `max-age=600`; the
+/// origin sends none (`docs/gamebanana-api.md` §2). [defaultTtl] covers that
+/// case with the same ten minutes.
 ///
 /// Two deliberate choices:
 ///

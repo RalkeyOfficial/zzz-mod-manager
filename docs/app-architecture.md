@@ -206,7 +206,7 @@ Read-only client for `apiv13` — browse, search, mod detail, category tree. Rea
   misread as gaps:
 
   - **There is no file-list call.** GameBanana returns a mod's files *inside* its
-    profile (`_aFiles` / `_aAlternateFileSources` → `GbMod.files` and
+    profile (`_aFiles` / `_aArchivedFiles` → `GbMod.files` and
     `archivedFiles`), so `modProfile` already carries them. A separate `files()`
     would be a second request for data we are handed.
   - **There is no by-url call.** A url becomes an id in
@@ -239,8 +239,9 @@ Read-only client for `apiv13` — browse, search, mod detail, category tree. Rea
   (`test/gamebanana/gb_parse_test.dart`) — evidence about an undocumented API costs
   nothing, an unused `Uri` builder does.
 - **`GameBananaResponseCache`** — in-memory, keyed by full `Uri`, TTL from the
-  server's `cache-control: max-age` when one is sent. **apiv13 sends none**, so the
-  10-minute default is ours. Injected clock. **A user-initiated refresh has to be
+  server's `cache-control: max-age` when one is sent. Only Cloudflare's copy sends one
+  (ten minutes, [`gamebanana-api.md`](gamebanana-api.md) §2), so without it our own
+  10-minute default applies. Injected clock. **A user-initiated refresh has to be
   able to bypass it** — re-issuing the same request otherwise hands back the
   byte-identical page for ten minutes, i.e. a refresh control that cannot refresh.
   Keep the bypass scoped to that explicit action.

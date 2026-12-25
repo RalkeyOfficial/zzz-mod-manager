@@ -1,70 +1,60 @@
 # GameBanana API
 
-Practical reference for talking to GameBanana from this app: which of the two APIs
-to use, how to browse and filter, what every field we care about means, and where it
-will bite you.
+How GameBanana's API works and how to use it: which of the two APIs to call, how to browse, filter and download, what the fields mean, and where it misleads.
 
-**Everything here was verified against the live API on 2026-08-01, and re-verified
-against apiv13 on 2026-08-15**, anonymously, with no cookies and no account.
-Requests are plain `GET`s that return JSON. Examples use the ZZZ game id
-**`19567`**; a real mod (`698834`) and file (`1770600`) are used so you can paste
-any of them into a terminal.
+| To read about | Go to |
+|---|---|
+| Which API and which version | §1 |
+| Field names, parameters, pages, errors, caching | §2 |
+| Which endpoint gives what | §3 |
+| Sorting and filtering a list | §4 |
+| A mod's fields, its category, tags and images | §5 |
+| A mod's files | §6 |
+| Adult content | §7 |
+| Downloading, resuming, server speeds | §8 |
+| Categories | §9 |
+| The old API | §10 |
+| Every trap in one list, and how to recheck this document | §11 |
 
-> Scope: the *remote* protocol only — what GameBanana serves and how to ask for it.
-> **Not** our client, which lives in
-> [`../mod_manager_flutter/CLAUDE.md`](../mod_manager_flutter/CLAUDE.md). How we store
-> what comes back is [`metadata-schema.md`](metadata-schema.md); what we record about
-> *which* remote file a local mod is, [`origin-tracking.md`](origin-tracking.md).
+Not here: what this app does with it. See [`app-architecture.md`](app-architecture.md) for the client, [`marketplace.md`](marketplace.md) for Browse, [`update-checks.md`](update-checks.md), [`downloads.md`](downloads.md), [`metadata-autofill.md`](metadata-autofill.md), [`origin-tracking.md`](origin-tracking.md) and [`patch-destinations.md`](patch-destinations.md).
+
+**Everything here was seen in the live API**, without an account or cookies, on 2026-08-01 and again on apiv13 on 2026-08-15. Facts found later have their own date. The API has no documentation of its own, so what isn't written here has to be tried out.
+
+The examples use the game id of ZZZ, **`19567`**, a real mod (`698834`) and a real file (`1770600`), and can be pasted into a terminal.
 
 ---
 
 ## 1. There are two APIs. Use apiv13.
 
+**apiv13 is what GameBanana's own site calls**, and it returns what a whole screen needs in one request. The old Core API filters too poorly to browse with.
+
 | | **apiv13** | **Core API (legacy)** |
 |---|---|---|
 | Base | `https://gamebanana.com/apiv13` | `https://api.gamebanana.com` |
-| Documented? | **No** — no `/apidocs` page exists | **Yes**, at <https://api.gamebanana.com/> (and self-describing, see [§10](#10-the-legacy-core-api)) |
-| Who uses it | GameBanana's own site | Third-party apps, older tooling |
-| Filtering | Rich (`_aFilters`, 7 sort aliases) | Almost none — 3 sorts, 1 filter |
-| Shape | Purpose-built responses (`ProfilePage`, `DownloadPage`) | Field-picker (`?fields=a,b,c`) |
-
-**Use apiv13 for everything.** It returns whole screens in one request, it's what the
-website itself calls (so it won't rot quietly), and the legacy API's filtering is too
-weak to build a browser on. The tradeoff — being undocumented — is why this file
-exists.
-
-The Core API is still worth knowing for two things: it's *self-describing* (it can
-enumerate its own allowed fields and sorts), and it exposes a couple of things
-apiv13 doesn't name as plainly. See [§10](#10-the-legacy-core-api).
+| Documented | **No**, there is no `/apidocs` page | **Yes**, at <https://api.gamebanana.com/>, and it can list its own fields ([§10](#10-the-legacy-core-api)) |
+| Used by | GameBanana's own site | Other apps, older tools |
+| Filtering | 4 filters and 7 sorts ([§4](#4-sorting-and-filtering)) | 1 filter and 3 sorts |
+| Shape | A response per screen (`ProfilePage`, `DownloadPage`) | You pick the fields (`?fields=a,b,c`) |
 
 ### Versions, and why v13 rather than v11 or v12
 
-`apiv11`, `apiv12` and `apiv13` all serve today, and **v11 carries no deprecation or
-sunset header**, so nothing forces the move — but its `_aPreviewMedia` is a shape the
-site itself no longer requests, which is exactly what rots quietly on an API with no
-`/apidocs`.
+**v11, v12 and v13 all answer today**, and v11 announces no end date. But the site itself no longer uses v11's image field, and such a field can break without notice.
 
-**The entire difference between v11 and v13 is the preview-image field**, plus a new
-`_sPayType` (`free`/`freemium`). Everything else was re-verified unchanged: sorts,
-filters, the `_nPerpage` cap, the error envelope, `DownloadPage`, `Mod/Categories`,
-`Game/<id>/ProfilePage`, `Subfeed`, `_aFiles`, and downloads.
+**The only differences found are the image field and `_sPayType`:**
 
 | | v11 | v12 | v13 |
 |---|---|---|---|
 | `_aPreviewMedia` | ✅ | ✅ | ❌ removed |
 | `_aPreviewContent` | ❌ | ✅ | ✅ |
-| `_sPayType` | ❌ | ✅ | ✅ |
+| `_sPayType` (`free` / `freemium`) | ❌ | ✅ | ✅ |
 
-**Skip v12**: it is the transitional version that carries *both* image shapes, and
-offers nothing v13 doesn't. The image change is [§5](#images).
+Sorts, filters, the `_nPerpage` limit, the error format, `DownloadPage`, `Mod/Categories`, `Game/<id>/ProfilePage`, `Subfeed`, `_aFiles` and downloads were compared and are the same. An unknown route is answered differently ([§2](#errors)).
+
+**Skip v12.** It is a step in between that carries both image fields and has nothing v13 lacks. The images themselves are in [§5](#images).
 
 ### No authentication, for anything we do
 
-There is no API key, no OAuth, and no login for reading. Browsing, mod details, file
-lists and **file downloads** all work fully anonymously — including adult/NSFW
-submissions ([§7](#7-nsfw-and-content-ratings)). The Core API has an
-`App/Authenticate` flow, but it exists for apps acting *as a user* (posting, likes);
-nothing we do needs it.
+**Reading needs no key, no OAuth and no login.** That covers browsing, mod pages, file lists and **downloads**, adult mods included ([§7](#7-nsfw-and-content-ratings)). The Core API's `App/Authenticate` is for apps that act as a user, to post or like.
 
 ---
 
@@ -72,54 +62,54 @@ nothing we do needs it.
 
 ### Field-name prefixes are types
 
-GameBanana uses a Hungarian-ish prefix on every key. Once you know these, responses
-read themselves:
-
 | Prefix | Type | Example |
 |---|---|---|
 | `_id…` | row id (int) | `_idRow` |
 | `_s…` | string | `_sName`, `_sProfileUrl` |
 | `_n…` | number | `_nLikeCount`, `_nFilesize` |
 | `_b…` | boolean | `_bIsObsolete` |
-| `_a…` | array / object | `_aFiles`, `_aSubmitter` |
-| `_ts…` | **Unix timestamp, seconds** | `_tsDateAdded` |
-| `_ds…` | date *string* | `_dsReleaseDate` |
-| `_csv…` | comma-separated input param | `_csvProperties` |
-| `_h…` | pixel height | `_hFile220` |
+| `_a…` | array or object | `_aFiles`, `_aSubmitter` |
+| `_ts…` | **Unix time in seconds** | `_tsDateAdded` |
+| `_ds…` | date as a *string* | `_dsReleaseDate` |
+| `_csv…` | comma-separated input parameter | `_csvProperties` |
+| `_h…` | height in pixels | `_hFile220` |
 
-Two exceptions that will trip you up: **`_nStatus` is a string** (`"0"`), and a
-`_ts…` of **`0` means "never"**, not 1970 — treat it as null.
+Two exceptions:
+
+- **`_nStatus` is a string**: `"0"` on ordinary mods, `"6"` on the one withheld mod looked at.
+- **A `_ts…` of `0` means "never"**, not 1970.
 
 ### Request parameters
 
-Query params only. Array params use PHP bracket syntax and **must be URL-encoded**:
+Everything goes in the query. Array parameters use PHP's brackets and **must be URL-encoded**:
 
 ```bash
 # _aFilters[Generic_Game]=19567
 curl 'https://gamebanana.com/apiv13/Mod/Index?_aFilters%5BGeneric_Game%5D=19567&_nPerpage=5'
 ```
 
-Common params: `_nPage` (1-based), `_nPerpage`, `_sSort`, `_aFilters[…]`,
-`_csvProperties`.
+The common ones are `_nPage` (counts from 1), `_nPerpage`, `_sSort`, `_aFilters[…]` and `_csvProperties`.
+
+**An unknown parameter is ignored without a word.** `_sPeriod`, `_nPeriod`, `_sTimePeriod`, `_sRange` and `_sDateRange` all gave `200` on `Mod/Index`, with exactly the same bytes as without them. Only the parameters it knows are checked, such as `_aFilters[…]`, `_sSort` and `_nPerpage`. So a request that succeeds doesn't prove that a parameter works: change its value and see whether the results change.
 
 ### Pagination
-
-Listing endpoints return `_aMetadata` beside `_aRecords`:
 
 ```json
 { "_aMetadata": { "_nRecordCount": 5149, "_nPerpage": 50, "_bIsComplete": false },
   "_aRecords": [ … ] }
 ```
 
-- `_nRecordCount` — total matches, so you can compute page count up front.
-- `_bIsComplete` — `false` means more pages exist.
-- **`_nPerpage` caps at 50** on `Index`/`Subfeed` — asking for 100 is a hard error
-  (`INVALID_PERPAGE`). **Search silently caps at 15** and does *not* error, so never
-  trust the value you asked for; read it back from `_aMetadata`.
+- `_nRecordCount` is the number of matches over all pages.
+- `_bIsComplete: false` means that there are more pages.
+- **`_nPerpage` goes up to 50 on `Index` and `Subfeed`.** Asking for 100 is an error (`INVALID_PERPAGE`).
+- **Search gives at most 15 and doesn't say so.** Read the number back from `_aMetadata`, and don't trust the one you asked for.
+- **`Mod/<id>/Updates` gives 5 unless asked for more.**
+- **`TopSubs` and `Mod/Categories` ignore `_nPerpage`** and return everything.
+- **`Mod/Multi`, `Mod/Categories` and `TopSubs` return a bare array**, without `_aMetadata` and `_aRecords`. One parser for all responses doesn't fit.
 
 ### Errors
 
-HTTP status carries the class, the body carries the detail:
+The HTTP status gives the kind, and the body the detail:
 
 ```json
 { "_sErrorCode": "INPUT_ERRORS",
@@ -127,56 +117,38 @@ HTTP status carries the class, the body carries the detail:
                                "_sErrorMessage": "Sort alias not recognized" } } }
 ```
 
-Codes seen: `NO_SUCH_RECORD` (404), `INPUT_ERRORS` (400) with a per-parameter
-breakdown, `UNKNOWN_FILTER`, `INVALID_FILTER_VALUE`, `UNKNOWN_SORT`,
-`UNKNOWN_PROPERTY`, `VALUE_NOT_ALLOWED`, `INVALID_PERPAGE`. Errors **do not
-enumerate the valid values** — "not recognized" is all you get, which is why
-[§4](#4-sorting-and-filtering) lists them explicitly.
+Codes seen: `NO_SUCH_RECORD` (404), `INPUT_ERRORS` (400, with a reason per parameter), `UNKNOWN_FILTER`, `INVALID_FILTER_VALUE`, `UNKNOWN_SORT`, `UNKNOWN_PROPERTY`, `VALUE_NOT_ALLOWED`, `INVALID_PERPAGE`.
 
-**An unrecognised *route* is no longer a JSON error.** apiv11 and apiv12 answer
-`/apiv1N/Mod/NoSuchRoute` with `404` + `{"_sErrorCode": "NO_SUCH_ROUTE"}`; **apiv13
-returns `200` with a full HTML error page**, which a JSON client will hit as a parse
-failure rather than a typed error. Worth knowing, but not worth defending against
-with anything elaborate: routes are written by us, not by users.
+**An error never lists the values that are allowed.** That is why [§4](#4-sorting-and-filtering) does.
 
-What *users* can reach is a **missing mod id**, and that is unchanged —
-`Mod/999999999/ProfilePage`, `/DownloadPage` and `/Updates` all still return `404`
-with `{"_sErrorCode": "NO_SUCH_RECORD", "_sErrorMessage": "This Mod doesn't exist"}`.
-So a "has this mod been removed?" check behaves identically on v13.
+**A missing mod gives `404`** on `Mod/<id>/ProfilePage`, `/DownloadPage` and `/Updates`, with `{"_sErrorCode": "NO_SUCH_RECORD", "_sErrorMessage": "This Mod doesn't exist"}`. `Mod/Multi` gives `400` instead ([§3](#bulk--modmulti)).
 
-**A `200` can carry nothing at all, and it is transient.** Measured on
-`Mod/712159/ProfilePage`: two consecutive requests answered `200` with a
-**zero-byte body** — no envelope, no error code, `content-type:
-application/json` — and the same url served 14,926 bytes of valid JSON a minute
-later. Both `/ProfilePage` and `/Updates` did it for that mod in the same window,
-and other mods answered normally throughout, so it is neither mod-specific nor a
-throttle.
+**An unknown *route* gives `200` and an HTML page on v13**, which a JSON client sees as a parse error. v11 and v12 give `404` with `{"_sErrorCode": "NO_SUCH_ROUTE"}`.
 
-Two consequences for any client:
+**A `200` can be completely empty, and that passes.** Two requests in a row for `Mod/712159/ProfilePage` gave `200`, `content-type: application/json` and a body of **zero bytes**. A minute later the same address gave 14,926 bytes of good JSON. `/Updates` did the same for that mod, while other mods answered normally, so it is no rate limit.
 
-- **Treat it as a retryable fault, not a parse failure.** `jsonDecode('')` throws
-  `Unexpected end of input`, which reads as "the API changed shape" and is exactly
-  the wrong conclusion. There is no `Retry-After` to honour — the server never
-  admits a problem — so reactive backoff is all there is.
-- **Never cache it.** With no dependable `cache-control` to mirror (below), a client TTL of
-  ten minutes turns one hiccup into a mod page that stays broken for ten minutes
-  while the user retries, because every retry is served from memory. The general
-  form of that rule: **a body that could not be parsed must not be kept**.
+- **Try again, and don't report a changed format.** Parsing the empty body gives "Unexpected end of input", which suggests the wrong thing. There is no `Retry-After`.
+- **Never cache it**, or any body that couldn't be parsed. A cache of ten minutes would turn a short fault into a page that stays broken for ten minutes, however often the user tries again.
 
 ### Caching and rate limits
 
-- **The caching headers come from Cloudflare's edge, not from the route or the API version.**
-  Measured on 2026-10-23 on apiv13 `Mod/<id>/ProfilePage`, `/DownloadPage`, `/Updates`, `Mod/Index`, `Mod/Multi`, `Mod/Categories`, `Game/<id>/ProfilePage`, `Subfeed`, `TopSubs` and `Wip/<id>/ProfilePage`, and on apiv11 and apiv12 alike.
-  The first one or two requests for a url are `cf-cache-status: BYPASS`: `content-type: application/json; charset=UTF-8` and **no `cache-control`**, straight from the origin.
-  After that the edge keeps a copy and answers `MISS`, then `HIT` with an `age`, carrying `cache-control: public, max-age=600` and **`content-type: text/html; charset=UTF-8`** around the same JSON body.
-  So one url can answer with either set of headers, and both name UTF-8. Parse the body as JSON whatever `content-type` says, and give a client cache its own TTL — 10 minutes matches the edge's copy — rather than one read from a response that may not carry it.
-  The app decodes the body bytes as UTF-8 whatever the header says (`PackageHttpTransport`, `lib/services/http/package_http_transport.dart`), so a cached reply cannot be misread.
-- **No published rate limit** — no `RateLimit-*`, no `Retry-After` on normal
-  responses. 30 concurrent requests in a burst all returned `200` with no throttling.
-  That is *not* a licence to hammer it: treat backoff as reactive (on `429`/`503`),
-  keep the bulk update pass bounded and cancellable, and cache aggressively.
-- Served through Cloudflare. Send a real, identifying `User-Agent` — an app name and
-  version. Don't impersonate a browser.
+**One address can answer with two sets of headers**, depending on whether Cloudflare has a copy (2026-10-23):
+
+| | From GameBanana itself | From Cloudflare's copy |
+|---|---|---|
+| When | The first one or two requests | After that |
+| `cf-cache-status` | `BYPASS` | `MISS`, then `HIT` with an `age` |
+| `content-type` | `application/json; charset=UTF-8` | **`text/html; charset=UTF-8`**, around the same JSON |
+| `cache-control` | **none** | `public, max-age=600` |
+
+This was the same on v11, v12 and v13, for `Mod/<id>/ProfilePage`, `/DownloadPage`, `/Updates`, `Mod/Index`, `Mod/Multi`, `Mod/Categories`, `Game/<id>/ProfilePage`, `Subfeed`, `TopSubs` and `Wip/<id>/ProfilePage`.
+
+- **Read the body as JSON in UTF-8, whatever the header says.**
+- **Give your cache a time of its own**, since the header may be missing. Ten minutes matches Cloudflare's copy.
+
+**No rate limit is published.** There is no `RateLimit-*` header, and no `Retry-After` on normal answers. 30 requests at the same time all gave `200`. Be careful anyway: back off on `429` and `503`, limit bulk work and let it be cancelled, and cache a lot.
+
+**Send a `User-Agent` with the app's name and version**, and don't pose as a browser.
 
 ---
 
@@ -184,21 +156,22 @@ Two consequences for any client:
 
 | Endpoint | Returns |
 |---|---|
-| `GET /apiv13/Game/<gameId>/ProfilePage` | Game info + **its sections and mod root categories** |
-| `GET /apiv13/Mod/Categories?_idGameRow=<id>&_sSort=…` | Root categories for a game |
-| `GET /apiv13/Mod/Categories?_idCategoryRow=<id>&_sSort=…` | **Subcategories** of a category |
-| `GET /apiv13/Mod/Index?_aFilters[…]&_sSort=…` | Filtered, sorted mod list — the browse workhorse |
-| `GET /apiv13/Game/<gameId>/Subfeed` | The game's activity feed (newest-ish, unfiltered) |
-| `GET /apiv13/Game/<gameId>/TopSubs` | **"Best of period" — 3 mods × 7 time windows.** See [§3.1](#31-top-submissions--gameidtopsubs) |
+| `GET /apiv13/Game/<gameId>/ProfilePage` | The game, **its sections and its top mod categories** ([§9](#9-sections-and-categories-how-to-build-a-filter-tree)) |
+| `GET /apiv13/Mod/Categories?_idGameRow=<id>&_sSort=…` | A game's top categories |
+| `GET /apiv13/Mod/Categories?_idCategoryRow=<id>&_sSort=…` | A category's **subcategories** |
+| `GET /apiv13/Mod/Index?_aFilters[…]&_sSort=…` | Mods, filtered and sorted. The one to browse with |
+| `GET /apiv13/Game/<gameId>/Subfeed` | The game's activity feed |
+| `GET /apiv13/Game/<gameId>/TopSubs` | **The best of seven periods**, 3 for each ([§3.1](#31-top-submissions--gameidtopsubs)) |
 | `GET /apiv13/Util/Search/Results?_sModelName=Mod&_sSearchString=…` | Text search |
-| `GET /apiv13/Mod/<id>/ProfilePage` | Everything for a mod detail screen, in one call |
-| `GET /apiv13/Mod/<id>/DownloadPage` | Just the file lists — cheap, and **not enough for an update check** |
-| `GET /apiv13/Mod/<id>/Updates` | The author's changelog entries |
-| `GET /apiv13/Mod/Multi?_csvRowIds=…&_csvProperties=…` | **Many mods, chosen fields, one request** |
+| `GET /apiv13/Mod/<id>/ProfilePage` | Everything about one mod |
+| `GET /apiv13/Mod/<id>/DownloadPage` | A mod's files, without its dates |
+| `GET /apiv13/Mod/<id>/Updates` | The author's update posts |
+| `GET /apiv13/Mod/Multi?_csvRowIds=…&_csvProperties=…` | **Many mods in one request, with the fields you choose** |
+| `GET /apiv13/File/<id>` | One file, without the mod it belongs to ([§6](#a-file-id-cannot-be-turned-back-into-a-mod-id)) |
 
 ### Browsing — `Mod/Index`
 
-The one to build the results grid on. Filter, sort and page:
+**The list to browse with, since it can be filtered and sorted:**
 
 ```bash
 # UI mods for ZZZ, most liked first
@@ -206,80 +179,56 @@ curl 'https://gamebanana.com/apiv13/Mod/Index?_aFilters%5BGeneric_Game%5D=19567\
 &_aFilters%5BGeneric_Category%5D=30395&_sSort=Generic_MostLiked&_nPerpage=20&_nPage=1'
 ```
 
-Records are the **compact mod shape** ([§5](#5-the-mod-object)) — enough for a card,
-not enough for a detail view.
+Its records are the short form of a mod ([§5](#5-the-mod-object)), enough for a card and not for a mod's page. It ignores `_csvProperties`.
 
 ### `Subfeed` vs `Index`
 
-`Game/<id>/Subfeed` is the site's activity feed: no `_aFilters`, and the only `_sSort`
-it accepts is `default`. It does take `_sName`, which is what the search box on a
-game's own page sends (`Subfeed?_sSort=default&_sName=…`), but it matches across
-**every submission type** — a title fragment brings back Questions and Tools beside
-the Mods. Fine for a "what's new" strip; use `Index` for anything the user controls.
+**`Game/<id>/Subfeed` takes no filters, and only `default` as its sort.** It does take `_sName`, which is what the search box on a game's page sends (`Subfeed?_sSort=default&_sName=…`). It covers **every kind of submission**, so Questions and Tools come back beside mods. It suits a "what's new" strip. For anything the user can control, use `Index`.
 
 ### Three ways to look a mod up by name
 
-All three were measured with the exact title of one mod, against the ZZZ game id:
+Tried with the exact title of one ZZZ mod:
 
-| Request | Matches | Result for the exact title |
+| Request | Matches | Results |
 |---|---|---|
-| `Mod/Index` + `_aFilters[Generic_Name]=contains,<text>` | The text anywhere in the **title**, case-insensitive, mods only; combines with category and sort | 1 |
-| `Game/<id>/Subfeed?_sName=<text>` | The same title match, but across all submission types; no filters, no sort | 1 |
-| `Util/Search/Results?_sSearchString=<text>` | **Any one word** of the text in the title, description, readme, tags, studio, submitter or credits | 714 |
+| `Mod/Index` with `_aFilters[Generic_Name]=contains,<text>` | The text anywhere in the **title**, in any case. Mods only. Combines with a category and a sort | 1 |
+| `Game/<id>/Subfeed?_sName=<text>` | The same, over every kind of submission. No filters or sort | 1 |
+| `Util/Search/Results?_sSearchString=<text>` | **Any one word** of the text, in the title, description, readme, tags, studio, submitter or credits | 714 |
 
-The marketplace's search box is the first one, so a search keeps the category and
-sort beside it. The resolve flow's search uses the third, where matching a folder
-name on a single word is the point.
+Use the first to find a title. The third is for loose matching, such as on a folder's name.
 
 ### 3.1 Top submissions — `Game/<id>/TopSubs`
 
-Undocumented even by the standards of the rest of apiv13 — it appears in no field
-list, and only probing route names turns it up. It is the **only** way to get
-period-ranked "best of" data, and worth knowing about before anyone tries to
-synthesise it:
+**The only source of "best of this week"**:
 
 ```bash
 curl 'https://gamebanana.com/apiv13/Game/19567/TopSubs'
 ```
 
-Returns a **bare array** of exactly **21 entries: three for each of seven windows**,
-each tagged with `_sPeriod`. They are submissions, not only mods (see `_sModelName` below):
+It returns a **bare array of 21 entries, three for each of seven periods**, named in `_sPeriod`: `today`, `week`, `month`, `3month`, `6month`, `year` and `alltime`.
 
-`today` · `week` · `month` · `3month` · `6month` · `year` · `alltime`
+- **It takes no parameters.** `_nPerpage` and `_sPeriod` are ignored.
+- **`Mod/Index` can't replace it.** That has no filter on dates, and like counts elsewhere are totals since the mod was published.
 
-- **Takes no parameters.** `_nPerpage` and `_sPeriod` are both ignored — the same
-  21 entries come back regardless (see the silent-parameter gotcha in
-  [§11](#11-gotchas)).
-- **This cannot be built from `Mod/Index`.** There is no date-window filter, and
-  the like counts everywhere else are *lifetime* totals, so "best of this week" is
-  not derivable from any other endpoint.
-- Its `cache-control` and `content-type` come and go with the edge cache like every other route's, so it can arrive as `text/html; charset=UTF-8` with JSON inside. Parse by content, not by header ([§2](#caching-and-rate-limits)).
-
-Its entry shape is its **own**, not a subset of the mod object:
+An entry has its own shape:
 
 | Field | Notes |
 |---|---|
-| `_sModelName` | **Not always `Mod`.** The list ranks every submission type, so a WIP can win a window ([§3.2](#32-wips--wip)) |
-| `_idRow` | An id of `_sModelName`'s model, meaningless without it: ids are per model, so only a `Mod` row's id opens through `Mod/<id>/ProfilePage` ([§3.2](#32-wips--wip)) |
-| `_sPeriod` | The window this entry won |
+| `_sModelName` | **Not always `Mod`.** Every kind of submission is ranked, so a work in progress can win a period ([§3.2](#32-wips--wip)) |
+| `_idRow` | An id within that model. Only a `Mod` entry's id can be opened with `Mod/<id>/ProfilePage` |
+| `_sPeriod` | The period it won |
 | `_sName`, `_sProfileUrl` | |
-| `_aPreviewContent.screenshot` | The cover, as the **ordinary variant ladder** ([§5](#images)) — `_sFile` is the 800px render here rather than an original upload, with `_sFile220` beside it. |
-| `_sInitialVisibility` | Present on every entry, so the NSFW filter still applies |
+| `_aPreviewContent.screenshot` | The cover. `_sFile` is an 800 px version here and not the original, with `_sFile220` beside it |
+| `_sInitialVisibility` | On every entry ([§7](#7-nsfw-and-content-ratings)) |
 | `_aSubmitter`, `_nLikeCount`, `_nPostCount` | |
-| `_aRootCategory` | Root only — **no `_aSubCategory`**, so an entry cannot show a character name on its own; a `Mod/Multi` for the entries' ids asking `_aCategory` names it ([§3](#bulk--modmulti)) |
-| `_sDescription` | A short tagline, present on only a minority (3 of 21 captured) |
+| `_aRootCategory` | The top category only, so it doesn't name the character. `Mod/Multi` with `_aCategory` does ([below](#bulk--modmulti)) |
+| `_sDescription` | A short line of text, on only 2 or 3 of the 21 |
 
-One practical warning: for ZZZ this list skews heavily adult — **20 of 21 captured
-entries were `warn`/`hide`**. A client that omits flagged mods will show almost
-nothing here, so it needs to collapse gracefully rather than render empty headings.
+**Most of ZZZ's entries are adult**: 20 of 21 were `warn` or `hide` on 2026-08-05, and 19 on 2026-08-15. A client that leaves those out shows almost nothing here, so it shouldn't show headings over empty rows.
 
 ### 3.2 WIPs — `Wip`
 
-A WIP (work in progress; `_sModelName: "Wip"`, titled "WiP" on the site) is a creator's progress post: screenshots, a development state, and only sometimes a file.
-It is a model of its own beside `Mod`, with its own routes, its own profile url (`https://gamebanana.com/wips/<id>`) and its own id space.
-The app calls no WIP route; a WIP reaches it only as a `TopSubs` row ([§3.1](#31-top-submissions--gameidtopsubs)).
-
-Measured on 2026-10-23 against ZZZ:
+**A WIP (work in progress) is a creator's progress post**: screenshots, how far it is, and only sometimes a file. It is a model of its own beside `Mod` (`_sModelName` is `Wip`, and the site writes "WiP"), with its own routes, ids and pages (`https://gamebanana.com/wips/<id>`). Measured on ZZZ on 2026-10-23:
 
 ```bash
 curl 'https://gamebanana.com/apiv13/Wip/Index?_aFilters%5BGeneric_Game%5D=19567&_nPerpage=50'
@@ -287,17 +236,16 @@ curl 'https://gamebanana.com/apiv13/Wip/104523/ProfilePage'
 curl 'https://gamebanana.com/apiv13/Wip/Multi?_csvRowIds=104523,104264&_csvProperties=_idRow,_aFiles'
 ```
 
-- **The mod routes exist under `Wip/`.** `Wip/Index` takes `_aFilters[Generic_Game]` and answers in the `_aMetadata`/`_aRecords` envelope (224 ZZZ WIPs); `Wip/<id>/ProfilePage`, `Wip/<id>/DownloadPage` and `Wip/Multi` answer like their `Mod/` counterparts, on apiv11 and apiv13 alike. A missing id is `404` + `NO_SUCH_RECORD`, "This WiP doesn't exist".
-- **The profile is a mod profile minus the install fields.** It carries `_sName`, `_aSubmitter`, `_aGame`, `_aTags`, `_aPreviewContent.screenshots` (images under `img/ss/wips`), `_sInitialVisibility` and the usual counters. It has no `_sVersion`, `_tsDateUpdated`, `_aRequirements` or `_aContentRatings`.
-- **WIP-only fields:** `_sDevelopmentState` (`In Development`, `Completed`, `On Hold`, `Canceled`) with its key in `_akDevelopmentState` (`indev`, `comp`, `onhold`, `cancel`), and `_iCompletionPercentage`.
-- **The category is a `WipCategory`, not a mod category.** ZZZ has two, `Skins` (`2389`) and `Other/Misc` (`2383`), so a WIP has no character subcategory to name.
-- **Most WIPs have nothing to install.** 37 of the 224 carry `_aFiles` (61 files, ordinary `/dl/<fileId>` links); the rest answer `_aFiles: null` on `Wip/Multi`, and their `ProfilePage` and `DownloadPage` leave the key out. The listing's `_bHasFiles` is `true` on all 224, so it says nothing.
-- **A finished WIP links to what it became.** `_aFinishedWork._aFinishedWorksOnGameBanana` lists those submissions with `_sName`, `_sModelName` and `_sProfileUrl` but no `_idRow`, so the id is the url's last path segment; 63 of the 224 had one (61 Mods, 2 Tools). `_aRemoteFinishedWorkUrls` holds off-site links instead.
+**An id means nothing without its model.** WIP 104523 is ZZZ's "Void Hunter Eldreda", and mod 104523 is a map for Counter-Strike: Source, "de_urbanwarfare". Ask `Mod/<id>/ProfilePage` for a WIP's id and it gives `200` with that other mod, and nothing shows the mistake. The other way round fails (`Wip/698834/ProfilePage` is a `404`), but only because WIP ids are lower: ZZZ's highest was 104523.
 
-**Ids are per model, so an id is never used without its model.** Wip 104523 is the ZZZ WIP "Void Hunter Eldreda"; Mod 104523 is the Counter-Strike: Source map "de_urbanwarfare". A WIP's id sent to `Mod/<id>/ProfilePage` returns `200` with whichever mod holds that number, so nothing in the response flags the mistake. The other direction currently fails loudly (`Wip/698834/ProfilePage` is a `404`) only because WIP ids run lower, topping out at 104523 for ZZZ.
+- **It has the same routes as a mod.** `Wip/Index` takes `_aFilters[Generic_Game]` and gives pages (224 ZZZ WIPs). `Wip/<id>/ProfilePage`, `Wip/<id>/DownloadPage` and `Wip/Multi` work like those under `Mod/`, on v11 and v13. A missing id gives `404` with `NO_SUCH_RECORD`, "This WiP doesn't exist".
+- **Its page is a mod's page without the install fields.** It has `_sName`, `_aSubmitter`, `_aGame`, `_aTags`, `_aPreviewContent.screenshots` (images under `img/ss/wips`), `_sInitialVisibility` and the usual counts. It has no `_sVersion`, `_tsDateUpdated`, `_aRequirements` or `_aContentRatings`.
+- **Fields only a WIP has:** `_sDevelopmentState` (`In Development`, `Completed`, `On Hold`, `Canceled`), its key `_akDevelopmentState` (`indev`, `comp`, `onhold`, `cancel`), and `_iCompletionPercentage`.
+- **Its category is a `WipCategory`.** ZZZ has two, `Skins` (`2389`) and `Other/Misc` (`2383`), so it doesn't name a character.
+- **Most have nothing to install.** 37 of the 224 have `_aFiles`, 61 files in all, with ordinary `/dl/<fileId>` links. The others give `_aFiles: null` on `Wip/Multi`, and leave the key out on `ProfilePage` and `DownloadPage`. `_bHasFiles` says `true` for all 224 in the list, so it is no use.
+- **A finished WIP links to what it became.** `_aFinishedWork._aFinishedWorksOnGameBanana` gives `_sName`, `_sModelName` and `_sProfileUrl`, but no `_idRow`: the id is the last part of the address. 63 of the 224 had one, for 61 mods and 2 tools. Links to other sites are in `_aRemoteFinishedWorkUrls`.
 
-**What the app does with them:** Browse's top-submissions carousel keeps only rows whose `_sModelName` is `Mod`, and drops a row that has no `_sModelName` as well. The app has no page for a WIP, most WIPs have nothing to install, and a WIP's id opened as a mod shows an unrelated mod.
-On 2026-10-23, 1 of `TopSubs`' 21 rows was a WIP (104523, the `today` window); the other 20 were `Mod`, and no other model appeared.
+On that day 1 of `TopSubs`' 21 entries was a WIP, in `today`, and the other 20 were mods. No other model has been seen there.
 
 ### Search — `Util/Search/Results`
 
@@ -306,625 +254,424 @@ curl 'https://gamebanana.com/apiv13/Util/Search/Results?_sModelName=Mod\
 &_sSearchString=ellen&_idGameRow=19567&_nPage=1'
 ```
 
-`_sModelName` picks what you're searching (`Mod`, `Sound`, `Thread`, `Member`, …).
-`_idGameRow` scopes it to one game. **Hard-capped at 15 per page** — page through it.
-Note it's a *different* parameter style from `Index` (`_idGameRow`, not a filter),
-which is easy to get wrong.
+**This is the site's `/search` page, and it matches any one word of the text**, so a whole title returns hundreds of mods that share a word with it.
 
-This is the site's `/search` page, and it matches **any one word** of the text in
-any of seven fields, so a whole title returns hundreds of mods that share a word with
-it. Two parameters the page sends narrow it, both undocumented and both verified to
-change the result: `_csvFields` picks the fields (`name`, `description`, `article`,
-`attribs`, `studio`, `owner`, `credits`; `_csvFields=name` cut 714 results to 33),
-and `_sOrder` ranks them (`best_match`, `popularity`, `date`, `udate`). Even
-`_csvFields=name` is still a per-word match, so for "this title" use `Index`'s name
-filter ([above](#three-ways-to-look-a-mod-up-by-name)).
+- `_sModelName` is what to search: `Mod`, `Sound`, `Thread`, `Member` and so on.
+- **`_idGameRow` limits it to one game.** `Index` uses a filter for that, and neither takes the other's form.
+- **At most 15 per page**, whatever is asked.
+- `_csvFields` picks where to look: `name`, `description`, `article`, `attribs`, `studio`, `owner`, `credits`. `_csvFields=name` took 714 results down to 33. It still matches single words, so to find a title use `Index`'s name filter ([above](#three-ways-to-look-a-mod-up-by-name)).
+- `_sOrder` sorts: `best_match`, `popularity`, `date`, `udate`.
 
 ### Mod detail — `Mod/<id>/ProfilePage`
 
-One request fills an entire detail screen. Top-level keys:
+**One request has everything a mod's page shows.** Its top-level keys:
 
 ```
 _idRow _sName _sText _sVersion _sProfileUrl _sDownloadUrl _sLicense _sCommentsMode
-_sPayType
+_sPayType _sInitialVisibility _nStatus
 _tsDateAdded _tsDateModified _tsDateUpdated
 _aGame _aCategory _aSuperCategory _aSubmitter _aTags _aCredits _aContributingStudios
-_aPreviewContent _aFiles _aArchivedFiles _aEmbeddables _aLicenseChecklist
-_aContentRatings _sInitialVisibility
+_aPreviewContent _aFiles _aArchivedFiles _aEmbeddables _aLicenseChecklist _aFeaturings
+_aContentRatings _aRequirements _bAdvancedRequirementsExist _aWithholdNotice
 _nLikeCount _nViewCount _nDownloadCount _nPostCount _nThanksCount _nSubscriberCount
 _nUpdatesCount _bHasUpdates _nAllTodosCount _bHasTodos
 _bIsObsolete _bIsPrivate _bIsTrashed _bIsWithheld _bIsPorted _bCreatedBySubmitter
 _bAcceptsDonations _bAccessorIsSubmitter _bFollowLinks _bGenerateTableOfContents
-_nStatus _sInitialVisibility _bShowRipePromo
-_aRequirements _bAdvancedRequirementsExist
+_bShowRipePromo
 ```
+
+Pages fetched since October 2026 also have `_aMetadata`, `_sLang` and usually `_aAiUsage`, the author's statement on the use of AI (`{"art":"no","concept":"no"}`).
+
+**A key with nothing to say is often left out** instead of being empty. That happens with `_tsDateUpdated`, `_aSuperCategory`, `_aArchivedFiles`, `_aContentRatings` and `_aRequirements`.
 
 #### `_aRequirements` — the author's own dependency list
 
-The site's *"Dependencies and prerequisites required to use this Mod"*, and the one
-field on a mod page that can name **another mod**. Wire shape is a list of
-`[label, url]` pairs, both free-form and either possibly empty:
+**The site's "Dependencies and prerequisites required to use this Mod", and the field where an author can name another mod.** It is a list of `[label, url]`. Both are free text, and either can be empty:
 
 ```jsonc
 // Mod 605460, a patch, naming the mod it patches
 "_aRequirements": [["Pulchra - Bottom Heavy", "https://gamebanana.com/mods/585282"]]
 
-// Mod 531649 — the ordinary case: a tool, off-site
+// Mod 531649, the ordinary case: a tool on another site
 "_aRequirements": [["XXMI", "https://github.com/SpectrumQT/XXMI-Launcher"]]
 
-// Labels with no link at all are common, including graphics settings
+// A label without a link is common too, even for a graphics setting
 "_aRequirements": [["Character Quality -> High", ""]]
 ```
 
-**Only the url is machine-readable, and only when it points at a GameBanana mod.**
-The label is whatever the author typed. Measured coverage over ZZZ:
+**Only the address can be read by a program, and only when it is a GameBanana mod.** Among ZZZ mods:
 
-| Population | Declares any requirement | Links a GameBanana mod |
+| Mods | Have any requirement | Link to a GameBanana mod |
 |---|---|---|
-| 100 recently-modified mods | 16% | 6%, *every one* a shader tool (531649) |
-| 68 patch-sized mods (≤ 12 MB) | 18% | 9% — four of six named the mod being patched, two a shared normal-map fix |
+| 100 recently changed | 16% | 6%, *all* to one shader tool (531649) |
+| 68 the size of a patch (≤ 12 MB) | 18% | 9%: four of six to the mod being patched, two to a shared normal-map fix |
 
-So it is worth reading and never worth trusting: see
-[`patch-destinations.md`](patch-destinations.md) for what the app does with it.
-`_bAdvancedRequirementsExist` sits beside it and only says the author used the site's
-structured editor; it is not modelled.
+So use it as a hint and not as a fact. `_bAdvancedRequirementsExist` only says that the author used the site's structured editor.
 
 ### The file lists alone — `Mod/<id>/DownloadPage`
 
-Returns `_aFiles` + `_aArchivedFiles` (plus `_bIsTrashed` / `_bIsWithheld`) and
-nothing else — a quarter of `ProfilePage`'s bytes when all you need is "did the file
-list change?".
+**`_aFiles` and `_aArchivedFiles`, at a quarter of `ProfilePage`'s size, but not enough to check for updates.** It lacks `_tsDateAdded`, `_tsDateUpdated`, `_bIsObsolete` and `_bIsPrivate`, and also `_idRow`. Besides the files it has `_bIsTrashed`, `_bIsWithheld`, `_sLicense`, `_sSubmitterInstructions` (HTML), the owner's name in `_aOwner`, and the donation fields.
 
-**It cannot serve an update check, and `Mod/Multi` for one id is both complete and
-smaller.** Measured on two mods: 8.1 KB and 11.8 KB here against 7.7 KB and 11.3 KB
-for a one-id `Mod/Multi` asking for ten properties, against 31.3 KB and 47.6 KB for
-the profile. What this endpoint omits is what makes it unusable rather than merely
-lean — `_tsDateAdded`, `_tsDateUpdated`, `_bIsObsolete` and `_bIsPrivate` are all
-absent, and the first two are what a date-based comparison is clamped and measured
-against. It also carries **no `_idRow`**, so a caller must supply the mod id, and it
-answers a missing mod with a plain `404` where `Mod/Multi` answers `400` +
-`INPUT_ERRORS` naming `_csvRowIds`. See
-[`update-checks.md`](update-checks.md#the-dialog).
+**`Mod/Multi` for one id is complete and smaller.** For two mods:
+
+| | Mod 1 | Mod 2 |
+|---|---|---|
+| `Mod/Multi`, one id, ten fields | 7.7 KB | 11.3 KB |
+| `DownloadPage` | 8.1 KB | 11.8 KB |
+| `ProfilePage` | 31.3 KB | 47.6 KB |
 
 ### Releases and changelogs — `Mod/<id>/Updates`
 
-Paginated author update posts: `_idRow`, `_sName` (title, often the closest thing to
-a real version number a mod page has — `Version 1.5`), `_tsDateAdded`, `_sProfileUrl`,
-and the body in `_sText`. This is the changelog to show before updating — no scraping
-needed.
+**The author's update posts, in pages**: `_idRow`, `_sName` (a title such as `Version 1.5`, often the closest thing to a real version number), `_tsDateAdded`, `_sProfileUrl`, and the text in `_sText`.
 
-`_aPreviewContent` on an update post holds a stock `DefaultEmbeddables/Update.jpg` illustration, not a picture of the update.
-
-**`_aFileRowIds` is the field that matters most, and it is easy to miss.** It lists the files attached to that post.
-For the files a post was published with, it is the author's answer to a question no comparison of `_sVersion` and `_sDescription` can settle: are these two files a new version and an old one, or two variants of the same one? A file attached to the post later can be either.
-Two measured examples:
+**`_aFileRowIds` is the field that matters most.** It lists the files that belong to the post. Two files that went up with it are the author's word that they are variants of one release, and not an old and a new version. No comparison of `_sVersion` and `_sDescription` can tell that. A file added to the post later can be either.
 
 ```jsonc
 // mod 549029, "Version 1.5"
-"_aFileRowIds": [1484606, 1484607]   // SFW + NSFW, 90 seconds apart, one release
+"_aFileRowIds": [1484606, 1484607]   // SFW and NSFW, two minutes apart, one release
 // mod 675945, "Orginal Proportions added"
-"_aFileRowIds": [1701141, 1701140, 1701139, 1701164]  // three proportion variants and a re-upload
+"_aFileRowIds": [1701141, 1701140, 1701139, 1701164]  // three variants and a re-upload
 ```
 
-In the second, 1701139 is the deleted `.rar` of "Original (CBT) Proportions w/glasses", re-uploaded under the same label as the `.zip` 1701164 46 minutes later, 39 minutes after the post.
+In the second, 1701139 is the `.rar` of "Original (CBT) Proportions w/glasses", now deleted. The author put it up again under the same label as the `.zip` 1701164, 46 minutes after the `.rar` and 39 minutes after the post.
 
-What a post holds, measured across the 1533 update posts of 310 ZZZ mods:
+Measured over the 1533 posts of 310 ZZZ mods:
 
-- **`_aFileRowIds` keeps deleted ids.** 229 of the 317 posts with more than one file name at least one file the mod page no longer lists.
-- **The post's embedded `_aFiles` holds exactly the listed ones**, current or archived, each a full file record whose `_tsDateAdded` equals the page's. So a deleted file's id is there and its date is not. A post none of whose files the page still lists omits `_aFiles` altogether: 1012 of the 1533 do.
-- **A file can be attached after the post went up**, by editing it, and its upload then bumps the post's `_tsDateModified`: 73 late files, every one at or before its post's `_tsDateModified`. Authors use this to put a new version into an old post, often deleting the old file (mod 715645 attached 1.2.2 to its 1.2.1 post sixteen days later), and to re-upload a broken file minutes to hours after posting. A post never edited reads `_tsDateModified` 0.
-- **A file can sit in two posts.** Mods 558182, 569655 and 630328 each have one.
+- **`_aFileRowIds` keeps deleted files.** 317 posts list more than one file, and 229 of those list at least one that the mod's page no longer has.
+- **The post's own `_aFiles` has exactly the ones still listed**, current or archived, as full records with the same `_tsDateAdded` as on the page. So the post gives a deleted file's id and not its date. `File/<id>` does give that ([§6](#a-file-id-cannot-be-turned-back-into-a-mod-id)). When none is left the key is absent: 1012 of the 1533 posts.
+- **A file can be added after the post went up.** That changes the post's `_tsDateModified`: 73 late files, all from at or before that time. Authors do this to put a new version in an old post, often deleting the old file (mod 715645 added 1.2.2 to its post for 1.2.1 sixteen days later), or to replace a broken file minutes to hours after posting. A post that was never edited has `_tsDateModified` 0.
+- **A file can be in two posts.** Mods 558182, 569655 and 630328 each have one.
 
-So a post's files are not always one release; [`update-checks.md`](update-checks.md#two-things-are-removed-from-the-candidate-pool-first) says how the app tells them apart.
+So **the files of one post aren't always one release**.
 
-Three things to know:
+Also good to know:
 
-- **`_nPerpage` defaults to 5** and a busy mod can have 50 posts (measured on
-  `531649`). Page one is enough for an update check — the question is always about
-  the *newest* release — but don't assume the feed is complete.
-- `_aFiles` (full file records) comes on both the list route and `Update/<id>/ProfilePage`, though a post none of whose files is still listed omits it (above). `_bHasFiles` is unreliable: it reads `false` on a record whose `_aFileRowIds` names two files.
-- Record shapes differ between mods, so parse leniently: one captured feed carries
-  `_aChangeLog` (`[{text, cat}]`) and no `_sVersion`, another carries `_sVersion` and
-  no `_aChangeLog`.
+- **Five posts per page unless you ask for more**, and a busy mod has 50 (`531649`). The first page is enough to learn about the newest release.
+- **`_bHasFiles` can't be trusted.** It says `false` on posts that do have files.
+- **`Update/<id>/ProfilePage`** gives one post, with `_aFiles` under the same rule.
+- **The shape differs between mods.** One feed has `_aChangeLog` (`[{text, cat}]`) and no `_sVersion`, and another the reverse. Read it leniently.
+- **`_aPreviewContent` is a stock picture**, `DefaultEmbeddables/Update.jpg`, and not one of the update.
 
 ### Bulk — `Mod/Multi`
 
-The most useful non-obvious endpoint. Fetch many mods at once **and pick the fields**:
+**Many mods in one request, with only the fields you ask for:**
 
 ```bash
 curl 'https://gamebanana.com/apiv13/Mod/Multi?_csvRowIds=698834,605830\
 &_csvProperties=_idRow,_sName,_sVersion,_tsDateUpdated,_aFiles,_bIsObsolete'
 ```
 
-Returns a bare **array** (no `_aMetadata` wrapper) in the requested order. This is how
-a bulk "check all mods for updates" pass is built: batches of ids in a handful of
-requests instead of one request per mod.
+It returns a bare **array**, in the order asked. 60 ids in one address are known to work. **It is the right call for a single mod too**, when you only need some fields ([sizes above](#the-file-lists-alone--modiddownloadpage)).
 
-**It is also the right shape for a single mod**, which is not obvious from the name.
-One id with a chosen property list beats both purpose-built responses for an update
-check: it is a quarter of `ProfilePage` and slightly smaller than `DownloadPage`
-while being the only one of the three that carries every field a comparison needs.
+**Which fields it takes:**
 
-Seven things to know, all measured rather than assumed:
+| Accepted | Refused with `UNKNOWN_PROPERTY` (400) |
+|---|---|
+| `_idRow`, `_sName`, `_sProfileUrl`, `_sVersion`, `_aSubmitter` | `_sInitialVisibility` |
+| `_tsDateAdded`, `_tsDateUpdated` and the other dates | `_aArchivedFiles`, though its files do come ([below](#what-to-know-about-modmulti)) |
+| `_bIsObsolete`, `_bIsPrivate`, `_bIsTrashed`, `_bIsWithheld` | `_bHasFiles` |
+| `_aFiles`, `_nDownloadCount` | `_sPayType` |
+| `_aCategory`, `_aRootCategory`, `_aSuperCategory` (the last two 2026-12-02) | `_aPreviewMedia` on v13 |
+| `_aPreviewContent` | `_aPreviewContent` on v11 |
 
-- `_csvProperties` is honoured **here but ignored by `Index`** — don't expect it to
-  trim listing payloads.
-- **It carries what a listing lacks.** Measured 2026-10-21: `_csvProperties=_idRow,_nDownloadCount,_aCategory,_aFiles` returns the download count,
-  `_aCategory` with its `_idRow` (the character for a skin, the root for a mod filed directly under one — "Character Skins", "Other/Misc") and the files, for a page's ids in one request.
-  This is how Browse shows a download count and decides whether a card's Install has exactly one file to queue. A day-old mod answers `_nDownloadCount: 0`, a real zero.
-- **`_csvProperties` accepts a narrower set than a profile carries.** `_aFiles`,
-  `_sVersion`, the `_ts…` dates, `_bIsObsolete` / `_bIsPrivate` / `_bIsTrashed` /
-  `_bIsWithheld`, `_sProfileUrl` and `_aPreviewContent` all work, and so do `_aRootCategory` and `_aSuperCategory` (2026-12-02). `_aArchivedFiles`
-  and `_bHasFiles` are rejected outright as `UNKNOWN_PROPERTY` — **as is
-  `_aPreviewMedia` on v13 and `_aPreviewContent` on v11**, so this parameter is a
-  place the version difference surfaces as a hard `400` rather than a missing field.
-  `_sPayType` is rejected on both, and so is **`_sInitialVisibility`** — which means
-  a bulk response can carry a mod's *cover* but never its content rating. Anything
-  rendering an image from `Multi` therefore has no filter hint to honour ([§7](#7-nsfw-and-content-ratings)),
-  and there is no reliable substitute: the presence of a server-pixelated
-  `_sFileNNNSfw` variant looks like one, and is not. Measured across a real 57-mod
-  library, mod `541825` is `hide` on its profile and its `Multi` cover carries no
-  `Sfw` key at all. The app's bulk resolution screen shows mod *names* rather than
-  thumbnails for this reason.
-- **`_aFiles` here is the union of current *and* archived files**, unlike
-  `ProfilePage` where they are two separate keys. Measured on mod `531649`: 14 entries
-  from `Multi` against 6 + 8 from its profile, same ids. `_bIsArchived` is what tells
-  them apart, and it is populated in both responses — so read that flag, never the key
-  an entry arrived under. Losing `_aArchivedFiles` above therefore costs nothing.
-- **A withheld mod comes back blank, and not flagged.** Measured on three withheld ZZZ mods (`581980`, `586490`, `643580`, all a `softhold` with their page and files public):
-  `Multi` sends `_idRow` and `_sName`, nulls `_aFiles`, `_sVersion`, the dates and `_bIsObsolete`, and sends `_bIsWithheld: false`. Their `ProfilePage` is whole and says `_bIsWithheld: true`.
-  Asked for `_nDownloadCount` and `_aCategory` (2026-10-21, mod `581980`), it nulls both too.
-  The content rating is not the cause: five `hide` mods that are not withheld come back whole. A trashed mod is blank too, but flagged `_bIsTrashed`.
-  The tell is the null `_tsDateAdded`, which every published mod has; the update check fetches the profile for such a record ([`update-checks.md`](update-checks.md#2-the-verdicts)).
-- **One unknown id fails the whole batch.** A `_csvRowIds` list containing a single id
-  the server doesn't recognise returns `400 INPUT_ERRORS` with
-  `_csvRowIds: NO_SUCH_RECORD`, and the message names only the *first* offender, so
-  there is nothing to skip and retry — only a range to narrow. Any caller handing it
-  ids parsed out of user-typed urls must expect this and recover per id (halving the
-  batch is what this app does). Distinguish it from a url-level error by which field
-  `_aErrorData` names: anything other than `_csvRowIds` will fail identically for
-  every subset.
-- 60 ids in one url were verified to work; this app caps a batch at 50.
+#### What to know about `Mod/Multi`
+
+- **It has what a list lacks**: the download count, the files, and `_aCategory` with its id, for a whole page of mods at once (2026-10-21). `_aCategory` is the mod's own category: the character for a skin, or the top category for a mod filed directly under one. A day-old mod gives `_nDownloadCount: 0`, a real zero.
+- **It can't say whether a mod is adult**, though it can give its cover. The blurred copy of a cover, `_sFile220Sfw`, isn't a substitute: mod `541825`, in a library of 57, is `hide` on its page and has none ([§7](#7-nsfw-and-content-ratings)).
+- **`_aFiles` has current *and* archived files together**, where a mod's page keeps them apart. For mod `531649` it gave 14, against 6 and 8 on the page, with the same ids. Read `_bIsArchived`, which both responses fill in, and never the key a file came under.
+- **A withheld mod comes back empty and isn't marked as withheld.** For three withheld ZZZ mods (`581980`, `586490`, `643580`) `Multi` gave `_idRow` and `_sName`, `null` for `_aFiles`, `_sVersion`, the dates and `_bIsObsolete`, and `_bIsWithheld: false`. It also gives `null` for `_nDownloadCount` and `_aCategory` (`581980`, 2026-10-21). Their `ProfilePage` is complete and says `_bIsWithheld: true`.
+  - **The sign is a `null` `_tsDateAdded`**, since every published mod has that date. Ask for the `ProfilePage` then.
+  - Adult content isn't the cause: five `hide` mods that aren't withheld came back complete.
+  - A trashed mod is empty too, but does say `_bIsTrashed`.
+- **One unknown id fails the whole request**: `400`, `INPUT_ERRORS`, with `NO_SUCH_RECORD` under `_csvRowIds`. The message names only the *first* bad id, so there may be more. To find them, split the list in half and try again, down to single ids. Do that only when `_aErrorData` names `_csvRowIds`: any other error comes back for every half too.
 
 ---
 
 ## 4. Sorting and filtering
 
-Verified by brute force, since errors don't enumerate valid values.
+**These lists were found by trying**, since an error never names the allowed values.
 
 ### `_sSort` on `Mod/Index`
 
-| Alias | Meaning |
+| Alias | Order |
 |---|---|
-| `Generic_MostLiked` | Likes, descending |
-| `Generic_MostDownloaded` | Downloads |
-| `Generic_MostViewed` | Views |
+| `Generic_MostLiked` | Most likes |
+| `Generic_MostDownloaded` | Most downloads |
+| `Generic_MostViewed` | Most views |
 | `Generic_Newest` | Newest submissions |
 | `Generic_Oldest` | Oldest submissions |
 | `Generic_LatestModified` | Recently updated |
 | `Generic_LatestComment` | Recent discussion |
 
-Rejected (don't guess): `Generic_LatestAdded`, `Generic_Alphabetical`,
-`Generic_Featured`, `Generic_Random`, `Generic_MostFollowed`, `Generic_MostPosts`,
-and every lowercase form (`new`, `popular`, `updated`, …).
+Refused: `Generic_LatestAdded`, `Generic_Alphabetical`, `Generic_Featured`, `Generic_Random`, `Generic_MostFollowed`, `Generic_MostPosts`, and every lowercase form (`new`, `popular`, `updated`, …).
 
 #### `Generic_Newest` is *submitted*, not *updated* — and it hides live mods
 
-The single most misleading pair here. `Generic_Newest` orders by `_tsDateAdded`
-(first published), so a mod submitted months ago and updated an hour ago sorts to
-its **original** date. Measured on ZZZ: a mod submitted 2026-05-10 and updated
-2026-08-05 was **more than 420 mods deep** under `Generic_Newest`, while
-`Generic_LatestModified` put it on page 1. Anything that means "what's new" for a
-user wants `Generic_LatestModified`.
+**It sorts by `_tsDateAdded`, the day a mod was first published**, so a mod updated an hour ago stays at its old place. One submitted on 2026-05-10 and updated on 2026-08-05 was **more than 420 mods down** in `Generic_Newest`, and on page 1 of `Generic_LatestModified`. For "what's new", use `Generic_LatestModified`.
 
 #### There is no "ripe" sort, and this is the gap that will confuse you
 
-GameBanana's **website defaults to its own "ripe" ranking**, which is not exposed by
-either API:
+**The website sorts by its own "ripe" ranking, and neither API is known to offer it.** So a list from `Mod/Index` can't match the order on the site, and a mod that stands out there can seem to be missing.
 
-- Every plausible alias is rejected with `UNKNOWN_SORT` — `Generic_Ripe`, `Ripe`,
-  `Generic_MostRipe`, `Generic_Ripest`, `Generic_Hot`, `Generic_Trending`,
-  `Generic_Popular`, `Generic_Best`, `Generic_Relevance`.
-- The legacy Core API has no such sort either:
-  `Core/List/Section/AllowedSorts?itemtype=Mod` returns exactly
-  **`["id", "name", "udate"]`** ([§10](#10-the-legacy-core-api)).
+- **apiv13 refused nine likely names** with `UNKNOWN_SORT`: `Generic_Ripe`, `Ripe`, `Generic_MostRipe`, `Generic_Ripest`, `Generic_Hot`, `Generic_Trending`, `Generic_Popular`, `Generic_Best`, `Generic_Relevance`. That is no proof, since it can't list its own sorts.
+- **The Core API lists its sorts, and has only `["id", "name", "udate"]`.** That says nothing about apiv13, whose seven aren't in that list either.
 
-> **Honesty about the strength of that second point.** The Core API enumerates
-> *its own* surface, not apiv13's — apiv13 has seven `Generic_*` sorts that appear
-> nowhere in that list. So it is corroboration, **not proof**: apiv13 has no
-> discovery endpoint, so "no ripe sort exists there" rests on nine rejected guesses.
-> (An earlier revision of this file overstated it as settled. It isn't.)
+What comes closest:
 
-So **a listing built on `Mod/Index` cannot reproduce the order the user sees on the
-site**, and a mod that looks prominent there can look absent in a client. Expect this
-comparison to be made, because it is the obvious one.
-
-What *is* available is period-ranked "best of" data, from a different endpoint
-entirely — [`Game/<id>/TopSubs`](#31-top-submissions--gameidtopsubs). That is not a
-sort you can apply to a listing, but it covers the "what's hot" case directly.
-
-The closest reachable approximations:
-
-| Want | Use | Caveat |
+| To get | Use | But |
 |---|---|---|
-| What the site shows by default | `Game/<id>/Subfeed` | Mixes new + updated, but accepts **no filters and no sort** |
-| Actively-maintained mods | `Mod/Index` + `Generic_LatestModified` | Sortable and filterable; ordering differs from the site |
-
-For reference, the same mod that was 420-deep under `Generic_Newest` sat **3rd in
-`Subfeed`** — which is why the site felt like it was showing something the API
-wasn't.
+| What the site shows first | `Game/<id>/Subfeed` | New and updated mixed, **no filters or sort**. The mod 420 down in `Generic_Newest` was 3rd here |
+| Mods being worked on | `Mod/Index` with `Generic_LatestModified` | The order differs from the site |
+| What is popular now | [`Game/<id>/TopSubs`](#31-top-submissions--gameidtopsubs) | 21 entries, and no list to filter |
 
 ### `_aFilters` on `Mod/Index`
 
 | Filter | Value | Notes |
 |---|---|---|
-| `Generic_Game` | game id | `19567` for ZZZ. The one you always send. |
-| `Generic_Category` | category id | Works on **root or sub** categories; a category **includes its subcategories**, at every level: Sunbringer (`52084`) lists its members' mods too (measured 2026-12-02: all 15 of its mods, 11 of them filed under a member's category, `mod_index_cat_52084`). There is no filter for a category without its children, so the app lists the agent's own mods by reading every page of `52084` and keeping the records whose `_aSubCategory` id is `52084` ([`marketplace.md`](marketplace.md) §2). |
-| `Generic_Submitter` | member id | Everything by one author. Measured 2026-10-21: it combines with `Generic_Game`, `_sSort` and `_nPerpage=50`, and `_nRecordCount` is the member's count for the game. An unknown member id answers `200` with an empty page, `_nRecordCount: 0`, exactly as a member with no mods for the game does, so the two cannot be told apart; a non-numeric value is `400 INVALID_FILTER_VALUE`. The records' `_aSubmitter` carries `_sAvatarUrl` in both captured listings, `_sHdAvatarUrl` in one and `_sUpicUrl` in the other, and no `_sUserTitle`, so only `_sAvatarUrl` can be relied on. |
-| `Generic_Name` | `contains,<text>` or `equals,<text>` | The operator comes first, then a comma, then the text. A bare string, `starts,…` or an empty text is `INVALID_FILTER_VALUE`. `contains` is a case-insensitive substring of the title; surrounding spaces are matched literally, so trim. A comma inside the text splits it into terms that are **or**-ed (`contains,ZZMI,Censor` matched both). |
+| `Generic_Game` | game id | `19567` for ZZZ. Always send it |
+| `Generic_Category` | category id | Any level, and **always with its subcategories** ([below](#a-category-filter-includes-the-subcategories)) |
+| `Generic_Submitter` | member id | Everything by one author ([below](#mods-by-one-author)) |
+| `Generic_Name` | `contains,<text>` or `equals,<text>` | Part of the title, or all of it ([below](#the-name-filter)) |
 
-Rejected: `Generic_Tag`, `Generic_ContentRating`, `Generic_HasFiles`,
-`Generic_Featured`, `Generic_Section`, `Generic_RootCategory`. **There is no
-server-side NSFW or tag filter** — both have to be applied client-side.
+Refused: `Generic_Tag`, `Generic_ContentRating`, `Generic_HasFiles`, `Generic_Featured`, `Generic_Section`, `Generic_RootCategory`. **So tags and adult content can only be filtered after fetching.**
+
+#### A category filter includes the subcategories
+
+That is so at every level. Sunbringer (`52084`) gives all 15 of its mods, 11 of which are filed under one of its members (2026-12-02). **There is no filter for a category without its children.** For that, read every page and keep the records whose `_aSubCategory` is the category itself.
+
+The count can differ a little from the category's `_nItemCount`: 4591 against 4589 for Character Skins.
+
+#### Mods by one author
+
+Measured on 2026-10-21:
+
+- `Generic_Submitter` combines with `Generic_Game`, `_sSort` and `_nPerpage=50`, and `_nRecordCount` is then the author's number of mods for the game.
+- **An unknown member gives `200` and an empty page**, the same as a member without mods for the game. They can't be told apart. A value that isn't a number gives `400 INVALID_FILTER_VALUE`.
+- **Only `_sAvatarUrl` can be relied on in `_aSubmitter`.** Both lists that were saved have it. One also has `_sHdAvatarUrl` and the other `_sUpicUrl`, and neither has `_sUserTitle`.
+
+#### The name filter
+
+- **The operator comes first, then a comma, then the text.** Text without one, `starts,…` and an empty text give `INVALID_FILTER_VALUE`.
+- `contains` finds the text anywhere in the title, in any case.
+- **Spaces around the text count**, so trim it.
+- **A comma in the text means "or"**: `contains,ZZMI,Censor` finds titles with either.
 
 ### `_sSort` on `Mod/Categories`
 
-This endpoint **requires** `_sSort` and its own vocabulary — the `Generic_*` aliases
-are rejected, and the default it applies internally (`most_items`) is itself invalid,
-so omitting the parameter is always an error.
+**It is required, and takes only these two.** The `Generic_*` names are refused, and so is the value it falls back on by itself (`most_items`), so leaving it out is always an error.
 
-| Alias | Meaning |
+| Alias | Order |
 |---|---|
-| `a_to_z` | Alphabetical |
+| `a_to_z` | By name |
 | `count` | Most items first |
 
 ---
 
 ## 5. The mod object
 
-Listing endpoints return a compact record; `ProfilePage` returns the full one. Fields
-we actually care about:
+**A list gives a short record and `ProfilePage` the full one.** "List" below means `Mod/Index` and `Util/Search/Results`.
 
 | Field | Where | Meaning |
 |---|---|---|
-| `_idRow` | both | **The mod id.** The stable handle — far better than a URL. |
-| `_sName` | both | Title. |
-| `_sProfileUrl` | both | `https://gamebanana.com/mods/<id>` — the human page. |
-| `_sVersion` | both | Author's version string (`"v3.1.0"`, `"1.1"`). Free-form: **not** semver, sometimes absent. |
-| `_sText` | profile | Description, **HTML** (not markdown). |
-| `_tsDateAdded` | both | First published. |
-| `_tsDateUpdated` | both | Last content update — the comparator for "is there something new". **Null on a mod that has never been updated** (a `_ts` of `0` means never), so it is not a safe stand-in for `_tsDateAdded`. The two routinely differ by a lot: the captured listing has mods added in 2024 and updated the same week it was taken. |
-| `_tsDateModified` | both | Last *any* edit (including trivial ones). Noisier than `_tsDateUpdated`. |
-| `_aSubmitter` | both | `_idRow`, `_sName`, `_sProfileUrl`, `_sAvatarUrl`. |
-| `_aRootCategory` | list | The **top-level** category only — for a skin that is the bland "Character Skins". |
-| `_aSubCategory` | list | The **specific** category, and the only place a listing names it. For ZZZ this is usually the *character* ("Ellen Joe"). Absent on mods filed directly under a root. |
-| `_aCategory` | profile | The profile's spelling of the specific category. Carries `_idRow`; the two listing spellings do not (see [below](#three-spellings-of-category)). |
-| `_aTags` | both | Author tags. **Two different wire shapes** — see below. Often empty; don't rely on it for character detection. |
-| `_aPreviewContent` | both | Gallery — but **`screenshots` (array) on a profile and `screenshot` (one object) on a listing**. See below. |
-| `_sPayType` | both | New in v12. `free` / `freemium` (43 / 7 in a 50-record sample). Not accepted by `Mod/Multi`. |
-| `_nLikeCount`, `_nViewCount`, `_nPostCount` | both | Stats for the card. |
-| `_nDownloadCount` | profile, `Multi` | **Not on listing records.** A listing alone cannot give a card a download count; one `Mod/Multi` for the page's ids can ([§3](#bulk--modmulti)) — see below. |
-| `_bHasFiles` | list | Whether anything is downloadable. |
-| `_bIsObsolete` | both | Author flagged it superseded — **not** the same as gone. |
-| `_bIsPrivate`, `_bIsTrashed` | profile | Upstream removal states. Read these instead of inferring from a 404. |
-| `_bIsWithheld` | profile | GameBanana is holding the mod over a rule the author must fix. A `softhold` (`_aWithholdNotice._sType`) keeps the page and files public; no other hold type has been seen. `false` from `Mod/Multi` on every withheld mod measured, which blanks it instead. |
-| `_bHasUpdates`, `_nUpdatesCount` | profile | Whether `Mod/<id>/Updates` has anything. |
-| `_sInitialVisibility` | both | Content gating hint — [§7](#7-nsfw-and-content-ratings). |
-| `_bHasContentRatings` | list | Boolean flag. Listings carry **this and not the ratings map**. |
-| `_aContentRatings` | profile | The reasons map. **Absent from listings**, and absent entirely on unrated mods. |
+| `_idRow` | both | **The mod's id**, and the thing to remember it by |
+| `_sName` | both | Title |
+| `_sProfileUrl` | both | The page for people, `https://gamebanana.com/mods/<id>` |
+| `_sVersion` | both | The author's version (`"v3.1.0"`, `"1.1"`). Free text, **not** semver, and often an empty string |
+| `_sText` | profile | The description, in **HTML** and not markdown |
+| `_tsDateAdded` | both | First published |
+| `_tsDateUpdated` | both | Last update of the content, the one to compare for "is there something new". **Absent on a mod that was never updated**, so it can't stand in for `_tsDateAdded`. The two are often far apart |
+| `_tsDateModified` | both | Last edit of *any* kind, trivial ones included |
+| `_aSubmitter` | both | `_idRow`, `_sName`, `_sProfileUrl`, `_sAvatarUrl` |
+| `_aRootCategory` | list | The **top** category, "Character Skins" for a skin |
+| `_aSubCategory` | list | The **mod's own** category, for ZZZ usually the character. Absent on a mod filed directly under a top one |
+| `_aCategory`, `_aSuperCategory` | profile, `Multi` | The mod's own category and the one above it ([below](#three-spellings-of-category)) |
+| `_aTags` | both | The author's tags, in **two shapes** ([below](#_atags-has-two-shapes)). Often empty |
+| `_aPreviewContent` | both | Images, in **two shapes** ([below](#images)) |
+| `_sPayType` | both | `free` or `freemium` (43 and 7 of 50). Not on v11 |
+| `_nLikeCount`, `_nViewCount`, `_nPostCount` | both | In a list, likes and posts can be absent, probably when there are none: of 78 saved records 7 have no `_nPostCount` and 1 no `_nLikeCount`, and none has a `0` |
+| `_nDownloadCount` | profile, `Multi` | **Not in a list** |
+| `_bHasFiles` | list | Meant to say whether there is something to download. It was `true` on every record saved, and is wrong on WIPs and update posts ([§3](#3-the-endpoints-that-matter)) |
+| `_bIsObsolete` | both | The author says it is superseded. That is **not** the same as gone |
+| `_bIsPrivate`, `_bIsTrashed` | profile, `Multi` | Removed or hidden. Read these, and don't guess from a 404 |
+| `_bIsWithheld` | profile | Held by GameBanana over a rule the author has to fix. `_aWithholdNotice` says since when (`_tsDateWithheld`), which rules (`_aRulesViolated`) and the kind (`_sType`). The only kind seen is `softhold`, where the page and files stay public. **`Mod/Multi` says `false`** and gives an empty record ([§3](#bulk--modmulti)) |
+| `_bHasUpdates`, `_nUpdatesCount` | profile | Whether `Mod/<id>/Updates` has anything. `false` and `0` when it hasn't |
+| `_sInitialVisibility` | both | How to treat adult content ([§7](#7-nsfw-and-content-ratings)) |
+| `_bHasContentRatings` | list | Whether it has ratings, and not which |
+| `_aContentRatings` | profile | Which ratings. Absent on a mod without any |
 
 ### Which fields a listing actually omits
 
-Re-checked against a live `Mod/Index` page and the captured fixtures, because getting
-this wrong shows up as a card rendering a confident zero:
-
-- **`_nDownloadCount` is not on a listing.** A profile carries it, and so does `Mod/Multi` when asked (measured 2026-10-21), so a card's count takes one `Multi` per page beside the listing.
-  Model the counters as nullable and omit what you weren't given — "0 downloads" on a mod with 40 000 downloads is worse than no number.
-- **`_aContentRatings` is profile-only.** A listing gets `_bHasContentRatings`, a bare
-  boolean, so a **card can flag a mod but cannot say why**; only the detail view can
-  name "Skimpy Attire". Don't design a card that promises the reason.
-- **`_aArchivedFiles` is omitted, not empty,** when a mod has no superseded files. So
-  `null` and `[]` genuinely both occur and mean different things (see
-  [§6](#6-files--_afiles-and-_aarchivedfiles)).
-- **The gallery is profile-only as of apiv13.** A listing's `_aPreviewContent` holds
-  one `screenshot` object — the cover — where a profile holds the full `screenshots`
-  array. A card is unaffected; anything wanting more than one image must fetch the
-  profile ([§5](#images)).
+- **`_nDownloadCount`.** One `Mod/Multi` for the page's ids gets it. A client must keep "not given" apart from zero, or it shows "0 downloads" on a mod with 40,000.
+- **`_aContentRatings`.** A list only has `_bHasContentRatings`, so a card can say *that* a mod is rated, and only its page can say why ("Skimpy Attire").
+- **`_aFiles` and `_aArchivedFiles`.** On a profile, `_aArchivedFiles` is **absent, and not empty**, when there are none ([§6](#6-files--_afiles-and-_aarchivedfiles)).
+- **All images but the cover.** The rest need the profile.
 
 ### Three spellings of "category"
 
-One concept, three keys, and no response carries more than two of them:
-
-| Response | Specific category | Parent |
+| Response | The mod's own category | Above it |
 |---|---|---|
 | `Mod/Index`, `Util/Search/Results` | `_aSubCategory` | `_aRootCategory` |
 | `Mod/<id>/ProfilePage` | `_aCategory` | `_aSuperCategory` |
+| `Mod/Multi` | `_aCategory` | `_aRootCategory` or `_aSuperCategory`, whichever you ask for |
 
-Only the profile's `_aCategory` includes `_idRow`. On a listing, **the id exists solely
-inside `_sProfileUrl`** (`https://gamebanana.com/mods/cats/30341`), so recovering it
-means parsing that url — which matters because the id is the only thing the
-`Generic_Category` filter accepts. Code that wants "the most useful category label"
-should try specific-then-parent rather than picking one key.
+**When a mod is filed directly under a top category, one key is absent**: `_aSubCategory` in a list, `_aSuperCategory` on a profile. So look for the own category first, and then the one above.
 
-**A member's category is one level below its agent's, and the responses disagree on what the parent is.** Measured on 2026-12-02 with mod `749518`, filed under "Eldreda Sunbringer" (`52085`), and `749447`, filed under "Sunbringer" (`52084`):
+**A list doesn't give a category's id.** It is only in the address in `_sProfileUrl` (`https://gamebanana.com/mods/cats/30341`), and has to be read from there. It matters, because `Generic_Category` takes nothing else. The profile and `Mod/Multi` do give `_idRow`.
+
+**What is "above" differs too.** Mod `749518` is filed under "Eldreda Sunbringer" (`52085`), a member of the agent Sunbringer, and `749447` under "Sunbringer" itself (`52084`), a child of Character Skins (`30305`) (2026-12-02):
 
 | Response | `749518` | `749447` |
 |---|---|---|
 | Profile | `_aCategory` 52085, `_aSuperCategory` 52084 | `_aCategory` 52084, `_aSuperCategory` 30305 |
-| Listing | `_aSubCategory` "Eldreda Sunbringer", `_aRootCategory` "Character Skins" | `_aSubCategory` "Sunbringer", `_aRootCategory` "Character Skins" |
-| `Mod/Multi` | `_aCategory` 52085, with `_aRootCategory` 30305 or `_aSuperCategory` 52084 | `_aCategory` 52084, with `_aRootCategory` 30305 or `_aSuperCategory` 30305 |
+| List | `_aSubCategory` "Eldreda Sunbringer", `_aRootCategory` "Character Skins" | `_aSubCategory` "Sunbringer", `_aRootCategory` "Character Skins" |
+| `Mod/Multi` | `_aCategory` 52085, `_aRootCategory` 30305, `_aSuperCategory` 52084 | `_aCategory` 52084, `_aRootCategory` 30305, `_aSuperCategory` 30305 |
 
-So a profile's parent is the agent, not Character Skins, while a listing's root is always the top level. Every response names the mod's own category, and a listing's `_aSubCategory` id comes from its `_sProfileUrl` as above, so the own category's id is what a mod is filed by.
+`_aSuperCategory` is one step up, and `_aRootCategory` is always the top. Every response names the mod's own category, so go by its id.
 
-**Under Character Skins, the category name is the character's full in-world name** —
-"Ellen Joe", "Anby Demara", "Von Lycaon", "Soldier 0 Anby" — not a short name and not
-an id. That makes it the most reliable statement of *which character a mod is for*
-that the API offers: the author picked it from a list, where `_sName` and `_aTags` are
-free text. The names it is **not** are just as important, because they must not be
-read as characters: the four roots ("Character Skins", "Bangboo Skins", "Other/Misc",
-"UI") and the 22 children of Bangboo Skins ("Avocaboo", "Eous", "Sharkboo", …).
-A member's category is named `<member> <agent>` ("Eldreda Sunbringer"), so its name holds both, and the member is read from it only against that agent's members ([§9](#9-sections-and-categories-how-to-build-a-filter-tree)).
+**Under Character Skins, the category is the best statement of who a mod is for.** The author picked it from a list, while the title and tags are free text.
+
+- **Its name is the character's full name in the game**: "Ellen Joe", "Anby Demara", "Von Lycaon", "Soldier 0 Anby".
+- **A member's category is named `<member> <agent>`**, "Eldreda Sunbringer", so the name holds both ([§9](#9-sections-and-categories-how-to-build-a-filter-tree)).
+- **These aren't characters**: the four top categories ("Character Skins", "Bangboo Skins", "Other/Misc", "UI") and the 22 under Bangboo Skins ("Avocaboo", "Eous", "Sharkboo", …).
 
 ### `_aTags` has two shapes
 
-The same field, spelled differently by endpoint — and the string form is the *only*
-one a listing sends, so code written against a listing reads a profile's tags as
-**empty** rather than failing:
-
 | Response | Shape |
 |---|---|
-| `Mod/Index`, `Util/Search/Results` | flattened strings: `"Software Used: Blender"` |
+| `Mod/Index`, `Util/Search/Results` | text: `"Software Used: Blender"` |
 | `Mod/<id>/ProfilePage` | objects: `{"_sTitle": "Software Used", "_sValue": "Blender"}` |
 
-What the values actually *are* is worth knowing before treating them as keywords.
-Authors fill both halves freely, so a tag is two loosely-related fragments —
-`{"Ellen", "Chained school uniforms"}`, `{"cheongsam", "ellen"}` — and the single
-most common title is `Software Used`, naming the author's toolchain rather than the
-mod. Measured over the captured listings: **4 of 20 records carry any tag at all, and
-3 of the 6 distinct values are the `Software Used` family.**
+**Code that knows only the text form finds no tags on a profile**, and no error either.
+
+**Tags aren't keywords.** Authors fill in both halves as they like: `{"Ellen", "Chained school uniforms"}`, `{"cheongsam", "ellen"}`. The most common title is `Software Used`, which is about the author's tools. Of 20 saved records 4 had any tag, and 3 of the 6 different values were about software.
 
 ### Images
 
-**This is the one thing apiv13 changed**, and it is what the version exists for —
-GameBanana's own announcement calls it "unifying image and thumbnail URLs into a
-single system". `_aPreviewMedia` is **gone**; `_aPreviewContent` replaces it.
+**`_aPreviewContent` replaces v11's `_aPreviewMedia`, and is the main change in v13.** GameBanana's announcement calls it "unifying image and thumbnail URLs into a single system".
 
 ```jsonc
 // apiv11                                  // apiv13
 "_aPreviewMedia": {                        "_aPreviewContent": {
-  "_aImages": [{                             "screenshots": [{   // listing: "screenshot", one object
+  "_aImages": [{                             "screenshots": [{   // in a list: "screenshot", one object
     "_sType": "screenshot",                    "_sBaseUrl": "https://images.gamebanana.com/img/ss/mods",
     "_sBaseUrl": "…/img/ss/mods",              "_sFile":    "6a6d7bb20324f.jpg",
     "_sFile":    "6a6d7bb20324f.jpg",          "_sFile220": "sgi_common_thumbs_6a6d7bb20324f_220.webp",
     "_sFile220": "220-90_6a6d7bb20324f.jpg",   "_hFile220": 137,
-    "_wFile220": 220, "_hFile220": 137,        "_sFile220Sfw": "…_220_sfw.webp",  // new, see §7
+    "_wFile220": 220, "_hFile220": 137,        "_sFile220Sfw": "…_220_sfw.webp",  // see §7
   }]                                           "_hFile220Sfw": 137,
 }                                            }]
                                            }
 ```
 
-Five things changed inside it:
+An image's address is `_sBaseUrl`, a slash, and one of the file names. An image can also have a `_sCaption`.
 
-- **Two container spellings, and this is the trap.** A profile sends `screenshots`
-  — the whole gallery, as an array. Every listing (`Mod/Index`,
-  `Util/Search/Results`, `Subfeed`, `TopSubs`) sends a single `screenshot`
-  **object**. Reading only one of the two keys fails *silently*, as an empty
-  gallery rather than an error.
-- **A listing now carries only the cover.** Measured over the same 50 records:
-  apiv11 returned **420** images, apiv13 returns **50**. v11 was sending entire
-  galleries to a response that only ever renders the first image; nothing that
-  displays a card loses anything, but a gallery must come from a profile.
-- **Variants are WebP**, named `sgi_common_thumbs_<hash>_<size>.webp` from a shared
-  thumbnail store. `_sFile` is still the original JPEG. Measured over 8 covers:
-  **81 KB WebP against 127 KB JPEG, i.e. 64%**. Old JPEG urls still resolve, so
-  nothing already stored breaks.
-- **`_wFileNNN` is gone**; `_hFileNNN` is present on every rung (388/388 sampled).
-  The width is the rung number — `_wFileNNN == NNN` held in 534 of 534 apiv11
-  samples — so nothing is actually lost.
-- **`_sType` is gone.** The container key says what it is.
+- **The key differs by response.** A profile has `screenshots`, an array with every image. Every list (`Mod/Index`, `Util/Search/Results`, `Subfeed`, `TopSubs`) has `screenshot`, **one object**. Code that reads one of them finds no images in the other, without an error. The same goes for code written for v11.
+- **A list has only the cover**: 50 images for 50 records, where v11 sent 420.
+- **`_sFile` is the original JPEG, and the smaller sizes are WebP.** Over 8 covers those were 81 KB against v11's 127 KB, 64%. The old JPEG addresses still work.
+- **`_wFileNNN` is gone**, and was always equal to `NNN` (534 of 534). `_hFileNNN` is there for every size (388 of 388), except in `TopSubs`, which gives no heights.
+- **`_sType` is gone**, as the key says what it is.
 
 ### The ladder is not uniform, and cannot be reconstructed
 
-Never fabricate a variant filename. That rule was already true and apiv13 makes it
-absolute: under apiv11 a variant name was *derivable* from the original
-(`6a6d7bb20324f.jpg` → `530-90_6a6d7bb20324f.jpg`), so guessing at least produced a
-plausible url. apiv13's thumbnail hash **has no relationship to `_sFile`**, so a
-variant that was not published cannot be constructed at all — only fallen back from.
-Discover variants by scanning `_sFileNNN` keys.
+**Which sizes exist differs per image, so look for the `_sFileNNN` keys and never make up a name.** A made-up name often looks right. In most saved v13 responses a smaller size has the original's name in it (`6a6d7bb20324f.jpg` → `sgi_common_thumbs_6a6d7bb20324f_530.webp`), but for 54 of 341 it is unrelated (`66a8054aa3360.jpg` → `sgi_common_thumbs_f971c2553300cb0be23b4b50b45fc62f_530.webp`), sometimes without the size at the end. For a size that isn't there, take another.
 
-Which rungs actually appear, measured on 150 listing covers and 55 profile gallery
-images (2026-08-15):
+Seen on 150 covers in lists and 55 images on profiles (2026-08-15):
 
 | | `_sFile` | 100 | 220 | 530 | 800 |
 |---|---|---|---|---|---|
-| Listing cover | 150/150 | — | 150/150 | 150/150 | — |
-| Profile cover | 5/5 | — | 5/5 | 5/5 | — |
-| Profile non-cover | 50/50 | 50/50 | — | — | — |
+| Cover, in a list | 150/150 | — | 150/150 | 150/150 | — |
+| Cover, on a profile | 5/5 | — | 5/5 | 5/5 | — |
+| Other image, on a profile | 50/50 | 50/50 | — | — | — |
 
-So: **a cover reliably has 220 and 530, and a secondary gallery image reliably has
-only 100 and the original.** Note the cover no longer publishes `_sFile100` at all,
-which apiv11 did — anything asking for a ~100px cover now gets the 220 rung.
+**A cover has 220 and 530, and any other image has only 100 and the original.** On v11 a cover had 100 as well.
 
-Sizes are small enough not to optimise for: two whole galleries measured
-`Content-Length` image by image came to **15 images = 2.3 MB and 26 images =
-5.5 MB**, ~115–310 KB each. "Full-resolution original" means *web-compressed jpeg*,
-not a raw screenshot — the **decode** is multi-megapixel and needs bounding, but the
-**download** is trivial beside a 21.9 MB median mod archive
-([§8](#8-downloading-a-file)).
+**The originals are small downloads**: 15 images were 2.3 MB and 26 were 5.5 MB, about 115 to 310 KB each. They are compressed JPEGs, but of several megapixels, so it is decoding that needs a limit.
 
-Three practical consequences: pick the variant by the size you will *display*; bound
-the decode independently, because the url you get back is not always the size you
-asked for; and note that **the ladder makes progressive loading nearly free** — a
-small variant already on screen elsewhere can stand in for a larger one while it
-downloads, provided both requests are built identically so they share a cache entry.
+- Pick the size by how large it will be shown.
+- Limit decoding separately, since the size you get isn't always the one you asked for.
+- A small size that is already on screen can stand in while a larger one loads. Both requests have to be made the same way to share a cache entry.
 
 ---
 
 ## 6. Files — `_aFiles` and `_aArchivedFiles`
 
-A mod has *many* files (variants, optional extras, older releases). Both arrays hold
-the same object shape; `_aArchivedFiles` holds superseded ones that are **still
-downloadable**.
+**A mod has many files**: variants, extras and older versions. `_aArchivedFiles` holds the superseded ones, which **can still be downloaded**. Both have the same shape:
 
 | Field | Meaning |
 |---|---|
-| `_idRow` | **File id.** What `/dl/<id>` refers to; record this, not the filename. |
-| `_sFile` | Original filename (`remielleswimlite.rar`). |
-| `_nFilesize` | Bytes. **Exactly equals the eventual `Content-Length`** (checked on four files), so it's safe for a preflight disk-space check and for a progress bar's denominator. Can be large — see [§8](#8-downloading-a-file) for the real distribution. |
-| `_tsDateAdded` | When this file was uploaded. The date comparator for update checks. |
-| `_sVersion` | **Per-file version string.** Optional; distinct from the mod-level `_sVersion`. |
-| `_sDescription` | Free-text label the author gave the file (`"Full Mod"`). This is the *variant* label ("white hair ver"), not a version. |
-| `_sDownloadUrl` | `https://gamebanana.com/dl/<fileid>`. |
-| `_sMd5Checksum` | **md5 of the archive as uploaded.** Lets you identify a file the user supplied by hand. |
-| `_nDownloadCount` | Popularity signal for picking the "main" file. |
-| `_bIsArchived` | `true` for a superseded file. **This flag is the authority, not which array the entry came in** — `Mod/Multi` returns both kinds together under `_aFiles` ([§3](#bulk--modmulti)). |
-| `_sAvState` / `_sAvResult` | Virus scan (`done` / `clean`). |
-| `_sAnalysisState` / `_sAnalysisResult` / `_sAnalysisResultVerbose` | Preliminary content analysis (`done` / `ok` / human-readable). |
+| `_idRow` | **The file's id**, the one in `/dl/<id>`. Remember this and not the name |
+| `_sFile` | File name (`remielleswimlite.rar`) |
+| `_nFilesize` | Bytes. **Exactly the `Content-Length` of the download** (checked on four files), so it can be used for a space check and for progress |
+| `_tsDateAdded` | When it was uploaded, the date to compare for updates |
+| `_sVersion` | **This file's version**, apart from the mod's. Absent when the author gave none |
+| `_sDescription` | The author's label (`"Full Mod"`, `"white hair ver"`). Meant for the variant. Can be absent |
+| `_sDownloadUrl` | `https://gamebanana.com/dl/<fileid>` |
+| `_sMd5Checksum` | **md5 of the archive**, to recognise a file the user already has |
+| `_nDownloadCount` | Downloads of this file |
+| `_bIsArchived` | `true` for a superseded file. **Go by this and not by the array it came in**, since `Mod/Multi` puts both kinds in `_aFiles` ([§3](#bulk--modmulti)) |
+| `_sAvState`, `_sAvResult` | Virus scan (`done`, `clean`) |
+| `_sAnalysisState`, `_sAnalysisResult`, `_sAnalysisResultVerbose` | A first check of the contents (`done`, `ok`, and a sentence) |
+
+**`_aArchivedFiles` is absent, and not `[]`, when a mod has none.** So "none" and "not in this response" look the same: know which response you are reading. Look in both lists, because an older install matches an archived file far more often than a current one.
 
 ### A file id cannot be turned back into a mod id
 
-`GET /apiv13/File/<id>` exists and returns the file record in full — `_sFile`,
-`_nFilesize`, `_tsDateAdded`, `_sMd5Checksum`, `_sDescription`, the AV and
-analysis verdicts, even `_aArchiveFileTree` listing everything inside the
-archive. What it does **not** return, anywhere, is the mod that owns it.
+**No route on either API says which mod a file belongs to** (2026-08-08). So a pasted `gamebanana.com/dl/<fileid>` link helps only when the mod is already known, to pick the file from its lists. A client that takes pasted links should say so, and not search for the link as if it were a name.
 
-Probed exhaustively (2026-08-08), because a user pasting a
-`gamebanana.com/dl/<fileid>` link is an obvious thing to want to support:
-
-- `File/<id>` — no mod field of any kind.
-- `File/Multi?_csvRowIds=…&_csvProperties=…` — accepts only `_idRow`,
-  `_sModelName` and `_sProfileUrl`. `_aSubmission`, `_aMod`, `_idModRow`,
-  `_aOwner` are all `UNKNOWN_PROPERTY`.
-- `File/<id>/ProfilePage` — `200`, a burst of PHP warnings, and a three-field
-  stub: `{_idRow, _nStatus, _bIsPrivate}`.
-- `_sProfileUrl` on a File comes back as the broken
-  `https://gamebanana.com//<id>` — the section prefix is missing, so it is not
-  a link to anything.
-- The legacy Core API's self-describing `Data/AllowedFields?itemtype=File` lists
-  nothing better; its `sModManagerDownloadUrl()` is just
-  `gamebanana.com/mmdl/<id>`, another file-id url.
-
-So `/dl/<fileid>` → mod is a dead end on both APIs. A file link is only useful
-**once the mod is already known**, where the id picks a row out of that mod's
-`_aFiles`/`_aArchivedFiles`. Anything that accepts a pasted url has to say so
-rather than searching for the url as though it were a mod name.
+| Tried | Result |
+|---|---|
+| `File/<id>` | The whole file record, even `_aArchiveFileTree` with everything inside the archive. No mod. **It answers for deleted files too**, date included (six tried). `_bIsArchived` is `false` for those, so nothing says that the file was deleted |
+| `File/Multi?_csvRowIds=…&_csvProperties=…` | Takes only `_idRow`, `_sModelName` and `_sProfileUrl`. `_aSubmission`, `_aMod`, `_idModRow` and `_aOwner` are `UNKNOWN_PROPERTY` |
+| `File/<id>/ProfilePage` | `200`, a lot of PHP warnings, and `{_idRow, _nStatus, _bIsPrivate}` |
+| A file's `_sProfileUrl` | Broken: `https://gamebanana.com//<id>`, without the section |
+| The Core API's `Data/AllowedFields?itemtype=File` | Nothing better. `sModManagerDownloadUrl()` is `gamebanana.com/mmdl/<id>`, with the file's id again |
 
 ### `_sVersion` and `_sDescription` are not reliably version-vs-variant
 
-The table above describes what the two fields *mean*. What authors actually do with
-them is looser, and anything that compares versions has to be built for the looser
-reality. Measured across the captured profiles and a live one:
+**Authors write the version in either field, or in neither:**
 
-- **`_sVersion` is frequently null — including on *every* file of a mod.** One captured
-  profile publishes ten current files, all with `_sVersion: null`, whose
-  `_sDescription` values are `"v3.4"`, `"v3.3"`, `"v3.2"` … The version is there; it is
-  just in the field nominally reserved for the variant label.
-- **So `_sDescription` cannot be read as "variant" on its own.** In the same corpus it
-  holds a genuine variant marker (`"Full Mod"`), a role marker
-  (`"RabbitFX Fixer EXE Version"`, `"Glow demo"`), *and* a version (`"v3.4"`) — with
-  nothing in the response distinguishing the three.
-- **A mod's current files are often not one release.** Another captured profile offers,
-  simultaneously: a `"Main file"` at 7.7, two patcher utilities at 1.0, and three
-  unversioned demo archives. "The newest file" and "the highest version" are both wrong
-  answers to "what should I install" there.
+- **`_sVersion` is often absent, sometimes on *every* file of a mod.** One profile has ten current files without a version, with `_sDescription` `"v3.4"`, `"v3.3"`, `"v3.2"` and so on.
+- **`_sDescription` can be anything**: a variant (`"Full Mod"`), a role (`"RabbitFX Fixer EXE Version"`, `"Glow demo"`) or a version (`"v3.4"`). Nothing says which.
+- **A mod's current files are often not one release.** One profile offers a `"Main file"` at 7.7, two patch tools at 1.0 and three demos without a version.
 
-Two consequences, and they are the reason this section exists:
+So:
 
-- **Do not order files by version string.** There is no ordering to take a maximum over
-  — the strings are free-form, absent, or in the other field. Upload date is not a
-  substitute: it picks the demo whenever a demo was uploaded last.
-- **Never auto-select a file when a mod publishes more than one.** There is no field
-  combination that reliably identifies "the main one", so the choice belongs to the
-  user.
-
-Two further consequences worth internalising:
-
-- **Always look at `_aArchivedFiles` too.** An old local install matches a superseded
-  file far more often than the current one, so ignoring it throws away the best
-  chance of identifying what a user actually has. Note the key is **absent** rather
-  than `[]` when there is nothing archived, so "no archived files" and "didn't ask for
-  archived files" are distinguishable — and must be distinguished, or an update check
-  concludes a mod has no files from a response it never asked.
-- **`_sMd5Checksum` is a matching key, not a trust signal.** It identifies *which*
-  file something is; it doesn't make it safe. md5 is cryptographically broken. If you
-  want to show the user a safety indicator, show `_sAvResult` — that one actually
-  means something. Never render an md5 match as "✓ verified" or attach a shield icon
-  to it; the honest phrasing is "byte-identical to file X on the mod page". If real
-  integrity checking is ever wanted, add sha256 alongside rather than reinterpreting
-  this field.
+- **Don't sort files by version.** The date is no substitute, since it picks the demo when that was uploaded last.
+- **Never pick a file for the user when there are several.** No combination of fields tells which is the main one.
+- **An md5 match says which file it is, and not that it is safe.** md5 is broken as a security check, so don't call a match "verified". Say "byte-identical to file X on the mod page". `_sAvResult` is the field that says something about safety.
 
 ---
 
 ## 7. NSFW and content ratings
 
-**Adult content is not hidden from the API.** Anonymous callers get NSFW mods in
-listings, get their full `ProfilePage`, and can download their files. There is
-nothing to log into and no filter parameter — GameBanana ships a *rendering hint* and
-expects the client to honour it:
+**The API hides nothing and has no filter for it.** Adult mods are in the lists, and their pages and files are open without an account. GameBanana only says how a mod should be shown, and leaves it to the client:
 
 | Field | Values |
 |---|---|
-| `_sInitialVisibility` | `show` — render normally · `warn` — render behind a warning · `hide` — don't show unless asked |
-| `_bHasContentRatings` | quick boolean in listing records |
-| `_aContentRatings` | map of reasons, e.g. `{"sc":"Sexual Content","nu":"Full Nudity","sa":"Skimpy Attire","pn":"Partial Nudity","st":"Sexual Themes"}` |
-| `_sFile220Sfw` | **new in apiv13** — a server-rendered *pixelated* copy of the cover, inside `_aPreviewContent` ([§5](#images)) |
+| `_sInitialVisibility` | `show`: as normal. `warn`: behind a warning. `hide`: not unless asked |
+| `_bHasContentRatings` | Whether there are ratings (lists) |
+| `_aContentRatings` | Which ones (profile), such as `{"sc":"Sexual Content","nu":"Full Nudity","sa":"Skimpy Attire","pn":"Partial Nudity","st":"Sexual Themes"}` |
+| `_sFile220Sfw` | A pixelated copy of the cover, in `_aPreviewContent` |
+
+**For ZZZ this is a large share**: 25 of 45 recent submissions had ratings, and one page of 6 records had three `show`, one `warn` and two `hide`.
+
+- **`_sInitialVisibility` is in every list**, so filtering takes no extra request. `Mod/Multi` refuses it ([§3](#bulk--modmulti)).
+- **Treat a missing value as `warn`.** It has been on every record so far. If it ever goes, treating it as `show` would uncover adult images without anyone noticing.
+- **Filtering happens after fetching**, so `_nRecordCount` and the number of pages count the hidden mods too. A page can end up with fewer items, or none.
 
 ### `_sFile220Sfw` — GameBanana now censors the image for you
 
-The blog post announcing apiv13 lists it as "content-warning overlays and pixelation
-for mature content in previews", and it is real: same dimensions as the normal
-thumbnail (220×137 on the sample checked), heavily mosaiced, **2.8 KB against
-12.3 KB**.
+**A ready-made pixelated copy, of the same size as the 220 one**: 220×137 for the image checked, and 2.8 KB against 12.3 KB. With it, the real image isn't downloaded until the user asks. GameBanana announced it with apiv13 as "content-warning overlays and pixelation for mature content in previews".
 
-Measured over 150 recent listing covers, it appears on `hide` (70) and `warn` (18)
-records — 88 of 150 — and on none of the 62 `show` ones. Three limits matter before
-building on it:
-
-- **Only the 220 rung has an SFW twin.** Nothing at 100, 530 or the original, across
-  388 rungs sampled. So it can stand in for a client-side blur on a grid card and
-  nowhere else.
-- It is a *substitute image*, not a flag: using it means the explicit pixels are
-  never downloaded until the user asks, which is the real argument for it.
-- **It is not a reliable stand-in for the rating either**, however much it looks
-  like one. The correlation is perfect across 150 *recent* records — which is
-  exactly the trap — and does not hold in general: mod `541825` reports
-  `_sInitialVisibility: hide` with
-  `{sa, nu}` content ratings, and its cover carries **no** `Sfw` key in a listing, a
-  profile or a `Mod/Multi` response. Its thumbnail filenames also lack the `_220`
-  suffix the others carry, so the copies look to be generated per image by a pipeline
-  older submissions predate. Anything that needs the rating must read
-  `_sInitialVisibility` — which `Mod/Multi` will not give you
-  ([§3](#bulk--modmulti)).
-
-**This app does not use it** — `GbThumbnail` applies its own blur, so the field is
-parsed by nothing and `GbImage` deliberately ignores `_sFileNNNSfw` keys.
-
-So the filter is **ours to implement**, client-side, on every listing we render. For
-ZZZ specifically this is not an edge case: in a sample of 45 recent submissions, 25
-carried content ratings, and a live 6-record `Mod/Index` page returned three `show`,
-one `warn` and two `hide`.
-
-Three properties of the hint that shape any client-side filter:
-
-- **`_sInitialVisibility` is on listing records**, not just profiles, so a listing can be
-  filtered with no extra request.
-- **`_aContentRatings` is not** ([§5](#5-the-mod-object)). A listing knows *that* a mod
-  is flagged (`_bHasContentRatings`) but not *why*, so only a detail view can name
-  "Skimpy Attire".
-- **An absent `_sInitialVisibility` should be treated as `warn`, not `show`.** The field
-  is present on every record observed so far, but failing the other way means the day it
-  disappears upstream, adult content silently un-blurs.
-
-Since the API returns flagged mods regardless, any filter necessarily runs on
-already-fetched records — so `_nRecordCount` and the page count describe the **remote**
-result set, not what survives filtering. A page can legitimately render fewer items than
-it fetched, or none.
+- **Only the 220 size has one**, out of 388 sizes looked at. There is none for 100, 530 or the original.
+- **It is a different image and not another size.** Code that collects every `_sFile…` key would show the pixelated one to people who want to see everything.
+- **It doesn't tell whether a mod is adult.** In 150 recent covers it was on all 88 `hide` and `warn` ones (70 and 18) and none of the 62 `show` ones. But mod `541825` is `hide`, rated `{sa, nu}`, and has none in a list, on its profile or in `Mod/Multi`. It is an older mod, so the copies may not have been made for everything. Go by `_sInitialVisibility`.
 
 ---
 
 ## 8. Downloading a file
 
-`_sDownloadUrl` works with no session, no referer and no cookies:
+**`_sDownloadUrl` works without a session, referer or cookies**, for archived files too:
 
 ```
 GET https://gamebanana.com/dl/1770600
@@ -933,158 +680,98 @@ GET https://gamebanana.com/dl/1770600
   → 200/206  application/x-rar-compressed
 ```
 
-- **Follow redirects** (two hops, cross-host) — a client that doesn't will get an
-  empty 302 body. Dart's `HttpClient` does this by default
-  (`response.redirects.length == 2`); no manual handling needed.
-- The final filename comes from `_sFile`. There is **no `Content-Disposition`**
-  header, so don't expect to learn it from the response.
-- `HEAD` works on `/dl/<id>` and returns the full header set, so you can preflight
-  size and existence without transferring anything.
-- Archived files download the same way — `/dl/<archived file id>` works.
-- 8 concurrent download starts all returned `206` with no throttling.
+- **Follow both redirects**, which go to other hosts. A client that doesn't gets an empty `302`. Dart's `HttpClient` follows them by itself.
+- **There is no `Content-Disposition`**, so the file name comes from `_sFile`.
+- **`HEAD` works on `/dl/<id>`** with all headers, to check the size or whether the file exists.
+- 8 downloads started at the same time all gave `206`.
 
 ### How big do files actually get?
 
-Sampled 694 files across 238 ZZZ mods (2026-08-01):
+694 files of 238 ZZZ mods (2026-08-01):
 
 | median | p75 | p90 | p95 | p99 | max |
 |---|---|---|---|---|---|
 | 21.9 MB | 42.8 MB | 95.7 MB | 150.1 MB | 358.9 MB | **1244.7 MB** |
 
-9.5% exceed 100 MB, 1.4% exceed 250 MB, and two files in the sample exceed 1 GB.
-So the common case is small and quick, but the tail is long enough that a download
-**cannot** be treated as a short operation. Dart handles >1 GB fine —
-`contentLength` is a 64-bit int and reported `1244723883` correctly.
+9.5% are over 100 MB, 1.4% over 250 MB, and two are over 1 GB. **Most are quick, but a download can't be treated as a short operation.** Dart reads the size of a file over 1 GB correctly (`1244723883`).
 
 ### Resume works, and it works from the `/dl/` link
 
-This is the important one, because it means we never have to persist a resolved
-CDN url.
+**Ask for the original `/dl/` link again with a `Range` header.** The address after the redirects never has to be saved.
 
-- **`Range` survives both redirect hops.** Sending `Range: bytes=N-` to
-  `gamebanana.com/dl/<id>` yields `206 Partial Content` from the filecache node
-  with a correct `Content-Range: bytes N-M/total`. Resume by re-requesting the
-  *original* `/dl/` link with a `Range` header.
-- Open-ended (`bytes=N-`) and bounded (`bytes=N-M`) ranges both work. A range past
-  EOF returns **`416`** with `Content-Range: bytes */<total>`.
-- **`ETag` is stable and safe for `If-Range`.** It's nginx's
-  `hex(mtime)-hex(size)` (`"6a6d2f6d-271697ec"` ⇒ size `655792108`) and is
-  **identical across filecache nodes**, so a resume that lands on a different node
-  won't spuriously restart. `Last-Modified` matches across nodes too.
-- Verified end to end twice on a 655 MB file: three interruptions via `curl -C -`
-  produced a file **byte-identical** to an uninterrupted download, and four
-  interruptions through Dart's `HttpClient` produced an md5 equal to the published
-  `_sMd5Checksum`. Resuming costs no throughput (17–20 MB/s across every pass).
+- **`Range: bytes=N-` survives both redirects** and gives `206` with a correct `Content-Range: bytes N-M/total`. `bytes=N-M` works too.
+- **Past the end it gives `416`** with `Content-Range: bytes */<total>`.
+- **The `ETag` is the same on every server, so `If-Range` is safe.** It is nginx's `hex(mtime)-hex(size)`: `"6a6d2f6d-271697ec"` is a size of `655792108`. `Last-Modified` is the same everywhere too.
+- **The result is correct**, checked twice on a file of 655 MB. With three interruptions (`curl -C -`) it was byte for byte the same as a download in one go. With four (Dart's `HttpClient`) its md5 was the published `_sMd5Checksum`. Resuming cost no speed (17–20 MB/s throughout).
 
-The md5 can be computed **in-stream while downloading**, at no measurable cost to
-throughput, and it matched the published `_sMd5Checksum` on every run. That matters
-because the archive is normally deleted once extracted: the hash is the only residue
-that survives, it cannot be reconstructed from the extracted files afterwards, and it
-is what later lets you say *which* file on the mod page a local install came from.
-So hash on the way past — there is no second chance.
+**The md5 can be worked out while downloading, at no measurable cost**, and always matched `_sMd5Checksum`. If the archive is deleted after unpacking, that is the only chance: the md5 can't be recovered from the unpacked files, and it later tells *which* file on the page this was.
 
 ### Throughput is per-node, and some nodes are badly degraded
 
-The single biggest surprise of the measurement, and it shapes the whole retry design.
+**The speed depends on the server ("node") that a download gets, and it changes within minutes.** These are samples, and not lasting properties of a node. They were measured with `curl` or a separate script, except the one rate marked as from the app. Don't compare a speed in the app with these, since how a program reads the data can limit it far more ([`downloads.md`](downloads.md) §2).
 
-> **Every figure in this section was measured with a standalone `dart run` script or with `curl`, outside the app, except the one rate marked as through the app.** That distinction is not pedantry — it is where a real bug hid for a whole release.
-> These numbers describe what the *network* will give you; what the *downloader* delivered was capped at ~3 MB/s by the isolate it ran on, entirely independently of anything here.
-> If you are comparing an in-app rate against a number below, you are comparing two different things. See [`downloads.md`](downloads.md) §2.
->
-> **Treat these as samples, not as a node's settled property.** A later session watched the node serving one file swing **2.4 → 26 MB/s within ten minutes**, which is wider than the gap between "healthy" and "degraded" claimed below.
-> The deterministic assignment below is the first session's sample. A second session could not reproduce the stability, and a third (one Linux machine, through a VPN, 2026-11-29, measured with `curl`) saw each of six files served by two or three different nodes across its requests, while one other file stayed on one slow node across its requests. So assignment is not reliably deterministic: a retry can land on another node, and it can land on the same one.
+| Seen | Speed |
+|---|---|
+| A healthy node, first session | 14–22 MB/s (655 MB in about 35 s) |
+| One Linux machine, through a VPN, 2026-11-29 | 12–17 MB/s |
+| `filecache43`, for every file it served | 0.83 MB/s, falling to about 0.08 within the hour |
+| One node, a later session | From 2.4 to 26 MB/s within ten minutes |
+| `filecache31`, mod `704111`, the same file | About 0.6 MB/s in the app one minute and 12 the next, while `curl` got 10.35 and 12.14 |
 
-- A healthy node served at **14–22 MB/s** (655 MB in ~35 s) in the first session, and through a VPN on 2026-11-29 at 12–17 MB/s to one stream in that session's transfer test and up to 18 MB/s in its node probe (below).
-- `filecache43` served at **0.83 MB/s**, degrading to **~0.08 MB/s** over the same
-  hour — 20–200× slower. It was slow for *every* file it served, including one that
-  streams at 10 MB/s from `filecache30`/`filecache38`. So it's the **node**, not the
-  file, and not our client.
-- **In the first session, node assignment was deterministic per filename**: 10/10 samples for a given file resolved to the same node, different files resolved to different nodes, and reconnecting to the same `/dl/` link landed on the same slow machine every time.
-  The 2026-11-29 session saw otherwise for all six of its files, each served by two or three nodes across requests (one went `filecache43`, then 36, then 43; another 35, 39, 20), while one file of the library build that session made stayed on one slow node across its requests. A retry can therefore escape a degraded node, but nothing promises it will.
-- Opening 4 parallel range connections recovered only ~2 MB/s in total, so the limit
-  is not per-connection and multi-part downloading doesn't rescue it.
+- **It is the node, and not the file or the client.** A file that was slow from `filecache43` came at 10 MB/s from `filecache30` and `filecache38`.
+- **More connections don't help.** Four at once on a slow node gave about 2 MB/s together.
+- **Trying again may or may not give another node.** In the first session every file kept its node, in 10 of 10 tries, and mod `704111` always came from `filecache31`. A second session couldn't repeat that. On 2026-11-29 six files each came from two or three nodes (one from `filecache43`, then 36, then 43, and another from 35, 39 and 20), while another file stayed on one slow node.
 
-What that means for anything downloading from here:
+**Other nodes often have the file too** (2026-11-29, two probes):
 
-- **A total-duration timeout is always wrong.** The 1.24 GB file over a degraded node
-  needs ~25 minutes at best, and got worse while being measured. Any fixed ceiling
-  would cancel legitimate downloads; only a **stall timeout** — N seconds with *zero*
-  bytes received — distinguishes a dead transfer from a slow one.
-- **A retry may or may not route around a bad node, and either way it can catch a better moment.** Node choice was stable for some files — mod `704111` resolved to `filecache31` on every sample — and moved between two or three nodes for each of the six files of the 2026-11-29 transfer test (above), so a retry is not something to count on for a different machine.
-  Landing on the same node does not mean the same answer: that node served the same file at **~0.6 MB/s through the app one minute and ~12 MB/s the next**, with `curl` from outside the app measuring 10.35 and 12.14 MB/s across the same window. So a slow transfer is worth retrying later, and a single slow download is **not** evidence of anything about the client. Resume from the current offset regardless — it costs nothing and it is what makes the retry cheap.
-- **Nodes the download link did not pick answered for a file, in two probes** (2026-11-29, with `curl`, outside the app). An observation, not a recommendation.
-  A one-byte range request for `jane_vacation_v2.rar` went to 15 node names: each of the 13 tried between `filecache20` and `filecache54` answered `206`, though the download link redirected that file to only one or two of them, and `filecache10` and `filecache60` answered `404`. The numbers of that range not tried say nothing either way. The first megabyte of another file had the same md5 from two nodes.
-  Six seconds of `velinauniform_2a1a8.zip` from six nodes: `filecache35` 0.45 MB/s, `filecache20` 0.7, `filecache52` 1.5, `filecache45` 4.5, `filecache53` 16.3 and `filecache38` 18 (the whole 101 MB in 5.6 s), while `filecache38` had served the same file at 0.25 MB/s earlier that day.
-  GameBanana documents none of this, and node names hard-coded into a client will break. Switching a slow download to another node was considered and is not built; the decision is [`downloads.md`](downloads.md) §5.
+- `jane_vacation_v2.rar` was asked from 15 nodes. The 13 between `filecache20` and `filecache54` gave `206`, though its link led to only one or two of them. `filecache10` and `filecache60` gave `404`. Not every number in between was tried.
+- The first megabyte of another file had the same md5 on two nodes.
+- `velinauniform_2a1a8.zip`, six seconds from each: `filecache35` 0.45 MB/s, `filecache20` 0.7, `filecache52` 1.5, `filecache45` 4.5, `filecache53` 16.3, `filecache38` 18 (all 101 MB in 5.6 s). Earlier that day `filecache38` gave the same file at 0.25 MB/s.
+- **GameBanana documents none of this**, and node names written into a client will stop working.
 
-Our downloader's side of this — the stall timeout, resume policy, socket
-backpressure, and why the transfer runs on a spawned isolate — is in
-[`downloads.md`](downloads.md).
+What this means for a downloader:
+
+- **Never limit the total time.** The 1.24 GB file takes about 25 minutes from a slow node, or longer. Only stop when *no* data has come in for a while.
+- **A slow download is worth trying again later**, from where it stopped. Even the same node can be fast a minute later.
+- **One slow download says nothing about the client.**
 
 ---
 
 ## 9. Sections and categories (how to build a filter tree)
 
-`Game/<id>/ProfilePage` is the root of all navigation.
+**`Game/<id>/ProfilePage` is where navigation starts.**
 
-**`_aSections`** — the site areas for that game (`Mod`, `Sound`, `Wip`, `Thread`,
-`Blog`, `Concept`, `Poll`, `Project`, `Question`, `Contest`, …), each with
-`_sModelName`, `_nItemCount`, `_nCategoryCount`, `_sUrl`. We only care about `Mod`,
-but this is how you'd discover the rest.
+- **`_aSections`** has the areas of a game: `Mod`, `Sound`, `Wip`, `Thread`, `Blog`, `Concept`, `Poll`, `Project`, `Question`, `Contest` and more. Each has `_sModelName`, `_nItemCount`, `_nCategoryCount` and `_sUrl`.
+- **`_aModRootCategories`** has the top mod categories. For ZZZ (2026-08-01):
 
-**`_aModRootCategories`** — the top-level mod categories. For ZZZ (2026-08-01):
-
-| Id | Name | Items | Subcategories |
+| Id | Name | Mods | Subcategories |
 |---|---|---|---|
-| `30305` | Character Skins | 4589 | 67 on 2026-12-02 |
+| `30305` | Character Skins | 4589 | 67 (2026-12-02) |
 | `30702` | Bangboo Skins | 46 | 22 |
 | `29874` | Other/Misc | 259 | 1 |
 | `30395` | UI | 253 | 1 |
 
-Drill into one for its children:
+For what is under one:
 
 ```bash
-curl 'https://gamebanana.com/apiv13/Mod/Categories?_idCategoryRow=30305&_sSort=a_to_z&_nPerpage=50'
+curl 'https://gamebanana.com/apiv13/Mod/Categories?_idCategoryRow=30305&_sSort=a_to_z'
 ```
 
-This returns a **bare array** (no `_aMetadata`) of `_idRow`, `_sName`, `_nItemCount`,
-`_nCategoryCount`, `_sUrl`, `_sIconUrl`, `_bIsObsolete`.
+This gives a **bare array** of `_idRow`, `_sName`, `_nItemCount`, `_nCategoryCount`, `_sUrl`, `_sIconUrl` and `_bIsObsolete`. `_nPerpage` is ignored: all 67 come at 50 and at 5 alike (2026-12-02).
 
-For ZZZ, the children of *Character Skins* **are the character roster** — "Ellen
-Joe" (`30341`), "Hoshimi Miyabi" (`30579`), "Anby Demara" (`30336`) and so on, each
-with a live mod count. That makes it the natural backing for a character filter, and
-a cross-check against our hardcoded roster in `utils/zzz_characters.dart`. Fetch it at
-runtime and cache it — new characters appear with every game patch, and a hardcoded
-copy is exactly what goes stale. Measured on 2026-12-02: 67 children.
+**The children of Character Skins are ZZZ's characters**: "Ellen Joe" (`30341`), "Hoshimi Miyabi" (`30579`), "Anby Demara" (`30336`) and so on, each with its number of mods. New ones come with every game update, so fetch the list and cache it.
 
-`_nPerpage` is ignored here: the 67 children come back whole at `_nPerpage=50` and at `_nPerpage=5` alike (measured 2026-12-02), so the list needs no paging.
+**An agent made of several characters has a level more.** Sunbringer (`52084`, with `_nCategoryCount` 3) has a category for each member: "Eldreda Sunbringer" (`52085`), "Lindverne Sunbringer" (`52086`) and "Dracaene Sunbringer" (`52087`). So a mod's category isn't always a direct child of Character Skins. To know its agent, also fetch the children of each child with a `_nCategoryCount` above zero, and look the mod's own category up in that tree. How each response names it is in [§5](#three-spellings-of-category).
 
-**Character Skins is two levels deep for an agent with members.** One child has children of its own, Sunbringer (`52084`, `_nCategoryCount` 3), with one category per member: "Eldreda Sunbringer" (`52085`), "Lindverne Sunbringer" (`52086`) and "Dracaene Sunbringer" (`52087`), each `<member> <agent>`.
-So a mod's agent is not always the child of Character Skins that its category is: a mod filed under "Eldreda Sunbringer" has Sunbringer as its parent. The app fetches Character Skins' children, then the children of each that has `_nCategoryCount` above zero, and looks a mod's own category id up in that tree (`characterSkinsTreeProvider`, `services/gamebanana/character_skins_tree.dart`; [`agent-members.md`](agent-members.md) §5).
-How each response names a member mod's category is under [Three spellings of "category"](#three-spellings-of-category).
-
-> **A local list of character *names* cannot drive this filter.** `Generic_Category`
-> accepts a category id and nothing else — `Generic_Name` filters the mod's *title*,
-> not its category ([§4](#4-sorting-and-filtering)). So filtering by character
-> requires the ids from this endpoint; a name list can only produce filter values the
-> API refuses.
-> Filtering offline therefore means **persisting the fetched id↔name mapping**, not
-> keeping a static roster.
+**Filtering by character needs the category's id**, because `Generic_Category` takes nothing else, and `Generic_Name` looks at a mod's title ([§4](#4-sorting-and-filtering)). A list of names isn't enough. To have the filter ready offline, save the ids with the names.
 
 ---
 
 ## 10. The legacy Core API
 
-Documented at <https://api.gamebanana.com/>. Weaker for browsing (3 sorts, 1 filter),
-but genuinely useful for two things.
+Documented at <https://api.gamebanana.com/>. It is weak for browsing, and good for two things.
 
-**It describes itself.** These endpoints answer "what can I ask for?" — for *this*
-API, which is the important caveat. apiv13 has no equivalent, and the two surfaces do
-not overlap: `AllowedSorts` here returns `["id", "name", "udate"]` while apiv13
-accepts seven `Generic_*` aliases that appear in no such list, and `AllowedFilters`
-returns only `["userid"]` against apiv13's three filters. So this is a useful
-cross-check and a weak one — do **not** read an absence here as proof of absence in
-apiv13 ([§4](#4-sorting-and-filtering) flags exactly that trap).
+**It lists what you can ask for**, though only for *itself*:
 
 ```bash
 curl 'https://api.gamebanana.com/Core/Item/Data/AllowedItemTypes'
@@ -1093,126 +780,78 @@ curl 'https://api.gamebanana.com/Core/List/Section/AllowedSorts?itemtype=Mod'
 curl 'https://api.gamebanana.com/Core/List/Section/AllowedFilters?itemtype=Mod'
 ```
 
-**It's a field-picker**, so you can fetch exactly one thing:
+The last two give `["id", "name", "udate"]` and `["userid"]`. apiv13's sorts and filters are in neither, so **what is missing here may still exist there**.
+
+**It returns exactly the fields you name:**
 
 ```bash
 curl 'https://api.gamebanana.com/Core/Item/Data?itemtype=Mod&itemid=698834\
 &fields=name,Files().aFiles(),Nsfw().bIsNsfw()&format=json_min'
 ```
 
-Notes: results come back as a **positional array matching your `fields` order** (not
-an object), method-style fields end in `()`, and `Files().aFiles()` returns the same
-file objects as apiv13 — md5 included — but **keyed by file id** rather than as a
-list. `Nsfw().bIsNsfw()` is a plain boolean, which is occasionally handier than
-interpreting `_sInitialVisibility`.
+- The answer is an **array in the order of `fields`**, and not an object.
+- Fields that are methods end in `()`.
+- `Files().aFiles()` gives the same file records as apiv13, md5 included, but **keyed by file id**.
+- `Nsfw().bIsNsfw()` is a plain yes or no, sometimes handier than `_sInitialVisibility`.
 
-Other bits it offers: `Core/List/New` (newest submissions), `Core/Member/Identify`,
-`Core/Item/IdentifyById`, and RSS feeds under `Rss/`.
+It also has `Core/List/New` (newest submissions), `Core/Member/Identify`, `Core/Item/IdentifyById`, and RSS feeds under `Rss/`.
 
 ---
 
 ## 11. Gotchas
 
-Collected so nobody rediscovers them:
+**Things that look right and aren't, or fail without an error:**
 
-- **Unrecognised top-level parameters are silently ignored, not rejected.** This is
-  the most dangerous gotcha here, because it makes a *successful* response look like
-  confirmation. `_sPeriod`, `_nPeriod`, `_sTimePeriod`, `_sRange` and `_sDateRange`
-  all returned `200` on `Mod/Index` with byte-identical results — the parameters do
-  not exist. Only `_aFilters[…]` keys are validated (`UNKNOWN_FILTER`), and only
-  `_sSort` values (`UNKNOWN_SORT`). **Never conclude a parameter works because the
-  request succeeded** — change it and check the results actually differ.
-  (Re-confirmed on apiv13: two junk params produced a byte-identical body, while a
-  junk `_aFilters` key still errored.)
-- **`_nPerpage` limits differ per endpoint** — 50 on `Index`/`Subfeed` (hard error
-  above), **15 on Search, silently**. Always read `_aMetadata._nPerpage` back. Some
-  endpoints (`TopSubs`) ignore it entirely.
-- **`Generic_Newest` sorts by *submission* date, so actively-updated mods sink.** And
-  the site's default "ripe" order is not available on either API, so a client's
-  listing cannot match what the user sees on gamebanana.com
-  ([§4](#4-sorting-and-filtering)).
-- **`Mod/Categories` fails without `_sSort`**, because its internal default is a value
-  it rejects. Send `a_to_z` or `count`.
-- **`_csvProperties` only works on `Multi`.** `Index` ignores it.
-- **Search takes `_idGameRow`; `Index` takes `_aFilters[Generic_Game]`.** Same idea,
-  different spelling, no overlap.
-- **`Util/Search/Results` is not a title search.** It matches any single word in any
-  field, so one exact title returned 714 mods. A title lookup is `Index`'s
-  `Generic_Name` filter, and its value needs the `contains,` operator prefix
-  ([§3](#three-ways-to-look-a-mod-up-by-name)).
-- **Some endpoints return a bare array** (`Multi`, `Mod/Categories`) instead of the
-  `_aMetadata`/`_aRecords` envelope. Don't write one generic response parser and
-  assume it fits all.
-- **Listing records omit `_nDownloadCount` and `_aContentRatings`.** A card's download count takes a `Mod/Multi` beside the listing, and the reason a mod is flagged is on its profile alone ([§5](#5-the-mod-object)).
-- **`_aPreviewContent` has two container spellings**: `screenshots` (array) on a
-  profile, `screenshot` (single object) on every listing. Reading one key gives an
-  *empty gallery*, not an error, so this fails silently ([§5](#images)).
-- **A listing carries only the cover on apiv13** — 50 images across 50 records, where
-  apiv11 sent 420. The gallery is profile-only now.
-- **One url answers with two sets of headers.** Fresh from the origin it is `application/json; charset=UTF-8` with no `cache-control`; from Cloudflare's edge copy it is `text/html; charset=UTF-8` with `public, max-age=600`, on every route and API version. Parse by content and keep a client TTL of the client's own ([§2](#caching-and-rate-limits)).
-- **An unknown *route* returns `200` + HTML on apiv13**, not `404` + `NO_SUCH_ROUTE`
-  JSON, so it reaches a JSON client as a parse error. A missing *mod id* is
-  unchanged (`404` + `NO_SUCH_RECORD`) ([§2](#errors)).
-- **Never fabricate a variant filename.** apiv13 names thumbnails by a hash unrelated
-  to `_sFile`, so a variant that wasn't published cannot be constructed — and the
-  ladder is not uniform: covers carry 220/530, secondary images only 100
-  ([§5](#images)).
-- **`_sFileNNNSfw` is a censored *substitute*, not another size.** A key-scanning
-  variant parser that accepts it will serve the pixelated image to users who asked to
-  see everything ([§7](#7-nsfw-and-content-ratings)).
-- **"Category" has three key names** and no response carries more than two; only the
-  profile's `_aCategory` has an `_idRow`, and a listing hides the id inside
-  `_sProfileUrl` ([§5](#three-spellings-of-category)).
-- **`_sVersion` is often null on every file of a mod, with the version written into
-  `_sDescription`** — the field that otherwise means "variant". Never sort files by
-  version string, and never auto-pick among several files
-  ([§6](#6-files--_afiles-and-_aarchivedfiles)).
-- **`_aPreviewMedia` and `_sType` no longer exist**, and `_wFileNNN` is gone with
-  them. Code written against apiv11's image shape reads an apiv13 response as having
-  *no images at all* rather than failing ([§5](#images)).
-- **`_aArchivedFiles` is absent rather than `[]`** when nothing is archived, so null
-  ("not requested") and empty ("none exist") are both real and mean different things.
-- **A file id does not lead back to its mod.** `File/<id>` returns the whole file
-  record and no owner, `File/Multi` recognises no mod-shaped property, and a File's
-  `_sProfileUrl` is the broken `gamebanana.com//<id>`. A pasted `/dl/` link is only
-  resolvable once you already know the mod
-  ([§6](#a-file-id-cannot-be-turned-back-into-a-mod-id)).
-- **An id means nothing without its model.** Wip 104523 and Mod 104523 are unrelated submissions, and asking `Mod/` for a WIP's id returns `200` with the wrong mod rather than an error. `TopSubs` mixes models, so read `_sModelName` before `_idRow` ([§3.2](#32-wips--wip)).
-- **`_sText` is HTML**, while our own sidecar descriptions are markdown. Convert on
-  import; don't dump raw HTML into a markdown widget.
-- **`_aTags` is strings on a listing and `{_sTitle, _sValue}` objects on a profile.**
-  A parser that handles only the string form returns a profile's tags as *empty*
-  rather than throwing, which is invisible until someone counts
-  ([§5](#_atags-has-two-shapes)).
-- **`_ts…` of `0` means never.** `_nStatus` is a string.
-- **A root-category filter includes subcategories**, so counts won't exactly match
-  `_nItemCount` (4591 vs 4589 for ZZZ Character Skins — close, not equal).
-- **Download speed is a property of the CDN node, not of your connection.** Node choice was stable per filename in one session and moved between nodes for most files in another, so a slow file may stay slow across retries or land on a faster node. Don't read a 0.8 MB/s transfer as a bug in the client ([§8](#8-downloading-a-file)).
-- **No `Content-Disposition` on downloads.** The filename only exists in `_sFile`.
-- **Errors never list valid values.** If something is "not recognized", consult
-  [§4](#4-sorting-and-filtering) rather than guessing; the guess-rate is low.
-- **No `/apidocs` for apiv13.** The surface is discoverable only by probing, which is
-  a standing argument for keeping our client's surface small: every endpoint and field
-  we depend on is one more thing that can change without warning.
+- **An unknown parameter is ignored** and the request succeeds. Check that the results change ([§2](#request-parameters)).
+- **A wrong model gives a wrong mod.** A WIP's id sent to `Mod/` gives `200` and an unrelated mod. In `TopSubs`, read `_sModelName` before `_idRow` ([§3.2](#32-wips--wip)).
+- **Images are under `screenshots` on a profile and `screenshot` in a list.** The wrong key gives no images ([§5](#images)).
+- **Tags are objects on a profile and text in a list.** The wrong shape gives no tags ([§5](#_atags-has-two-shapes)).
+- **A withheld mod is empty in `Mod/Multi`**, with `_bIsWithheld: false` ([§3](#bulk--modmulti)).
+- **`_aFiles` in `Mod/Multi` includes archived files.** Read `_bIsArchived` ([§3](#bulk--modmulti)).
+- **`_aArchivedFiles` is absent when there are none** ([§6](#6-files--_afiles-and-_aarchivedfiles)).
+- **Search gives 15 per page at most**, whatever you ask, and matches single words ([§3](#search--utilsearchresults)).
+- **`Index` ignores `_csvProperties`.** Only `Multi` uses it.
+- **`_sFile220Sfw` is a censored image and not another size** ([§7](#7-nsfw-and-content-ratings)).
+- **`_bHasFiles` isn't reliable** ([§5](#5-the-mod-object)).
+- **A `200` can be empty**, or HTML when the route doesn't exist ([§2](#errors)).
+- **JSON can come as `text/html`** ([§2](#caching-and-rate-limits)).
+
+**Easy to get wrong:**
+
+- **`Generic_Newest` is by first publication**, so updated mods sink. The site's own order isn't available ([§4](#4-sorting-and-filtering)).
+- **`Mod/Categories` fails without `_sSort`** ([§4](#_ssort-on-modcategories)).
+- **Search takes `_idGameRow` and `Index` takes `_aFilters[Generic_Game]`.**
+- **`Generic_Name` needs `contains,` or `equals,`** in front ([§4](#the-name-filter)).
+- **Three endpoints return a bare array** ([§2](#pagination)).
+- **A list lacks the download count, the ratings, the files and all images but the cover** ([§5](#which-fields-a-listing-actually-omits)).
+- **"Category" has several names**, and a list hides its id in an address ([§5](#three-spellings-of-category)).
+- **A category filter includes its subcategories** ([§4](#a-category-filter-includes-the-subcategories)).
+- **Never make up the name of an image size** ([§5](#the-ladder-is-not-uniform-and-cannot-be-reconstructed)).
+- **Never sort files by version, or pick one of several** ([§6](#_sversion-and-_sdescription-are-not-reliably-version-vs-variant)).
+- **A file's id doesn't lead to its mod** ([§6](#a-file-id-cannot-be-turned-back-into-a-mod-id)).
+- **`_sText` is HTML.** Convert it before showing it as markdown.
+- **A `_ts…` of `0` means never, and `_nStatus` is a string** ([§2](#field-name-prefixes-are-types)).
+- **A slow download is usually the server** ([§8](#throughput-is-per-node-and-some-nodes-are-badly-degraded)).
+- **Errors never list the allowed values.** Use [§4](#4-sorting-and-filtering), since guesses are rarely right.
+
+**Nothing here is promised by GameBanana.** Every endpoint and field a client depends on can change without warning, so use as few as possible.
 
 ### Re-verifying this document
 
-Every claim above came from a `curl` against the live API. To re-check after an API
-change, the highest-value probes are: a bogus `_sSort` and a bogus `_aFilters[…]` key
-(confirms the error shape), `_nPerpage=100` (confirms the cap), one
-`Mod/<id>/ProfilePage` (confirms field names), and a ranged `GET` on a `/dl/` link
-(confirms downloads are still open and resumable):
+**After a change in the API, try these first:**
+
+- a made-up `_sSort` and a made-up `_aFilters[…]` key, for the error format;
+- `_nPerpage=100`, for the limit;
+- one `Mod/<id>/ProfilePage`, for the field names;
+- a part of a file from a `/dl/` link, for downloading and resuming:
 
 ```bash
-# resume still works? expect: 206 + "content-range: bytes 1000-.../<total>"
+# expect: 206 + "content-range: bytes 1000-.../<total>"
 curl -sSI -L -r 1000-2000 'https://gamebanana.com/dl/1770254' \
   -H 'User-Agent: zzz-mod-manager/2.0' | grep -Ei 'HTTP/|content-range|etag'
 ```
 
-**Add one probe for the version itself**, since a new one arrives with no
-announcement beyond a blog post — walk the numbers until a `404` marks the ceiling,
-then diff the top-level keys of one `ProfilePage` against the version below it. That
-is exactly how the v11 → v13 difference was found, and it is two commands:
+**Then look for a new version**, which is only ever announced in a blog post. Go up until a `404`, and compare the keys of one profile with those of the version before:
 
 ```bash
 for v in 13 14 15; do
@@ -1224,5 +863,4 @@ diff <(curl -s https://gamebanana.com/apiv11/Mod/698834/ProfilePage | python3 -c
      <(curl -s https://gamebanana.com/apiv13/Mod/698834/ProfilePage | python3 -c 'import json,sys;print("\n".join(sorted(json.load(sys.stdin))))')
 ```
 
-The download numbers in [§8](#8-downloading-a-file) are the perishable ones — node health changes, and the size distribution drifts as mods are uploaded.
-The *structural* claims (range support, redirect count, ETag stability, and whether node assignment is per file, which two sessions disagree on) are the ones worth re-testing before trusting §8 again.
+**The speeds and sizes in [§8](#8-downloading-a-file) go out of date soonest.** Before relying on §8, try its other claims again: `Range` support, the number of redirects, the same `ETag` everywhere, and whether a file keeps its node, on which two sessions disagree.
