@@ -343,6 +343,48 @@ void main() {
       expect(prepared.questions, isEmpty);
       expect(prepared.placement.mapping, {'patch.dds': 'textures/patch.dds'}, reason: 'by basename, onto the base layout');
     });
+
+    group('a patch layer whose archive has several folders', () {
+      Future<UpdateRequest> patched() async {
+        temp.write(modName, 'Textures/Patch.dds', 'v1');
+        final mod = await installed(
+          origin: recordedOrigin(patches: [
+            patchFixture(modId: patchId, files: const [InstalledFile(path: 'Textures/Patch.dds', role: InstalledFileRole.added)]),
+          ]),
+        );
+        return requestFor(mod, placeAsPatch: true, remoteModId: patchId, fileId: 3);
+      }
+
+      Future<FoldersQuestion> asked(UpdateRequest request, Map<String, String> files) async =>
+          ((await prepare(request, zip('patch.zip', files))) as UpdateAsks).question as FoldersQuestion;
+
+      test('asks which one, and the answer places that folder without unpacking again', () async {
+        final request = await patched();
+        final question = await asked(request, {'White/Patch.dds': 'white', 'Black/Patch.dds': 'black'});
+        expect([for (final choice in question.choices) choice.name], unorderedEquals(['White', 'Black']));
+        expect(temp.read(modName, 'Textures/Patch.dds'), 'v1');
+
+        for (final choice in question.choices) {
+          final result = await prepare(request, File('unused.zip'), foldersAnswer: question.answer([choice.path]));
+          expect((result as PreparedPatch).source.path, choice.path);
+        }
+        expect(unpacks, hasLength(1));
+        expect(calls, ['unpacked', 'previewing']);
+      });
+
+      test('asks about a folder of pictures beside the patch too', () async {
+        final question = await asked(await patched(), {'Fix/Patch.dds': 'v2', 'Previews/shot.png': 'png'});
+        expect([for (final choice in question.choices) choice.name], unorderedEquals(['Fix', 'Previews']));
+      });
+
+      test('asks again when the answer is not one folder', () async {
+        final request = await patched();
+        final question = await asked(request, {'White/Patch.dds': 'white', 'Black/Patch.dds': 'black'});
+        final both = question.answer([for (final choice in question.choices) choice.path]);
+        final again = await prepare(request, File('unused.zip'), foldersAnswer: both);
+        expect((again as UpdateAsks).question, isA<FoldersQuestion>());
+      });
+    });
   });
 
   group('writeUpdate', () {

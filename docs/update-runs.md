@@ -285,6 +285,7 @@ A mod that One at a time turned off during its write isn't mentioned: the write 
 |---|---|
 | The archive's password | The password window ([`downloads.md`](downloads.md) §12), again after a wrong one |
 | Which of the archive's folders is the mod: nothing is recorded and there are several, or the record no longer matches | The folders window |
+| Which one folder is the patch: the file is for a patch, and its archive has several | The folders window, with one pick |
 | Where a download shaped like a patch goes | The patch window |
 | The folder holds a patch nothing records, which the update would remove | A small window, or Update anyway on the panel's row |
 
@@ -335,6 +336,12 @@ Answer on the Needs you card opens the oldest question. For an install's "alread
 ### The folders question
 
 **Nothing is ticked for the user.** Folders have hints, such as having the mod's name or holding only images, but a hint ticks nothing: that would be a guess that writes. The ticked folders together replace what the mod has. An install's folders window ticks nothing either.
+
+**For a patch's own update, only one folder can be picked**, and it replaces what the patch put in the mod. Two versions of a patch hold files of the same names, so the second would go over the first unseen.
+
+- **It is asked at every update whose archive has several folders.** A patch's record doesn't say which folder it came from.
+- **A folder of pictures counts as well.** Placed as the patch, it would take the patch's own files out, since the new version doesn't ship them.
+- **A patch put in as several folders together can't be updated whole this way.** That is rare: it only happens with a base fetched along with the patch, or through Make this a patch for….
 
 ### While nobody is looking
 

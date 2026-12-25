@@ -217,7 +217,12 @@ String updateQuestionText(AppLocalizations loc, DownloadJob job, {int folderCoun
     UpdateWait(passwordFailed: true) => loc.t('downloads.question.password_wrong'),
     UpdateWait(question: UpdateQuestionKind.password) || null => loc.t('downloads.question.password'),
     UpdateWait(question: UpdateQuestionKind.folders) => loc.plural(
-        reinstall ? 'downloads.update.question.reinstall_folders' : 'downloads.update.question.folders', folderCount,
+        job.update!.primary.isPatchLayer
+            ? 'downloads.update.question.patch_folders'
+            : reinstall
+                ? 'downloads.update.question.reinstall_folders'
+                : 'downloads.update.question.folders',
+        folderCount,
         params: {'count': '$folderCount'}),
     UpdateWait(question: UpdateQuestionKind.patchShaped) => loc.t(
         reinstall ? 'downloads.update.question.reinstall_patch_shaped' : 'downloads.update.question.patch_shaped'),

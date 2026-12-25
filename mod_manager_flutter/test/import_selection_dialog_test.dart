@@ -400,6 +400,47 @@ void main() {
     });
   });
 
+  group('update of a patch', () {
+    final pastel = ModInfo(id: 'PastelBurnice', name: 'Pastel Burnice', characterId: 'burnice', isActive: true);
+    final question = FoldersUpdate(archiveName: 'Glow.zip', mod: pastel, patch: true);
+    // Each holds an .ini, which for a mod's own folders is what lets several be ticked.
+    final choices = [hood, down, previews];
+
+    int picked(WidgetTester tester) =>
+        tester.widgetList<ChoiceRadio>(find.byType(ChoiceRadio)).where((radio) => radio.selected).length;
+
+    testWidgets('nothing is picked, only one folder can be, and it replaces the patch and not the mod', (tester) async {
+      final answers = await open(tester, question, choices);
+      expect(find.byType(ChoiceCheck), findsNothing);
+      expect(find.byType(ChoiceRadio), findsNWidgets(3));
+      expect(picked(tester), 0);
+      expect(primary(tester).onPressed, isNull);
+      expect(find.text('Pick the folder to use'), findsOneWidget);
+      expect(find.textContaining('replaces what this patch put in Pastel Burnice'), findsOneWidget);
+      expect(find.textContaining('replace what Pastel Burnice has now'), findsNothing);
+      expect(find.textContaining('Pick the version you want'), findsNothing, reason: 'every folder has a round button');
+
+      await tester.tap(find.text('${hood.name}/'));
+      await tester.pump();
+      await tester.tap(find.text('${down.name}/'));
+      await tester.pump();
+      expect(picked(tester), 1);
+      expect(find.text('Updates the patch in Pastel Burnice'), findsOneWidget);
+
+      await tester.tap(find.text('Update Pastel Burnice'));
+      await tester.pumpAndSettle();
+      expect(answers.single!.given!.folders, [down.path]);
+    });
+
+    testWidgets('fits the narrowest window, in Ukrainian too', (tester) async {
+      for (final locale in [const Locale('en'), const Locale('uk')]) {
+        await open(tester, question, choices, surfaceSize: const Size(480, 900), locale: locale);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+  });
+
   group('versions of one patch', () {
     FolderSummary folder(String name, Set<String> files, {String? ini}) =>
         FolderSummary(path: '/v/$name', files: files.length, images: 0, bytes: 1, firstIni: ini, assetNames: files);

@@ -1244,6 +1244,42 @@ void main() {
       expect(kept.unpacked, same(unpack), reason: 'the archive is not unpacked twice');
     });
 
+    testWidgets("a patch's folders question opens the window for one folder", (t) async {
+      final container = seeded(
+        [landed(1, 10, mods: [patchOf('mod1', 700)])],
+        library: [ModInfo(id: 'mod1', name: 'Pastel Burnice', characterId: 'burnice', isActive: true)],
+      );
+      await host(t, container);
+      const unpack = UpdateUnpacked(root: null, folders: ['/tmp/x/White', '/tmp/x/Black'], archiveMd5: null);
+      stages.answers(
+        1,
+        const UpdateStageAsks(
+          UpdateWait(UpdateQuestionKind.folders),
+          prepared: UpdateRunKept(
+            unpacked: unpack,
+            foldersQuestion: FoldersQuestion(
+              problem: UpdateLayoutProblem.layoutUnknown,
+              unpacked: unpack,
+              choices: [
+                UpdateFolderChoice(path: '/tmp/x/White', name: 'White'),
+                UpdateFolderChoice(path: '/tmp/x/Black', name: 'Black'),
+              ],
+            ),
+          ),
+        ),
+      );
+      await frames(t);
+      await answer(t, container, 1);
+      expect(find.text('Pick the folder to use'), findsOneWidget);
+      await t.tap(find.text('White/'));
+      await t.pump();
+      await t.tap(find.text('Black/'));
+      await t.pump();
+      await t.tap(find.widgetWithText(FilledButton, 'Update Pastel Burnice'));
+      await frames(t);
+      expect((stages.preparedWith.last! as UpdateRunKept).pickedFolders, ['/tmp/x/Black']);
+    });
+
     testWidgets("a reinstall's folders question names the reinstall, and its pick goes back the same way", (t) async {
       final container = seeded(
         [updateJob(1, state: DownloadJobState.downloaded, size: 10 * mb, kind: UpdateKind.reinstall)],

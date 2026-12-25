@@ -45,7 +45,7 @@ The folder itself is never moved or replaced. That gives three things for free:
 
 **Only a recorded patch comes back.** A patch usually replaces files: its `.ini` or texture has the same name as the mod's own. A folder with a patch in it therefore looks like any other, and only the patch's record of the files it wrote tells the two apart. After the new base is in, those files are copied back from the snapshot ([§6](#base-first-then-patch--for-both-halves-of-a-mixed-folder)). A recorded file the user had deleted is named and not restored.
 
-**A patch's own update doesn't wipe**, since the base has to stay. `UpdateApplier.applyPatchInto` writes file by file:
+**A patch's own update doesn't wipe**, since the base has to stay. It takes one folder of the archive, and asks which when there are several ([`update-runs.md`](update-runs.md#the-folders-question)). `UpdateApplier.applyPatchInto` writes file by file:
 
 - **Each file goes where the patch's version belongs.** That is the folder when the patch is the topmost layer with that path. When another patch above it has the path too, it is this patch's own store ([§5](#every-layers-own-version-is-kept-in-the-folder)), so updating a lower patch never writes over the one on top.
 - **Files the last version recorded and the new one doesn't ship come out** (`dropped_files.dart`), the way Take out does it ([§6](#taking-a-patch-back-out)). This compares two lists and guesses nothing.

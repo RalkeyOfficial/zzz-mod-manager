@@ -181,6 +181,48 @@ void main() {
       expect(temp.read(modName, 'Ellen.ini'), ini);
     });
 
+    test("which folder a patch's own update is, and the write takes only the picked one", () async {
+      temp.write(modName, 'Glow.dds', 'glow v1');
+      await installed(
+        recorded: origin(patches: [
+          patchFixture(
+            modId: 700,
+            fileId: 20,
+            files: const [InstalledFile(path: 'Glow.dds', role: InstalledFileRole.added)],
+          ),
+        ]),
+      );
+      final job = landed(
+        zip('glow.zip', {'White/Glow.dds': 'white', 'Black/Glow.dds': 'black'}),
+        mods: [patchOf(modName, 700, heldFileId: 20)],
+      );
+      final asks = await prepareUpdateJob(container, job) as UpdateStageAsks;
+      addTearDown(() => deleteKept(asks.prepared));
+      expect(asks.wait.question, UpdateQuestionKind.folders);
+      expect(temp.read(modName, 'Glow.dds'), 'glow v1');
+
+      // Each answer in turn, so a write that ignores the pick can't pass by the order the disk lists the folders in.
+      final kept = asks.prepared! as UpdateRunKept;
+      for (final (name, content) in [('White', 'white'), ('Black', 'black')]) {
+        await temp.writeOrigin(modName, origin(patches: [
+          patchFixture(
+            modId: 700,
+            fileId: 20,
+            files: const [InstalledFile(path: 'Glow.dds', role: InstalledFileRole.added)],
+          ),
+        ]));
+        final folder = kept.foldersQuestion!.choices.firstWhere((choice) => choice.name == name).path;
+        final ready = await prepareUpdateJob(container, job.copyWith(prepared: kept.withPickedFolders([folder])));
+        final written = await writeUpdateJob(container, unpacked(job, ready as UpdateStageReady));
+        expect((written as UpdateStageWritten).outcome, JobOutcome.updated);
+        expect(temp.read(modName, 'Glow.dds'), content);
+        expect(temp.read(modName, 'Body.dds'), 'v1', reason: 'the mod under the patch stays');
+        final recorded = (await service.readModOrigin(modName))!;
+        expect(recorded.patches.single.fileId, 2);
+        expect(recorded.base!.fileId, 1);
+      }
+    });
+
     test('a patch in the folder that nothing records', () async {
       await installed(recorded: origin(patches: [patchFixture(fileId: 9)]));
       final result = await prepareUpdateJob(container, landed(plainZip()));

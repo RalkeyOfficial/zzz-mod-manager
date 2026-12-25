@@ -3,6 +3,7 @@
 /// An install's makes new mods: the folders ticked, whether they are one mod or each its own, and each mod's name and character.
 /// An update's fills one mod that already exists: there is nothing to name and no separate mods, the ticked folders replace what the mod has, together,
 /// and the mod keeps its name, its character and whether it is on (`docs/update-runs.md` §6).
+/// An update of a patch over that mod takes one folder, which replaces what the patch put there.
 ///
 /// Nothing is ticked for the user in either. The hints beside a folder are guesses from what is inside it and decide nothing.
 library;
@@ -74,7 +75,7 @@ final class FoldersInstall extends FoldersContext {
   final Set<String> takenNames;
 }
 
-/// An update of [mod]: the ticked folders replace what it has, together.
+/// An update of [mod]: the ticked folders replace what it has, together, or for a [patch] over it the one picked replaces the patch.
 final class FoldersUpdate extends FoldersContext {
   const FoldersUpdate({
     super.archiveName,
@@ -82,6 +83,7 @@ final class FoldersUpdate extends FoldersContext {
     this.current,
     this.heldFileDate,
     this.reinstall = false,
+    this.patch = false,
   });
 
   final ModInfo mod;
@@ -94,6 +96,9 @@ final class FoldersUpdate extends FoldersContext {
 
   /// Writing the file the mod holds again: the question of a reinstall's job.
   final bool reinstall;
+
+  /// The file is for a patch over [mod], so one folder can be picked.
+  final bool patch;
 }
 
 /// Opens the folders window over [choices], each summarised in [summaries] by its path.
@@ -133,9 +138,13 @@ class _FoldersModalState extends State<FoldersModal> {
   final Set<String> _ticked = <String>{};
   bool _combine = false;
 
-  /// The folders that are versions of one patch, of which one can be picked ([patchVersionsOf]).
-  late final Map<String, Set<String>> _versions =
-      patchVersionsOf([for (final choice in widget.choices) ?widget.summaries[choice.path]]);
+  /// The folders that can't be ticked together, each with the others: versions of one patch ([patchVersionsOf]), or every folder for a patch's own update.
+  late final Map<String, Set<String>> _versions = _patch
+      ? {
+          for (final choice in widget.choices)
+            choice.path: {for (final other in widget.choices) if (other.path != choice.path) other.path},
+        }
+      : patchVersionsOf([for (final choice in widget.choices) ?widget.summaries[choice.path]]);
   late final TextEditingController _name = TextEditingController(
     text: switch (widget.question) {
       FoldersInstall(:final defaultCombinedName) => defaultCombinedName,
@@ -159,6 +168,11 @@ class _FoldersModalState extends State<FoldersModal> {
   }
 
   bool get _update => widget.question is FoldersUpdate;
+
+  bool get _patch => switch (widget.question) {
+        FoldersUpdate(:final patch) => patch,
+        FoldersInstall() => false,
+      };
 
   List<_NameRow> get _rows {
     final question = widget.question;
@@ -223,9 +237,11 @@ class _FoldersModalState extends State<FoldersModal> {
       FoldersUpdate(:final mod, :final reinstall) => (
           loc.t(reinstall ? 'mods.folders.skip_reinstall' : 'mods.folders.skip_update'),
           loc.t(reinstall ? 'mods.folders.reinstall_mod' : 'mods.folders.update_mod', params: {'mod': mod.name}),
-          count == 0
-              ? loc.t('mods.folders.update_status_none')
-              : loc.plural('mods.folders.update_status', count, params: {'count': '$count', 'mod': mod.name}),
+          switch (count) {
+            0 => loc.t(_patch ? 'mods.folders.patch_status_none' : 'mods.folders.update_status_none'),
+            _ when _patch => loc.t('mods.folders.patch_status', params: {'mod': mod.name}),
+            _ => loc.plural('mods.folders.update_status', count, params: {'count': '$count', 'mod': mod.name}),
+          },
         ),
       FoldersInstall() => (
           loc.t('mods.folders.dont_install'),
@@ -266,14 +282,14 @@ class _FoldersModalState extends State<FoldersModal> {
             caption: loc.t('mods.folders.caption_hints'),
             child: _folderGroup(context),
           ),
-          if (_versions.isNotEmpty)
+          if (_versions.isNotEmpty && !_patch)
             Text(
               loc.t('mods.folders.versions_note'),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(color: ZenithPalette.of(context).text2, height: 1.6),
             ),
           if (question case FoldersUpdate(:final mod))
             Text(
-              loc.t('mods.folders.update_note', params: {'mod': mod.name}),
+              loc.t(_patch ? 'mods.folders.patch_note' : 'mods.folders.update_note', params: {'mod': mod.name}),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(color: ZenithPalette.of(context).text2, height: 1.6),
             ),
           if (question is FoldersInstall) ..._installAs(context, rows, problems),

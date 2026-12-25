@@ -1120,8 +1120,10 @@ class _DownloadQueueHostState extends ConsumerState<DownloadQueueHost> {
             choices: [for (final choice in question.choices) ImportFolderChoice(path: choice.path, name: choice.name)],
             modsPath: modsPath,
             archiveName: job.file.file ?? job.result?.requestedName,
-            heldFileDate: container.read(modUpdateChecksProvider)[mod.id]?.installedFile?.dateAdded,
+            // The window shows the whole mod folder beside it, which a patch's file date says nothing about.
+            heldFileDate: pick.isPatchLayer ? null : container.read(modUpdateChecksProvider)[mod.id]?.installedFile?.dateAdded,
             reinstall: job.isReinstall,
+            patch: pick.isPatchLayer,
           ),
         );
         if (!opened) return false;

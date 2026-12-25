@@ -126,6 +126,7 @@ List<ImportFolderChoice> folderChoicesOf(
 ///
 /// An update always lands in the one folder it is for, so there is no separate-or-combined choice and nothing to name.
 /// Nothing is ticked: a folder named like the mod's own, or like one its record names, or like the file, says so as a hint, and a guess never ticks.
+/// With [patch] the update is of a patch over [mod], and one folder can be picked.
 /// [modsPath] is the library folder, for what the mod holds now; [archiveName] is the update's file name, and [heldFileDate] the upload date of the file the mod holds.
 /// Declined is Skip this update, and null a window closed without an answer.
 Future<WindowAnswer<ImportPlan>?> pickUpdateFolders(
@@ -136,6 +137,7 @@ Future<WindowAnswer<ImportPlan>?> pickUpdateFolders(
   String? archiveName,
   DateTime? heldFileDate,
   bool reinstall = false,
+  bool patch = false,
 }) async {
   final current = modsPath == null ? null : path.join(modsPath, mod.id);
   final summaries = await summariseFolders([?current, for (final choice in choices) choice.path]);
@@ -148,6 +150,7 @@ Future<WindowAnswer<ImportPlan>?> pickUpdateFolders(
       current: current == null ? null : summaries.first,
       heldFileDate: heldFileDate,
       reinstall: reinstall,
+      patch: patch,
     ),
     choices: choices,
     summaries: {for (final summary in summaries.skip(current == null ? 0 : 1)) summary.path: summary},

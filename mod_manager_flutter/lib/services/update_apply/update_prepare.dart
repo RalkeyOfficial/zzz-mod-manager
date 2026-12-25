@@ -112,6 +112,7 @@ final class PasswordQuestion extends UpdateQuestion {
 }
 
 /// Which of the archive's folders is this mod: nothing is recorded about how it was installed and the archive has more than one ([UpdateLayoutProblem.layoutUnknown]), or something is recorded and the archive no longer matches it ([UpdateLayoutProblem.layoutChanged]).
+/// For a patch layer it is which one folder is the patch, asked whenever the archive has more than one, since a patch's record names no folder ([UpdateLayoutProblem.layoutUnknown]).
 ///
 /// [unpacked] is the unpack the question was found in, which the answer ([FoldersAnswer]) hands back so the archive is not unpacked twice.
 final class FoldersQuestion extends UpdateQuestion {
@@ -347,7 +348,7 @@ Future<UpdatePrepareResult> prepareUpdate(
 
   if (request.placeAsPatch) {
     if (foldersAnswer == null) onPreviewing?.call();
-    return _preparePatch(request, unpack);
+    return _preparePatch(request, unpack, folders: foldersAnswer?.folders ?? folders);
   }
 
   final services = await updateServicesFor(container);
@@ -369,8 +370,7 @@ Future<UpdatePrepareResult> prepareUpdate(
     preview = await previewWith(request.mod.origin?.ingest);
     final problem = preview.layout.problem;
     if (problem == UpdateLayoutProblem.layoutUnknown || problem == UpdateLayoutProblem.layoutChanged) {
-      final choices = [for (final folder in folders) UpdateFolderChoice(path: folder, name: path.basename(folder))];
-      return UpdateAsks(FoldersQuestion(problem: problem!, choices: choices, unpacked: unpack));
+      return UpdateAsks(_foldersQuestion(problem!, unpack));
     }
   }
 
@@ -397,8 +397,23 @@ Future<UpdatePrepareResult> prepareUpdate(
   );
 }
 
-Future<PreparedPatch> _preparePatch(UpdateRequest request, UpdateUnpacked unpacked) async {
-  final source = Directory(unpacked.folders.first);
+FoldersQuestion _foldersQuestion(UpdateLayoutProblem problem, UpdateUnpacked unpacked) => FoldersQuestion(
+      problem: problem,
+      choices: [
+        for (final folder in unpacked.folders) UpdateFolderChoice(path: folder, name: path.basename(folder)),
+      ],
+      unpacked: unpacked,
+    );
+
+/// [folders] are the ones to place: the user's pick, or all of the archive's when nothing was asked.
+/// Only one can be: two versions of a patch hold files of the same names, and the second would go over the first.
+Future<UpdatePrepareResult> _preparePatch(
+  UpdateRequest request,
+  UpdateUnpacked unpacked, {
+  required List<String> folders,
+}) async {
+  if (folders.length != 1) return UpdateAsks(_foldersQuestion(UpdateLayoutProblem.layoutUnknown, unpacked));
+  final source = Directory(folders.single);
   final incoming = await readFolderContents(source);
   final existing = await readFolderContents(request.modFolder);
   final placement = resolvePatchPlacement(

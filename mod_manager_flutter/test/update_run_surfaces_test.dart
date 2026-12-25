@@ -99,6 +99,13 @@ void main() {
       expect(find.text('Each update keeps the file it replaces as a snapshot.'), findsOneWidget);
     });
 
+    testWidgets("a patch's folders question asks for the one that is the patch", (t) async {
+      final job = askingJob(1, const UpdateWait(UpdateQuestionKind.folders), prepared: foldersKept)
+          .copyWith(update: UpdateTask(mods: [patchOf('mod1', 700)]));
+      await pumpPanel(t, seeded([job]));
+      expect(find.text('This update has 2 folders. Pick the one for your patch.'), findsOneWidget);
+    });
+
     testWidgets('questions and failures need attention, the rest is Updating in its order, and the footer says so',
         (t) async {
       final container = seeded([

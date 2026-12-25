@@ -1481,6 +1481,9 @@
       "update_status_none": "Tick the folder that replaces it",
       "update_status_single": "{count} folder replaces {mod}",
       "update_status_plural": "{count} folders go into {mod} together",
+      "patch_note": "The folder you pick replaces what this patch put in {mod}. The rest of the mod stays as it is.",
+      "patch_status_none": "Pick the folder to use",
+      "patch_status": "Updates the patch in {mod}",
       "update_mod": "Update {mod}",
       "reinstall_mod": "Reinstall {mod}",
       "skip_update": "Skip this update",
@@ -2383,6 +2386,8 @@
       "question": {
         "folders_single": "This update has {count} folder. Pick the ones that replace the mod.",
         "folders_plural": "This update has {count} folders. Pick the ones that replace the mod.",
+        "patch_folders_single": "This update has {count} folder. Pick the one for your patch.",
+        "patch_folders_plural": "This update has {count} folders. Pick the one for your patch.",
         "reinstall_folders_single": "The file has {count} folder. Pick the ones that replace the mod.",
         "reinstall_folders_plural": "The file has {count} folders. Pick the ones that replace the mod.",
         "patch_shaped": "This update looks like a patch. Choose what it should do.",
