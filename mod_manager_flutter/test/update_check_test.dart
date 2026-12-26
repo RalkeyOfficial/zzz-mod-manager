@@ -343,14 +343,13 @@ void main() {
       expect(check.outcome, UpdateOutcome.upToDate);
     });
 
-    test('a content update with no dated file still counts', () {
+    test('a page updated after the baseline with no newer file is clean', () {
+      // Such an update is a note or a post about files already up: there is nothing newer to install.
       final mod = GbMod(
         idRow: 1,
         dateAdded: DateTime.utc(2024),
         dateUpdated: DateTime.utc(2026, 6, 1),
-        // Bumped by cosmetic edits too, so it must not be what decides.
-        dateModified: DateTime.utc(2027),
-        files: const [GbFile(idRow: 10)],
+        files: [GbFile(idRow: 10, dateAdded: DateTime.utc(2024, 6))],
       );
       final check = checkForUpdate(
         origin: origin(
@@ -360,28 +359,8 @@ void main() {
         ),
         remote: mod,
       );
-      expect(check.outcome, UpdateOutcome.possiblyOutdated);
-      expect(check.candidate, isNull);
-
-      // …and a mod whose only later timestamp is `_tsDateModified` does not.
-      final cosmetic = GbMod(
-        idRow: 1,
-        dateAdded: DateTime.utc(2024),
-        dateUpdated: DateTime.utc(2024, 6),
-        dateModified: DateTime.utc(2027),
-        files: const [GbFile(idRow: 10)],
-      );
-      expect(
-        checkForUpdate(
-          origin: origin(
-            modId: 1,
-            versionConfidence: OriginConfidence.assumedLatest,
-            baseline: DateTime.utc(2025),
-          ),
-          remote: cosmetic,
-        ).outcome,
-        UpdateOutcome.upToDate,
-      );
+      expect(check.outcome, UpdateOutcome.upToDate);
+      expect(check.comparedByDate, isTrue);
     });
   });
 

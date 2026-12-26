@@ -71,11 +71,11 @@ Future<BulkUpdateCheckOutcome> runLibraryUpdateCheck({
 /// **`Mod/<id>/DownloadPage` is cheaper on paper and cannot be used.** It returns
 /// the two file lists plus `_bIsTrashed` / `_bIsWithheld` and nothing else, so
 /// `_tsDateAdded`, `_tsDateUpdated`, `_bIsObsolete` and `_bIsPrivate` are all
-/// absent. The first two are what an `assumed_latest` baseline is clamped and
-/// compared against, so a check without them is *wrong* rather than merely
-/// quieter; the third silently drops the author's "superseded" flag from every
-/// verdict. `Mod/Multi` is smaller than it anyway (measured: 7.7 KB against
-/// 8.1 KB), because it sends no licence or submitter instructions.
+/// absent. The first is what an `assumed_latest` baseline is clamped to, so a
+/// check without it is *wrong* rather than merely quieter; the third silently
+/// drops the author's "superseded" flag from every verdict.
+/// `Mod/Multi` is smaller than it anyway (measured: 7.7 KB against 8.1 KB),
+/// because it sends no licence or submitter instructions.
 ///
 /// **One id per request, not one request for the folder.** A batch is
 /// all-or-nothing: a companion whose page has been deleted would fail the

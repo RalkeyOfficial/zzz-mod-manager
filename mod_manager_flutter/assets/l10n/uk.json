@@ -113,7 +113,6 @@
       "newest_on": "найновіший на {date}",
       "file_gone": "Більше немає на його сторінці",
       "page_changed": "Його сторінку змінено",
-      "after": "після {date}",
       "newer_count_single": "{count} новіший файл",
       "newer_count_few": "{count} новіші файли",
       "newer_count_plural": "{count} новіших файлів",

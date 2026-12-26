@@ -155,7 +155,9 @@ baseline = max(stored baseline, the page's own creation date)
 
 **The check applies that floor itself**, because stored dates don't always have it: Mark as current makes no request and can't look the page up. An install date read from files can be years too early ([`origin-tracking.md` §3](origin-tracking.md#3-the-offline-backfill)). It is only a sanity floor and doesn't prevent false updates, since every file is newer than its page.
 
-**When no file is newer, the page's `_tsDateUpdated` decides**, and never `_tsDateModified`, which also moves when an author fixes a typo. It isn't used when another layer's file explains it, or a base would be flagged by the fix from its own page that is already in the folder.
+**When no file is newer, the mod is up to date, whatever the page's own update date says.** Mark as current promises that files uploaded after the day show as an update, and here there are none. A mod whose file is known is judged the same way.
+
+`_tsDateUpdated` moves with every update post, with or without a file. Of 761 ZZZ mods, the latest updated and the most downloaded (2026-12-26), 13 had one more than a day newer than the newest file they still offer. Eight were posts without a file: notes, credits, or how to repair the mod by hand after a game patch. Three were posts about files already uploaded, and two came with a file that has since been archived. None had a newer file to install, and no file on those pages lacked an upload date. `_tsDateModified` says even less, since it also moves when an author fixes a typo.
 
 ### Where this stops, and why it stops there
 

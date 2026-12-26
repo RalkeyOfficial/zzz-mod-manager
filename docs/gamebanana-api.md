@@ -479,7 +479,7 @@ Measured on 2026-10-21:
 | `_sVersion` | both | The author's version (`"v3.1.0"`, `"1.1"`). Free text, **not** semver, and often an empty string |
 | `_sText` | profile | The description, in **HTML** and not markdown |
 | `_tsDateAdded` | both | First published |
-| `_tsDateUpdated` | both | Last update of the content, the one to compare for "is there something new". **Absent on a mod that was never updated**, so it can't stand in for `_tsDateAdded`. The two are often far apart |
+| `_tsDateUpdated` | both | The last update post, with or without a new file: of 761 ZZZ mods, 13 had one more than a day newer than the newest file they still offer, 9 of them for a post with no file (2026-12-26). So it can't say that there is a newer file. **Absent on a mod that was never updated**, so it can't stand in for `_tsDateAdded`. The two are often far apart |
 | `_tsDateModified` | both | Last edit of *any* kind, trivial ones included |
 | `_aSubmitter` | both | `_idRow`, `_sName`, `_sProfileUrl`, `_sAvatarUrl` |
 | `_aRootCategory` | list | The **top** category, "Character Skins" for a skin |

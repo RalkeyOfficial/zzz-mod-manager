@@ -96,7 +96,7 @@ class GbMod {
   /// `_tsDateModified` — any edit, including cosmetic ones. Noisy.
   final DateTime? dateModified;
 
-  /// `_tsDateUpdated` — a real content update. The comparator for update checks.
+  /// `_tsDateUpdated` — the last update post, which need not come with a file, so an update check never compares by it.
   final DateTime? dateUpdated;
 
   final int? likeCount;

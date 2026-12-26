@@ -514,7 +514,7 @@ The line says "N of your M mods checked for updates". The strip under it has a p
 **Every mod the last check flagged** (`UpdateCheck.hasUpdate`), newest upload first: the same set as the sidebar's count.
 
 - **You have** names the installed file, or says it was marked as current, or that it is no longer on its page ([`update-checks.md`](update-checks.md) §3).
-- **Newer** names the file the update dialog would pick, or counts them when no single file is the successor. With no newer file to name, it says the page changed. An upload date shown is always a file's.
+- **Newer** names the file the update dialog would pick, or counts them when no single file is the successor. When the installed file was taken down and only files released with it are left, it says the page changed. An upload date shown is always a file's.
 - **Ignore writes what the update dialog's Ignore writes** (`ignoreUpdate`): a dismissal on the layer whose page has the update, up to the newest file the check reported, so anything uploaded later shows up again ([`update-checks.md`](update-checks.md) §4).
 - **Both buttons are disabled while the folder is being written**, and stay on during a check, whose results leave a folder written meanwhile as it is ([`update-checks.md`](update-checks.md) §5).
 

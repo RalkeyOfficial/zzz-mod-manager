@@ -290,7 +290,6 @@ void main() {
     });
 
     testWidgets('a file the page no longer offers, with nothing newer to name, quotes no date', (tester) async {
-      // Compared against its own file's date, which "after" would misreport as the day the page changed.
       final grouped = UpdateCheck(
         outcome: UpdateOutcome.updateAvailable,
         evidence: InstalledFileEvidence.recorded,
@@ -301,17 +300,7 @@ void main() {
       await pumpPage(tester, [mod('Coat', tracked(OriginConfidence.exact))], checks: {'Coat': grouped});
 
       expect(find.text('Its page changed'), findsOneWidget);
-      expect(find.textContaining('after'), findsNothing);
-    });
-
-    testWidgets('a dated mod whose page changed with no newer file says so, and quotes no upload date', (tester) async {
-      final changed = UpdateCheck(outcome: UpdateOutcome.possiblyOutdated, comparedAgainst: added, subject: DownloadKey.base(1));
-      await pumpPage(tester, [mod('Coat', tracked(OriginConfidence.assumedLatest))], checks: {'Coat': changed});
-
-      expect(find.text('Its page changed'), findsOneWidget);
-      expect(find.text('after 2026-05-08'), findsOneWidget);
-      expect(find.textContaining('newer file'), findsNothing);
-      expect(find.textContaining('uploaded'), findsNothing);
+      expect(find.textContaining('2026-08-12'), findsOneWidget, reason: "only the installed file's own date");
     });
 
     testWidgets('a file taken off its page says so where the file would be', (tester) async {
@@ -501,7 +490,11 @@ void main() {
         DownloadCheck(
           download: const ModDownload(modId: 1),
           key: const DownloadKey.base(1),
-          check: UpdateCheck(outcome: UpdateOutcome.possiblyOutdated, comparedAgainst: added),
+          check: UpdateCheck(
+            outcome: UpdateOutcome.possiblyOutdated,
+            comparedAgainst: added,
+            newerFiles: [GbFile(idRow: 11, file: 'new.zip', dateAdded: DateTime.utc(2026, 10))],
+          ),
         ),
         DownloadCheck(
           download: const ModDownload(role: DownloadRole.patch, modId: 2),

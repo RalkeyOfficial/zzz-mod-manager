@@ -15,7 +15,7 @@ List<(ModInfo, UpdateCheck)> newerFilesOf(List<ModInfo> mods, Map<String, Update
 
 /// The mods with a newer file to install, in the order of [newerFilesOf]: the ones the bulk "Update N" lists.
 ///
-/// Narrower than [newerFilesOf], whose count is the sidebar's: a verdict with no file to name ("its page changed", a
+/// Narrower than [newerFilesOf], whose count is the sidebar's: a verdict with no file to name ("its page changed": a
 /// taken-down file whose page lists only files released with it) is an update to know about and has nothing to
 /// install, and so is a verdict about a mod the folder does not claim to hold, which no write could apply.
 List<(ModInfo, UpdateCheck)> installableUpdatesOf(List<ModInfo> mods, Map<String, UpdateCheck> checks) => [

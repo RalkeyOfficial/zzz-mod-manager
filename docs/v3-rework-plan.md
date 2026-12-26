@@ -119,7 +119,6 @@ The numbers name the phases; they are not the order of work. A session told to c
 
 - **Review follow-ups**, by area: what the reviews of phase 8, phase 8b, the Patch order slice, phase 9, phase 12 and the dev sandbox found and left, each checked against the code (the dev sandbox's on 2026-12-20, the rest on 2026-12-19). They have no phase number: they are taken up beside a phase that changes the same area, or on their own when asked for. A possible bug is listed only when it is likely to happen or does heavy damage.
    - **Bugs:**
-     - A mod marked as current, whose page was updated without a newer file, reads "The file you installed is no longer offered" in the update dialog (`_layerBody`, `mod_update_dialog.dart`), though nothing is known about its file. The Updates page has the right words, "Its page changed". Low to moderate; it only misinforms. Read in the code, not seen in the app.
      - On Linux, Restore can leave two spellings of one `.ini` (`update_applier.dart`): the snapshot is copied over the folder and leftovers are matched ignoring case, so a file a later version renamed only in letter case survives and the game loads both. Low.
    - **Agents with members (phase 12):**
      - Small windows, for one later pass over the minimum size: at 800×500 Sunbringer's pinned member tile row takes about 350 of the page's 428px, and below a page about 200px wide (a window under about 700px) the hero's portrait row, the member tiles and the hero button overflow. The window's minimum size is part of that pass.

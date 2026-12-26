@@ -99,7 +99,6 @@
       "newest_on": "the newest on {date}",
       "file_gone": "No longer on its page",
       "page_changed": "Its page changed",
-      "after": "after {date}",
       "newer_count_single": "{count} newer file",
       "newer_count_plural": "{count} newer files",
       "variant": "“{label}”",

@@ -825,17 +825,14 @@ class _NewerFileRow extends ConsumerWidget {
     final heading = loc.t(
       check.outcome == UpdateOutcome.updateAvailable ? 'library.updates.newer' : 'library.updates.maybe_newer',
     );
-    // No file to name: checked by date, the page changed after it; or the installed file was taken down and every file left shipped with it.
-    // The date is only quoted when it is the one the check compared by.
+    // No file to name: the installed file was taken down and every file left shipped with it.
     if (file == null && check.newerFiles.isEmpty) {
       return _FileColumn(
         label: heading,
         labelColor: palette.badgeUpdate.foreground,
         file: null,
         plain: loc.t('library.updates.page_changed'),
-        detail: check.comparedByDate
-            ? loc.t('library.updates.after', params: {'date': formatResolveDate(check.comparedAgainst!)})
-            : null,
+        detail: null,
       );
     }
     DateTime? newest;

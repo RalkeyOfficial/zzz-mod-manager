@@ -886,7 +886,6 @@ UpdateCheck _judgeDownload({
         download: download,
         remote: remote,
         current: mine,
-        published: current,
       ),
     );
   }
@@ -1201,14 +1200,11 @@ UpdateCheck _judgeAgainstFile({
 /// The verdict is capped at [UpdateOutcome.possiblyOutdated] structurally —
 /// nothing here knows what is installed, only when it arrived.
 ///
-/// [current] is already without the files another layer holds, and [published]
-/// is every current file: a newer one there that another layer holds explains
-/// the page's own update date, so that date is not read as a finding.
+/// [current] is already without the files another layer holds.
 UpdateCheck _judgeAgainstBaseline({
   required ModDownload download,
   required GbMod remote,
   required List<GbFile> current,
-  required List<GbFile> published,
 }) {
   final baseline = OriginResolution.datedBaseline(download.baselineRemoteDate!, remote.dateAdded)!;
 
@@ -1241,16 +1237,8 @@ UpdateCheck _judgeAgainstBaseline({
       options: newer,
     );
   }
-  // `_tsDateUpdated` and not `_tsDateModified`: the second is bumped by any
-  // edit including cosmetic ones, and would flag a mod because its author fixed
-  // a typo in the description. Only reached when no file date could answer —
-  // a file with a date is the better signal because it can be *named*.
-  final updated = remote.dateUpdated;
-  final explained =
-      published.any((f) => f.dateAdded?.isAfter(baseline) ?? false);
-  if (!explained && updated != null && updated.isAfter(baseline)) {
-    return result(UpdateOutcome.possiblyOutdated);
-  }
+  // `_tsDateUpdated` is not read: it moves with every update post, and one after the baseline with no newer file has
+  // nothing to install (`docs/update-checks.md` §3).
   return result(UpdateOutcome.upToDate);
 }
 
